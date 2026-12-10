@@ -231,7 +231,7 @@ elif os.path.basename(sys.argv[0]) == 'codex':
     fn workspace_id(&self, path: &Path) -> String {
         let output = self
             .command()
-            .args(["ws", "ls", "--json"])
+            .args(["wt", "ls", "--json"])
             .output()
             .unwrap();
         success(&output);
@@ -1378,7 +1378,7 @@ fn an_unviewed_antigravity_task_conversation_takes_its_steer_in_the_same_termina
     success(
         &fixture
             .command()
-            .args(["work", "open", task.task.id.as_str()])
+            .args(["work", "attend", task.task.id.as_str()])
             .output()
             .unwrap(),
     );
@@ -2592,7 +2592,7 @@ say({'type': 'result', 'session_id': 'context-fixture', 'subtype': 'success', 'r
     assert!(files_named(&machine.join("runs"), "events.jsonl").is_empty());
     let output = fixture
         .command()
-        .args(["history", "usage", "--context", "--json"])
+        .args(["usage", "--context", "--json"])
         .output()
         .unwrap();
     success(&output);
@@ -2832,11 +2832,11 @@ fn pi_native_failed_start_reopens_without_replacing_the_loopflow_session() {
     assert_eq!(pi_final_answer(&fixture, &id), "native answer");
 }
 
-/// What `lf history show --final` prints for a Session, read from Pi's file.
+/// What `lf session show --final` prints for a Session, read from Pi's file.
 fn pi_final_answer(fixture: &Fixture, session: &str) -> String {
     let output = fixture
         .command()
-        .args(["history", "show", session, "--final"])
+        .args(["session", "show", session, "--final"])
         .output()
         .unwrap();
     success(&output);

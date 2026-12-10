@@ -1239,7 +1239,7 @@ fn initial_focus(unfocused: bool) -> bool {
 }
 
 const RELAY_PREVIEW_ENV: &str = "LF_RELAY_PREVIEW";
-const RELAY_COMMAND: [&str; 2] = ["session", "attach"];
+const RELAY_COMMAND: [&str; 2] = ["session", "resume"];
 const RELAY_TERMINAL_FLAG: &str = "--terminal";
 const RELAY_SESSION_FLAG: &str = "--session";
 const RELAY_JSON_FLAG: &str = "--session-json";
@@ -1262,7 +1262,7 @@ fn relay_command(
     command
 }
 
-/// What a relay invocation names: `lf session attach --terminal TERMINAL
+/// What a relay invocation names: `lf session resume --terminal TERMINAL
 /// [--session SESSION] [--session-json SESSION]`, the exact held terminal and
 /// the Session a server bridge attaches by. Recognized before command parsing.
 #[derive(Debug)]

@@ -516,7 +516,7 @@ struct OffscreenSnapshotHarnessTests {
                 let page = try #require(ReviewPage.read(file))
                 comments.select(["row"], for: try #require(page.controls.first), on: page)
                 let command = item(1, .tool(name: "exec", effect: .runs, status: .completed,
-                    subject: .init(kind: .command, text: "lf page open \(path)"),
+                    subject: .init(kind: .command, text: "lf page show \(path)"),
                     input: nil, output: nil, duration: nil))
                 return make([request, command], page: file, visible: "Open full page")
 

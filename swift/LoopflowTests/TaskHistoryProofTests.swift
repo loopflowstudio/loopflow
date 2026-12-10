@@ -95,7 +95,7 @@ struct TaskHistoryProofTests {
         await source.reply("W2-131", with: .history(["run_a1", "run_a2"]))
         try find("task-history-toggle").button().tap()
         try await waitFor { (try? find("task-history-input-run_a2:12")) != nil && !model.sessionHistory.inFlight.contains("issue-review") }
-        #expect(await source.reads == [["session", "usage", "--days", "0", "--task", "W2-131", "--json"]])
+        #expect(await source.reads == [["usage", "--days", "0", "--task", "W2-131", "--json"]])
         #expect(try label("task-history-toggle") == "Session history, expanded")
         _ = try find("task-history-input-run_a1:12")
         #expect((try? find("task-history-input-run_a2:12").find(text: "Unknown")) != nil)
@@ -210,12 +210,12 @@ private actor HistorySource {
     func respond(_ args: [String]) async throws -> String {
         switch (args.first, args.dropFirst().first) {
         case ("plan", "list"): return roadmap
-        case ("session", "history"): return #"{"truncated":false,"items":[]}"#
+        case ("session", "ls"): return #"{"truncated":false,"items":[]}"#
         case ("session", "list"): return #"{"entries":\#(session),"next":null}"#
         case ("graph", "list"): return "[]"
-        case ("session", "usage"):
+        case ("usage", _):
             reads.append(args)
-            let task = args[5]
+            let task = args[4]
             let ids: [String]
             switch replies[task] {
             case .history(let chosen): ids = chosen

@@ -140,7 +140,6 @@ fn reviewable(change: &Write) -> bool {
         Write::TaskCreate { run: false, .. }
             | Write::TaskUpdate { .. }
             | Write::TaskSteer { .. }
-            | Write::TaskReport { .. }
             | Write::SessionSteer { .. }
             | Write::MemoryAdd { .. }
             | Write::MemoryEdit { .. }

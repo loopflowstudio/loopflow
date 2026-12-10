@@ -24,4 +24,4 @@ sqlite3 ~/.lf/loopflow.db ".backup $QA_HOME/loopflow.db"
 sqlite3 "$QA_HOME/loopflow.db" "DELETE FROM provider_tokens; DELETE FROM planning_peer_routes; DELETE FROM plan_outgoing; DELETE FROM plan_unsent;"
 ```
 
-The copy carries tracker tokens (decryptable with the login keychain) and routes to your other Machines. Delete both before the first branch command, or a read can reach Linear or peers. The first command migrates the copy, about 3 s for an 800 MB store. Run only reads from a real checkout (`lf work list --named`, `lf work show <area>`, `lf memory list --work <area>`, `lf session usage --work <area>`).
+The copy carries tracker tokens (decryptable with the login keychain) and routes to your other Machines. Delete both before the first branch command, or a read can reach Linear or peers. The first command migrates the copy, about 3 s for an 800 MB store. Run only reads from a real checkout (`lf work list --named`, `lf work show <area>`, `lf memory list --work <area>`, `lf usage <area>`).

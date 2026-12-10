@@ -3168,7 +3168,6 @@ fn server_operations_match_their_lf_commands() {
         | Write::RunAdmit(_)
         | Write::TaskAutoOn { .. }
         | Write::TaskSteer { .. }
-        | Write::TaskReport { .. }
         | Write::TaskPause { .. }
         | Write::TaskInterrupt { .. }
         | Write::TaskSave { .. }
@@ -3358,6 +3357,7 @@ fn server_operations_match_their_lf_commands() {
             &served,
             Write::TaskUpdate { .. } | Write::TaskMove { machine: None, .. }
         );
+        let abandon_receipt = matches!(&served, Write::TaskAbandon { .. });
         let before = processes(&database);
         let written = server_write(served);
         assert_eq!(
@@ -3375,7 +3375,10 @@ fn server_operations_match_their_lf_commands() {
         assert_eq!(effect(), effected, "{argv:?}");
         let printed: Value = serde_json::from_str(&printed)
             .unwrap_or_else(|error| panic!("{argv:?} printed no JSON ({error}): {printed}"));
-        if edit_receipt {
+        if abandon_receipt {
+            // The wire answers the identifier; the CLI prints the whole Work row.
+            assert_eq!(written, printed["task"]["identifier"], "{argv:?}");
+        } else if edit_receipt {
             assert!(written["id"].is_string(), "{written}");
             assert_eq!(written["id"], printed["task"]["id"], "{argv:?}");
         } else {
@@ -3430,77 +3433,41 @@ fn server_operations_match_their_lf_commands() {
     compare(interrupt.clone(), &|| interrupt.clone(), &|| {
         effect("INF-123")
     });
-    // A steer and a comment save the same text by the same author; each save
-    // has its own ID. A Task steer also makes the server start the Task's quit
+    // A Task steer also makes the server start the Task's quit
     // primary conversation (`session_steers` covers that), so this Task has none.
     rusqlite::Connection::open(&database)
         .unwrap()
         .execute("DELETE FROM task_primary_sessions", [])
         .unwrap();
-    for steer in [true, false] {
-        let (directory, issue, message) = (
-            directory.clone(),
-            "INF-123".to_owned(),
-            format!("served {steer}"),
-        );
-        let saved = if steer {
-            Write::TaskSteer {
-                directory,
-                issue,
-                message,
-            }
-        } else {
-            Write::TaskReport {
-                directory,
-                issue,
-                message,
-            }
-        };
-        let last = |thread: &Value| {
-            let comment = thread["comments"]
-                .as_array()
-                .unwrap()
-                .last()
-                .unwrap()
-                .clone();
-            let body = comment["body"].as_str().unwrap();
-            (
-                body[..body.find("<!--").unwrap_or(body.len())]
-                    .trim()
-                    .to_owned(),
-                comment["author"].clone(),
-            )
-        };
-        let before = processes(&database);
-        let written = server_write(saved.clone());
-        assert_eq!(
-            processes(&database),
-            before,
-            "served comment fabricated a Process"
-        );
-        let args = spelled(&saved);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let printed: Value =
-            serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap();
-        if steer {
-            for receipt in [&written, &printed] {
-                assert_eq!(receipt["identifier"], "INF-123");
-                assert_eq!(receipt["delivery"]["reached"], "owner");
-                assert!(receipt["delivery"]["runs_on"].is_null());
-                assert!(receipt.get("comments").is_none());
-            }
-            let reader = |r: &Value| {
-                r["delivery"]["sentence"]
-                    .as_str()
-                    .unwrap()
-                    .replace(r["steer_id"].as_str().unwrap(), "<id>")
-            };
-            assert_eq!(reader(&written), reader(&printed));
-        } else {
-            assert_eq!(last(&written), last(&printed), "{args:?}");
-            assert_eq!(last(&written).0, "served false");
-        }
+    let saved = Write::TaskSteer {
+        directory: directory.clone(),
+        issue: "INF-123".to_owned(),
+        message: "served true".to_owned(),
+    };
+    let before = processes(&database);
+    let written = server_write(saved.clone());
+    assert_eq!(
+        processes(&database),
+        before,
+        "served comment fabricated a Process"
+    );
+    let args = spelled(&saved);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let printed: Value =
+        serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap();
+    for receipt in [&written, &printed] {
+        assert_eq!(receipt["identifier"], "INF-123");
+        assert_eq!(receipt["delivery"]["reached"], "owner");
+        assert!(receipt["delivery"]["runs_on"].is_null());
+        assert!(receipt.get("comments").is_none());
     }
+    let reader = |r: &Value| {
+        r["delivery"]["sentence"]
+            .as_str()
+            .unwrap()
+            .replace(r["steer_id"].as_str().unwrap(), "<id>")
+    };
+    assert_eq!(reader(&written), reader(&printed));
     let stop = Write::TaskAutoOff {
         directory: directory.clone(),
         issue: placed.task.id.to_string(),
@@ -4039,7 +4006,9 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             (path(directory), spelled)
         }
-        Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
+        Write::TaskSync { directory, issue } => {
+            (path(directory), words(&["work", "link", "sync", issue]))
+        }
         Write::RunAdmit(request) => {
             use loopflow_model::contract::FlowSelector;
 
@@ -4083,14 +4052,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             issue,
             message,
         } => (path(directory), words(&["steer", issue, message, "--json"])),
-        Write::TaskReport {
-            directory,
-            issue,
-            message,
-        } => (
-            path(directory),
-            words(&["task", "report", issue, message, "--json"]),
-        ),
         Write::TaskPause { directory, issue } => {
             (path(directory), words(&["task", "pause", issue, "--json"]))
         }
@@ -4106,7 +4067,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         } => (
             path(directory),
             match machine {
-                Some(machine) => words(&["work", "move", issue, "--machine", machine, "--json"]),
+                Some(machine) => words(&["work", "move", issue, "--to", machine, "--json"]),
                 None => words(&[
                     "work",
                     "update",
@@ -4233,7 +4194,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             on,
             agent,
         } => {
-            let mut spelled = words(&["--agent", agent, "session", "move", "--all", "--json"]);
+            let mut spelled = words(&["--agent", agent, "session", "restart", "--all", "--json"]);
             if let Some(on) = on {
                 spelled.extend(words(&["--on", on]));
             }
@@ -4252,7 +4213,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             spelled.extend(words(&[
                 "session",
-                "new",
+                "restart",
                 id,
                 "--prepare",
                 "--json",

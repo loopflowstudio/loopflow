@@ -16,6 +16,6 @@ This is the remedial path (additive work should split at plan time). Read the de
 ## Mechanics
 
 1. Order slices foundation first and save the original branch with `lf commit` (keep the source until every change has a home; move existing code rather than rewriting it).
-2. Without a Task, use `lf ws place` per branch; inside a Task, give each outcome its own Task (reusing matches). Start independent slices from `main`; stack dependent ones with `lf checkout <child> --stack-on <parent> --design <path>`.
+2. Without a Task, use `lf worktree create` per branch; inside a Task, give each outcome its own Task (reusing matches). Start independent slices from `main`; stack dependent ones with `lf checkout <child> --stack-on <parent> --design <path>`.
 3. Give each child its own design excerpt (scope, dependencies, acceptance check) — never copy the whole plan with a "current slice" marker.
 4. Verify each slice on its own branch, then `lf publish` each (children don't wait for parents to merge; `lf sync` retargets them). Close a superseded original PR only after all its code and outcomes live in the new PRs.

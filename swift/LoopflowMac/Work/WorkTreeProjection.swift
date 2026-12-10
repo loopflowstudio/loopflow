@@ -220,7 +220,7 @@ struct WorkTreeProjection: Sendable {
                 if report.cachedAt == nil, let status = work.primaryRun {
                     liveRunPositions.insert(RunPosition(machine: id, status: status))
                 }
-                if work.watching { openOwners[work.workId, default: []].insert(id) }
+                if work.attended { openOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
                 let countsForStoppedAttention = countsForAttention && work.status != .held
                 if work.status == .ready {

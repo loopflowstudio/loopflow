@@ -484,7 +484,10 @@ struct WorkDesktopNavigationTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             let live = WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
-            try await awaitWorkChange { store.projection.hasLiveSession(live) }
+            try await awaitWorkChange {
+                store.projection.hasLiveSession(live)
+                    && store.projection.entries(.all).contains { $0.work.shortName == "fixture-5" }
+            }
             let work = try #require(store.projection.work(for: live))
             let local = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
             let link = try #require(URL(string: "https://example.com/design"))

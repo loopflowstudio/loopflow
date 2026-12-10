@@ -13,16 +13,20 @@ EOF
 chmod +x $QA/lf
 ```
 
+With a private `HOME` too, give it a `.gitconfig` with `user.email`, or claiming a
+Work is refused. Keep repository Flows in `.lf/flows/`: a `.lf/graphs/` directory,
+even an empty one, takes its place.
+
 An ephemeral Flow of command steps needs no Graph file and no provider:
 
 ```bash
 $QA/lf work admit <work> --request-id r1 --flow "$(printf -- '- cmd: help task\n- checkpoint: review\n- cmd: help graph\n')"
-$QA/lf machine ready          # prints the `lf work reply …` command for each checkpoint
-$QA/lf machine run <run_id>
+$QA/lf machine ready          # prints the `lf answer RUN_ID@N continue` command for each checkpoint
+$QA/lf run show <run_id>
 ```
 
 - A Run that reaches its end completes its Work; admit the next Flow on a fresh Task.
-- `lf work pin` / `unpin` set the Machine-local `open` state.
+- `lf attend` / `unattend` set the Machine-local attended state.
 - `--subscribe` ends when stdin closes. Hold it open from a FIFO: `mkfifo $QA/in; sleep 600 > $QA/in &`, then `$QA/lf machine ready --json --subscribe < $QA/in`.
-- `lf work reply` works with the server stopped; a reply launches the next step, so never answer a checkpoint on a copy of the live store.
+- `lf answer RUN_ID@N` works with the server stopped; a reply launches the next step, so never answer a checkpoint on a copy of the live store.
 - The live-store copy ([server.md](server.md)) is where `machine.state` volume shows: ~1,150 Works on an 860 MB store. Read it, never write it.

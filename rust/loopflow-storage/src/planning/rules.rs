@@ -302,7 +302,7 @@ mod tests {
         sent.sent_at = Some(900);
         assert_eq!(lost_reply(&sent, true, 1_000, 600), LostReply::Wait);
         assert_eq!(lost_reply(&sent, true, 1_500, 600), LostReply::Resend);
-        // `lf task sync` sends now.
+        // `lf work link sync` sends now.
         assert_eq!(lost_reply(&sent, true, 1_000, 0), LostReply::Resend);
     }
 

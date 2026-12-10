@@ -36,7 +36,7 @@ for active rate-limit waits in force on that Machine, and required-nullable
 `disk: Option<DiskNotice>` carrying `{ condition: DiskCondition, sentence }`
 with `warning` or `unknown` when disk space is low or the opt-in cleaner needs
 attention, or `null` when healthy). Each `WorkExecution`
-carries `watching` and one canonical Rust-derived `status: WorkExecutionStatus`
+carries `attended` and one canonical Rust-derived `status: WorkExecutionStatus`
 (`held`, `ready`, `running`, `waiting`, `idle` in order of precedence). `ready`
 covers unanswered checkpoints addressed to a person and blocked PR landings
 on the Work's live Workspaces. All-Machines reads wrap per-Machine payloads in

@@ -123,7 +123,7 @@ actor WorkFixtureTransport: WorkTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "watching": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
+            "work_id": primaryWorkId, "attended": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "sentence": "A Session is attached.",
         ]]
 
@@ -231,7 +231,7 @@ actor WorkFixtureTransport: WorkTransport {
         var body = try Self.fields(state)
         var rows: [[String: Any]] = try Self.cast(body["works"])
         let index = Self.executionIndex(for: work, in: &rows)
-        rows[index]["watching"] = open
+        rows[index]["attended"] = open
         body["works"] = rows
         let updated: MachineState = try Self.decode(body)
         publish(updated, on: machine)
@@ -322,7 +322,7 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "watching": false, "status": "idle", "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "status": "idle", "primary_run": NSNull(),
             "checkpoints": [], "workspaces": [], "sessions": [], "sentence": "No Run reported.",
         ])
         return rows.count - 1
@@ -377,7 +377,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     private func watchingMachine(for work: WorkId) -> String? {
         readings.keys.sorted().first { id in
-            readings[id]?.state?.works.contains { $0.workId == work && $0.watching } == true
+            readings[id]?.state?.works.contains { $0.workId == work && $0.attended } == true
         }
     }
 

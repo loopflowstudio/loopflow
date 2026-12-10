@@ -602,7 +602,7 @@ esac
     let attempted = Command::new(env!("CARGO_BIN_EXE_lf"))
         .current_dir(checkout)
         .args([
-            "wt",
+            "ws",
             "publish",
             "--title",
             "Second attempt",

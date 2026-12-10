@@ -12,11 +12,14 @@ lf --machine mini work ls --json               # run any lf command on a saved r
 The command tree below is generated from the released `lf` binary when the
 website builds; run `lf help --all` for the exact same tree locally (or
 `lf help --all --json` for the machine-readable schema). The CLI is organized
-around four core nouns — `lf work`, `lf ws` (Workspaces), `lf flow` / `lf run`,
-and `lf session` — alongside `lf skill`, `lf config`, `lf machine`,
-and unique top-level shortcuts (such as `lf land`, `lf sync`, `lf publish`,
-`lf steer`, and `lf open`). Every owner noun uses `ls` to list items. Internal
-plumbing commands stay hidden from `lf help` output. See
+around core nouns — `lf work`, `lf worktree` (`wt`), `lf ws` (current-checkout
+delivery), `lf flow` / `lf run`, and `lf session` — alongside `lf skill`,
+`lf usage`, `lf memory`, `lf page`, `lf config`, `lf machine`, and unique
+top-level shortcuts (`lf attend`, `lf unattend`, `lf abandon`, `lf complete`,
+`lf commit`, `lf sync`, `lf publish`, `lf submit`, `lf land`,
+`lf resume`, `lf restart`, `lf answer`, `lf ready`, `lf steer`, `lf open`).
+Every collection noun uses `ls` with `--work <selector>` to filter by Work.
+Internal plumbing commands stay hidden from `lf help` output. See
 [Get started](getting-started.md) for walkthrough examples.
 
 ## Root flags, output, and exit codes
@@ -64,14 +67,16 @@ lf --machine mini session show session_675c                 # inspect a Session 
 saved Machine; the root flag selects the Machine and the command keeps its own
 flags. SSH agent forwarding is off unless `forward.agent` lists the Machine
 (by label or ID; `lf machine add --forward-agent` records its durable ID).
-Work-addressed commands (such as `lf run`, `lf steer`, `lf run answer --work`,
-and `lf open --work`) still route to their owning Machine automatically without
-`--machine`. `lf work move --machine` and `lf open --machine` keep their own
-`--machine`: they name a destination, not where the command runs. `lf work show` instead reads the synced plan and local execution on
+Work-addressed commands (such as `lf run`, `lf steer`, `lf answer`,
+and `lf open`) still route to their owning Machine automatically without
+`--machine`. `lf work move --to` (with `--machine` as an alias) and
+`lf open --machine` name a destination or Session Machine, not where the
+command runs. `lf work show` reads the synced plan and local execution on
 the answering Machine. For remote-owned Work the plain output points to
 `lf --machine <machine> work show <id>`. Targeting the local Machine executes locally.
-`lf --machine <machine> session resume <id>` moves the Session and its Task to
-`<machine>` first, then resumes there. Any other Work command aimed at a
+`lf resume` attaches where the Session lives (locally or over SSH) and never
+silently moves Work across Machines; move Work explicitly with
+`lf work move <id> --to <machine>`. Any other Work command aimed at a
 Machine that does not own the Work refuses and points to `lf work move`.
 
 ## Discovery, Skills, and Flows
@@ -94,20 +99,58 @@ lf flow run code                                     # run a Flow explicitly (ba
 `customize`, `run`); bare `lf <name> [message]` still runs any Skill or Flow
 directly.
 
+## Unified `[TARGET]` and cross-cutting commands
+
+```bash
+lf open LOO-12 --tab                                 # Work selector, Session ID, or loopflow:// URL
+lf open session_4ab --machine code-1 --tab           # Session on another Machine
+lf resume LOO-12                                     # attach where the Session lives (no silent moves)
+lf steer session_675c "keep the retry budget at 3"   # direct a Work or Session
+lf usage LOO-12                                      # cross-Machine Hub spend rollup for LOO-12
+lf usage LOO-12 --context                            # step context breakdown by source
+lf usage session_675c                                # native turns for one Session
+lf memory budget --work LOO-12                       # active memory and scratch against authoring budgets
+lf page show .lf/scratch/ship-review.html            # open a compiled review page in browser or Desktop Files
+```
+
+`lf open`, `lf resume`, `lf steer`, and `lf usage` share one positional
+`[TARGET]` resolver: `loopflow://` URL first, then recorded Session or provider
+conversation ID, then Work selector.
+
+## Worktrees (`lf worktree` / `lf wt`) vs. delivery (`lf ws`)
+
+```bash
+lf worktree create spike                             # local managed Git worktree under ~/.lf/workspaces/
+lf wt create --work EXP-12 --stack-on EXP-11         # place a local checkout for Work stacked on EXP-11
+lf worktree ls                                       # list managed worktrees on this Machine
+lf worktree path spike                               # print the worktree's path
+lf worktree rm spike                                 # remove a managed worktree
+lf worktree prune --dry-run                          # preview cleanup of finished worktrees
+lf commit -m "retry budget"                          # `lf ws commit` — current-checkout delivery
+lf sync                                              # `lf ws sync` — merge main or stack parent
+lf publish                                           # `lf ws publish`
+lf submit                                            # `lf ws submit`
+lf land                                              # `lf ws land`
+```
+
+`lf worktree` (alias `lf wt`) owns local worktree management. `lf ws` holds
+only current-checkout delivery (`commit`, `sync`, `publish`, `submit`, `land`),
+all five of which elide to top level.
+
 ## Runs and read parity
 
 ```bash
-lf run EXP-12 pursue                                          # admit a named Flow Run
+lf run EXP-12 pursue                                          # admit a named Flow Run (`lf run start EXP-12 pursue`)
 lf run EXP-12 --flow .lf/scratch/flow.yaml --request-id r1    # admit an ephemeral Flow Run
-lf run ls EXP-12                                              # list Runs for EXP-12
-lf run show RUN_ID                                            # inspect one Run, including step session_id, exit_code, and error (`status` also works)
+lf run ls --work EXP-12 --current                             # list Runs for EXP-12 (`--limit N`, `--after ID`)
+lf run show RUN_ID                                            # inspect one Run, including step session_id, exit_code, and error
 lf run show RUN_ID --json                                     # same Run and step failure fields as JSON
-lf run answer STEP_ID --generation 1 continue [--work EXP-12] # answer a parked checkpoint
-lf run pause EXP-12                                           # pause the Run and keep the conversation open
-lf run pause --stop EXP-12                                    # stop the current Run
+lf answer RUN_ID@1 continue                                   # answer a parked checkpoint (or `lf run answer RUN_ID --generation 1 continue`)
+lf answer EXP-12                                              # interactive TTY confirm with exact run_id, question, and generation
+lf run pause RUN_ID                                           # hold the Run and keep the conversation open
+lf run pause RUN_ID --stop                                    # stop the current Run so another can start
 lf run EXP-12                                                 # continue the primary Run
-lf run standalone pursue                                      # run a Flow beside any primary Run
-lf run continue PROCESS_ID                                    # continue a parked standalone Run
+lf flow run pursue                                            # run a standalone Flow in this checkout (bare `lf pursue` also works)
 ```
 
 Read commands print concise plain text by default and carry the same facts in `--json`:
@@ -115,14 +158,16 @@ Read commands print concise plain text by default and carry the same facts in `-
 - `lf work ls` prints the repository Work tree inside Git (honoring `--depth`)
   and prints the saved `My Work` tree with `--all` or outside Git (no `git init`
   needed; `--json` returns `WorkList`). Plain trees show Work selectors beside
-  titles.
-- `lf work show <work>` includes active local execution (`execution`) in both
-  plain text and `--json`, and distinguishes remote-owned Work from unstarted
-  local Work.
-- `lf session show <id>` prints a plain summary for live, dormant, and
-  finished Sessions (or `SessionCard` with `--json`).
-- `lf run show <run-id>` (and `lf run status <run-id>`) surfaces each step's
-  `session_id`, `exit_code`, and `error` in both plain text and `--json`.
+  titles. Filter attended Work with `--attended`.
+- `lf work show <work>` includes active local execution (`execution`, including
+  current `run_id`, Workspace, PR, and `session_id`) in both plain text and
+  `--json`, and distinguishes remote-owned Work from unstarted local Work.
+- `lf session ls --finished [--limit N] [--since D]` pages newest-first
+  finished Sessions; `lf session show <id>` prints a plain summary for live,
+  dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus
+  `--final`, `--input`, `--context`, `--instructions`, `--transcript`).
+- `lf run show <run-id>` surfaces each step's `session_id`, `exit_code`, and
+  `error` in both plain text and `--json`.
 
 Each admission creates a Run recording its frozen Flow definition, steps,
 attempts, exit codes, and errors. A stopped or failed Run is history and never

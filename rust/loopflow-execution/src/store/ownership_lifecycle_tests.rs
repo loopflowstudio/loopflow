@@ -188,7 +188,7 @@ struct Side {
 }
 
 /// A laptop whose plan is on mini, its hub; `to_laptop`/`to_mini` are one
-/// exchange each, as `lf task sync` on the laptop makes it.
+/// exchange each, as `lf machine hub sync` on the laptop makes it.
 struct Pair {
     laptop: Side,
     mini: Side,

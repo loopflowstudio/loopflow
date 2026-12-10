@@ -62,14 +62,14 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     assert!(!help.contains("iterate"));
     assert!(!help.contains("complete"));
     assert!(!help.contains("ready"));
-    for verb in ["attach", "ls", "switch"] {
+    for verb in ["resume", "ls", "restart"] {
         assert!(
             help.lines()
                 .any(|line| line.trim_start().starts_with(&format!("{verb} "))),
             "{help}"
         );
     }
-    for alias in ["resume", "list", "move"] {
+    for alias in ["attach", "list", "new", "switch", "move"] {
         assert!(
             !help
                 .lines()
@@ -77,14 +77,14 @@ fn session_cli_uses_one_truthful_resolution_contract() {
             "{help}"
         );
     }
-    assert!(help.contains("new"));
+    assert!(help.contains("restart"));
     assert!(!help.contains("connect"));
     assert!(!help.contains("accept"));
     assert!(!help.contains("decline"));
     assert!(!help.contains("send-back"));
 
     for flag in ["--resume", "--events"] {
-        let removed = run(home.path(), &["history", "show", "historical-input", flag]);
+        let removed = run(home.path(), &["session", "show", "historical-input", flag]);
         assert_eq!(removed.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&removed.stderr)
             .contains(&format!("unexpected argument '{flag}'")));
@@ -106,16 +106,16 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     // The explicit terminal marker still selects the legacy relay path.
     let output = run(
         home.path(),
-        &["session", "attach", "--terminal", "not-a-terminal-id"],
+        &["session", "resume", "--terminal", "not-a-terminal-id"],
     );
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr)
-        .contains("lf session attach names `--terminal TERMINAL_ID`"));
+        .contains("lf session resume names `--terminal TERMINAL_ID`"));
     let output = run(
         home.path(),
         &[
             "session",
-            "attach",
+            "resume",
             "missing-session",
             "--prepare",
             "--json",
@@ -129,11 +129,11 @@ fn session_cli_uses_one_truthful_resolution_contract() {
 }
 
 #[test]
-fn session_switch_targets_one_identity_without_touching_its_neighbor() {
+fn session_restart_on_a_harness_moves_only_that_harness() {
     let home = tempfile::tempdir().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let (target, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Switch me");
-    let (other, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Leave me alone");
+    let (other, ..) = prepare_conversation(home.path(), repo.path(), "opencode", "Leave me alone");
 
     let invoke = |args: &[&str]| -> serde_json::Value {
         let output = command(home.path(), args)
@@ -143,13 +143,16 @@ fn session_switch_targets_one_identity_without_touching_its_neighbor() {
         assert!(output.status.success(), "{args:?}: {output:?}");
         serde_json::from_slice(&output.stdout).unwrap()
     };
-    let switched = invoke(&["session", "switch", &target, "-a", "codex", "--json"]);
+    let switched = invoke(&[
+        "session", "restart", "--on", "claude", "-a", "codex", "--all", "--json",
+    ]);
     assert_eq!(switched["moved"][0]["id"], target, "{switched}");
     assert_eq!(switched["pending"], serde_json::json!([]));
     assert_eq!(switched["skipped"], serde_json::json!([]));
     let card = |id: &str| invoke(&["session", "show", id, "--json"]);
     assert_eq!(card(&target)["session"]["provider"], "codex");
-    assert_eq!(card(&other)["session"]["provider"], "claude");
+    assert_eq!(card(&other)["session"]["provider"], "opencode");
+    assert_eq!(switched["moved"].as_array().unwrap().len(), 1, "{switched}");
 }
 
 #[cfg(unix)]
@@ -194,7 +197,7 @@ fn development_session_handoff_keeps_its_binary_and_home() {
         command
     };
     let prepared = command(env!("CARGO_BIN_EXE_lf"))
-        .args(["session", "attach", &id, "--prepare", "--json"])
+        .args(["session", "resume", &id, "--prepare", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -259,7 +262,10 @@ fn prepared_conversation_keeps_captured_input_without_a_run_before_provider_star
     assert!(dir.join("prepared").exists());
     assert!(!dir.join("provider-clients").exists());
     assert!(!dir.join("terminal.json").exists());
-    let inspected = run(home.path(), &["history", "show", &id, "--json"]);
+    let inspected = run(
+        home.path(),
+        &["session", "show", &id, "--history", "--json"],
+    );
     assert!(
         inspected.status.success(),
         "{}",
@@ -1876,10 +1882,10 @@ fn session_subscription_headless_filter_excludes_completed_conversations() {
 #[test]
 fn resume_shorthand_help_and_empty_worktree() {
     let home = tempfile::tempdir().unwrap();
-    for args in [&["resume", "--help"][..], &["session", "attach", "--help"]] {
+    for args in [&["resume", "--help"][..], &["session", "resume", "--help"]] {
         let output = run(home.path(), args);
         assert!(output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stdout).contains("[ID]"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("[TARGET]"));
         assert!(String::from_utf8_lossy(&output.stdout).contains("--work"));
     }
     for args in [&["resume"][..], &["session", "resume"]] {
@@ -2068,7 +2074,10 @@ fn prepared(home: &std::path::Path, args: &[&str]) -> serde_json::Value {
 fn session_new_restarts_the_same_conversation_on_a_seeded_thread() {
     let home = tempfile::tempdir().unwrap();
     let (id, input) = claude_conversation_with_transcript(home.path());
-    let record = prepared(home.path(), &["session", "new", &id, "--prepare", "--json"]);
+    let record = prepared(
+        home.path(),
+        &["session", "restart", &id, "--prepare", "--json"],
+    );
     assert_eq!(record["id"], id.as_str());
     let argv = record["open_argv"].as_array().unwrap();
     assert_eq!(argv[argv.len() - 3..], ["session", "resume", id.as_str()]);
@@ -2568,7 +2577,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
         }
     ]);
     std::fs::write(&path, serde_json::to_vec(&artifact).unwrap()).unwrap();
-    let args = ["history", "show", &id, "--instructions"];
+    let args = ["session", "show", &id, "--instructions"];
     let output = run(home.path(), &args);
     assert!(
         output.status.success(),
@@ -2580,7 +2589,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
     assert!(!text.contains("captured memory"));
     let output = run(
         home.path(),
-        &["history", "show", &id, "--instructions", "--json"],
+        &["session", "show", &id, "--instructions", "--json"],
     );
     assert!(output.status.success());
     let decisions: Vec<loopflow_execution::trace::ContextDecision> =
@@ -2589,7 +2598,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
     assert_eq!(decisions[0].reason, "no Task or Wave association");
     assert!(!run(
         home.path(),
-        &["history", "show", &id, "--instructions", "--context"]
+        &["session", "show", &id, "--instructions", "--context"]
     )
     .status
     .success());

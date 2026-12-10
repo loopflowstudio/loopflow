@@ -76,11 +76,11 @@ struct LiveWorkTransportTests {
                 let opening = try #require(store.open(work))
                 #expect(store.openWork.contains(work))
                 #expect(await opening.value)
-                try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.watching } == true }
+                try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } == true }
                 let closing = try #require(store.close(work))
                 #expect(!store.openWork.contains(work))
                 #expect(await closing.value)
-                try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.watching } != true }
+                try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } != true }
                 _ = try await transport.setWorkOpen(work, open: true, requestID: UUID().uuidString)
                 try await awaitWorkChange { store.openWork.contains(work) }
 

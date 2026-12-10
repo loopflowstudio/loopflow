@@ -582,12 +582,9 @@ fn an_offline_comment_reaches_the_open_task_status() {
         .unwrap()
     };
     assert!(thread(&subscription, 0).pending_sync.is_empty());
-    let output = home.run(&["task", "comment", "FIX-1", "Saved during outage", "--json"]);
-    let saved: loopflow_execution::work::task::comment::TaskComments =
-        serde_json::from_slice(&output.stdout).unwrap();
+    home.run(&["steer", "FIX-1", "Saved during outage"]);
+    let saved = thread(&subscription, 1);
     assert_eq!(saved.pending_sync, [saved.comments[0].id.clone()]);
-    let saved = loopflow::lf::commands::task_row::TaskThread::from(saved);
-    assert_eq!(thread(&subscription, 1), saved);
     let reopened = home.subscribe(&["task", "status", "FIX-1"]);
     assert_eq!(thread(&reopened, 1), saved);
 }
@@ -731,7 +728,7 @@ fn reads_record_no_process_and_wake_no_reader() {
     home.plan(1);
     let before = processes_revision(home.path());
     for args in [
-        &["history", "--json"][..],
+        &["session", "ls", "--finished", "--json"][..],
         &["work", "list", "--named", "--json"],
         &["plan", "list", "--all", "--json"],
     ] {

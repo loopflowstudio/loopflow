@@ -21,7 +21,7 @@ Write `.lf/scratch/concept-review.page.html` (`lf help page`) built around wheth
 - **Biggest mismatch & recommendation:** illustrated with `<lf-component name="before-after">` and real `<lf-diff>` / `<lf-file>` excerpts.
 - **Findings & open questions:** each marked *this work* or *separate outcome* (with cost), flagging irreversible choices or challenged constraints; speculative items marked as notes.
 
-Compile with `lf page build ".lf/scratch/concept-review.page.html"` and present with `lf page open ".lf/scratch/concept-review.html"`. Do not edit production code or user docs directly.
+Compile with `lf page build ".lf/scratch/concept-review.page.html"` and present with `lf page show ".lf/scratch/concept-review.html"`. Do not edit production code or user docs directly.
 
 Update `.lf/scratch/plan.md` in place so the next pass can act immediately (no separate scribe step):
 - **Before code exists (plan review):** apply clear conceptual fixes directly to `plan.md` and record irreversible questions in `.lf/scratch/questions.md`.

@@ -85,7 +85,7 @@ def _record(text):
         record["context"] = json.loads(output.stdout)["hookSpecificOutput"]["additionalContext"]
     if os.environ.get("PI_FIXTURE_NESTED"):
         nested = subprocess.run(
-            [os.environ["LF_BIN"], "context"], text=True, capture_output=True, check=True
+            [os.environ["LF_BIN"], "memory", "budget"], text=True, capture_output=True, check=True
         )
         record["nested_context"] = nested.stdout
     Path(os.environ["PI_FIXTURE_RECORD"]).write_text(json.dumps(record))

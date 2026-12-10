@@ -49,10 +49,12 @@ pub fn list_runs(
     directory: &Path,
     work: Option<&str>,
     after: Option<&str>,
+    limit: u32,
+    current: bool,
     json: bool,
 ) -> Result<()> {
     let after = after.map(loopflow_model::id::RunId::parse).transpose()?;
-    let page = loopflow_execution::ops::run::list(directory, work, after.as_ref())?;
+    let page = loopflow_execution::ops::run::list(directory, work, after.as_ref(), limit, current)?;
     if json {
         println!("{}", serde_json::to_string(&page)?);
     } else {
@@ -159,7 +161,11 @@ pub fn show_run(selector: &str, json: bool) -> Result<bool> {
                 .parked_graph(&summary.id.parse()?)?
                 .is_some_and(|run| run.continued_by.is_none())
         {
-            println!("Continue with `lf run continue {}`.", summary.id);
+            if let Some(run) = store.sqlite.run_id_for_attempt(&summary.id.parse()?)? {
+                if let Some((_, stop)) = store.sqlite.parked_attempt_for_run(&run)? {
+                    println!("Continue with `lf answer {run}@{stop} continue`.");
+                }
+            }
         }
         Ok(true)
     })

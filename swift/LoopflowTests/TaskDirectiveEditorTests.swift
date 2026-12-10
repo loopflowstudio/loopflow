@@ -148,7 +148,7 @@ private actor DirectiveSource {
             }
             return result
         case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
-        case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+        case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
         default: throw RegistryQueryError("Unexpected directive proof operation")
         }
     }

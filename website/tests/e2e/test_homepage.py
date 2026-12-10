@@ -44,7 +44,7 @@ def test_guide_links_resolve(homepage: Page, base_url: str) -> None:
 
 def test_homepage_separates_live_surfaces_from_previews(homepage: Page) -> None:
     expect(homepage.locator("#mac figcaption").first).to_contain_text("Desktop preview")
-    expect(homepage.locator("#mac .term")).to_contain_text("lf session attach --work ETU-14")
+    expect(homepage.locator("#mac .term")).to_contain_text("lf session resume --work ETU-14")
     expect(homepage.locator(".system")).to_contain_text(
         "a Flow-driven checkpoint inbox on iPhone are planned"
     )

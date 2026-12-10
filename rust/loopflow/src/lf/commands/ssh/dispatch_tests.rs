@@ -21,7 +21,7 @@ fn machine_dispatch_preserves_the_command_payload() {
         &["--work", "remote-only-task", "implement"][..],
         &["--ws", "remote-only-worktree", "status"],
         &["--help"],
-        &["task", "move", "LOO-12", "--machine", "mini", "--json"],
+        &["task", "move", "LOO-12", "--to", "mini", "--json"],
         &["-i", "-a", "claude", ":", "--", "--machine"],
     ] {
         for selector in [&["--machine", "worker"][..], &["--machine=worker"]] {

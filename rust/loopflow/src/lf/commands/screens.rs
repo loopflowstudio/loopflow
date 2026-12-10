@@ -278,7 +278,7 @@ pub fn session_card(id: &str) -> Result<SessionCard> {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
             format!(
-                "Session {id} is not recorded here. Try `lf --machine <machine> session show {id}` for another Machine or `lf session history show {id}` for a provider ID."
+                "Session {id} is not recorded here. Try `lf --machine <machine> session show {id}` for another Machine or `lf session show {id} --history` for a provider ID."
             ),
         )
         .with(serde_json::json!({ "id": id }))

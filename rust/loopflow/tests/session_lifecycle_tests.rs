@@ -736,14 +736,6 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let terminal = fixture.run(&["-b", "--agent", "codex", "task", "run", task_id]);
     assert!(!terminal.status.success());
     assert_eq!(fixture.count("agent_sessions"), 2);
-    let removed = fixture.run(&["task", "delete", task_id]);
-    assert!(removed.status.success(), "{removed:?}");
-    let history = fixture.json(&["desktop", "task", task_id, "--json"]);
-    assert_eq!(history["tracker_state"]["state"], "removed");
-    assert_eq!(
-        history["execution"]["actions"]["reason"],
-        "Task was deleted; retained history is read-only"
-    );
     let refused = fixture
         .command(&["session", "resume", &session])
         .current_dir(fixture.repo.path())
@@ -881,7 +873,7 @@ fn sigint_records_session_interruption_and_retires_the_orphan() {
     }
     assert!(fixture.sessions().is_empty());
     assert!(fixture.session_row(&input).3);
-    let history = fixture.json(&["session", "history", &id, "--json"]);
+    let history = fixture.json(&["session", "show", &id, "--receipts", "--json"]);
     assert!(history["events"]
         .as_array()
         .unwrap()
@@ -1100,7 +1092,7 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
         .unwrap();
     let captures = fixture.count("agent_sessions");
     {
-        let command = vec!["history", "usage", "--days", "0", "--json"];
+        let command = vec!["usage", "--days", "0", "--json"];
         // Read Machine-wide: an unlinked receipt cannot belong to a repository subtree.
         let output = fixture
             .command(&command)
@@ -1125,7 +1117,7 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
         assert_eq!(recovered["usage"]["input_tokens"], 12);
         assert_eq!(recovered["usage"]["final_streams"], 0);
         let mut filtered = command;
-        filtered.extend(["--task", task.task.id.as_str()]);
+        filtered.extend(["--work", task.task.id.as_str()]);
         assert!(fixture.json(&filtered).as_array().unwrap().is_empty());
     }
     assert_eq!(fixture.count("agent_sessions"), captures);
@@ -1948,12 +1940,19 @@ fn finished_headless_runs_leave_the_open_list_and_keep_their_history() {
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0]["id"];
     {
-        let rows = fixture.json(&["history", "usage", "--wave", "task-pr-tests", "--json"]);
+        let rows = fixture.json(&["usage", "--work", "task-pr-tests", "--json"]);
         assert_eq!(rows.as_array().unwrap().len(), 1);
         assert_eq!(&rows[0]["session_id"], session);
         assert_eq!(rows[0]["recorded_outcome"], "completed");
     }
-    let activity = fixture.json(&["history", "--wave", "task-pr-tests", "--json"]);
+    let activity = fixture.json(&[
+        "session",
+        "ls",
+        "--finished",
+        "--work",
+        "task-pr-tests",
+        "--json",
+    ]);
     let captures = activity["items"]
         .as_array()
         .unwrap()
@@ -2107,7 +2106,7 @@ fn failed_taskless_decision_stops_and_keeps_its_history() {
         )
         .unwrap();
     // The decision that stopped it is the answer its conversation kept.
-    let answer = fixture.run(&["history", "show", &session, "--final"]);
+    let answer = fixture.run(&["session", "show", &session, "--final"]);
     assert!(answer.status.success(), "{answer:?}");
     assert!(
         String::from_utf8_lossy(&answer.stdout).contains("Release target is missing"),

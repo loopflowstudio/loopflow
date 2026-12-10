@@ -19,23 +19,41 @@ pub fn list(
     directory: &Path,
     work: Option<&str>,
     after: Option<&RunId>,
+    limit: u32,
+    current: bool,
 ) -> anyhow::Result<RunList> {
     let store = super::super::machine_state::local_store()?;
     let repo = crate::repository::containing(directory)?.map(|repo| repo.to_string());
     let checkout = crate::git::worktree_root(directory).ok();
-    let (headers, next) =
-        store.run_headers(repo.as_deref(), checkout.as_deref(), work, after, 100)?;
-    let entries = headers
-        .into_iter()
-        .map(|header| {
+    let mut entries: Vec<ListedRun> = Vec::new();
+    let mut cursor = after.cloned();
+    let next = 'pages: loop {
+        let (headers, next) = store.run_headers(
+            repo.as_deref(),
+            checkout.as_deref(),
+            work,
+            cursor.as_ref(),
+            limit,
+        )?;
+        for header in headers {
             let (state, sentence) = reading(&header)?;
-            Ok(ListedRun {
+            if current && !matches!(state, RunState::Running | RunState::Waiting) {
+                continue;
+            }
+            if entries.len() == limit as usize {
+                break 'pages entries.last().map(|run| run.run_id.clone());
+            }
+            entries.push(ListedRun {
                 run_id: header.run_id,
                 state,
                 sentence,
-            })
-        })
-        .collect::<anyhow::Result<_>>()?;
+            });
+        }
+        match next {
+            Some(next) => cursor = Some(next),
+            None => break None,
+        }
+    };
     Ok(RunList { entries, next })
 }
 

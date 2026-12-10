@@ -890,7 +890,7 @@ pub(crate) async fn fetch_task(
     if issue_state.state != PlanningState::Available {
         return Err(OpsError::Message(read.refresh_error.unwrap_or_else(|| {
             format!(
-                "Task {issue:?} planning is {:?}; run `lf task sync {issue}`",
+                "Task {issue:?} planning is {:?}; run `lf work link sync {issue}`",
                 issue_state.state
             )
         })));
@@ -910,7 +910,7 @@ pub(crate) async fn fetch_task(
             .is_none()
         {
             return Err(OpsError::Message(format!(
-                "Linear Project {project} is linked by no Work; run `lf work link <work> linear:project {project}`"
+                "Linear Project {project} is linked by no Work; run `lf work link add <work> linear:project {project}`"
             )));
         }
         if issue_state.project_team_ids.as_slice() != [team.as_str()] {
@@ -937,7 +937,7 @@ pub(crate) async fn fetch_task(
         .map_err(|error| OpsError::Message(error.to_string()))?;
     if tracker_state.state != PlanningState::Available {
         return Err(OpsError::Message(format!(
-            "Task {issue} has invalid retained ownership; run `lf task sync {issue}`"
+            "Task {issue} has invalid retained ownership; run `lf work link sync {issue}`"
         )));
     }
     Ok(task)
@@ -1382,7 +1382,7 @@ async fn refresh_async(
         if let Some(team_id) = &team_id {
             if project.team_ids.as_slice() != [team_id.as_str()] {
                 diagnostics.push(format!(
-                    "Linear Project `{name}` ({}) in wave/{wave} belongs to Teams [{}]; expected exactly repository Team {team_id}. Correct the team assignment in Linear and run `lf work sync`.",
+                    "Linear Project `{name}` ({}) in wave/{wave} belongs to Teams [{}]; expected exactly repository Team {team_id}. Correct the team assignment in Linear and run `lf machine hub sync`.",
                     project.id,
                     project.team_ids.join(", ")
                 ));
@@ -1405,7 +1405,7 @@ async fn refresh_async(
             if let Some(team_id) = &team_id {
                 if item.team_id.as_deref() != Some(team_id.as_str()) {
                     diagnostics.push(format!(
-                        "Linear task {} belongs to Team {}, expected repository Team {team_id}. Correct the team assignment in Linear and run `lf work sync`.",
+                        "Linear task {} belongs to Team {}, expected repository Team {team_id}. Correct the team assignment in Linear and run `lf machine hub sync`.",
                         item.identifier,
                         item.team_id.as_deref().unwrap_or("unmapped")
                     ));
@@ -1552,7 +1552,7 @@ fn validate_project_ownership(
         ),
     };
     Err(OpsError::Message(format!(
-        "Linear Project `{}` ({}) in wave/{wave} belongs to {expected}. Repair the associations and run `lf work sync {wave}`.",
+        "Linear Project `{}` ({}) in wave/{wave} belongs to {expected}. Repair the associations and run `lf work link sync {wave}`.",
         project.name, project.id
     )))
 }

@@ -511,7 +511,7 @@ fn worktree_prune_keeps_a_commit_made_while_github_answers() {
         serde_json::to_string(&checkout).unwrap()
     ));
 
-    let run = run_lf(&repo, &gh, &["ws", "prune"]);
+    let run = run_lf(&repo, &gh, &["wt", "prune"]);
     assert!(
         run.status.success(),
         "{}",
@@ -667,7 +667,7 @@ fn worktree_prune_preserves_a_live_process_checkout() {
 }
 
 #[test]
-fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
+fn wt_placement_uses_workspace_registry_and_lists_legacy_worktrees_unregistered() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let lf_home = home.path().join(".lf");
@@ -689,7 +689,7 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
         );
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
-    let create = |name| json(&["ws", "place", name, "--json"]);
+    let create = |name| json(&["wt", "create", name, "--json"]);
     let created = create("demo");
     let path = std::path::PathBuf::from(created["path"].as_str().unwrap());
     assert!(path.starts_with(managed.canonicalize().unwrap()));
@@ -697,7 +697,7 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
     assert!(path.join(".git").is_file());
 
     let legacy = repo.create_named_worktree("legacy");
-    let listed = || json(&["ws", "ls", "--json"]);
+    let listed = || json(&["wt", "ls", "--json"]);
     let id_at = |rows: serde_json::Value, path: &Path| {
         rows["workspaces"]
             .as_array()
@@ -710,29 +710,6 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
     let id = id_at(listed(), &path);
     assert!(id.as_str().unwrap().starts_with("ws_"));
     assert_eq!(id_at(listed(), &legacy), serde_json::Value::Null);
-
-    fs::write(legacy.join("README.md"), "tracked edit\n").unwrap();
-    fs::write(legacy.join("new.txt"), "new file\n").unwrap();
-    git(&legacy, &["add", "README.md"]);
-    let adopted = run(&["wt", "switch", "legacy"]);
-    assert!(
-        adopted.status.success(),
-        "{}",
-        String::from_utf8_lossy(&adopted.stderr)
-    );
-    let first = id_at(listed(), &legacy);
-    assert!(first.as_str().unwrap().starts_with("ws_"));
-    assert!(run(&["wt", "switch", "legacy"]).status.success());
-    assert_eq!(id_at(listed(), &legacy), first);
-    assert_eq!(
-        git(&legacy, &["diff", "--cached", "--name-only"]),
-        "README.md"
-    );
-    git(&legacy, &["add", "-A"]);
-    assert_eq!(
-        git(&legacy, &["diff", "--cached", "--name-only"]),
-        "README.md\nnew.txt"
-    );
 
     let conn = rusqlite::Connection::open(lf_home.join("loopflow.db")).unwrap();
     let owner = loopflow_model::durable::TaskId::new();

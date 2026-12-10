@@ -10,8 +10,7 @@ the way you work in `.lf/flows/` and share it.
 
 `lf skill` and `lf flow` share the same four verbs (`ls`, `show`,
 `customize`, `run`); bare `lf <name>` also runs any Skill or Flow directly.
-`lf run` owns Task Run lifecycle (`lf run`, `ls`, `show`/`status`, `pause`,
-`resume`, `answer`).
+`lf run` owns Task Run lifecycle (`start`, `ls`, `show`, `pause`, `answer`).
 
 ## Skills
 
@@ -133,7 +132,7 @@ Start a Run from your terminal or on another Machine.
 lf run LOO-12 ship-api                   # run a named Flow on a Task
 lf -b run LOO-12 ship-api                # follow recommendations through checkpoints
 lf --machine mini -b run LOO-12 ship-api          # run on a remote Machine
-lf --explain run standalone ship-api --json # preview resolved Work, checkout, and target without launching
+lf --explain flow run ship-api --json    # preview resolved Work, checkout, and target without launching
 ```
 
 **One Flow directory per repository.** New repositories store Flows in
@@ -209,7 +208,7 @@ The Skill's rule for the case takes precedence. By default, the decider
 iterates for a substantial next pass, even past five, and stops as `blocked`
 if passes fail to converge, the last pass made no progress, a failure repeats
 with nothing learned, or input is missing. `lf work show` shows the reason.
-If the step succeeds and the Run then fails, `lf run status <run-id>` shows the
+If the step succeeds and the Run then fails, `lf run show <run-id>` shows the
 Run error.
 
 ### Docs-first (`write-docs`) and QA playbooks (`.lf/qa/`)
@@ -267,8 +266,8 @@ lf run <ID> feature
 
 `explore` runs first, on its configured agent, which can differ from the one
 you talk to in the Task conversation. When it finishes, the Run reaches a
-**checkpoint**. Find it with `lf machine ready` and open the Task conversation
-with `lf session attach --work <ID>`. It links to the layouts in
+**checkpoint**. Find it with `lf ready` and open the Task conversation
+with `lf resume <ID>`. It links to the layouts in
 `.lf/scratch/explore.html`, recommends one and presents numbered questions.
 Ask why a layout was recommended and the Run stays parked. Reply “Use the
 compact layout and keep the keyboard shortcuts” and planning starts with
@@ -292,38 +291,48 @@ has two such stops.
 ```
 
 A checkpoint's `question` is its name (or the preceding step's name when
-unnamed), and its one option is `continue`. `lf machine ready` lists
-checkpoints waiting for you across this Machine and every live registered
-Machine, with the exact command that answers each:
+unnamed), and its one option is `continue`. `lf ready` (`lf machine ready`)
+lists checkpoints waiting for you across this Machine and every live registered
+Machine, with a compact copyable answer command and `lf work show` hint:
 
 ```bash
-lf run answer <run_step_id> --generation <generation> continue --work <ID>
+lf answer <run-id>@<generation> continue                       # compact fence from `lf ready`
+lf run answer <run-id> --generation <generation> continue      # explicit generation flag
+lf answer <ID>                                                 # interactive TTY confirm before submitting
 ```
 
-Passing `--work <ID>` uses the Work route in this Machine's plan to reach the
-Machine running it. Omitting `--work` answers a checkpoint in this Machine's
-local store.
+Per-Run monotonic `stop_generation` makes `(run_id, generation)` unique across
+multiple checkpoints in one Run. Non-interactive callers must pass
+`<run-id>@<generation>` or `--generation <n>` (omitting the fence off a TTY
+exits `2` and prints the exact fenced command). In an interactive terminal,
+`lf answer <ID>` prints the exact `run_id`, checkpoint question, and
+`generation`, and prompts `[y/N]` before submitting the fenced CAS write.
+Passing `--work <ID>` routes explicitly when needed; primary Runs resolve
+across local and registered Machines automatically. On a primary checkpoint,
+`--reason` is refused with a hint to use `lf steer <ID>` instead of silently
+dropping it.
 
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
 
-**Who receives a checkpoint.** `lf work open <ID>` and `lf work close <ID>`
-set `WorkExecution.watching` on the Machine running the Work. With `--json`,
-both commands return the updated `WorkExecution`. The Machine determines the
-checkpoint's addressee when it reads or answers the stop.
+**Who receives a checkpoint.** `lf attend <ID>` and `lf unattend <ID>`
+(`lf work attend` / `lf work unattend`) set `WorkExecution.attended` on the
+Machine running the Work. With `--json`, both commands return the updated
+`WorkExecution`. The Machine determines the checkpoint's addressee when it
+reads or answers the stop.
 
-- Watched Work addresses checkpoints to you. `lf machine ready` includes those
+- Attended Work addresses checkpoints to you. `lf ready` includes those
   checkpoints when the Work's status is `ready`.
-- With `watching: false`, the Machine looks for the nearest watched ancestor
+- With `attended: false`, the Machine looks for the nearest attended ancestor
   with an unfinished primary Session here and sends it a single notice steer,
   without starting or waking the child's own conversation.
   The checkpoint falls back to you when there is no such Session.
-- Closing Work (`lf work close <ID>`) also makes any idle, unviewed Task
+- Unattending Work (`lf unattend <ID>`) also makes any idle, unviewed Task
   conversation eligible for clean dormant shutdown once its turn settles.
-- Opening a child redirects any waiting checkpoint to you immediately. A late
+- Attending a child redirects any waiting checkpoint to you immediately. A late
   reply from the previously addressed Session receives `conflict`.
 
-Replies check `(run_step_id, generation)` atomically so two clients racing on
+Replies check `(run_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
 advances the cursor; the other receives `already_answered` with the winning
 `answer` (`answered_at`, `answered_value`, `answered_from` naming the Machine
@@ -331,7 +340,7 @@ that answered, and `answered_by`). In `run.get`, each `RunStep.stop` is typed
 (`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`). In Run detail
 and `machine.state`, a `Checkpoint` carries `run_id`, `work_id`, and a nullable
 `answer`. Completing or abandoning Work
-closes any waiting stop (`Interrupted` in `lf run status`); reopening opens a
+closes any waiting stop (`Interrupted` in `lf run show`); reopening opens a
 fresh waiting step with a new `run_step_id`, so a delayed reply from before
 completion returns `conflict`.
 
@@ -345,7 +354,7 @@ summarizing what ships, any in-place fixes, and decision cards (`File Task` or
 `Drop`) for real scope or trade-off calls (click `Fix here` on a card to pull
 one into the PR). If the worker recommends delivery, you can still reply “Fix
 keyboard focus first.” The build loop runs again with that feedback. Open the
-review with `lf page open .lf/scratch/ship-review.html` or in Desktop Files,
+review with `lf page show .lf/scratch/ship-review.html` or in Desktop Files,
 then use `⌘↩` to send your choices to the Task. If a worker reports that it is
 blocked, the reason stays visible until you resolve it. Delivery merges the
 PR and completes the Task.
@@ -371,17 +380,17 @@ Flows). A Run already in progress finishes in the Flow captured when it
 started; its recorded step numbers stay the same in history.
 
 Inspect and manage Runs with `lf run`. The list shows one row per Run, newest
-admission first. Its IDs work with `lf run status`, even after a Run continues
-past a checkpoint. Pass the last ID as `--after <run-id>` to read the next
-page with the same filters.
+admission first. Its IDs work with `lf run show` and `lf run pause`, even after
+a Run continues past a checkpoint. Pass `--limit <n>` to cap rows or the last
+ID as `--after <run-id>` to read the next page with the same filters.
 
 ```bash
 lf run ls                                 # recent and active Runs
-lf run ls LOO-12                          # Runs for one Work
-lf run status <run-id>                    # inspect a saved or live Run
-lf run pause LOO-12                       # hold the Run and keep the conversation open
-lf run pause --stop LOO-12                # stop the current Run so another can start
-lf run resume LOO-12                      # continue the primary Run (alias for `lf run LOO-12`)
+lf run ls --work LOO-12 --current         # current Run for one Work
+lf run show <run-id>                      # inspect a saved or live Run
+lf run pause <run-id>                     # hold the Run and keep the conversation open
+lf run pause <run-id> --stop              # stop the current Run so another can start
+lf run LOO-12                             # continue the primary Run (`lf run start LOO-12`)
 ```
 
 ### Ephemeral Flows and primary Runs
@@ -400,12 +409,12 @@ EOF
 lf run LOO-12 --flow .lf/scratch/migrate-flow.yaml --request-id mig-1 --json
 ```
 
-When the Run reaches `approve`, `lf machine ready` lists the parked checkpoint
+When the Run reaches `approve`, `lf ready` lists the parked checkpoint
 and its generation if it is addressed to you:
 
 ```bash
-lf machine ready --json
-lf run answer <run_step_id> --generation <generation> continue --json
+lf ready --json
+lf answer <run-id>@<generation> continue --json
 # {"kind": "accepted", ...}
 ```
 
@@ -414,7 +423,7 @@ or an ephemeral Flow (`flow.kind = "ephemeral"`). `--flow <path-or-yaml>` reads
 an existing YAML file path or parses inline YAML directly through the same Flow
 compiler, resolves its Skills in the Workspace checkout, and freezes the
 compiled definition onto the Run at admission — so recovery and Machine moves
-never re-read `.lf/scratch/migrate-flow.yaml`. `lf run status <run-id> --json`
+never re-read `.lf/scratch/migrate-flow.yaml`. `lf run show <run-id> --json`
 (`run.get`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
 of an ephemeral Flow finishes the Run without completing the Work. A primary
 Run of a named Flow still requests Work completion when it reaches the end.
@@ -430,11 +439,12 @@ answer.
 At most one live primary Run holds a Workspace at a time — including while
 waiting at a checkpoint or recovering after a carrier exit — until it ends,
 fails, or is explicitly replaced. Admitting a second concurrent primary Run on
-the same Workspace fails with `conflict` naming the active `run_id`. Non-primary
-Runs started with `lf run standalone <flow>` run beside the primary Run
-without moving its cursor. Continue a parked standalone Run with
-`lf run continue <process-id>`, using the exact handle printed at the checkpoint.
-`lf run status` accepts that handle as well as the stable Run ID.
+the same Workspace fails with `conflict` naming the active `run_id`. Standalone
+Flows started with `lf flow run <flow>` (or bare `lf <flow>`) run beside any
+primary Run without moving its cursor. When a standalone Run parks, it prints
+`lf answer <run-id>@1 continue`; pass `--reason "…"` to steer its next pass,
+or stop a live standalone attempt with `lf run pause <run-id> --stop` (plain
+`pause` is refused on standalone Runs because there is no Work hold).
 
 ### Build and customize review pages
 
@@ -466,7 +476,7 @@ compile it into a self-contained page with `lf page build`.
 ```bash
 lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
 lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
-lf page open .lf/scratch/ship-review.html                    # open in browser or Desktop Files
+lf page show .lf/scratch/ship-review.html                    # show in browser or Desktop Files
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
@@ -526,7 +536,7 @@ and expands:
   `Operation` using the build checkout (injecting `directory` and per-click
   `request_id` where needed), validates it at build time, and records only
   filing and steering Work and memory edits (`task.create` without `run`,
-  `task.update`, `task.steer`, `task.report`, `session.steer`, `memory.*`) in
+  `task.update`, `task.steer`, `session.steer`, `memory.*`) in
   `#lf-page` (`operations`), so browser loopback grants authorize only those
   compiled actions.
 

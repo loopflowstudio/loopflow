@@ -1,4 +1,4 @@
-//! `lf history linear` — where this Machine's Linear requests went, by hour,
+//! `lf repo tracker --requests` — where this Machine's Linear requests went, by hour,
 //! command and operation, from the request log `logs.linear_requests` turns on.
 
 use anyhow::Result;

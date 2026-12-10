@@ -1,0 +1,1 @@
+{"type":"request","id":"skill-customize-1","operation":{"kind":"skill.customize","directory":"/repo","name":"debug","full":false},"select":null,"sender":null,"idempotency_key":null}

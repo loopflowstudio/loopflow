@@ -1577,6 +1577,96 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
 }
 
 #[test]
+fn definitions_memory_budget_and_work_settings_are_served_by_id() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::write::Write;
+    use loopflow_execution::config::files::Destination;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let directory = repo.path().canonicalize().unwrap();
+    repo.create_file(".lf/wave/release/config.yaml", "agent: codex\n");
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let wave = loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &store,
+        directory.to_str().unwrap(),
+        "release",
+    )
+    .unwrap();
+    drop(store);
+    let work_id = loopflow_model::id::WorkId::parse(&wave.to_string()).unwrap();
+    let _server = Server::start(repo.path(), home.path());
+
+    for query in [
+        Read::SkillShow {
+            directory: directory.clone(),
+            name: "debug".into(),
+        },
+        Read::FlowList {
+            directory: directory.clone(),
+        },
+        Read::FlowShow {
+            directory: directory.clone(),
+            name: "code".into(),
+        },
+        Read::ConfigShow {
+            directory: directory.clone(),
+            skill: None,
+            flow: None,
+            step: None,
+        },
+        Read::MemoryBudget {
+            directory: directory.clone(),
+            work_id: Some(work_id.clone()),
+        },
+    ] {
+        let argv = query.argv().unwrap();
+        let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
+        let printed: Value =
+            serde_json::from_str(&read(repo.path(), home.path(), &argv, None)).unwrap();
+        assert_eq!(server_read(query), printed, "{argv:?}");
+    }
+    assert_eq!(server_read(Read::ServerStatus {})["listening"], true);
+
+    for change in [
+        Write::SkillCustomize {
+            directory: directory.clone(),
+            name: "debug".into(),
+            full: false,
+        },
+        Write::FlowCustomize {
+            directory: directory.clone(),
+            name: "code".into(),
+        },
+    ] {
+        let path = server_write(change)["path"].as_str().unwrap().to_owned();
+        assert!(Path::new(&path).is_file(), "{path}");
+    }
+
+    let destination = Destination::Work { work_id };
+    let key = "skill.debug.agent".to_owned();
+    let explain = || {
+        server_read(Read::ConfigExplain {
+            destination: destination.clone(),
+            key: key.clone(),
+        })
+    };
+    server_write(Write::ConfigSet {
+        destination: destination.clone(),
+        key: key.clone(),
+        value: "claude".into(),
+    });
+    assert_eq!(explain()["value"], "claude");
+    server_write(Write::ConfigUnset {
+        destination: destination.clone(),
+        key: key.clone(),
+    });
+    assert_ne!(explain()["value"], "claude");
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
@@ -2759,7 +2849,12 @@ fn server_operations_match_their_lf_commands() {
         | Read::ConfigGet { .. }
         | Read::ConfigExplain { .. }
         | Read::DesktopLayout { .. }
-        | Read::GraphList { .. }
+        | Read::ConfigShow { .. }
+        | Read::SkillShow { .. }
+        | Read::FlowList { .. }
+        | Read::FlowShow { .. }
+        | Read::MemoryBudget { .. }
+        | Read::ServerStatus {}
         | Read::DesktopViewGet { .. }
         | Read::TaskRuns { .. }
         | Read::GraphRunGet { .. }
@@ -2882,7 +2977,7 @@ fn server_operations_match_their_lf_commands() {
                         },
                     key: "agent".into(),
                 },
-                Read::GraphList {
+                Read::FlowList {
                     directory: repo.path().to_owned(),
                 },
                 Read::DesktopViewGet {
@@ -3226,13 +3321,12 @@ fn server_operations_match_their_lf_commands() {
         | Write::WavePlanReteam { .. }
         // Task sync exchanges with the tracker; its spelling is below.
         | Write::TaskSync { .. }
-        | Write::GraphCustomize { .. }
+        | Write::FlowCustomize { .. }
+        | Write::SkillCustomize { .. }
         // Committing, syncing and creating worktrees change the
         // repository and its remote; their spellings are compared below.
-        | Write::CheckoutCommit { .. }
-        | Write::CheckoutSync { .. }
         | Write::CheckoutCreate { .. }
-        | Write::GraphRun { .. }
+        | Write::FlowRun { .. }
         | Write::SkillRun { .. }
         | Write::DesktopPortfolioSet { .. }
         | Write::DesktopDashboardQuery { .. }
@@ -3586,7 +3680,7 @@ fn server_operations_match_their_lf_commands() {
     let customized = || {
         Value::from(fs::read_to_string(repo.path().join(".lf/flows/code.yaml")).unwrap_or_default())
     };
-    let customize = Write::GraphCustomize {
+    let customize = Write::FlowCustomize {
         directory: directory.clone(),
         name: "code".into(),
     };
@@ -4299,62 +4393,23 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::RunAnswer { .. }
         | Write::SessionTurnFork { .. }
         | Write::WorkAttend { .. } => unreachable!("Desktop-only write"),
-        Write::GraphCustomize { directory, name } => (
+        Write::FlowCustomize { directory, name } => (
             path(directory),
             words(&["flow", "customize", name, "--json"]),
         ),
-        Write::CheckoutCommit {
+        Write::SkillCustomize {
             directory,
-            message,
-            push,
-            no_add,
-            paths,
-            agent,
+            name,
+            full,
         } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.push("commit".into());
-            if let Some(message) = message {
-                spelled.extend(words(&["--message", message]));
-            }
-            if !*push {
-                spelled.push("--no-push".into());
-            }
-            if *no_add {
-                spelled.push("--no-add".into());
-            }
-            spelled.extend(paths.iter().cloned());
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::CheckoutSync {
-            directory,
-            onto,
-            preview,
-            manual,
-            continue_sync,
-            abort,
-            adopt,
-        } => {
-            let mut spelled = words(&["sync"]);
-            spelled.extend(onto.clone());
-            for (flag, on) in [
-                ("--plan", preview),
-                ("--manual", manual),
-                ("--continue", continue_sync),
-                ("--abort", abort),
-                ("--adopt", adopt),
-            ] {
-                if *on {
-                    spelled.push(flag.into());
-                }
+            let mut spelled = words(&["skill", "customize", name]);
+            if *full {
+                spelled.push("--full".into());
             }
             spelled.push("--json".into());
             (path(directory), spelled)
         }
-        Write::GraphRun {
+        Write::FlowRun {
             directory,
             name,
             message,
@@ -4366,16 +4421,17 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             message,
             agent,
         } => {
-            let noun = if matches!(write, Write::GraphRun { .. }) {
-                "graph"
+            let noun: &[&str] = if matches!(write, Write::FlowRun { .. }) {
+                &["flow", "run"]
             } else {
-                "skill"
+                &["skill"]
             };
             let mut spelled = words(&["--batch"]);
             if let Some(agent) = agent {
                 spelled.extend(words(&["--agent", agent]));
             }
-            spelled.extend(words(&[noun, name]));
+            spelled.extend(words(noun));
+            spelled.push(name.clone());
             spelled.extend(message.clone());
             (path(directory), spelled)
         }

@@ -798,10 +798,21 @@ writes! {
         loopflow_execution::engine::wave::planning_reteam(directory, *apply, &loopflow_execution::engine::Diagnostics)?
     },
 
-    /// Desktop's compatibility RPC for `lf flow customize <name>`.
-    #[serde(rename = "graph.customize")]
-    GraphCustomize { directory: PathBuf, name: String } => super::graph::Customized;
+    /// `lf flow customize <name>` in `directory`.
+    #[serde(rename = "flow.customize")]
+    FlowCustomize { directory: PathBuf, name: String } => super::graph::Customized;
     { name, .. } => super::graph::customize(name, directory)?,
+
+    /// `lf skill customize <name> [--full]` in `directory`.
+    #[serde(rename = "skill.customize")]
+    SkillCustomize { directory: PathBuf, name: String, full: bool } => super::graph::Customized;
+    { name, full, .. } => super::graph::Customized {
+        path: loopflow_execution::skills::customize(
+            name,
+            &loopflow_execution::repo::working_directory_in(directory)?,
+            *full,
+        )?,
+    },
 
     /// Commit in a Workspace, on the Machine that holds it.
     #[serde(rename = "workspace.commit")]
@@ -893,70 +904,6 @@ writes! {
         loopflow_execution::ops::task::task_save(task.as_str(), path, revision, &content)?
     },
 
-    /// `lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.
-    #[serde(rename = "checkout.commit")]
-    CheckoutCommit {
-        directory: PathBuf,
-        #[serde(deserialize_with = "Option::deserialize")]
-        message: Option<String>,
-        push: bool,
-        no_add: bool,
-        paths: Vec<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        agent: Option<String>,
-    } => loopflow_execution::engine::checkout::Committed;
-    {
-        message,
-        push,
-        no_add,
-        paths,
-        agent,
-        ..
-    } => loopflow_execution::engine::checkout::commit(
-        directory,
-        message.as_deref(),
-        *push,
-        *no_add,
-        paths,
-        agent.as_deref(),
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf sync [<onto>] [--plan|--manual|--continue|--abort] [--adopt]
-    /// --json`: the plan, a finished continue or abort, or the Process
-    /// carrying a sync started detached.
-    #[serde(rename = "checkout.sync")]
-    CheckoutSync {
-        directory: PathBuf,
-        #[serde(deserialize_with = "Option::deserialize")]
-        onto: Option<String>,
-        preview: bool,
-        manual: bool,
-        #[serde(rename = "continue")]
-        continue_sync: bool,
-        abort: bool,
-        adopt: bool,
-    } => loopflow_execution::engine::checkout::Sync;
-    {
-        onto,
-        preview,
-        manual,
-        continue_sync,
-        abort,
-        adopt,
-        ..
-    } => loopflow_execution::engine::checkout::sync(
-        directory,
-        &loopflow_execution::engine::checkout::SyncInput {
-            onto: onto.as_deref(),
-            preview: *preview,
-            manual: *manual,
-            continue_sync: *continue_sync,
-            abort: *abort,
-            adopt: *adopt,
-        },
-    )?,
-
     /// `lf worktree create <name> [--plan] [--persistent] [--stack] --json`.
     #[serde(rename = "checkout.create")]
     CheckoutCreate {
@@ -983,8 +930,8 @@ writes! {
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the
     /// Process carrying the Graph.
-    #[serde(rename = "graph.run")]
-    GraphRun {
+    #[serde(rename = "flow.run")]
+    FlowRun {
         directory: PathBuf,
         name: String,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -1280,11 +1227,10 @@ macro_rules! directory_of {
             | Write::WaveSync { directory, .. }
             | Write::WavePlanConnect { directory, .. }
             | Write::WavePlanReteam { directory, .. }
-            | Write::GraphCustomize { directory, .. }
-            | Write::CheckoutCommit { directory, .. }
-            | Write::CheckoutSync { directory, .. }
+            | Write::FlowCustomize { directory, .. }
+            | Write::SkillCustomize { directory, .. }
             | Write::CheckoutCreate { directory, .. }
-            | Write::GraphRun { directory, .. }
+            | Write::FlowRun { directory, .. }
             | Write::SkillRun { directory, .. }
             | Write::DesktopDashboardQuery { directory, .. }
             | Write::DesktopDashboardPin { directory, .. }
@@ -2732,10 +2678,8 @@ mod tests {
             r#"{"kind":"work.attend","work_id":"task_00000000000040008000000000000001","attended":true,"machine":null}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
-            r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,
-            r#"{"kind":"checkout.sync","directory":"/r","onto":null,"preview":true,"manual":false,"continue":false,"abort":false,"adopt":false}"#,
             r#"{"kind":"checkout.create","directory":"/r","name":"spike","preview":false,"persistent":false,"stack":false}"#,
-            r#"{"kind":"graph.run","directory":"/r","name":"code","message":null,"agent":null}"#,
+            r#"{"kind":"flow.run","directory":"/r","name":"code","message":null,"agent":null}"#,
             r#"{"kind":"skill.run","directory":"/r","name":"debug","message":"the failing test","agent":"claude"}"#,
         ] {
             let write: Write = serde_json::from_str(json).unwrap();

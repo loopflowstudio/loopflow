@@ -766,15 +766,26 @@ struct ServerProtocolTests {
             }
             #expect(reads[kind] == Set(operation.keys).subtracting(["kind"]))
         }
-        // The shared checkout_sync fixture previews, while Atlas starts the sync.
-        let sync = try encoded(.request(id: "sync-1", operation: .command(.checkoutSync(directory: "/repo")),
+        let settings = JSONValue.object(["kind": .string("work"),
+                                         "work_id": .string("task_00000000000040008000000000000001")])
+        for (read, fixture) in [(ServedRead.configExplain(destination: settings, key: "skill.debug.agent"), "config_explain"),
+                                (.flowLs(directory: "/repo"), "flow_ls")] {
+            #expect(try encoded(.request(id: "\(fixture.replacingOccurrences(of: "_", with: "-"))-1",
+                                         operation: .read(read), select: nil, idempotencyKey: nil)) == value(fixture))
+        }
+        #expect(try encoded(.request(id: "flow-customize-1",
+                                     operation: .command(.flowCustomize(directory: "/repo", name: "code")),
+                                     select: nil, idempotencyKey: nil)) == value("flow_customize"))
+
+        // The shared workspace_sync fixture previews, while Desktop starts the sync.
+        let sync = try encoded(.request(id: "sync-1", operation: .command(.workspaceSync(workspace: "ws_00000000000040008000000000000001")),
                                         select: nil, idempotencyKey: nil))
-        let preview = try value("checkout_sync")
+        let preview = try value("workspace_sync")
         guard case .object(let operation) = sync["operation"], case .object(var previewFields) = preview["operation"] else {
             Issue.record("Missing sync operation")
             return
         }
-        #expect(writes["checkout.sync"] == Set(operation.keys).subtracting(["kind"]))
+        #expect(writes["workspace.sync"] == Set(operation.keys).subtracting(["kind"]))
         previewFields["preview"] = .bool(false)
         #expect(operation == previewFields)
 

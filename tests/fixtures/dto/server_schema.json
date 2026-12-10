@@ -511,6 +511,23 @@
         }
       ]
     },
+    "BudgetLimit": {
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "value": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ],
+      "type": "object"
+    },
     "BuildProvenance": {
       "enum": [
         "development",
@@ -670,7 +687,7 @@
           "type": "string"
         },
         "status": {
-          "$ref": "#/$defs/Status2"
+          "$ref": "#/$defs/Status3"
         }
       },
       "required": [
@@ -2236,7 +2253,73 @@
       ],
       "type": "string"
     },
+    "ContextBudgetReport": {
+      "properties": {
+        "budgets": {
+          "$ref": "#/$defs/ContextBudgets"
+        },
+        "usage": {
+          "items": {
+            "$ref": "#/$defs/ContextUsage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "budgets",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "ContextBudgets": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_bytes": {
+          "$ref": "#/$defs/BudgetLimit"
+        },
+        "memory_tokens": {
+          "$ref": "#/$defs/BudgetLimit"
+        }
+      },
+      "type": "object"
+    },
     "ContextReport": {
+      "properties": {
+        "checkout": {
+          "type": "string"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextBudgetReport"
+        },
+        "memory": {
+          "items": {
+            "$ref": "#/$defs/MemoryContext"
+          },
+          "type": "array"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wave": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "checkout",
+        "wave",
+        "task",
+        "context",
+        "memory"
+      ],
+      "type": "object"
+    },
+    "ContextReport2": {
       "properties": {
         "steps": {
           "items": {
@@ -2294,6 +2377,41 @@
           "type": "string"
         }
       ]
+    },
+    "ContextUsage": {
+      "properties": {
+        "byte_limit": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        },
+        "token_limit": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "tokens",
+        "bytes",
+        "token_limit",
+        "byte_limit"
+      ],
+      "type": "object"
     },
     "ContinuitySeat": {
       "additionalProperties": false,
@@ -2699,6 +2817,34 @@
       ],
       "type": "object"
     },
+    "Definition2": {
+      "description": "`lf skill show` / `lf flow show`: one definition, resolved.",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "invocation": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "source",
+        "description",
+        "invocation"
+      ],
+      "type": "object"
+    },
     "DesktopTaskPane": {
       "description": "The full Task reading used by Desktop and terminal Task views, plus the\nDesktop row that keeps the pane current after the Task leaves the plan.",
       "properties": {
@@ -2945,6 +3091,24 @@
             "kind",
             "repo",
             "wave"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A setting declared on Work, which no file holds.",
+          "properties": {
+            "kind": {
+              "const": "work",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
           ],
           "type": "object"
         }
@@ -5447,6 +5611,21 @@
       "required": [
         "source",
         "work"
+      ],
+      "type": "object"
+    },
+    "MemoryContext": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
       ],
       "type": "object"
     },
@@ -11168,6 +11347,257 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf config show [--skill|--flow [--step]] --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "flow": "code",
+              "kind": "config.show",
+              "skill": null,
+              "step": null
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "flow": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "config.show",
+              "type": "string"
+            },
+            "skill": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "step": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "skill",
+            "flow",
+            "step"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/Inspection"
+            },
+            "type": "array"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf skill show <name> --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "skill.show",
+              "name": "debug"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "skill.show",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "name"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/Definition2"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf flow ls --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "flow.ls"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "flow.ls",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/GraphCatalogEntry"
+            },
+            "type": "array"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf flow show <name> --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "flow.show",
+              "name": "code"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "flow.show",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "name"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/GraphCatalogEntry"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf memory budget [--work <work>] --json`: size targets and use.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "memory.budget",
+              "work_id": null
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory.budget",
+              "type": "string"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/ContextReport"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf server status`: this Machine's server and its clients.",
+          "examples": [
+            {
+              "kind": "server.status"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "server.status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/Status2"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
           "description": "Synced per-Skill usage and Work spend, over a half-open UTC date range.",
           "examples": [
             {
@@ -11221,6 +11651,16 @@
         {
           "additionalProperties": false,
           "description": "`lf config explain <key> <destination flags> --json`: every source's\ncandidate and the value a launch there resolves.",
+          "examples": [
+            {
+              "destination": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              },
+              "key": "skill.debug.agent",
+              "kind": "config.explain"
+            }
+          ],
           "properties": {
             "destination": {
               "$ref": "#/$defs/Destination"
@@ -11279,37 +11719,6 @@
           "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf --cwd <directory> graph list`: every Graph a Task there can take up.",
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "graph.list",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "items": {
-              "$ref": "#/$defs/GraphCatalogEntry"
-            },
-            "type": "array"
           },
           "x-subscribable": true
         },
@@ -11500,7 +11909,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/ContextReport"
+            "$ref": "#/$defs/ContextReport2"
           },
           "x-subscribable": true
         },
@@ -18206,6 +18615,67 @@
       "type": "object"
     },
     "Status2": {
+      "description": "`lf server status`: readiness observed without opening Work.",
+      "properties": {
+        "clients": {
+          "description": "Every welcomed connection still open; empty when no server answered.",
+          "items": {
+            "$ref": "#/$defs/ConnectedClient"
+          },
+          "type": "array"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "executable_sha256": {
+          "description": "The server's own executable; `lf install server` replaces a server\nwhose executable is not the selected installation's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "listening": {
+          "description": "A server accepted the connection, whatever it answered.",
+          "type": "boolean"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "revision": {
+          "description": "The newest protocol revision the server speaks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "socket": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "socket",
+        "ready",
+        "listening",
+        "instance",
+        "revision",
+        "executable_sha256",
+        "clients",
+        "error"
+      ],
+      "type": "object"
+    },
+    "Status3": {
       "enum": [
         "ok",
         "warn",
@@ -28278,13 +28748,20 @@
         },
         {
           "additionalProperties": false,
-          "description": "Desktop's compatibility RPC for `lf flow customize <name>`.",
+          "description": "`lf flow customize <name>` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "flow.customize",
+              "name": "code"
+            }
+          ],
           "properties": {
             "directory": {
               "type": "string"
             },
             "kind": {
-              "const": "graph.customize",
+              "const": "flow.customize",
               "type": "string"
             },
             "name": {
@@ -28297,7 +28774,51 @@
             "name"
           ],
           "type": "object",
-          "x-audience": "legacy",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Customized"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf skill customize <name> [--full]` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "full": false,
+              "kind": "skill.customize",
+              "name": "debug"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "full": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "skill.customize",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "name",
+            "full"
+          ],
+          "type": "object",
+          "x-audience": "public",
           "x-callers": [
             "client"
           ],
@@ -28370,11 +28891,30 @@
           "x-result": {
             "$ref": "#/$defs/Committed"
           },
+          "x-result-example": {
+            "branch": "maya/serve-checkout",
+            "committed": true,
+            "head": "4567def4567def4567def4567def4567def45678",
+            "pushed": false
+          },
           "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Sync a Workspace's branch, on the Machine that holds it.",
+          "examples": [
+            {
+              "abort": false,
+              "adopt": false,
+              "continue": false,
+              "kind": "workspace.sync",
+              "machine": null,
+              "manual": false,
+              "onto": null,
+              "preview": true,
+              "workspace_id": "ws_00000000000040008000000000000001"
+            }
+          ],
           "properties": {
             "abort": {
               "type": "boolean"
@@ -28432,6 +28972,21 @@
           "x-result": {
             "$ref": "#/$defs/Sync"
           },
+          "x-result-example": {
+            "plan": {
+              "base_ref": "origin/main",
+              "branch": "maya/serve-checkout",
+              "changed_files": [
+                "rust/loopflow/src/engine/checkout.rs"
+              ],
+              "class": "clean_authored",
+              "fork_base": null,
+              "head": "4567def4567def4567def4567def4567def45678",
+              "strategy": "merge_target",
+              "unique_commits": 3
+            },
+            "state": "planned"
+          },
           "x-subscribable": false
         },
         {
@@ -28478,162 +29033,6 @@
           "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFileSave"
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.",
-          "examples": [
-            {
-              "agent": null,
-              "directory": "/repo",
-              "kind": "checkout.commit",
-              "message": "Serve the checkout namespace",
-              "no_add": false,
-              "paths": [],
-              "push": false
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "checkout.commit",
-              "type": "string"
-            },
-            "message": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "no_add": {
-              "type": "boolean"
-            },
-            "paths": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "push": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "message",
-            "push",
-            "no_add",
-            "paths",
-            "agent"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "idempotency_key",
-          "x-result": {
-            "$ref": "#/$defs/Committed"
-          },
-          "x-result-example": {
-            "branch": "maya/serve-checkout",
-            "committed": true,
-            "head": "4567def4567def4567def4567def4567def45678",
-            "pushed": false
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf sync [<onto>] [--plan|--manual|--continue|--abort] [--adopt]\n--json`: the plan, a finished continue or abort, or the Process\ncarrying a sync started detached.",
-          "examples": [
-            {
-              "abort": false,
-              "adopt": false,
-              "continue": false,
-              "directory": "/repo",
-              "kind": "checkout.sync",
-              "manual": false,
-              "onto": null,
-              "preview": true
-            }
-          ],
-          "properties": {
-            "abort": {
-              "type": "boolean"
-            },
-            "adopt": {
-              "type": "boolean"
-            },
-            "continue": {
-              "type": "boolean"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "checkout.sync",
-              "type": "string"
-            },
-            "manual": {
-              "type": "boolean"
-            },
-            "onto": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "preview": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "onto",
-            "preview",
-            "manual",
-            "continue",
-            "abort",
-            "adopt"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "idempotency_key",
-          "x-result": {
-            "$ref": "#/$defs/Sync"
-          },
-          "x-result-example": {
-            "plan": {
-              "base_ref": "origin/main",
-              "branch": "maya/serve-checkout",
-              "changed_files": [
-                "rust/loopflow/src/engine/checkout.rs"
-              ],
-              "class": "clean_authored",
-              "fork_base": null,
-              "head": "4567def4567def4567def4567def4567def45678",
-              "strategy": "merge_target",
-              "unique_commits": 3
-            },
-            "state": "planned"
           },
           "x-subscribable": false
         },
@@ -28705,7 +29104,7 @@
             {
               "agent": "claude",
               "directory": "/repo",
-              "kind": "graph.run",
+              "kind": "flow.run",
               "message": "Serve the graph namespace",
               "name": "code"
             }
@@ -28721,7 +29120,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "graph.run",
+              "const": "flow.run",
               "type": "string"
             },
             "message": {
@@ -28742,7 +29141,7 @@
             "agent"
           ],
           "type": "object",
-          "x-audience": "legacy",
+          "x-audience": "public",
           "x-callers": [
             "client"
           ],
@@ -28754,7 +29153,7 @@
           "x-result-example": {
             "lf_process_id": "85c31c1e-850c-4821-878d-55527b6dba46",
             "log": "/Users/maya/.lf/logs/graph-code-85c31c1e-850c-4821-878d-55527b6dba46.log",
-            "operation": "graph.run",
+            "operation": "flow.run",
             "run": "graph code"
           },
           "x-subscribable": false

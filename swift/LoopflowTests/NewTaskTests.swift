@@ -79,7 +79,7 @@ struct NewTaskTests {
         let defaultGraph = #"{"wave_id": null, "wave": null, "default": {"name": "feature", "source": "repository"}}"#
         let query = RegistryQuery(serve: { read in
             switch read {
-            case .graphList: return ReadOutput(catalog)
+            case .flowLs: return ReadOutput(catalog)
             case .waveGraph: return ReadOutput(defaultGraph)
             default: throw RegistryQueryError("The sheet only reads the catalog and the default")
             }
@@ -118,7 +118,7 @@ struct NewTaskTests {
         let defaultGraph = #"{"wave_id": null, "wave": null, "default": {"name": "feature", "source": "repository"}}"#
         let query = RegistryQuery(serve: { read in
             switch read {
-            case .graphList: return ReadOutput(catalog)
+            case .flowLs: return ReadOutput(catalog)
             case .waveGraph: return ReadOutput(defaultGraph)
             default: throw RegistryQueryError("Expected a graph read")
             }

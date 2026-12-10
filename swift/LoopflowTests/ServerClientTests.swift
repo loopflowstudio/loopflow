@@ -291,7 +291,7 @@ struct ServerClientTests {
             }
             return true
         }
-        let value = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+        let value = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
         #expect(value == "\"created\"")
         #expect(effects.get() == 1)
     }
@@ -308,7 +308,7 @@ struct ServerClientTests {
             return true
         }
         do {
-            _ = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+            _ = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
             Issue.record("A failed request succeeded")
         } catch { #expect((error as? ServerError)?.code?.rawValue == code) }
         #expect(effects.get() == 1)
@@ -413,14 +413,14 @@ struct ServerClientTests {
             return true
         }
         do {
-            _ = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+            _ = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
             Issue.record("A refused write succeeded")
         } catch {
             #expect((error as? ServerError)?.code == .conflict)
             #expect((error as? ServerError)?.mayHaveHappened == false)
             #expect(error.localizedDescription == "Dashboard changed; read it again before editing")
         }
-        let written = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+        let written = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
         #expect(try JSONDecoder().decode([String: String].self, from: Data(written.utf8)) == ["path": "/r/.lf/graphs/code.yaml"])
     }
 
@@ -428,7 +428,7 @@ struct ServerClientTests {
         let peer = try ServerPeer()
         peer.serve { message, respond in
             guard let operation = message["operation"] as? [String: Any],
-                  operation["kind"] as? String == "graph.customize" else { return true }
+                  operation["kind"] as? String == "flow.customize" else { return true }
             // The write takes longer than the read deadline, then answers normally.
             Thread.sleep(forTimeInterval: 0.1)
             respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace",
@@ -748,7 +748,7 @@ struct ServerClientTests {
             case "machine.self": result = ["id": "home_fixture", "older_field": true] as [String: Any]
             case "task.list": result = ["next": NSNull()]
             case "session.history.get": result = "First line\nSecond line"
-            case "graph.customize": result = ["path": "/repo/code.yaml"]
+            case "flow.customize": result = ["path": "/repo/code.yaml"]
             default:
                 respond(["type": "error", "id": id, "code": "invalid", "message": "Unknown operation: \(kind)",
                          "data": ["kind": kind], "revisions": NSNull()])

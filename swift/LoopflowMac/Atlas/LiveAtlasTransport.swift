@@ -91,21 +91,25 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
-        let args = if let agent {
-            ["set", configurationKey(key), String(decoding: try JSONEncoder().encode(agent), as: UTF8.self)]
+        let destination = workSettings(work)
+        let change: ConfigOperation = if let agent {
+            .configSet(destination: destination, key: configurationKey(key),
+                       value: String(decoding: try JSONEncoder().encode(agent), as: UTF8.self))
         } else {
-            ["unset", configurationKey(key)]
+            .configUnset(destination: destination, key: configurationKey(key))
         }
-        _ = try await runLf(["--work", work.rawValue, "config"] + args + ["--json"], "/")
+        _ = try await ServerClient.configuration(change, location: location)
         return try await explain(key, at: work)
     }
 
     private func explain(_ key: String, at work: WorkId) async throws -> ConfigExplain {
-        // The served config.explain destinations address config files. The
-        // Work selector resolves the inherited declarations in the planning store.
-        let json = try await runLf(["--work", work.rawValue, "config", "explain", configurationKey(key), "--json"], "/")
-        let route = try RegistryQuery.decode(ConfigExplain.self, from: json)
+        let route: ConfigExplain = try await read(
+            .configExplain(destination: workSettings(work), key: configurationKey(key)))
         return ConfigExplain(key: key, value: route.value, layers: route.layers)
+    }
+
+    private func workSettings(_ work: WorkId) -> JSONValue {
+        .object(["kind": .string("work"), "work_id": .string(work.rawValue)])
     }
 
     private func configurationKey(_ key: String) -> String {
@@ -172,7 +176,7 @@ actor LiveAtlasTransport: AtlasTransport {
         let checkout = try await workspace(id)
         switch action {
         case .sync:
-            _ = try await write(.checkoutSync(directory: checkout.path), requestID: UUID().uuidString)
+            _ = try await write(.workspaceSync(workspace: id.rawValue), requestID: UUID().uuidString)
             return checkout
         case .publish:
             _ = try await runLf(["ws", "publish", "--json"], checkout.path)

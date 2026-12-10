@@ -568,6 +568,42 @@ pub enum Read {
         destination: loopflow_execution::config::files::Destination,
         key: String,
     },
+    /// `lf config show [--skill|--flow [--step]] --json` in `directory`.
+    #[serde(rename = "config.show")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::engine::config::Inspection>>()))]
+    ConfigShow {
+        directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
+        skill: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        flow: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        step: Option<String>,
+    },
+    /// `lf skill show <name> --json` in `directory`.
+    #[serde(rename = "skill.show")]
+    #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::navigation::Definition>()))]
+    SkillShow { directory: PathBuf, name: String },
+    /// `lf flow ls --json` in `directory`.
+    #[serde(rename = "flow.ls")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::graph::compiled::GraphCatalogEntry>>()))]
+    FlowList { directory: PathBuf },
+    /// `lf flow show <name> --json` in `directory`.
+    #[serde(rename = "flow.show")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::graph::compiled::GraphCatalogEntry>()))]
+    FlowShow { directory: PathBuf, name: String },
+    /// `lf memory budget [--work <work>] --json`: size targets and use.
+    #[serde(rename = "memory.budget")]
+    #[schemars(extend("x-result" = generator.subschema_for::<super::context::ContextReport>()))]
+    MemoryBudget {
+        directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<loopflow_model::id::WorkId>,
+    },
+    /// `lf server status`: this Machine's server and its clients.
+    #[serde(rename = "server.status")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::client::Status>()))]
+    ServerStatus {},
     /// Synced per-Skill usage and Work spend, over a half-open UTC date range.
     #[serde(rename = "usage.report")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
@@ -589,10 +625,6 @@ pub enum Read {
     #[serde(rename = "desktop.layout")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::work::selection::Dashboard>()))]
     DesktopLayout { directory: PathBuf, work: String },
-    /// `lf --cwd <directory> graph list`: every Graph a Task there can take up.
-    #[serde(rename = "graph.list")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::graph::compiled::GraphCatalogEntry>>()))]
-    GraphList { directory: PathBuf },
     /// `lf --cwd <directory> desktop view show [expression]`: what a view
     /// shows; no expression is the repository's own.
     #[serde(rename = "desktop.view.get")]
@@ -982,7 +1014,6 @@ impl Read {
             }
             // `desktop layout` always prints JSON.
             Self::DesktopLayout { directory, work } => at(directory, &["desktop", "layout", work]),
-            Self::GraphList { directory } => at(directory, &["graph", "list", "--json"]),
             Self::DesktopViewGet {
                 directory,
                 expression,
@@ -1082,6 +1113,29 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
+            Self::ConfigShow {
+                directory,
+                skill,
+                flow,
+                step,
+            } => {
+                let mut argv = at(directory, &["config", "show", "--json"]);
+                argv.extend(optional("--skill", skill.as_ref()));
+                argv.extend(optional("--graph", flow.as_ref()));
+                argv.extend(optional("--step", step.as_ref()));
+                argv
+            }
+            Self::SkillShow { directory, name } => {
+                at(directory, &["skill", "show", name, "--json"])
+            }
+            Self::FlowList { directory } => at(directory, &["flow", "ls", "--json"]),
+            Self::FlowShow { directory, name } => at(directory, &["flow", "show", name, "--json"]),
+            Self::MemoryBudget { directory, work_id } => {
+                let mut argv = at(directory, &["memory", "budget", "--json"]);
+                argv.extend(optional("--work", work_id.as_ref().map(|id| id.as_str())));
+                argv
+            }
+            Self::ServerStatus {} => words(&["server", "status"]),
             Self::TaskWait { issue, until } => {
                 let until = match until {
                     loopflow_execution::ops::task::TaskWaitUntil::Breakpoint => "breakpoint",
@@ -1834,6 +1888,38 @@ impl Read {
                 target,
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
+            Self::ConfigShow {
+                directory,
+                skill,
+                flow,
+                step,
+            } => value(&loopflow_execution::engine::config::settings(
+                directory,
+                None,
+                skill.as_deref(),
+                flow.as_deref(),
+                step.as_deref(),
+            )?),
+            Self::SkillShow { directory, name } => value(&crate::lf::navigation::show_skill(
+                &loopflow_execution::repo::working_directory_in(directory)?,
+                name,
+            )?),
+            Self::FlowList { directory } => {
+                value(&loopflow_execution::graph::compiled::graph_catalog(
+                    &loopflow_execution::repo::working_directory_in(directory)?,
+                )?)
+            }
+            Self::FlowShow { directory, name } => {
+                value(&loopflow_execution::graph::compiled::graph_catalog_entry(
+                    name,
+                    &loopflow_execution::repo::working_directory_in(directory)?,
+                )?)
+            }
+            Self::MemoryBudget { directory, work_id } => value(&super::context::report(
+                directory,
+                work_id.as_ref().map(|id| id.as_str()),
+            )?),
+            Self::ServerStatus {} => value(&loopflow_execution::machine::client::status()?),
             Self::ConfigGet { destination, key } => {
                 value(&loopflow_execution::engine::config::get(destination, key)?)
             }
@@ -1863,11 +1949,6 @@ impl Read {
             ),
             Self::DesktopLayout { directory, work } => {
                 super::desktop::saved_layout(None, directory, work)
-            }
-            Self::GraphList { directory } => {
-                value(&loopflow_execution::graph::compiled::graph_catalog(
-                    &loopflow_execution::repo::working_directory_in(directory)?,
-                )?)
             }
             Self::DesktopViewGet {
                 directory,
@@ -2024,7 +2105,11 @@ impl Read {
             | Self::TaskStatus { directory, .. }
             | Self::ConfigSettings { directory, .. }
             | Self::DesktopLayout { directory, .. }
-            | Self::GraphList { directory }
+            | Self::ConfigShow { directory, .. }
+            | Self::SkillShow { directory, .. }
+            | Self::FlowList { directory }
+            | Self::FlowShow { directory, .. }
+            | Self::MemoryBudget { directory, .. }
             | Self::DesktopViewGet { directory, .. }
             | Self::TaskRuns { directory, .. }
             | Self::WavePlan { directory, .. }
@@ -2092,6 +2177,7 @@ impl Read {
             | Self::SessionRetention
             | Self::MachineDoctor
             | Self::RepoCi { .. }
+            | Self::ServerStatus {}
             | Self::TaskWait { .. } => None,
         }
     }

@@ -66,7 +66,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case desktopPortfolio
     case configScope(directory: String?, wave: String?, target: ConfigurationTarget)
     case configSettings(directory: String, wave: String?, skill: String?, graph: String?, step: String?)
-    case graphList(directory: String)
+    case flowLs(directory: String)
     case desktopViewGet(directory: String, expression: String?)
     case sessionUsage(days: Int, wave: String?, project: String?, task: String?)
     case taskContext(task: String)
@@ -162,8 +162,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             var argv = argument("--work", wave) + ["config", "settings", "--json"]
             argv += argument("--skill", skill) + argument("--graph", graph)
             return argv + argument("--step", step)
-        case .graphList:
-            return ["graph", "list", "--json"]
+        case .flowLs:
+            return ["flow", "ls", "--json"]
         case .desktopViewGet(_, let expression):
             return ["desktop", "view", "show"] + (expression.map { [$0] } ?? []) + ["--json"]
         case .sessionUsage(let days, let wave, let project, let task):
@@ -285,7 +285,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .configScope(let directory, let wave, let target): TaggedFields("config.scope", ["directory": directory, "wave": wave, "target": target])
         case .configSettings(let directory, let wave, let skill, let graph, let step):
             TaggedFields("config.settings", ["directory": directory, "wave": wave, "skill": skill, "flow": graph, "step": step])
-        case .graphList(let directory): TaggedFields("graph.list", ["directory": directory])
+        case .flowLs(let directory): TaggedFields("flow.ls", ["directory": directory])
         case .desktopViewGet(let directory, let expression):
             TaggedFields("desktop.view.get", ["directory": directory, "expression": expression])
         case .sessionUsage(let days, let wave, let project, let task):
@@ -358,7 +358,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case runAnswer(work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
     case steerRetract(steer: String, machine: String? = nil)
-    case checkoutSync(directory: String)
+    case workspaceSync(workspace: String)
     /// Start the Task run. Batch accepts breakpoint defaults for this run.
     case taskRun(directory: String, issue: String, graph: String?, from: String?, agent: String?, approve: Bool, atArrival: String?, decision: String?, reason: String?)
     case taskAutoOn(directory: String, issue: String)
@@ -389,7 +389,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case waveMachine(directory: String, wave: String, machine: String)
     case waveCreate(directory: String, wave: String, objective: String?)
     case waveSync(directory: String, wave: String)
-    case graphCustomize(directory: String, name: String)
+    case flowCustomize(directory: String, name: String)
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
     /// Run from `/`, as the app's `lf` ran it.
@@ -416,7 +416,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
-        case .workAttend, .runAnswer, .steerSend, .steerRetract, .checkoutSync, .sessionTurnFork:
+        case .workAttend, .runAnswer, .steerSend, .steerRetract, .workspaceSync, .sessionTurnFork:
             return nil
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -498,7 +498,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .sessionNew(_, let requestID, let id, _, let agent):
             return argument("--agent", agent) + ["session", "restart", id, "--request-id", requestID, "--prepare", "--json"]
         case .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
-        case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
+        case .flowCustomize(_, let name): return ["flow", "customize", name, "--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
         case .desktopDashboardQuery(_, let id, let expression, let revision):
             return ["desktop", "dashboard", "query"] + (revision.map { ["--revision=\($0)"] } ?? []) + ["--", id, expression]
@@ -563,8 +563,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                         "work_id": work, "machine": machine])
         case .steerRetract(let steer, let machine):
             TaggedFields("steer.retract", ["steer_id": steer, "machine": machine])
-        case .checkoutSync(let directory):
-            TaggedFields("checkout.sync", ["directory": directory, "onto": String?.none,
+        case .workspaceSync(let workspace):
+            TaggedFields("workspace.sync", ["workspace_id": workspace, "machine": String?.none, "onto": String?.none,
                 "preview": false, "manual": false, "continue": false, "abort": false, "adopt": false])
         case .memoryAdd(let directory, let target, let body):
             TaggedFields("memory.add", ["directory": directory, "target": target, "body": body])
@@ -640,8 +640,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("wave.create", ["directory": directory, "wave": wave, "objective": objective])
         case .waveSync(let directory, let wave):
             TaggedFields("wave.sync", ["directory": directory, "wave": wave])
-        case .graphCustomize(let directory, let name):
-            TaggedFields("graph.customize", ["directory": directory, "name": name])
+        case .flowCustomize(let directory, let name):
+            TaggedFields("flow.customize", ["directory": directory, "name": name])
         case .skillRun(let directory, let name, let message, let agent):
             TaggedFields("skill.run", ["directory": directory, "name": name, "message": message, "agent": agent])
         case .desktopPortfolioSet(let change):
@@ -1097,13 +1097,13 @@ public struct RegistryQuery: Sendable {
     /// Every selectable Graph with the topology it would capture, via the shared loader.
     public func graphCatalog(cwd: String?) async throws -> [GraphCatalogEntry] {
         // Without a repository the catalog resolves from `/`, where the app runs.
-        try await serve(.graphList(directory: cwd ?? "/")).decode([GraphCatalogEntry].self)
+        try await serve(.flowLs(directory: cwd ?? "/")).decode([GraphCatalogEntry].self)
     }
 
     public func customizeGraph(_ name: String, cwd: String?) async throws -> String {
         // Without a repository it customizes from `/`, where the app runs.
         struct Customized: Decodable { let path: String }
-        return try Self.decode(Customized.self, from: await write(.graphCustomize(directory: cwd ?? "/", name: name))).path
+        return try Self.decode(Customized.self, from: await write(.flowCustomize(directory: cwd ?? "/", name: name))).path
     }
 
     /// `lf -b skill <name>` in `checkout`, started detached: returns once it

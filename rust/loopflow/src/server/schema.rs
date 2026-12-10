@@ -113,11 +113,19 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_write.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_read.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/attach.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_commit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_create.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configuration.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/graph_run.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_run.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_show.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_explain.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_show.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_customize.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_show.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_customize.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_budget.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_status.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_send.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
@@ -296,7 +304,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "checkout_committed",
-        "checkout.commit",
+        "workspace.commit",
         include_str!(
             "../../../loopflow-execution/tests/fixtures/dto/server/checkout_committed.json"
         ),
@@ -308,19 +316,19 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "checkout_sync_planned",
-        "checkout.sync",
+        "workspace.sync",
         include_str!(
             "../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync_planned.json"
         ),
     ),
     (
         "checkout_syncing",
-        "checkout.sync",
+        "workspace.sync",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_syncing.json"),
     ),
     (
         "launched",
-        "graph.run",
+        "flow.run",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/launched.json"),
     ),
     (
@@ -888,8 +896,15 @@ mod tests {
     #[test]
     fn current_operations_name_each_id_one_way() {
         // A path or a Wave name still stands for the Work these name.
-        const NOT_YET_BY_ID: [(&str, &str); 11] = [
+        const NOT_YET_BY_ID: [(&str, &str); 19] = [
+            // A definition is a file in a checkout.
+            ("config.show", "directory"),
+            ("flow.customize", "directory"),
+            ("flow.ls", "directory"),
+            ("flow.run", "directory"),
+            ("flow.show", "directory"),
             ("memory.add", "directory"),
+            ("memory.budget", "directory"),
             ("memory.edit", "directory"),
             ("memory.ls", "directory"),
             ("memory.promote", "directory"),
@@ -898,8 +913,10 @@ mod tests {
             ("repo.tracker", "directory"),
             // A selector a person types, not an ID.
             ("session.bind", "task"),
+            ("skill.customize", "directory"),
             ("skill.ls", "directory"),
             ("skill.run", "directory"),
+            ("skill.show", "directory"),
             // A `loopflow://` address resolves against a checkout.
             ("work.link.resolve", "directory"),
         ];

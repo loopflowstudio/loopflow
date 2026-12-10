@@ -53,7 +53,7 @@ pub(super) fn run_sync_in(
     }
     if !plan_only {
         crate::engine::launch::carry(
-            "checkout.sync",
+            "workspace.sync",
             format!("sync onto {}", onto.unwrap_or("the branch it follows")),
         )?;
     }

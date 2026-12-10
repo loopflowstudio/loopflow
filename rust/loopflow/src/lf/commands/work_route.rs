@@ -124,7 +124,7 @@ pub(crate) fn route_to(
 ) -> Result<Option<TaskExecutionRoute>> {
     use loopflow_execution::machine::task::{remote_task, task_on};
     let Some(id) = machine else {
-        return Ok(remote_task(work, None)?);
+        return remote_task(work, None);
     };
     if explicit_peer(id)?.is_none() {
         return Ok(None);

@@ -222,16 +222,16 @@ actor WorkFixtureTransport: WorkTransport {
 
     func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat)> { draftUpdates.stream }
 
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
+    func setWorkAttended(_ work: WorkId, attended: Bool, requestID: String) async throws -> WorkExecution {
         callCount += 1
-        if let openWrite { return try await openWrite(work, open, requestID) }
+        if let openWrite { return try await openWrite(work, attended, requestID) }
         let machine = watchingMachine(for: work) ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }
         var body = try Self.fields(state)
         var rows: [[String: Any]] = try Self.cast(body["works"])
         let index = Self.executionIndex(for: work, in: &rows)
-        rows[index]["attended"] = open
+        rows[index]["attended"] = attended
         body["works"] = rows
         let updated: MachineState = try Self.decode(body)
         publish(updated, on: machine)

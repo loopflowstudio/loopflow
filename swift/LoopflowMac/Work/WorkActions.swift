@@ -79,9 +79,9 @@ struct WorkAction: Identifiable {
     }
     static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
                                   enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
-    static let close = Self(id: "close", title: "Close Work", defaultKey: .init(.character("w"), .command),
-                            enabled: { store in !store.triaging && store.selectedOpenWork.map { store.canSetOpen($0) } == true }) {
-        if let work = $0.selectedOpenWork { $0.close(work) }
+    static let unattend = Self(id: "unattend", title: "Unattend Work", defaultKey: .init(.character("w"), .command),
+                            enabled: { store in !store.triaging && store.selectedAttendedWork.map { store.canSetAttended($0) } == true }) {
+        if let work = $0.selectedAttendedWork { $0.unattend(work) }
     }
     static let undo = Self(id: "undo-triage", title: "Undo Sidebar Triage", defaultKey: .init(.character("z"), .command),
                            enabled: { $0.canUndoTriage }) { store in
@@ -95,7 +95,7 @@ struct WorkAction: Identifiable {
     }
 
     static let go = [search, allWork, sidebar, back, forward, recent, reverse, nextWaiting]
-    static let all = go + [close, undo] + numbered
+    static let all = go + [unattend, undo] + numbered
 
     @discardableResult
     func perform(_ store: WorkStore) -> Bool {

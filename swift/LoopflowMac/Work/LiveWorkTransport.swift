@@ -32,8 +32,8 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.workProof(work: work.rawValue))
     }
 
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
-        try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
+    func setWorkAttended(_ work: WorkId, attended: Bool, requestID: String) async throws -> WorkExecution {
+        try await write(.workOpen(directory: "/", work: work, watching: attended), requestID: requestID).decode()
     }
 
     func pauseWork(_ work: WorkId) async throws {

@@ -197,7 +197,7 @@ struct OffscreenSnapshotHarnessTests {
             let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
             let task = try #require(snapshot.work?.works.first { $0.parentId == area.id })
             for work in [area, task] {
-                _ = try await fixture.setWorkOpen(work.id, open: true, requestID: UUID().uuidString)
+                _ = try await fixture.setWorkAttended(work.id, attended: true, requestID: UUID().uuidString)
             }
             try seedWorkCache(await fixture.snapshot(), in: cache)
             let store = WorkStore(transport: fixture, directory: cache)

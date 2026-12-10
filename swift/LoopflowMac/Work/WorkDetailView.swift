@@ -51,17 +51,17 @@ struct WorkDetailView: View {
                 Spacer(minLength: Spacing.sm)
                 HStack(spacing: Spacing.xs) {
                     if let work {
-                        if store.isOpen(work.id) {
-                            let parent = store.openAncestor(of: work.id)
-                            Button(parent == nil ? "Close" : "Hand back") { store.close(work.id) }
+                        if store.isAttended(work.id) {
+                            let parent = store.attendedAncestor(of: work.id)
+                            Button("Unattend") { store.unattend(work.id) }
                                 .buttonStyle(LoopflowButtonStyle(.quiet))
                                 .fixedSize()
-                                .disabled(!store.canSetOpen(work.id))
+                                .disabled(!store.canSetAttended(work.id))
                         } else {
-                            Button("Open") { store.open(work.id) }
+                            Button("Attend") { store.attend(work.id) }
                                 .buttonStyle(LoopflowButtonStyle(.quiet))
                                 .fixedSize()
-                                .disabled(!store.canSetOpen(work.id))
+                                .disabled(!store.canSetAttended(work.id))
                         }
                     }
                     if let layout {
@@ -331,16 +331,16 @@ struct WorkChildrenView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let isOpen = store.isOpen(work)
+        let isAttended = store.isAttended(work)
         WorkFacet("Children") {
-            if isOpen {
+            if isAttended {
                 SegmentedSwitch(
                     items: [.init(false, "Reporting here"), .init(true, "All children")],
                     selection: showingAll,
                     compact: true
                 ) { showingAll = $0 }
             }
-            let visible = isOpen && !showingAll ? store.projection.reporting(to: work, open: store.openWork) : children
+            let visible = isAttended && !showingAll ? store.projection.reporting(to: work, attended: store.attendedWork) : children
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {

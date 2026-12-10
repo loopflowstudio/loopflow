@@ -3,7 +3,7 @@ public protocol WorkTransport: Sendable {
     func observeWorkTree(includeEnded: Bool) async -> AsyncThrowingStream<Reading<WorkList>, any Error>
     func observeFleet() async -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
     func localMachine() async throws -> String
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution
+    func setWorkAttended(_ work: WorkId, attended: Bool, requestID: String) async throws -> WorkExecution
     func pauseWork(_ work: WorkId) async throws
     func completeWork(_ work: WorkId) async throws
     func reopenWork(_ work: WorkId) async throws

@@ -5,7 +5,7 @@ import Observation
 import OSLog
 
 enum WorkTriageAction: String, CaseIterable {
-    case close = "Close"
+    case unattend = "Unattend"
     case pause = "Pause"
     case complete = "Complete"
 }
@@ -27,16 +27,13 @@ final class WorkStore {
     private var workList: WorkList?
     var machines: [String: MachineReport] { projection.machines }
     @ObservationIgnored private var fleet: [String: MachineReport] = [:]
-    private var pendingOpen: [WorkId: OpenChange] = [:]
+    private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
-    @ObservationIgnored private var promptNavigation: Int?
-    var isPromptJump: Bool { promptNavigation == navigationGeneration }
     private(set) var searchRequest = 0
     let switcher = MRUSwitcherController()
     @ObservationIgnored private var visitFocus: WorkVisit.Focus?
     @ObservationIgnored private var scrollOffsetY: Double
-    @ObservationIgnored private var programStatuses: [WorkTreeProjection.SessionAddress: ProgramStatusState] = [:]
     @ObservationIgnored private var composers: [WorkPageSelection: WorkComposer] = [:]
     @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
     @ObservationIgnored private(set) var runReadCounts = RunReadCounts()
@@ -60,10 +57,10 @@ final class WorkStore {
         var inFlightJoins = 0
     }
 
-    private struct OpenChange {
+    private struct AttendanceChange {
         let requestID = UUID().uuidString
         let owners: Set<String>
-        var open: Bool
+        var attended: Bool
         var phase = Phase.sending
 
         enum Phase {
@@ -138,7 +135,7 @@ final class WorkStore {
         let active = canvas.selection.flatMap(projection.workID)
         var filter = preferences.sidebarFilter
         if machines.count <= 1 { filter.machine = nil }
-        return projection.sidebarTree(open: openWork, filter: filter, collapsed: preferences.collapsedWork, active: active)
+        return projection.sidebarTree(attended: attendedWork, filter: filter, collapsed: preferences.collapsedWork, active: active)
     }
 
     var navigationTargets: [WorkPageSelection] {
@@ -150,7 +147,7 @@ final class WorkStore {
             if !extending && !toggling { show(.page(.work(id))) }
             return
         }
-        if extending, let anchor = selectionAnchor ?? selectedOpenWork,
+        if extending, let anchor = selectionAnchor ?? selectedAttendedWork,
            let first = ordered.firstIndex(of: anchor), let last = ordered.firstIndex(of: id) {
             selectionAnchor = anchor
             selectedWorkIDs = Set(ordered[min(first, last)...max(first, last)])
@@ -180,7 +177,7 @@ final class WorkStore {
     }
 
     private func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
-        if action == .close { return isOpen(id) && canSetOpen(id) }
+        if action == .unattend { return isAttended(id) && canSetAttended(id) }
         guard let work = projection.work(id), work.ended == nil, !work.isRepository,
               projection.ancestors(of: id).contains(where: \.isRepository) else { return false }
         if let owner = work.owner?.machineId { return isLive(owner) }
@@ -202,8 +199,8 @@ final class WorkStore {
             }
             do {
                 switch action {
-                case .close:
-                    guard let write = changeOpen(id, to: false, failureAction: "Close"), await write.value else { continue }
+                case .unattend:
+                    guard let write = changeAttendance(id, to: false, failureAction: "Unattend"), await write.value else { continue }
                 case .pause: try await transport.pauseWork(id)
                 case .complete: try await transport.completeWork(id)
                 }
@@ -227,10 +224,10 @@ final class WorkStore {
         defer { triaging = false }
         var remaining: [WorkId] = []
         for id in batch.works.reversed() {
-            if batch.action == .close {
-                guard !isOpen(id) else { continue }
-                guard canSetOpen(id), let write = changeOpen(id, to: true, reveal: false, failureAction: "Undo Close") else {
-                    reportTriageFailure("Undo Close", work: id, detail: "Work is unavailable for this action.")
+            if batch.action == .unattend {
+                guard !isAttended(id) else { continue }
+                guard canSetAttended(id), let write = changeAttendance(id, to: true, reveal: false, failureAction: "Undo Unattend") else {
+                    reportTriageFailure("Undo Unattend", work: id, detail: "Work is unavailable for this action.")
                     remaining.append(id)
                     continue
                 }
@@ -326,17 +323,9 @@ final class WorkStore {
         guard let signal = projection.attention[next]?.min(by: { $0.value.rank < $1.value.rank }) else { return }
         let focus: WorkVisit.Focus = switch signal.value {
         case .reply: projection.checkpoint(for: next).map { $0.cachedAt == nil } == true ? .composer : .page
-        case .prompt(let session), .stopped(_, .some(let session)): .terminal(session)
         case .stopped: .page
         }
         show(.page(.work(next)), focus: focus)
-        if case .prompt = signal.value { promptNavigation = navigationGeneration }
-    }
-
-    func observeProgramStatuses(_ statuses: [WorkTreeProjection.SessionAddress: ProgramStatusState]) async {
-        guard statuses != programStatuses else { return }
-        programStatuses = statuses
-        await rebuildProjection()
     }
 
     private var capturedVisits: WorkVisitLog {
@@ -447,29 +436,29 @@ final class WorkStore {
         }))
     }
 
-    var selectedOpenWork: WorkId? {
-        guard case .page(.work(let id)) = canvas, isOpen(id) else { return nil }
+    var selectedAttendedWork: WorkId? {
+        guard case .page(.work(let id)) = canvas, isAttended(id) else { return nil }
         return id
     }
 
-    func isOpen(_ id: WorkId) -> Bool {
-        pendingOpen[id]?.open ?? (projection.openOwners[id] != nil)
+    func isAttended(_ id: WorkId) -> Bool {
+        pendingAttendance[id]?.attended ?? (projection.attendedOwners[id] != nil)
     }
 
-    func openAncestor(of id: WorkId) -> Work? {
-        projection.ancestors(of: id).first { isOpen($0.id) }
+    func attendedAncestor(of id: WorkId) -> Work? {
+        projection.ancestors(of: id).first { isAttended($0.id) }
     }
 
-    var openWork: Set<WorkId> {
-        pendingOpen.reduce(into: Set(projection.openOwners.keys)) { open, entry in
-            if entry.value.open { open.insert(entry.key) }
-            else { open.remove(entry.key) }
+    var attendedWork: Set<WorkId> {
+        pendingAttendance.reduce(into: Set(projection.attendedOwners.keys)) { attended, entry in
+            if entry.value.attended { attended.insert(entry.key) }
+            else { attended.remove(entry.key) }
         }
     }
 
-    func canSetOpen(_ work: WorkId) -> Bool {
-        if let change = pendingOpen[work], change.phase != .answered { return false }
-        let owners = openOwners(for: work)
+    func canSetAttended(_ work: WorkId) -> Bool {
+        if let change = pendingAttendance[work], change.phase != .answered { return false }
+        let owners = attendedOwners(for: work)
         if !owners.isEmpty {
             return owners.allSatisfy(isLive)
         }
@@ -478,50 +467,50 @@ final class WorkStore {
         return reports.contains { $0.cachedAt == nil }
     }
 
-    private func openOwners(for work: WorkId) -> Set<String> {
+    private func attendedOwners(for work: WorkId) -> Set<String> {
         if let owner = projection.work(work)?.owner?.machineId { return [owner] }
-        return projection.openOwners[work] ?? pendingOpen[work]?.owners ?? []
+        return projection.attendedOwners[work] ?? pendingAttendance[work]?.owners ?? []
     }
 
-    @discardableResult func open(_ id: WorkId) -> Task<Bool, Never>? {
-        changeOpen(id, to: true)
+    @discardableResult func attend(_ id: WorkId) -> Task<Bool, Never>? {
+        changeAttendance(id, to: true)
     }
 
-    @discardableResult func close(_ id: WorkId) -> Task<Bool, Never>? {
-        changeOpen(id, to: false)
+    @discardableResult func unattend(_ id: WorkId) -> Task<Bool, Never>? {
+        changeAttendance(id, to: false)
     }
 
-    private func changeOpen(
-        _ id: WorkId, to open: Bool, reveal: Bool = true, failureAction: String? = nil
+    private func changeAttendance(
+        _ id: WorkId, to attended: Bool, reveal: Bool = true, failureAction: String? = nil
     ) -> Task<Bool, Never>? {
-        if let change = pendingOpen[id], change.phase != .answered { return nil }
-        guard isOpen(id) != open else {
-            if open && reveal { show(.page(.work(id))) }
+        if let change = pendingAttendance[id], change.phase != .answered { return nil }
+        guard isAttended(id) != attended else {
+            if attended && reveal { show(.page(.work(id))) }
             return nil
         }
         let previousVisits = capturedVisits
-        let previousChange = pendingOpen[id]
-        let change = OpenChange(owners: openOwners(for: id), open: open)
-        pendingOpen[id] = change
-        if open {
+        let previousChange = pendingAttendance[id]
+        let change = AttendanceChange(owners: attendedOwners(for: id), attended: attended)
+        pendingAttendance[id] = change
+        if attended {
             if reveal { show(.page(.work(id))) }
         } else if canvas == .page(.work(id)) {
-            if let parent = openAncestor(of: id) { show(.page(.work(parent.id))) }
+            if let parent = attendedAncestor(of: id) { show(.page(.work(parent.id))) }
             else { show(.allWork) }
         }
         let navigation = navigationGeneration
         return Task {
             do {
-                let execution = try await transport.setWorkOpen(id, open: open, requestID: change.requestID)
-                finishOpen(id, requestID: change.requestID, open: execution.attended)
-                return execution.attended == open
+                let execution = try await transport.setWorkAttended(id, attended: attended, requestID: change.requestID)
+                finishAttendance(id, requestID: change.requestID, attended: execution.attended)
+                return execution.attended == attended
             } catch {
-                guard let pending = pendingOpen[id], pending.requestID == change.requestID else { return false }
+                guard let pending = pendingAttendance[id], pending.requestID == change.requestID else { return false }
                 if (error as? ServerError)?.mayHaveHappened == true {
-                    if pending.owners.isEmpty { pendingOpen[id] = nil }
-                    else { finishOpen(id, requestID: change.requestID, open: open) }
+                    if pending.owners.isEmpty { pendingAttendance[id] = nil }
+                    else { finishAttendance(id, requestID: change.requestID, attended: attended) }
                 } else {
-                    pendingOpen[id] = pending.phase == .observed ? nil : previousChange
+                    pendingAttendance[id] = pending.phase == .observed ? nil : previousChange
                     if navigationGeneration == navigation && canvas != previousVisits.current.canvas {
                         navigationGeneration += 1
                         restore(previousVisits)
@@ -530,21 +519,21 @@ final class WorkStore {
                 if let failureAction {
                     reportTriageFailure(failureAction, work: id, detail: error.localizedDescription)
                 } else {
-                    notices.post(Notice("\(open ? "Open" : "Close") · \(error.localizedDescription)"))
+                    notices.post(Notice("\(attended ? "Attend" : "Unattend") · \(error.localizedDescription)"))
                 }
                 return false
             }
         }
     }
 
-    private func finishOpen(_ id: WorkId, requestID: String, open: Bool) {
-        guard var change = pendingOpen[id], change.requestID == requestID else { return }
+    private func finishAttendance(_ id: WorkId, requestID: String, attended: Bool) {
+        guard var change = pendingAttendance[id], change.requestID == requestID else { return }
         if change.phase == .observed {
-            pendingOpen[id] = nil
+            pendingAttendance[id] = nil
         } else {
-            change.open = open
+            change.attended = attended
             change.phase = .answered
-            pendingOpen[id] = change
+            pendingAttendance[id] = change
         }
     }
 
@@ -762,31 +751,31 @@ final class WorkStore {
         await rebuildProjection()
     }
 
-    private func reconcileOpen(with next: WorkTreeProjection) {
-        guard !pendingOpen.isEmpty else { return }
+    private func reconcileAttendance(with next: WorkTreeProjection) {
+        guard !pendingAttendance.isEmpty else { return }
         // A queued fleet frame can still carry the state before this write.
         // Watch for the requested transition, or a fresh owner observation
         // after the answer. A same-time change to other Work is neither.
         let fresh = Set(next.machines.compactMap { id, machine in
             machine.stateReach.isLive && (!isLive(id) || machine.state != machines[id]?.state) ? id : nil
         })
-        for (work, change) in pendingOpen {
-            let before = projection.openOwners[work] ?? []
-            let after = next.openOwners[work] ?? []
+        for (work, change) in pendingAttendance {
+            let before = projection.attendedOwners[work] ?? []
+            let after = next.attendedOwners[work] ?? []
             let transitioned = !fresh.intersection(before.symmetricDifference(after)).isEmpty
-            // A first Open can learn its owner when a held open report turns
-            // live, even though the set of Machines reporting open is unchanged.
+            // A first Attend can learn its owner when a held attended report turns
+            // live, even though the set of Machines reporting attendance is unchanged.
             let reportingOwners = fresh.intersection(change.owners.isEmpty ? after : change.owners)
-            let confirmed = change.open == !after.isEmpty &&
+            let confirmed = change.attended == !after.isEmpty &&
                 (transitioned || (change.owners.isEmpty && !reportingOwners.isEmpty))
             let ownerRefreshed = reportingOwners.contains { id in
                 !isLive(id) || next.machines[id]?.state?.observedAt != machines[id]?.state?.observedAt
             }
             switch change.phase {
             case .sending where confirmed:
-                pendingOpen[work]?.phase = .observed
+                pendingAttendance[work]?.phase = .observed
             case .answered where confirmed || ownerRefreshed:
-                pendingOpen[work] = nil
+                pendingAttendance[work] = nil
             default: break
             }
         }
@@ -798,12 +787,11 @@ final class WorkStore {
         let works = workList?.works ?? []
         let machines = fleet
         let previous = projection
-        let programs = programStatuses
         let next = await Task.detached(priority: .userInitiated) {
-            WorkTreeProjection(works: works, machines: machines, programStatuses: programs, carrying: previous)
+            WorkTreeProjection(works: works, machines: machines, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
-        reconcileOpen(with: next)
+        reconcileAttendance(with: next)
         for position in runReads.keys where !next.liveRunPositions.contains(position) {
             runReads.removeValue(forKey: position)?.request?.cancel()
         }

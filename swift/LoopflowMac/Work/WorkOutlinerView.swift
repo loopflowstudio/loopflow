@@ -43,7 +43,7 @@ struct WorkOutlinerView: View {
             if !ready && filter == .notStarted {
                 message("Work history is unavailable. Missing Machine reports don’t show whether Work has started.")
             } else {
-                let entries = store.projection.entries(ready ? .ready : filter, open: store.openWork,
+                let entries = store.projection.entries(ready ? .ready : filter, attended: store.attendedWork,
                                                        search: ready ? "" : search)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
@@ -197,7 +197,7 @@ struct WorkRow: View {
     private var reports: [WorkTreeProjection.Report<WorkExecution>] {
         (ready ? store.projection.ready : store.projection.states)[entry.id] ?? []
     }
-    private var isOpen: Bool { store.isOpen(entry.id) }
+    private var isAttended: Bool { store.isAttended(entry.id) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -270,11 +270,11 @@ struct WorkRow: View {
                 HStack(spacing: Spacing.xs) {
                     Button("Page") { store.show(.page(.work(entry.id))) }
                         .fixedSize()
-                    Button(isOpen ? "Close" : "Open") {
-                        if isOpen { store.close(entry.id) } else { store.open(entry.id) }
+                    Button(isAttended ? "Unattend" : "Attend") {
+                        if isAttended { store.unattend(entry.id) } else { store.attend(entry.id) }
                     }
                     .fixedSize()
-                    .disabled(!store.canSetOpen(entry.id))
+                    .disabled(!store.canSetAttended(entry.id))
                 }
                 .buttonStyle(LoopflowButtonStyle(.quiet))
             }

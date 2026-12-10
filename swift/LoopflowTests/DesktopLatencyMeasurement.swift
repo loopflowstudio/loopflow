@@ -86,30 +86,30 @@ struct DesktopLatencyMeasurement {
         }
 
         try await wait(for: "live Work and Machine readings") {
-            store.projection.work(trial.work) != nil && store.canSetOpen(trial.work)
+            store.projection.work(trial.work) != nil && store.canSetAttended(trial.work)
         }
 
-        // Time the same action that the Open button and Close command run.
+        // Time the same action that the Attend button and Unattend command run.
         // The fixture Work has no real Session, checkout or checkpoint.
         for open in [true, false] {
             let metric = open ? "open_echo" : "close_echo"
             let target: WorkCanvas = if open { .page(.work(trial.work)) }
-                else if let parent = store.openAncestor(of: trial.work) { .page(.work(parent.id)) }
+                else if let parent = store.attendedAncestor(of: trial.work) { .page(.work(parent.id)) }
                 else { .allWork }
             var write: Task<Bool, Never>?
             var echoed = false
             var action = 0.0
             let elapsed = window.measureFrame {
                 let started = DispatchTime.now().uptimeNanoseconds
-                write = open ? store.open(trial.work) : store.close(trial.work)
-                echoed = store.isOpen(trial.work) == open && store.canvas == target
+                write = open ? store.attend(trial.work) : store.unattend(trial.work)
+                echoed = store.isAttended(trial.work) == open && store.canvas == target
                 action = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
             }
             try #require(echoed)
             let receipt = try #require(write)
             try #require(await receipt.value)
-            try await wait(for: "committed Open/Close in the Machine reading") {
-                (store.projection.openOwners[trial.work] != nil) == open
+            try await wait(for: "committed Attend/Unattend in the Machine reading") {
+                (store.projection.attendedOwners[trial.work] != nil) == open
             }
             await store.flushPreferences()
             let saved = DesktopPreferencesStore.load(from: directory).visits.current
@@ -119,7 +119,7 @@ struct DesktopLatencyMeasurement {
                     cacheModified(at: cacheURL).map { $0 > seeded } == true
                 }
                 let returned = window.measureFrame { store.show(.allWork) }
-                try #require(store.canvas == .allWork && store.isOpen(trial.work))
+                try #require(store.canvas == .allWork && store.isAttended(trial.work))
                 let navigation = window.measureFrame { store.show(target) }
                 try #require(store.canvas == target)
                 result.measurements["outliner_return_draw"] = returned

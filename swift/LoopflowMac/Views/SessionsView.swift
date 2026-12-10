@@ -41,12 +41,11 @@ struct ConsoleCommands: Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
             action("run")
-            if let workStore, let work = workStore.selectedOpenWork {
-                let parent = workStore.openAncestor(of: work)
-                let binding = WorkAction.close.key
-                Button(parent == nil ? WorkAction.close.title : "Hand back") { WorkAction.close.perform(workStore) }
+            if let workStore, let work = workStore.selectedAttendedWork {
+                let binding = WorkAction.unattend.key
+                Button(WorkAction.unattend.title) { WorkAction.unattend.perform(workStore) }
                     .keyboardShortcut(binding)
-                    .disabled(!WorkAction.close.enabled(workStore))
+                    .disabled(!WorkAction.unattend.enabled(workStore))
             } else if workStore == nil, actions != nil {
                 action("close")
             }

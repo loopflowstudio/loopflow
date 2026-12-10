@@ -59,27 +59,27 @@ struct WorkDesktopNavigationTests {
         #expect(projection.attention[works[5].id]?.first?.value == .stopped(sentence: "Implement was interrupted."))
         let expected: Set<WorkId> = [reply.workId, failed.workId, works[5].id]
         let waiting = WorkSidebarFilter(run: .waiting)
-        let expanded = projection.sidebarTree(open: [], filter: waiting, collapsed: [], active: failed.workId)
+        let expanded = projection.sidebarTree(attended: [], filter: waiting, collapsed: [], active: failed.workId)
         #expect(Set(expanded.filter { $0.attention != nil }.map(\.id)) == expected)
         #expect(projection.attention.count == expected.count)
         #expect(expanded.first { $0.id == parent }?.attention == nil)
 
-        let collapsed = projection.sidebarTree(open: [], filter: waiting, collapsed: [parent], active: failed.workId)
+        let collapsed = projection.sidebarTree(attended: [], filter: waiting, collapsed: [parent], active: failed.workId)
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
         #expect(group.hidesActive)
         #expect(group.attention?.value == .stopped(sentence: "Failing checks · contract fixtures"))
 
         let stopped = WorkSidebarFilter(run: .stopped, machine: studio)
-        let filtered = projection.sidebarTree(open: [], filter: stopped, collapsed: [], active: nil)
+        let filtered = projection.sidebarTree(attended: [], filter: stopped, collapsed: [], active: nil)
         #expect(filtered.filter { $0.attention != nil }.map(\.id) == [failed.workId, works[5].id])
 
         machines[studio]?.stateReach = .unreachable(lastSeenAt: remote.observedAt, reason: "offline")
         let cached = WorkTreeProjection(works: works, machines: machines)
         #expect(Set(cached.attention.keys) == [reply.workId])
-        #expect(cached.sidebarTree(open: [failed.workId], filter: .init(run: .stopped),
+        #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(run: .stopped),
                                     collapsed: [], active: nil).isEmpty)
-        #expect(cached.sidebarTree(open: [failed.workId], filter: .init(machine: studio),
+        #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(machine: studio),
                                     collapsed: [], active: nil).last?.id == failed.workId)
     }
 
@@ -112,7 +112,7 @@ struct WorkDesktopNavigationTests {
         #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).movingOrder.count == 0)
     }
 
-    @Test func heldWorkKeepsOnlyMountedPromptAttention() async throws {
+    @Test func heldWorkAsksNothing() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
@@ -130,21 +130,60 @@ struct WorkDesktopNavigationTests {
         machine.state = state
         machine.stateReach = .live
         let work = try #require(state.works.first)
-        let session = try #require(work.sessions.first)
-        let address = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
         #expect(work.workspaces.contains { $0.ciIncident != nil })
 
-        let projection = WorkTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .error])
+        let projection = WorkTreeProjection(works: works, machines: [laptop: machine])
         #expect(projection.attention[work.workId] == nil)
         #expect(projection.attentionOrder.isEmpty)
-        #expect(projection.sidebarTree(open: [work.workId], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
-        let rows = projection.sidebarTree(open: [work.workId], filter: .init(run: .stopped), collapsed: [], active: nil)
+        #expect(projection.sidebarTree(attended: [work.workId], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
+        let rows = projection.sidebarTree(attended: [work.workId], filter: .init(run: .stopped), collapsed: [], active: nil)
         let row = try #require(rows.last)
         #expect(row.id == work.workId)
         #expect(row.attention == nil)
+    }
 
-        let prompt = WorkTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .blocked])
-        #expect(prompt.attention[work.workId]?.map(\.value) == [.prompt(session: address)])
+    @Test("A checkpoint a parent's Session answers is neither Waiting nor Working")
+    func parentAnsweredCheckpointAsksNothing() async throws {
+        let (projection, work) = try await laptopProjection(status: "waiting", run: "waiting", keepingIncident: false)
+        #expect(projection.attention[work] == nil)
+        #expect(projection.movingOrder.isEmpty)
+        for run in [WorkSidebarFilter.Run.waiting, .running] {
+            #expect(projection.sidebarTree(attended: [work], filter: .init(run: run), collapsed: [], active: nil).isEmpty)
+        }
+    }
+
+    @Test("A running Run that also waits on you is Waiting only", arguments: ["running", "ready"])
+    func runningWorkThatAsksIsNotWorking(status: String) async throws {
+        let (projection, work) = try await laptopProjection(status: status, run: "running",
+                                                            keepingIncident: status == "running")
+        #expect(projection.attention[work] != nil)
+        #expect(projection.movingOrder.isEmpty)
+        #expect(projection.sidebarTree(attended: [], filter: .init(run: .waiting), collapsed: [], active: nil)
+            .last?.id == work)
+        #expect(projection.sidebarTree(attended: [], filter: .init(run: .running), collapsed: [], active: nil).isEmpty)
+    }
+
+    /// One live Laptop execution with the given Work and Run states.
+    private func laptopProjection(status: String, run state: String,
+                                  keepingIncident: Bool) async throws -> (WorkTreeProjection, WorkId) {
+        let snapshot = await (try WorkFixtureTransport()).snapshot()
+        let works = try #require(snapshot.work?.works)
+        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        var machine = try #require(snapshot.machines[laptop])
+        var body = try loadFixture("contract_machine_state.json")
+        var executions = try #require(body["works"] as? [[String: Any]])
+        var run = try #require(executions[0]["primary_run"] as? [String: Any])
+        run["state"] = state
+        executions[0]["primary_run"] = run
+        executions[0]["status"] = status
+        executions[0]["checkpoints"] = []
+        if !keepingIncident { executions[0]["workspaces"] = [] }
+        body["works"] = executions
+        let decoded: MachineState = try decode(body)
+        machine.state = decoded
+        machine.stateReach = .live
+        let work = try #require(decoded.works.first).workId
+        return (WorkTreeProjection(works: works, machines: [laptop: machine]), work)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -172,7 +211,7 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { store.sidebarEntries.last?.work.ended != nil }
             let ended = try #require(store.sidebarEntries.last)
             #expect(ended.work.title == "Retired fixture")
-            #expect(!store.isOpen(ended.id))
+            #expect(!store.isAttended(ended.id))
 
             let parent = try #require(ended.work.parentId)
             store.toggleSidebarBranch(parent)
@@ -341,8 +380,6 @@ struct WorkDesktopNavigationTests {
 
             let reply = try #require(store.projection.attentionOrder.first)
             let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            let prompt = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
-            let promptWork = try #require(store.projection.work(for: prompt))
             let stopped = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-8" }?.id)
 
             var remote = try fields(#require(store.machines[studio]?.state))
@@ -359,29 +396,25 @@ struct WorkDesktopNavigationTests {
             remote["works"] = executions
             await fixture.publishState(.live(value: try decode(remote)), to: studio)
             try await awaitWorkChange { store.projection.attention[stopped] != nil }
-            await store.observeProgramStatuses([prompt: .blocked])
 
-            #expect(store.projection.attentionOrder == [reply, promptWork, stopped])
+            #expect(store.projection.attentionOrder == [reply, stopped])
             #expect(WorkAction.sidebar.perform(store))
             #expect(store.preferences.sidebarCollapsed)
             store.show(.allWork)
-            for (work, focus) in [(reply, WorkVisit.Focus.composer), (promptWork, .terminal(prompt)), (stopped, .page), (reply, .composer)] {
+            for (work, focus) in [(reply, WorkVisit.Focus.composer), (stopped, .page), (reply, .composer)] {
                 #expect(WorkAction.nextWaiting.perform(store))
                 #expect(store.canvas == .page(.work(work)))
                 #expect(store.restoringVisit.focus == focus)
             }
             store.step(.back)
             #expect(store.canvas == .page(.work(stopped)))
-            await store.observeProgramStatuses([prompt: .error])
-            #expect(store.projection.attention[promptWork]?.first?.value ==
-                    .stopped(sentence: "Terminal reported an error.", session: prompt))
             await fixture.disconnect(studio)
             try await awaitWorkChange { store.projection.attentionOrder == [reply] }
         }
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func sidebarBatchCloseAndUndoYieldToTextTerminalAndWebFocus() async throws {
+    func sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() async throws {
         bootstrapLoopflowApp()
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -403,15 +436,15 @@ struct WorkDesktopNavigationTests {
             let works = try [4, 5, 6].map { index in
                 try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
-            for work in works { try #require(await store.open(work)?.value == true) }
+            for work in works { try #require(await store.attend(work)?.value == true) }
             let ordered = store.sidebarEntries.map(\.id)
             store.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
             store.selectSidebarWork(works[2], ordered: ordered, extending: true, toggling: false)
             #expect(Set(store.sidebarSelection) == Set(works))
             store.selectSidebarWork(works[1], ordered: ordered, extending: false, toggling: true)
             #expect(Set(store.sidebarSelection) == [works[0], works[2]])
-            await store.triage(.close)
-            #expect(store.openWork.intersection(works) == [works[1]])
+            await store.triage(.unattend)
+            #expect(store.attendedWork.intersection(works) == [works[1]])
             #expect(store.sidebarSelection.isEmpty)
             #expect(store.canUndoTriage)
 
@@ -430,7 +463,7 @@ struct WorkDesktopNavigationTests {
             #expect(window.makeFirstResponder(nil))
             let canvas = store.canvas
             #expect(monitor.handle(undo, in: window))
-            try await awaitWorkChange { !store.triaging && Set(works).isSubset(of: store.openWork) }
+            try await awaitWorkChange { !store.triaging && Set(works).isSubset(of: store.attendedWork) }
             #expect(store.canvas == canvas)
             #expect(!monitor.handle(undo, in: window))
         }
@@ -448,7 +481,7 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { store.localMachineId != nil && store.projection.entries(.all).count == 250 }
             let first = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
-            for work in [first, second] { try #require(await store.open(work)?.value == true) }
+            for work in [first, second] { try #require(await store.attend(work)?.value == true) }
             let ordered = store.sidebarEntries.map(\.id)
             @MainActor func selectBoth() {
                 store.clearSidebarSelection()

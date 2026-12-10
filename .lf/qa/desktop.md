@@ -12,6 +12,8 @@ Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <d
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 
+A state with no fixture (selection bar, empty sidebar) or a check against real Runs: write a throwaway test in `swift/LoopflowTests/`, run it with `scripts/test_desktop.sh --filter <suite>`, then delete it. `WorkCLIFixture` plus `LocalServerFixture` and `LiveWorkTransport` put a real `lf` behind `WorkStore`; command-only Flows (`.lf/qa/runs-and-checkpoints.md`) make checkpoints and failures with no provider.
+
 ## Native journeys
 
 `uv run python scripts/benchmarks/desktop_latency.py --native --runs 1` mounts the real window and PTYs against a copy of the store. It reports only "trial failed" and deletes each trial's `test.log`; to find the failing `#require`, temporarily copy that log out beside the `result.json` read.

@@ -11,31 +11,20 @@ struct WorkAttentionTests {
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
-        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" }?.key)
         let machines = snapshot.machines.mapValues { report in
             var live = report
             live.stateReach = .live
             return live
         }
         let work = try #require(machines[laptop]?.state?.works.first?.workId)
-        let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
         let cached = WorkTreeProjection(works: works, machines: snapshot.machines)
         let ready = WorkTreeProjection(works: works, machines: machines)
-        let prompt = WorkTreeProjection(works: works, machines: machines, programStatuses: [address: .blocked])
-        let stopped = WorkTreeProjection(works: works, machines: machines, programStatuses: [address: .error])
-        let terminalWork = try #require(prompt.work(for: address))
-        let headless = WorkTreeProjection(works: works, machines: machines, programStatuses: [address: .done])
-
         func changes(_ previous: WorkTreeProjection, _ next: WorkTreeProjection, focused: WorkId? = nil) -> [AttentionNotification] {
             AttentionNotificationService.changes(from: previous, to: next, focused: focused)
         }
         #expect(changes(cached, ready).isEmpty)
         #expect(changes(ready, cached).isEmpty)
-        #expect(changes(ready, headless).isEmpty)
-        #expect(changes(ready, prompt, focused: terminalWork).isEmpty)
-        #expect(changes(prompt, prompt).isEmpty)
-        #expect(changes(ready, prompt).map(\.sentence) == ["Terminal is waiting for input."])
-        #expect(changes(prompt, stopped).map(\.sentence) == ["Terminal reported an error."])
+        #expect(changes(ready, ready).isEmpty)
 
         var running = machines
         var state = try #require(running[laptop]?.state)
@@ -47,6 +36,7 @@ struct WorkAttentionTests {
         running[laptop]?.state = state
         let idle = WorkTreeProjection(works: works, machines: running)
         #expect(changes(idle, ready).filter { $0.work == work }.map(\.sentence) == ["Waiting for review."])
+        #expect(changes(idle, ready, focused: work).allSatisfy { $0.work != work })
 
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "failed"
@@ -90,15 +80,28 @@ struct WorkAttentionTests {
             let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
             let work = try #require(store.projection.work(for: address))
 
-            await store.observeProgramStatuses([address: .blocked])
+            let reported = try #require(store.machines[studio]?.state)
+            var remote = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(reported)) as? [String: Any])
+            var executions = try #require(remote["works"] as? [[String: Any]])
+            let healthy = remote
+            var run = try #require(executions[0]["primary_run"] as? [String: Any])
+            run["state"] = "failed"
+            executions[0]["primary_run"] = run
+            executions[0]["status"] = "idle"
+            executions[0]["sentence"] = "Implement exited with status 1."
+            remote["works"] = executions
+            func state(_ body: [String: Any]) throws -> MachineState {
+                try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
+            }
+
+            await fixture.publishState(.live(value: try state(remote)), to: studio)
             defer { delivery.release() }
             try await awaitWorkChange { delivery.notice != nil }
             let notification = try #require(delivery.notice)
             #expect(notification.work == work)
-            #expect(notification.sentence == "Terminal is waiting for input.")
-            #expect(store.projection.attention[work]?.first?.value == .prompt(session: address))
-            await store.observeProgramStatuses([address: .working])
-            #expect(store.projection.attention[work] == nil)
+            #expect(notification.sentence == "Implement exited with status 1.")
+            await fixture.publishState(.live(value: try state(healthy)), to: studio)
+            try await awaitWorkChange { store.projection.attention[work] == nil }
         }
     }
 }

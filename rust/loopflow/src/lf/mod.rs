@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use loopflow_storage::work::selection::DropSide;
 
 pub mod aliases;
 mod desktop_inputs;
@@ -3497,7 +3496,6 @@ mod tests {
         };
         assert!(crate::lf::commands::desktop::runs_without_desktop(&cmd));
         assert!(cmd.changes_work());
-        assert!(!cmd.is_read());
         let mut command = Cli::command();
         let task = command.find_subcommand_mut("task").unwrap();
         assert!(task.find_subcommand("shell").is_none());
@@ -3513,25 +3511,7 @@ mod tests {
                 .command
                 .is_some_and(|command| command.changes_work())
         };
-        assert!(!records(&["desktop", "focus"]));
-        assert!(!records(&[
-            "desktop",
-            "dashboard",
-            "rename",
-            "query:q",
-            "Mine",
-            "--revision",
-            "1"
-        ]));
-        assert!(records(&[
-            "desktop",
-            "dashboard",
-            "rename",
-            "task:t",
-            "Mine",
-            "--revision",
-            "1"
-        ]));
+        assert!(!records(&["desktop", "state"]));
         assert!(records(&["desktop", "send", "hello"]));
         assert!(records(&["task", "create", "--title", "x"]));
         assert!(!records(&["task", "status", "x"]));

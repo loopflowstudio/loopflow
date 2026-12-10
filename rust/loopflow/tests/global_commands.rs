@@ -3115,14 +3115,14 @@ fn the_public_machine_name_follows_the_global_setting_into_ownership_records() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let repo = TestRepo::new();
-    let run = |args: &[&str]| {
-        success(
-            command(home.path(), repo.path(), args)
-                .output()
-                .unwrap(),
-        )
-    };
-    run(&["work", "create", "--title", "Initialize the store", "--json"]);
+    let run = |args: &[&str]| success(command(home.path(), repo.path(), args).output().unwrap());
+    run(&[
+        "work",
+        "create",
+        "--title",
+        "Initialize the store",
+        "--json",
+    ]);
     let saved = || {
         rusqlite::Connection::open(home.path().join(".lf/loopflow.db"))
             .unwrap()

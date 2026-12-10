@@ -1475,10 +1475,6 @@ fn reads_task_checkout(cli: &Cli) -> bool {
     )
 }
 
-fn desktop_intent_read(cli: &Cli) -> bool {
-    matches!(&cli.command, Some(Commands::Desktop { cmd }) if cmd.is_read())
-}
-
 fn validate_desktop_platform(cli: &Cli) -> anyhow::Result<()> {
     // Desktop pane control refuses before repository lookup or preparation.
     // Opening chooses its destination per platform in `lf open`.
@@ -1608,7 +1604,7 @@ fn run() -> anyhow::Result<()> {
             ))?;
             cli.remote_repo.clone_from(&remote_repo);
             init_tracing(false); // The target owns --verbose.
-            if !desktop_intent_read(&cli) && !cli.explain && !reads_task_checkout(&cli) {
+            if !cli.explain && !reads_task_checkout(&cli) {
                 loopflow_execution::installation::canonicalize_selected_home()?;
                 journal::admit_process(&std::env::current_dir()?, &raw_args);
             }
@@ -1843,7 +1839,6 @@ fn run() -> anyhow::Result<()> {
     loopflow_execution::installation::canonicalize_selected_home()?;
     let _settings = loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
     loopflow_execution::read_stream::select_output(loopflow::lf::selected_paths(&args));
-    let desktop_read = desktop_intent_read(&cli);
     init_tracing(cli.verbose);
     // A turn or tool boundary binds no Work. A managed launch reports to
     // the Machine server. Steer checks open the store locally.
@@ -1983,15 +1978,12 @@ fn run() -> anyhow::Result<()> {
             )
         )
         || matches!(&cli.command, Some(Commands::Session { .. }));
-    if reads_work && !cli.explain && !reads_task_checkout(&cli) && !desktop_read {
+    if reads_work && !cli.explain && !reads_task_checkout(&cli) {
         loopflow_execution::repository::location::reconnect_current()?;
     }
     loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
     if cli.explain {
         return preview_invocation(&cli);
-    }
-    if desktop_read {
-        return dispatch(cli, &args);
     }
     if let Some(Commands::Task {
         cmd:

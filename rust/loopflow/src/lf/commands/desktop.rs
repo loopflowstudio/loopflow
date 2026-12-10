@@ -7,7 +7,6 @@ use loopflow_storage::work::selection::{
 };
 use loopflow_storage::StoreError;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 use loopflow_execution::ops::session::SessionAction;
 use loopflow_execution::ops::task_actions::TaskActionModel;
@@ -369,26 +368,6 @@ pub enum DesktopDirection {
     Down,
 }
 
-impl DesktopDirection {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Right => "right",
-            Self::Up => "up",
-            Self::Down => "down",
-        }
-    }
-}
-
-impl DesktopSplitAxis {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Horizontal => "horizontal",
-            Self::Vertical => "vertical",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DesktopTextRequest {
     pub target: DesktopPaneTarget,
@@ -498,9 +477,9 @@ pub(crate) fn result_schema(path: &[String]) -> Option<schemars::Schema> {
         ["desktop", "actions"] => Some(schema::<Vec<DesktopActionDescriptor>>()),
         ["desktop", "capture"] => Some(schema::<DesktopTextReading>()),
         ["desktop", "events"] => Some(schema::<DesktopChange>()),
-        // A tile verb on a Dashboard answers with the record it wrote.
-        ["desktop", "do"] => Some(schema::<DesktopTileOutput<'_>>()),
-        ["desktop", "send" | "send-key" | "run" | "files"] => Some(schema::<DesktopVerbResult>()),
+        ["desktop", "do" | "send" | "send-key" | "run" | "files"] => {
+            Some(schema::<DesktopVerbResult>())
+        }
         _ => None,
     }
 }
@@ -835,9 +814,7 @@ pub fn saved_layout(
 ) -> Result<serde_json::Value> {
     use loopflow_storage::work::selection::DashboardId;
     let Some(id) = work.strip_prefix("query:") else {
-        bail!(
-            "`desktop.layout` reads a Dashboard (query:<id>); Desktop keeps each Work's panes"
-        );
+        bail!("`desktop.layout` reads a Dashboard (query:<id>); Desktop keeps each Work's panes");
     };
     let reader = work_registry()?;
     let repository = repository_in(selected, directory, &reader.sqlite)?;
@@ -1664,20 +1641,13 @@ impl<'a> TileEdit<&'a str> {
     }
 }
 
-/// A tile verb's output: Desktop-free edits print the record they wrote.
+/// The record one tile edit wrote.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum DesktopTileRecord {
     Dashboard(Box<loopflow_storage::work::selection::Dashboard>),
     /// The repository's Working Task order.
     Tasks(Vec<String>),
-}
-
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-#[serde(untagged)]
-enum DesktopTileOutput<'a> {
-    Verb(&'a DesktopVerbResult),
-    Record(&'a DesktopTileRecord),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1729,10 +1699,7 @@ fn edit_shown_tile(
             rule: DesktopTargetRule::Pane,
         },
     };
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&DesktopTileOutput::Verb(&result))?
-    );
+    println!("{}", serde_json::to_string_pretty(&result)?);
     Ok(())
 }
 

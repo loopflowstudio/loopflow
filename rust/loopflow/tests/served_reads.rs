@@ -2756,7 +2756,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::RepoCi { .. }
         | Read::TaskWait { .. } => (
             [
-                plans(),
                 memory(),
                 sessions(true),
                 task_pane(),
@@ -2826,7 +2825,6 @@ fn server_operations_match_their_lf_commands() {
                 },
                 Read::MachineSelf,
                 Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
-                Read::DesktopPortfolio,
                 Read::ConfigSettings {
                     directory: repo.path().to_owned(),
                     wave: None,
@@ -2850,14 +2848,6 @@ fn server_operations_match_their_lf_commands() {
                 },
                 Read::GraphList {
                     directory: repo.path().to_owned(),
-                },
-                Read::DesktopViewGet {
-                    directory: repo.path().to_owned(),
-                    expression: None,
-                },
-                Read::DesktopViewGet {
-                    directory: repo.path().to_owned(),
-                    expression: Some("state:backlog".into()),
                 },
                 Read::TaskRuns {
                     directory: repo.path().to_owned(),
@@ -2943,10 +2933,6 @@ fn server_operations_match_their_lf_commands() {
             [
                 history(),
                 all_plans(),
-                Read::ViewSelect {
-                    expression: Some("kind:task state:open".into()),
-                },
-                plans(),
                 memory(),
                 sessions(false),
                 sessions(true),
@@ -3024,9 +3010,27 @@ fn server_operations_match_their_lf_commands() {
         .unwrap()
         .iter()
         .any(|row| { row["name"] == "feature" && row["invocation"] == "lf flow run feature" }));
+    let view = |expression: Option<&str>| Read::DesktopViewGet {
+        directory: repo.path().to_owned(),
+        expression: expression.map(str::to_owned),
+    };
+    for query in [
+        Read::DesktopPortfolio,
+        view(None),
+        view(Some("state:backlog")),
+        plans(),
+        Read::ViewSelect {
+            expression: Some("kind:task state:open".into()),
+        },
+    ] {
+        assert!(query.argv().is_none(), "{query:?} is server-only");
+        server_read(query);
+    }
     assert_eq!(changes(&database), before, "Desktop reads changed Work");
     for query in reads {
-        let owned = query.argv().unwrap();
+        let owned = query
+            .argv()
+            .unwrap_or_else(|| panic!("no lf command: {query:?}"));
         let argv: Vec<&str> = owned.iter().map(String::as_str).collect();
         let printed = read(repo.path(), home.path(), &argv, query.input());
         let mut served = Value::Null;
@@ -3869,7 +3873,6 @@ fn server_write(change: loopflow::lf::commands::write::Write) -> Value {
 /// server returns for it.
 fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
     use loopflow::lf::commands::write::Write;
-    use loopflow_execution::portfolio::PortfolioCommand;
     let path = |path: &Path| path.display().to_string();
     let (directory, words): (String, Vec<String>) = match write {
         Write::MemoryAdd {

@@ -148,11 +148,7 @@ fn wrapped_inline_commands_are_checked_for_ambiguity() {
     let extracted = examples(text);
     assert_eq!(
         extracted,
-        [
-            (1, "lf\nls"),
-            (2, "lf help\nls"),
-            (6, "lf land --help")
-        ]
+        [(1, "lf\nls"), (2, "lf help\nls"), (6, "lf land --help")]
     );
     for (_, example) in &extracted[..2] {
         let mut args = words(example);

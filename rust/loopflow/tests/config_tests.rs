@@ -1267,7 +1267,10 @@ fn portfolio_and_repo_root_round_trip_through_config() {
         String::from_utf8(output.stdout).unwrap()
     };
     for (key, value) in [
-        ("portfolio", "{mode: manual, paths: [/private/portfolio-repo]}"),
+        (
+            "portfolio",
+            "{mode: manual, paths: [/private/portfolio-repo]}",
+        ),
         ("repo_root", "/private/portfolio-root"),
     ] {
         run(&["config", "set", key, value, "--global"]);

@@ -1273,7 +1273,7 @@ fn a_task_identifier_connects_and_a_viewerless_terminal_reads_detached() {
             home.path(),
             repo.path(),
             None,
-            &["desktop", "sessions", "--json", "--all"],
+            &["session", "ls", "--json", "--all"],
         ));
         let session = sessions
             .as_array()

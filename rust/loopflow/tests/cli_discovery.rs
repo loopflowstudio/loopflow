@@ -930,26 +930,9 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
         );
         assert!(String::from_utf8_lossy(&help).contains(&format!("lf {}", path.join(" "))));
     }
-    // `lf planning` is the plans namespace; its old repository spellings move.
-    for (old, path) in [
-        (vec!["planning"], vec!["repo", "tracker"]),
-        (vec!["desktop", "task"], vec!["work", "pane"]),
-    ] {
-        let help = success(run(
-            repo.path(),
-            home.path(),
-            &[path.clone(), vec!["--help"]].concat(),
-        ));
-        assert_eq!(
-            success(run(
-                repo.path(),
-                home.path(),
-                &[old.clone(), vec!["--help"]].concat()
-            )),
-            help,
-            "{old:?}"
-        );
-    }
+    // A root command typed under another owner is not an abbreviation there.
+    let misplaced = run(repo.path(), home.path(), &["session", "steer", "--help"]);
+    assert_eq!(misplaced.status.code(), Some(2), "{misplaced:?}");
     assert!(!home.path().join(".lf").exists());
 }
 

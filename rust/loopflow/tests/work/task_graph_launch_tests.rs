@@ -33,8 +33,8 @@ fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
 /// admission to start Task work.
 const LAUNCHES: [&[&str]; 3] = [
     &["-b", "task", "run", "INF-123", "proof"],
-    &["-b", "--work", "INF-123", "graph", "proof"],
-    &["-b", "graph", "proof"],
+    &["-b", "--work", "INF-123", "flow", "run", "proof"],
+    &["-b", "flow", "run", "proof"],
 ];
 
 /// Linear received lf's state writes before someone changed the Task there; an
@@ -218,7 +218,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("pull request has not merged"), "{error}");
         assert_eq!(support::recorded_graphs(home.path()).len(), 3);
-        let status = run(&["desktop", "task", "INF-123", "--json"]);
+        let status = run(&["work", "pane", "INF-123", "--json"]);
         assert!(
             status.status.success(),
             "{}",
@@ -257,10 +257,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
             registered.pr.id
         );
         // The worker's entry points are gone; nothing restarts a Graph.
-        for removed in [
-            vec!["--work", "INF-123", "graph", "start", "proof"],
-            vec!["task", "__worker", registered.task.id.as_str()],
-        ] {
+        for removed in [vec!["task", "__worker", registered.task.id.as_str()]] {
             assert!(
                 !command(repo.path(), home.path(), &removed)
                     .output()
@@ -284,7 +281,7 @@ fn failed_placement_is_observed_without_starting_a_task() {
         .adopt(&mut command(
             task.repo.path(),
             task.home.path(),
-            &["--work", "missing-task", "graph", "proof"],
+            &["--work", "missing-task", "flow", "run", "proof"],
         ))
         .output()
         .unwrap();
@@ -373,7 +370,7 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
         let read = command(
             &caller,
             task.home.path(),
-            &["desktop", "task", "INF-123", "--json"],
+            &["work", "pane", "INF-123", "--json"],
         )
         .output()
         .unwrap();
@@ -389,10 +386,16 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
         let trace = loopflow_model::id::TraceId::new();
         let (cwd, args): (&Path, &[&str]) = match launch {
             "task" => (&caller, &["-b", "task", "run", "INF-123", "proof"]),
-            "direct" => (&caller, &["-b", "--work", "INF-123", "graph", "proof"]),
-            "ws" => (&caller, &["-b", "--ws", "launch-proof", "graph", "proof"]),
-            "alias" => (&alias, &["-b", "graph", "proof"]),
-            _ => (task.repo.path(), &["-b", "graph", "proof"]),
+            "direct" => (
+                &caller,
+                &["-b", "--work", "INF-123", "flow", "run", "proof"],
+            ),
+            "ws" => (
+                &caller,
+                &["-b", "--ws", "launch-proof", "flow", "run", "proof"],
+            ),
+            "alias" => (&alias, &["-b", "flow", "run", "proof"]),
+            _ => (task.repo.path(), &["-b", "flow", "run", "proof"]),
         };
         let log_path = task.home.path().join("launch.log");
         let log = fs::File::create(&log_path).unwrap();
@@ -447,14 +450,9 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
             Path::new(&recorded),
             task.repo.path().canonicalize().unwrap()
         );
-        let inventory = task.run(&["graph", "list", "--runs", "--for-task", "INF-123", "--json"]);
-        assert!(
-            inventory.status.success(),
-            "{}",
-            String::from_utf8_lossy(&inventory.stderr)
-        );
         let inventory: loopflow_execution::durable::GraphProcessPage =
-            serde_json::from_slice(&inventory.stdout).unwrap();
+            serde_json::from_value(support::graph_runs(task.home.path(), Some("INF-123"), None))
+                .unwrap();
         assert_eq!(inventory.entries.len(), 1);
         assert_eq!(inventory.entries[0].summary.id, graph_process);
         assert_eq!(
@@ -1274,7 +1272,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
     }
 
     fn status(&self) -> serde_json::Value {
-        let status = self.run(&["desktop", "task", "INF-123", "--json"]);
+        let status = self.run(&["work", "pane", "INF-123", "--json"]);
         assert!(
             status.status.success(),
             "{}",
@@ -1634,11 +1632,11 @@ fn task_create_run_starts_the_graph_and_admits_the_request_as_first_turn() {
     assert_eq!(receipt["graph"], "feature");
     // Creation returns when the Graph registers, before its first step finishes.
     wait_for("the created Task to reach review", || {
-        let status = task.run(&["desktop", "task", issue, "--json"]);
+        let status = task.run(&["work", "pane", issue, "--json"]);
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
         at_breakpoint(&status["execution"]["work"]["graph"]["position"], "review")
     });
-    let status = task.run(&["desktop", "task", issue, "--json"]);
+    let status = task.run(&["work", "pane", issue, "--json"]);
     let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     let graph = &status["execution"]["work"]["graph"];
     assert_eq!(graph["name"], "feature");
@@ -1771,8 +1769,8 @@ fn lf_graph_in_the_worktree_does_not_move_the_task() {
     let task = GraphTask::new();
     task.task_run_ok(&["task", "run", "INF-123", "gated"]);
     let before = task.graph();
-    task.ok(&["-b", "graph", "land-proof"]);
-    task.ok(&["-b", "--work", "INF-123", "graph", "land-proof"]);
+    task.ok(&["-b", "flow", "run", "land-proof"]);
+    task.ok(&["-b", "--work", "INF-123", "flow", "run", "land-proof"]);
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 3);
     assert_eq!(task.graph(), before);
 }
@@ -4085,10 +4083,10 @@ fn auto_on_at_the_last_breakpoint_completes_without_another_graph_run() {
     assert!(at_breakpoint(&task.graph()["position"], "review"));
     let graphs = support::recorded_graphs(task.home.path()).len();
     let runs = || {
-        let output = task.run(&["graph", "list", "--runs", "--for-task", "INF-123", "--json"]);
-        assert!(output.status.success(), "{output:?}");
-        let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        page["entries"].as_array().unwrap().to_vec()
+        support::graph_runs(task.home.path(), Some("INF-123"), None)["entries"]
+            .as_array()
+            .unwrap()
+            .to_vec()
     };
     let waiting = runs();
     assert_eq!(waiting.len(), 1);
@@ -4120,17 +4118,13 @@ fn replacing_a_parked_task_graph_keeps_its_recorded_position() {
         "- graph: proof\n- breakpoint: review\n- graph: proof\n",
     );
     task.task_run_ok(&["task", "run", "INF-123", "original"]);
-    let output = task.run(&["graph", "list", "--runs", "--for-task", "INF-123", "--json"]);
-    assert!(output.status.success(), "{output:?}");
-    let history: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let history = support::graph_runs(task.home.path(), Some("INF-123"), None);
     let waiting = &history["entries"][0];
     assert_eq!(waiting["state"], "breakpoint");
 
     task.task_run_ok(&["task", "run", "INF-123", "proof"]);
     let original = waiting["id"].as_str().unwrap();
-    let output = task.run(&["graph", "show", original, "--json"]);
-    assert!(output.status.success(), "{output:?}");
-    let detail: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let detail = support::graph_run(task.home.path(), original);
     assert_eq!(detail["entry"]["state"], "completed");
     assert!(detail["entry"]["continued_by"].is_null());
     assert_eq!(detail["current"], 1);

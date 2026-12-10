@@ -192,12 +192,12 @@ fn nested_work_inherits_settings_and_memory_and_lists_descendants() {
         "--work",
         "platform/sync",
         "config",
-        "scope",
+        "show",
         "--skill",
         "design",
         "--json",
     ]);
-    assert_eq!(scope["settings"]["agent"]["value"], "codex");
+    assert_eq!(scope[0]["settings"]["agent"]["value"], "codex");
     let list_memory = |address| run(&["memory", "list", "--work", address, "--json"]);
     let memory = list_memory("platform/sync");
     assert_eq!(memory["entries"][0]["id"], note["id"]);
@@ -431,7 +431,7 @@ fn task_unassign_clears_the_assignee() {
     lf(
         repo.path(),
         home.path(),
-        &["task", "edit", id, "--assignee", "person-id"],
+        &["work", "update", id, "--assignee", "person-id"],
     );
     let unassigned = lf(
         repo.path(),
@@ -459,7 +459,7 @@ fn task_unassign_clears_the_assignee_of_an_unowned_task() {
     lf(
         repo.path(),
         home.path(),
-        &["task", "edit", id, "--assignee", "person-id"],
+        &["work", "update", id, "--assignee", "person-id"],
     );
     let unassigned = lf(
         repo.path(),
@@ -499,8 +499,8 @@ fn stored_fields_preserve_order_and_assignment() {
         repo.path(),
         home.path(),
         &[
-            "task",
-            "edit",
+            "work",
+            "update",
             id,
             "--title",
             fields["name"].as_str().unwrap(),
@@ -523,7 +523,7 @@ fn stored_fields_preserve_order_and_assignment() {
     lf(
         repo.path(),
         home.path(),
-        &["task", "edit", id, "--notes", ""],
+        &["work", "update", id, "--notes", ""],
     );
     let status = lf(repo.path(), home.path(), &["work", "pane", id, "--json"]);
     assert!(status["row"]["task"]["assignee"].is_null());
@@ -915,7 +915,7 @@ fn public_task_prefixes_resolve_and_report_ambiguity() {
     let failed = command(
         repo.path(),
         home.path(),
-        &["task", "edit", "abcd", "--title", "Wrong target"],
+        &["work", "update", "abcd", "--title", "Wrong target"],
     )
     .output()
     .unwrap();
@@ -925,7 +925,7 @@ fn public_task_prefixes_resolve_and_report_ambiguity() {
     lf(
         repo.path(),
         home.path(),
-        &["task", "edit", "abcd1234", "--title", "Chosen target"],
+        &["work", "update", "abcd1234", "--title", "Chosen target"],
     );
     let status = lf(repo.path(), home.path(), &["work", "pane", first, "--json"]);
     assert_eq!(status["task"]["title"], "Chosen target");
@@ -979,8 +979,8 @@ fn public_local_planning_survives_restart_with_generated_identity() {
         repo.path(),
         home.path(),
         &[
-            "task",
-            "edit",
+            "work",
+            "update",
             identity.as_str(),
             "--title",
             "Retain quoted input",
@@ -1344,8 +1344,8 @@ fn project_reads_keep_canonical_identity_after_edits() {
                     repo.path(),
                     home.path(),
                     &[
-                        "task",
-                        "edit",
+                        "work",
+                        "update",
                         "FIX-1",
                         "--title",
                         "Local title",
@@ -1573,8 +1573,8 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             repo.path(),
             home.path(),
             &[
-                "task",
-                "edit",
+                "work",
+                "update",
                 selector,
                 "--title",
                 "Must roll back",
@@ -2184,7 +2184,7 @@ fn task_selectors_use_repository_scope_and_preserve_exact_identity_through_alias
     let rejected = command(
         first.path(),
         home.path(),
-        &["task", "edit", foreign, "--title", "Wrong owner"],
+        &["work", "update", foreign, "--title", "Wrong owner"],
     )
     .output()
     .unwrap();
@@ -2192,7 +2192,7 @@ fn task_selectors_use_repository_scope_and_preserve_exact_identity_through_alias
     lf(
         &alias,
         home.path(),
-        &["task", "edit", "dup-1", "--title", "First only"],
+        &["work", "update", "dup-1", "--title", "First only"],
     );
     let status = lf(
         second.path(),
@@ -2436,7 +2436,7 @@ fn work_reads_distinguish_missing_registry_from_unreadable() {
     repo.create_file(".lf/wave/legacy/config.yaml", "agent: codex\n");
     let read = |args: &[&str]| command(repo.path(), home.path(), args).output().unwrap();
     // A scoped read doesn't import legacy Wave files into the saved Work tree.
-    let scoped = &["--work", "legacy", "config", "scope", "--json"];
+    let scoped = &["--work", "legacy", "config", "show", "--json"];
     let absent = read(scoped);
     assert!(!absent.status.success());
     assert!(String::from_utf8_lossy(&absent.stderr).contains("is not registered"));

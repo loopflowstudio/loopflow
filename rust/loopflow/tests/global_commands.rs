@@ -673,7 +673,7 @@ fn repo_selection_rejects_another_tasks_identity_before_edit_or_checkout() {
         .clone();
     let id = created["id"].as_str().unwrap();
     for args in [
-        vec!["task", "edit", id, "--title", "Wrong repository"],
+        vec!["work", "update", id, "--title", "Wrong repository"],
         vec!["task", "checkout", id],
         vec!["--work", id, ":", "Must not launch"],
     ] {
@@ -690,13 +690,9 @@ fn repo_selection_rejects_another_tasks_identity_before_edit_or_checkout() {
         );
     }
     let status = success(
-        command(
-            home.path(),
-            other.path(),
-            &["desktop", "task", id, "--json"],
-        )
-        .output()
-        .unwrap(),
+        command(home.path(), other.path(), &["work", "pane", id, "--json"])
+            .output()
+            .unwrap(),
     );
     assert!(status.contains("Keep original"));
     assert!(!status.contains("Wrong repository"));
@@ -764,7 +760,7 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
         command(
             home.path(),
             selected.path(),
-            &["desktop", "task", "abcd", "--json"],
+            &["work", "pane", "abcd", "--json"],
         )
         .output()
         .unwrap(),
@@ -791,7 +787,7 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             command(
                 home.path(),
                 other.path(),
-                &["desktop", "task", "abcd", "--json"],
+                &["work", "pane", "abcd", "--json"],
             )
             .env(flag, value)
             .output()
@@ -803,7 +799,7 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             command(
                 home.path(),
                 other.path(),
-                &["task", "edit", "abcd", "--title", "Changed selected"],
+                &["work", "update", "abcd", "--title", "Changed selected"],
             )
             .env(flag, value)
             .output()
@@ -2120,8 +2116,8 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
         .unwrap()
     };
     let edit = read(&[
-        "task",
-        "edit",
+        "work",
+        "update",
         "INF-123",
         "--title",
         "New title",
@@ -2144,7 +2140,7 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
         command(
             home.path(),
             repo.path(),
-            &["task", "edit", "INF-123", "--notes", "", "--explain"],
+            &["work", "update", "INF-123", "--notes", "", "--explain"],
         )
         .output()
         .unwrap(),
@@ -2154,13 +2150,13 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
     assert!(text.contains("Nothing was saved, fetched or synchronized."));
     for (args, expected) in [
         (
-            vec!["task", "edit", "INF-123", "--explain", "--json"],
+            vec!["work", "update", "INF-123", "--explain", "--json"],
             "requires --title",
         ),
         (
             vec![
-                "task",
-                "edit",
+                "work",
+                "update",
                 "INF-123",
                 "--title",
                 "  ",
@@ -2255,8 +2251,8 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
     let before = fs::read(&path).unwrap();
     for args in [
         vec![
-            "task",
-            "edit",
+            "work",
+            "update",
             "INF-123",
             "--title",
             "Changed",
@@ -2276,8 +2272,8 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
         );
     }
     let missing = read(&[
-        "task",
-        "edit",
+        "work",
+        "update",
         "INF-999",
         "--title",
         "Changed",

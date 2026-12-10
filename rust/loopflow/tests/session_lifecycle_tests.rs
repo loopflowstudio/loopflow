@@ -692,7 +692,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     assert!(run.status.success(), "{run:?}");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
-        let status = fixture.json(&["desktop", "task", task_id, "--json"]);
+        let status = fixture.json(&["work", "pane", task_id, "--json"]);
         let finished = support::recorded_graphs(fixture.home.path())
             .first()
             .is_some_and(|graph| graph.0.is_some());
@@ -1374,9 +1374,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     assert_eq!(members("INF-124").len(), 3);
     // The listing marks it, so a reader finds it without choosing one.
     let marked: Vec<String> = fixture
-        .json(&[
-            "desktop", "sessions", "--all", "--task", "INF-124", "--json",
-        ])
+        .json(&["session", "ls", "--all", "--task", "INF-124", "--json"])
         .as_array()
         .unwrap()
         .iter()
@@ -1724,7 +1722,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     };
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].0.as_deref(), Some("succeeded"));
-    let status = fixture.json(&["desktop", "task", "INF-123", "--json"]);
+    let status = fixture.json(&["work", "pane", "INF-123", "--json"]);
     assert_eq!(
         status["execution"]["work"]["graph"]["position"]["step"],
         "demo"

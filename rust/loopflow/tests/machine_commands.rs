@@ -1267,7 +1267,7 @@ fn addressed_commands_validate_identity_before_reads_writes_and_forwarding() {
         vec!["work", "list", "--named", "--json"],
         vec!["config", "show", "--json"],
         vec!["machine", "add", "mini", "--label", "changed"],
-        vec!["self", "doctor", "--json"],
+        vec!["machine", "doctor", "--json"],
         vec!["task", "run", "UNKNOWN-427"],
         vec!["--machine", "mini", "machine", "ls", "--json"],
     ] {
@@ -3088,7 +3088,7 @@ cat >/dev/null
             "{stdout}"
         );
         let view: Value =
-            serde_json::from_str(&run(&["desktop", "task", task.as_str(), "--json"])).unwrap();
+            serde_json::from_str(&run(&["work", "pane", task.as_str(), "--json"])).unwrap();
         assert_eq!(
             view["execution"]["work"]["graph"]["position"]["step"],
             "end"
@@ -3327,7 +3327,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     );
     ok(&["-b", "task", "run", offline_task, "offline-proof"]);
     let local_work: Value =
-        serde_json::from_str(&ok(&["desktop", "task", offline_task, "--json"])).unwrap();
+        serde_json::from_str(&ok(&["work", "pane", offline_task, "--json"])).unwrap();
     let execution = &local_work["execution"]["work"];
     assert_eq!(execution["graph"]["position"]["kind"], "at");
     assert_eq!(execution["graph"]["position"]["step"], "end");

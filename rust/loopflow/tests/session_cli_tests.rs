@@ -206,7 +206,7 @@ fn development_session_handoff_keeps_its_binary_and_home() {
         String::from_utf8_lossy(&prepared.stderr)
     );
     let output = command(env!("CARGO_BIN_EXE_lf"))
-        .args(["desktop", "sessions", "--json", "--all"])
+        .args(["session", "ls", "--json", "--all"])
         .output()
         .unwrap();
     assert!(
@@ -1597,7 +1597,7 @@ exit 2
                 );
             }
             if first {
-                let listed = inspect(&["desktop", "sessions", "--all", "--json"]);
+                let listed = inspect(&["session", "ls", "--all", "--json"]);
                 assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
                 id = listed[0]["id"].as_str().unwrap().to_string();
                 assert_eq!(listed[0]["title"], title(name));
@@ -2364,7 +2364,7 @@ fn program_status_cli_observes_available_without_completing_work() {
     let mut subscription = Child(
         command(
             home.path(),
-            &["desktop", "sessions", "--all", "--json", "--subscribe"],
+            &["session", "ls", "--all", "--json", "--subscribe"],
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -2439,7 +2439,7 @@ fn program_status_cli_observes_available_without_completing_work() {
         "progress":null,"app":"fixture","title":null,"msg":"Use **literal** text?"}]})
     };
     let read_session = || {
-        let output = run(home.path(), &["desktop", "sessions", "--json", "--all"]);
+        let output = run(home.path(), &["session", "ls", "--json", "--all"]);
         assert!(output.status.success(), "{output:?}");
         let items: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         items

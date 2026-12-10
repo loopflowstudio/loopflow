@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-pub mod aliases;
 mod desktop_inputs;
 pub use desktop_inputs::ShellArgs;
 pub mod commands;

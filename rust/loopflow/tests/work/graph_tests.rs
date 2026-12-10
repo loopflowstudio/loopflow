@@ -55,14 +55,14 @@ fn lf_json(repo: &Path, home: &Path, args: &[&str]) -> serde_json::Value {
 }
 
 /// Every Graph on this Machine as `lf graph show --json` reads it back.
-fn graph_details(repo: &Path, home: &Path) -> Vec<serde_json::Value> {
-    lf_json(repo, home, &["graph", "list", "--runs", "--all", "--json"])["entries"]
+fn graph_details(home: &Path) -> Vec<serde_json::Value> {
+    support::graph_runs(home, None, None)["entries"]
         .as_array()
         .unwrap()
         .iter()
         .map(|entry| {
             let id = entry["id"].as_str().unwrap();
-            lf_json(repo, home, &["graph", "show", id, "--json"])
+            support::graph_run(home, id)
         })
         .collect()
 }
@@ -188,17 +188,7 @@ PYTHON
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let graph_process: String = conn
-            .query_row("SELECT lf_process_id FROM run_attempts", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        let inspection = run_lf(
-            repo.path(),
-            home.path(),
-            &["graph", "show", &graph_process, "--json"],
-            None,
-        );
+        let inspection = run_lf(repo.path(), home.path(), &["work", "ls", "--json"], None);
         assert!(
             !inspection.status.success(),
             "an older executable must still refuse the new store"
@@ -227,7 +217,7 @@ fn mechanical_failure_retains_earlier_step_success() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let graphs = graph_details(repo.path(), home.path());
+    let graphs = graph_details(home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0]["entry"]["state"], "stopped");
     assert_eq!(
@@ -260,7 +250,7 @@ fn a_step_that_finishes_before_the_graph_looks_keeps_its_result() {
         None,
     );
     assert!(!output.status.success());
-    let graphs = graph_details(repo.path(), home.path());
+    let graphs = graph_details(home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0]["entry"]["state"], "stopped");
     assert_eq!(
@@ -298,7 +288,7 @@ fn a_step_that_dies_before_writing_its_end_ends_as_its_graph_saw_it() {
     .output()
     .unwrap();
     assert!(!output.status.success());
-    let graphs = graph_details(repo.path(), home.path());
+    let graphs = graph_details(home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(
         step_fields(&graphs[0], "label"),
@@ -842,40 +832,21 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert_eq!(status(run_id)["status"]["state"], "waiting");
     assert_eq!(listed["sentence"], status(run_id)["sentence"]);
     let first_attempt = {
-        let all = lf_json(
-            repo.path(),
-            home.path(),
-            &["graph", "list", "--runs", "--json"],
-        );
+        let all = support::graph_runs(home.path(), None, None);
         all["entries"][0]["id"].as_str().unwrap().to_owned()
     };
-    let show = |id: &str| {
-        let output = run_lf(elsewhere.path(), home.path(), &["graph", "show", id], None);
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
-    assert!(show(&first_attempt).contains("Breakpoint"));
-    assert_eq!(continuation_id(&show(&first_attempt)), first_id);
-    let detail = lf_json(
-        repo.path(),
-        home.path(),
-        &["graph", "show", &first_attempt, "--json"],
-    );
+    let detail = support::graph_run(home.path(), &first_attempt);
     assert_eq!(detail["entry"]["state"], "breakpoint");
     assert_eq!(detail["entry"]["continued_by"], serde_json::Value::Null);
     assert_eq!(detail["current"], 1);
     assert_eq!(detail["completed"], serde_json::json!([0]));
     let waiting = || {
-        let filtered = lf_json(
-            repo.path(),
+        let filtered = support::graph_runs(
             home.path(),
-            &["graph", "list", "--runs", "--state", "breakpoint", "--json"],
+            None,
+            Some(loopflow_execution::session::GraphProcessSummaryState::Breakpoint),
         );
-        let all = lf_json(
-            repo.path(),
-            home.path(),
-            &["graph", "list", "--runs", "--json"],
-        );
+        let all = support::graph_runs(home.path(), None, None);
         let displayed: Vec<_> = all["entries"]
             .as_array()
             .unwrap()
@@ -926,19 +897,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let retry = run_lf(elsewhere.path(), home.path(), &args, None);
     assert!(!retry.status.success());
     assert!(String::from_utf8_lossy(&retry.stderr).contains("was already answered or has moved on"));
-    let shown = show(&first_attempt);
-    assert!(
-        shown.contains(&format!(
-            "{first_attempt}  Completed  conversation · continued by {second_attempt}"
-        )),
-        "{shown}"
-    );
-    assert!(!shown.contains("Continue with"), "{shown}");
-    let detail = lf_json(
-        repo.path(),
-        home.path(),
-        &["graph", "show", &first_attempt, "--json"],
-    );
+    let detail = support::graph_run(home.path(), &first_attempt);
     assert_eq!(detail["entry"]["state"], "completed");
     assert_eq!(detail["entry"]["continued_by"], second_attempt.as_str());
     assert_eq!(detail["current"], 1);
@@ -969,7 +928,8 @@ fn standalone_graph_continues_with_the_requested_loop_direction() {
     let first = standalone_review(&run(&[
         "-a",
         "codex",
-        "graph",
+        "flow",
+        "run",
         "research",
         "Find alternatives",
     ]));
@@ -1120,7 +1080,8 @@ fn graph_output_shows_steps_and_agent_messages_with_opt_in_diagnostics() {
             "--batch",
             "-a",
             "codex",
-            "graph",
+            "flow",
+            "run",
             "readable",
             "private-message-marker",
         ];
@@ -1185,7 +1146,7 @@ fn killed_graph_process_leaves_its_agent_step_as_history_without_another_turn() 
         home.path().join("entered").exists()
     });
     let read = || {
-        let mut graphs = graph_details(repo.path(), home.path());
+        let mut graphs = graph_details(home.path());
         assert_eq!(graphs.len(), 1);
         graphs.remove(0)
     };
@@ -1193,19 +1154,6 @@ fn killed_graph_process_leaves_its_agent_step_as_history_without_another_turn() 
     kill_recorded_graph(home.path(), &id);
     graph_process.kill().unwrap();
     graph_process.wait().unwrap();
-    // Nothing restarts the Graph, before or after its orphaned turn ends.
-    for command in ["resume", "start"] {
-        let refused = run_lf(
-            repo.path(),
-            home.path(),
-            &["graph", command, &id],
-            Some(&path),
-        );
-        assert!(
-            !refused.status.success(),
-            "graph {command} restarted a Graph"
-        );
-    }
     fs::write(home.path().join("release"), "").unwrap();
     wait_for("the orphaned step never recorded its exit", || {
         !read()["steps"][0]["completed_at"].is_null()
@@ -1552,13 +1500,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     let original_head = repo.head_sha();
     // An earlier Graph of this Task that stopped: later launches leave it alone.
     let earlier = support::record_graph(home.path(), &checkout, "code", "implement", "failed");
-    let earlier_graph = || {
-        lf_json(
-            repo.path(),
-            home.path(),
-            &["graph", "show", &earlier, "--json"],
-        )
-    };
+    let earlier_graph = || support::graph_run(home.path(), &earlier);
     let stopped = earlier_graph();
     assert_eq!(stopped["entry"]["state"], "stopped");
 
@@ -2051,7 +1993,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     let record = &graph["latest_graph_process"];
     assert_eq!(record["entry"]["id"], id);
     assert_eq!(graph["execution"]["state"], "blocked");
-    let shown = lf_json(repo.path(), home.path(), &["graph", "show", id, "--json"]);
+    let shown = support::graph_run(home.path(), id);
     for read in [record, &shown] {
         assert_eq!(
             labels(&read["compiled"]),
@@ -2089,17 +2031,8 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
         serde_json::json!([[2, 1]])
     );
 
-    // A stopped Graph is history: a fresh launch stays legal, and no command
-    // restarts or resumes this one.
+    // A stopped Graph is history: a fresh launch stays legal.
     assert!(graph["run_control"]["unavailable"].is_null(), "{graph}");
-    for removed in [
-        vec!["task", "restart", "INF-123", "--graph", "two-loops"],
-        vec!["--work", "INF-123", "graph", "start", "two-loops"],
-        vec!["graph", "resume", id],
-    ] {
-        let rejected = run_lf(repo.path(), home.path(), &removed, Some(&path));
-        assert!(!rejected.status.success(), "{removed:?}");
-    }
     assert_eq!(
         task_graph()["work"]["graph_processes"]
             .as_array()
@@ -2127,7 +2060,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
 
     // Its YAML changed since: the past Graph keeps the graph it launched with.
     write_graph(repo.path(), "two-loops", "- implement-proof\n");
-    let redrawn = lf_json(repo.path(), home.path(), &["graph", "show", id, "--json"]);
+    let redrawn = support::graph_run(home.path(), id);
     assert_eq!(redrawn["compiled"], shown["compiled"]);
     assert_eq!(redrawn["current"], shown["current"]);
     assert_eq!(redrawn["completed"], shown["completed"]);
@@ -2210,11 +2143,7 @@ fn three_nested_loops_each_return_to_their_own_first_step() {
         .unwrap();
     assert_eq!(graphs.len(), 1, "{status}");
     assert_eq!(graphs[0]["state"], "completed");
-    let shown = lf_json(
-        repo.path(),
-        home.path(),
-        &["graph", "show", graphs[0]["id"].as_str().unwrap(), "--json"],
-    );
+    let shown = support::graph_run(home.path(), graphs[0]["id"].as_str().unwrap());
     assert_eq!(
         step_fields(&shown, "key"),
         [0, 1, 2, 3, 2, 3, 4, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5]
@@ -2338,20 +2267,10 @@ fn breakpoint_runs_the_released_pending_worker_once() {
         };
         resume();
         assert_eq!(first_explore_review(home, task, &[result]).cursor.index, 2);
-        let previous = lf_json(
-            checkout,
-            home,
-            &["graph", "show", history.as_str(), "--json"],
-        );
+        let previous = support::graph_run(home, history.as_str());
         assert_eq!(step_fields(&previous, "key"), [0, 1]);
         assert_eq!(step_fields(&previous, "label"), ["explore", "explore"]);
-        let runs = || {
-            lf_json(
-                checkout,
-                home,
-                &["graph", "list", "--runs", "--for-task", "INF-123", "--json"],
-            )
-        };
+        let runs = || support::graph_runs(home, Some("INF-123"), None);
         let waiting_runs = runs();
         let waiting_entries = waiting_runs["entries"].as_array().unwrap();
         let parked = waiting_entries
@@ -2360,26 +2279,10 @@ fn breakpoint_runs_the_released_pending_worker_once() {
             .unwrap();
         let parked_id = parked["id"].as_str().unwrap();
         assert!(parked["continued_by"].is_null());
-        let text = run_lf(
-            checkout,
+        let waiting = support::graph_runs(
             home,
-            &["graph", "list", "--runs", "--for-task", "INF-123"],
-            Some(&path),
-        );
-        assert!(String::from_utf8_lossy(&text.stdout).contains(&format!("{parked_id}  Breakpoint")));
-        let waiting = lf_json(
-            checkout,
-            home,
-            &[
-                "graph",
-                "list",
-                "--runs",
-                "--state",
-                "breakpoint",
-                "--for-task",
-                "INF-123",
-                "--json",
-            ],
+            Some("INF-123"),
+            Some(loopflow_execution::session::GraphProcessSummaryState::Breakpoint),
         );
         assert_eq!(waiting["entries"].as_array().unwrap().len(), 1);
         assert_eq!(waiting["entries"][0]["id"], parked_id);
@@ -2400,19 +2303,10 @@ fn breakpoint_runs_the_released_pending_worker_once() {
             .unwrap();
         assert_eq!(settled["state"], "completed");
         assert!(settled["continued_by"].is_null());
-        let waiting = lf_json(
-            checkout,
+        let waiting = support::graph_runs(
             home,
-            &[
-                "graph",
-                "list",
-                "--runs",
-                "--state",
-                "breakpoint",
-                "--for-task",
-                "INF-123",
-                "--json",
-            ],
+            Some("INF-123"),
+            Some(loopflow_execution::session::GraphProcessSummaryState::Breakpoint),
         );
         assert!(waiting["entries"].as_array().unwrap().is_empty());
     });
@@ -2490,11 +2384,7 @@ elif "<lf:skill:kickoff>" in turn:
             assert!(artifact.is_file());
             assert_eq!(received_contexts(home).len(), 1);
             let parked = stop.graph_process.as_ref().unwrap();
-            let detail = lf_json(
-                checkout,
-                home,
-                &["graph", "show", parked.as_str(), "--json"],
-            );
+            let detail = support::graph_run(home, parked.as_str());
             assert_eq!(detail["entry"]["name"], "feature");
             assert_eq!(detail["entry"]["state"], "breakpoint");
             assert!(detail["entry"]["continued_by"].is_null());
@@ -2516,11 +2406,7 @@ elif "<lf:skill:kickoff>" in turn:
             home.join("holding").exists()
         });
         if let Some(previous) = continued {
-            let runs = lf_json(
-                checkout,
-                home,
-                &["graph", "list", "--runs", "--for-task", "INF-123", "--json"],
-            );
+            let runs = support::graph_runs(home, Some("INF-123"), None);
             let entries = runs["entries"].as_array().unwrap();
             let parked = entries
                 .iter()
@@ -2621,17 +2507,9 @@ fn breakpoint_batch_accepts_the_verdict_without_parking() {
         .unwrap()
         .is_none());
     assert_eq!(received_contexts(home.path()).len(), 1);
-    let runs = lf_json(
-        &checkout,
-        home.path(),
-        &["graph", "list", "--runs", "--for-task", "INF-123", "--json"],
-    );
+    let runs = support::graph_runs(home.path(), Some("INF-123"), None);
     let entry = &runs["entries"][0];
-    let detail = lf_json(
-        &checkout,
-        home.path(),
-        &["graph", "show", entry["id"].as_str().unwrap(), "--json"],
-    );
+    let detail = support::graph_run(home.path(), entry["id"].as_str().unwrap());
     assert_eq!(detail["entry"]["state"], "completed");
     assert!(detail["current"].is_null());
 }
@@ -2766,7 +2644,7 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
         let direct = run_lf(checkout, home, &["flow", "run", "research"], Some(&path));
         let review = standalone_review(&direct);
         let fence = continuation_id(&review);
-        let listed = lf_json(checkout, home, &["graph", "list", "--runs", "--json"]);
+        let listed = support::graph_runs(home, None, None);
         let attempt = listed["entries"]
             .as_array()
             .unwrap()
@@ -2776,14 +2654,8 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
             .unwrap()
             .to_owned();
         let run = attempt.as_str();
-        let detail = lf_json(checkout, home, &["graph", "show", run, "--json"]);
+        let detail = support::graph_run(home, run);
         assert_eq!(detail["entry"]["task_id"], task.task.id.as_str());
-        let shown = run_lf(checkout, home, &["graph", "show", run], Some(&path));
-        assert!(shown.status.success(), "{shown:?}");
-        assert_eq!(
-            continuation_id(&String::from_utf8_lossy(&shown.stdout)),
-            fence
-        );
         let direct = run_lf(checkout, home, &["answer", fence, "continue"], Some(&path));
         assert!(
             direct.status.success(),
@@ -2921,7 +2793,7 @@ for line in sys.stdin:
             String::from_utf8_lossy(&output.stderr),
             fs::read_to_string(home.path().join("provider-errors")).unwrap_or_default()
         );
-        let graphs = graph_details(repo.path(), home.path());
+        let graphs = graph_details(home.path());
         assert_eq!(
             graphs[0]["steps"].as_array().unwrap().len(),
             if correct_first { 3 } else { 4 },

@@ -256,11 +256,12 @@ fn repository(path: &Path) -> std::path::PathBuf {
     repo
 }
 
-/// The tracker identifiers of an `lf work list` body.
+/// The Task identifiers of an `lf work list` body, without the Wave areas.
 fn identifiers(rows: &serde_json::Value) -> Vec<String> {
     rows.as_array()
         .expect("Work rows")
         .iter()
+        .filter(|row| row["section"] != "area")
         .map(|row| row["task"]["identifier"].as_str().unwrap().to_owned())
         .collect()
 }

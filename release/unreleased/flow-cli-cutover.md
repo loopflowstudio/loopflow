@@ -17,7 +17,7 @@ The Loopflow repository's context and trace area now lives in
 `.lf/wave/context/`. At cutover, rename the live Work with
 `lf work update flow --name context` and rename the corresponding tracker project.
 
-Use `lf run WORK` to start or continue a Run and `lf run status RUN_ID` to read
+Use `lf run WORK` to start or continue a Run and `lf run show RUN_ID` to read
 it. `lf machine ready` prints the `lf run answer` command for each waiting
 checkpoint. Update scripts that use `lf work run`, `lf work reply`, or
 `lf machine run` before the hidden spellings are removed.
@@ -30,12 +30,12 @@ the app inboxes or add push notifications.
 
 ## Switch Workspace commands and list parsing
 
-Use `lf ws place NAME` for a standalone Workspace or
-`lf ws place --work WORK` for existing Work. `lf ws path NAME` prints a path
-without changing directories or adopting a checkout. Use `lf ws rm NAME` to
+Use `lf worktree create NAME` for a standalone Workspace or
+`lf worktree create --work WORK` for existing Work. `lf worktree path NAME` prints a path
+without changing directories or adopting a checkout. Use `lf worktree rm NAME` to
 remove a Workspace.
 
-`lf ws ls --json` returns an object with a `workspaces` array. Each row has an
+`lf worktree ls --json` returns an object with a `workspaces` array. Each row has an
 `id` and a nullable `work_id`. It lists live managed Workspaces across this
 Machine, not raw Git worktrees in one repository. Update scripts parsing the
 old bare array even if they still invoke `lf wt list --json`.
@@ -46,12 +46,12 @@ old bare array even if they still invoke `lf wt list --json`.
 Work is in `work`, its parent is in `work.parent_id`, and its thread is in
 `comments`. The nullable `execution` field shows what this Machine observes
 locally. Use `lf machine state --json` for execution across Machines and
-`lf run show RUN_ID --json` for steps, including stored exit codes and errors. `lf work spend WORK`
-prints the same spend breakdown as the `spend` field in `work show`.
+`lf run show RUN_ID --json` for steps, including stored exit codes and errors. The spend
+breakdown is the `spend` field in `work show`.
 
 Use `lf session show ID --json` in place of `lf session card ID --json`.
 Without `--json`, the new command summarizes the Session in plain text.
-Use `lf session attach`, `lf session ls`, and `lf session switch` for the
+Use `lf session resume`, `lf session ls`, and `lf session restart --on` for the
 other Session commands.
 
 Replace `lf work tree --root WORK_ID --json` with
@@ -65,7 +65,7 @@ The previous roadmap-only fields are no longer part of the inventory. A claim on
 another Machine is visible in `runs_on` without implying its Run was observed.
 
 The `lf wave` command is gone. Use `lf work ls --named`, `lf work show WORK`,
-and `lf work sync`. For scheduled jobs, check the Work's destination with
+and `lf machine hub sync`. For scheduled jobs, check the Work's destination with
 `lf --work WORK config explain machine.tasks --json`. The effective `value`
 is the Machine ID or `null` if no Machine is configured. The layers still
 show the declared alias. This is a placement preference, not a Task claim.

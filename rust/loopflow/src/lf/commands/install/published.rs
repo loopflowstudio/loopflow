@@ -873,7 +873,7 @@ fn retire_launchd(home: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// `lf task retire` every minute, separate from the update schedule.
+/// `lf machine cleanup` every minute, separate from the update schedule.
 fn launchd_cleanup(home: &Path, binary: &Path, logs: &Path) -> Result<()> {
     let payload = cleanup_plist(home, binary, logs);
     if install_launchd(home, "com.loopflow.cleanup", &payload)? {
@@ -896,7 +896,7 @@ fn cleanup_plist(home: &Path, binary: &Path, logs: &Path) -> String {
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>Label</key><string>com.loopflow.cleanup</string>
-<key>ProgramArguments</key><array><string>{binary}</string><string>task</string><string>retire</string></array>
+<key>ProgramArguments</key><array><string>{binary}</string><string>machine</string><string>cleanup</string></array>
 <key>EnvironmentVariables</key><dict><key>LF_HOME</key><string>{machine}</string><key>HOME</key><string>{home}</string></dict>
 <key>WorkingDirectory</key><string>{machine}</string>
 <key>RunAtLoad</key><true/>
@@ -909,7 +909,7 @@ fn cleanup_plist(home: &Path, binary: &Path, logs: &Path) -> String {
 
 fn cleanup_cron_line(home: &Path, binary: &Path, logs: &Path) -> String {
     format!(
-        "* * * * * cd {} && LF_HOME={} {} task retire >> {} 2>&1 {CLEANUP_CRON_MARKER}",
+        "* * * * * cd {} && LF_HOME={} {} machine cleanup >> {} 2>&1 {CLEANUP_CRON_MARKER}",
         cron_quote(&home.join(".lf").to_string_lossy()),
         cron_quote(&home.join(".lf").to_string_lossy()),
         cron_quote(&binary.to_string_lossy()),
@@ -1541,7 +1541,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
             format!("{current}{hourly}\n{cleanup}\n")
         );
         assert!(cleanup.starts_with("* * * * * "));
-        assert!(cleanup.contains(" task retire "));
+        assert!(cleanup.contains(" machine cleanup "));
         assert!(cleanup.contains("LF_HOME="));
         // Both commands quote paths for the shell after cron unescapes percent.
         for line in [&update, &cleanup] {
@@ -1585,7 +1585,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         let plist: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(
             plist["ProgramArguments"],
-            serde_json::json!([binary, "task", "retire"])
+            serde_json::json!([binary, "machine", "cleanup"])
         );
         assert_eq!(
             plist["EnvironmentVariables"]["LF_HOME"],

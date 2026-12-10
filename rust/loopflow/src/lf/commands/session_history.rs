@@ -119,7 +119,7 @@ pub(crate) fn history(
     )?)
 }
 
-/// The part of a Session's evidence `lf history show` prints. Its flags
+/// The part of a Session's evidence `lf session show` prints. Its flags
 /// conflict pairwise, so a command asks for one at most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionView {

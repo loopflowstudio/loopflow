@@ -166,7 +166,8 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             })
             .unwrap()
     };
-    let sync = |task: &loopflow_model::durable::TaskId| run(&["task", "sync", task.as_str()]);
+    let sync =
+        |task: &loopflow_model::durable::TaskId| run(&["work", "link", "sync", task.as_str()]);
     let key = home.join("provider-token.key");
 
     assert_eq!(login(Provider::Linear).state, LoginState::SignedOut);

@@ -92,7 +92,7 @@ pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
             let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
             plan_hub::sync(&store.sqlite, &path)?;
             let repo = repository_id(&store, &path)?;
-            let args = ["task", "sync", selector].map(str::to_owned);
+            let args = ["work", "link", "sync", selector].map(str::to_owned);
             let output = loopflow_execution::runtime::block_on(ssh::request_at(
                 &hub.id,
                 &hub.route,

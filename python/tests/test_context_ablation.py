@@ -112,11 +112,11 @@ def test_trimmed_memory_keeps_both_ends_and_small_memory_is_not_an_arm():
 
 
 def _shown(transcript_turns: list | None):
-    """Stand in for `lf history show`: one Session, its usage and its transcript."""
+    """Stand in for `lf session show`: one Session, its usage and its transcript."""
     command = {"type": "command", "command": ["/bin/zsh -c 'cargo test && lf graph advance'"]}
 
     def history(_directory: Path, _lf: str, selector: str, *args: str):
-        if args == ("--json",):
+        if args == ("--history", "--json"):
             return {"session_id": "ses_1", "usage": {"cost_usd": 1.5}, "providers": [{}]}
         if args == ("--transcript", "--json"):
             turns = [{"items": [command]}] if transcript_turns is None else transcript_turns

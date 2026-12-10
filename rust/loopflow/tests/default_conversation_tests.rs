@@ -133,7 +133,7 @@ os.execv('/usr/bin/git', ['/usr/bin/git', *args])
                 .unwrap(),
         );
         assert!(cwd.starts_with(&managed), "{cwd:?}");
-        let listed = command().args(["ws", "ls", "--json"]).output().unwrap();
+        let listed = command().args(["wt", "ls", "--json"]).output().unwrap();
         assert!(listed.status.success(), "{listed:?}");
         let reply: Value = serde_json::from_slice(&listed.stdout).unwrap();
         let workspace = reply["workspaces"]

@@ -56,7 +56,7 @@ Machines (with a Unix timestamp in `synced_at`). If local history is unreadable,
 its last rollup is used when available. `cost_usd` is `null` when no turn
 reported it, and `completeness: "partial"` when only some did.
 
-`work.open` (`{ directory, work, watching: bool }`) updates `watching` on the
+`work.open` (`{ directory, work, watching: bool }`) updates `attended` on the
 owning Machine and returns the updated `WorkExecution`.
 
 ```json

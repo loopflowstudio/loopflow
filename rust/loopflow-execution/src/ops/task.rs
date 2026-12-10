@@ -2718,36 +2718,6 @@ pub fn task_complete(
     })
 }
 
-/// Retire Work and settle its checkout using the ordinary abandonment cleanup.
-pub async fn retire_work(
-    store: &SharedStore,
-    repo: &Path,
-    id: &loopflow_model::id::WorkId,
-    reason: &str,
-) -> OpsResult<loopflow_storage::sqlite::children::WorkRetirement> {
-    use crate::store::run_sqlite;
-    let reason = reason.to_owned();
-    let work = id.clone();
-    let retired = run_sqlite(&store.sqlite, move |sqlite| {
-        super::work::retire(&sqlite, &work, &reason)
-    })
-    .await
-    .map_err(task_error)?;
-    let task = store
-        .get_task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
-        .await
-        .map_err(task_error)?
-        .ok_or_else(|| task_error("retired Work is missing"))?;
-    if let Err(error) = lifecycle::finish_abandon(store, &task, false).await {
-        crate::journal::request::diagnostic(format_args!(
-            "{} is canceled; retained checkout/PR: {error}",
-            store.sqlite.work_label(&task.id).map_err(task_error)?
-        ));
-    }
-    super::planning_sync::sync_after_save(store, &repo.to_string_lossy(), None).await;
-    Ok(retired)
-}
-
 /// A completion refusal: nothing was written, so a served client may retry.
 fn refused(message: impl Into<String>) -> OpsError {
     OpsError::Refused(crate::engine::Error::conflict(message))
@@ -3016,7 +2986,7 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
     super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
 }
 
-/// `lf task sync` on the hub: exchange the Task with its tracker now. Linear
+/// `lf work link sync` on the hub: exchange the Task with its tracker now. Linear
 /// and Asana look for every sent action and resend what the tracker lacks.
 pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
@@ -3098,7 +3068,7 @@ async fn sync_tracked_task(
     synced(store, &task.id).await
 }
 
-/// What `lf task sync` prints once the exchange ran: each open action and recent retirement, else
+/// What `lf work link sync` prints once the exchange ran: each open action and recent retirement, else
 /// that the Task is in sync.
 async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> OpsResult<String> {
     let saved = store

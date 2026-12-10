@@ -82,9 +82,6 @@ pub fn resolve_child(
     }
     let mut matches = Vec::new();
     if prefix.is_empty() {
-        if name == "activity" {
-            return Ok(Some(vec!["session".into(), "history".into()]));
-        }
         let owner = match name {
             "resume" => Some("session"),
             // Sync also names Task and Wave planning commands.
@@ -641,9 +638,8 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
             "Run\n",
             "  lf pursue [message]        build a change through to a published PR\n",
             "  lf run <work> [flow]       start or continue a Work's Run\n",
-            "  lf run standalone <flow>   run a Flow in this checkout\n",
             "  lf skill run <name>        run a Skill explicitly\n",
-            "  lf flow run <name>         run a Flow explicitly\n\n",
+            "  lf flow run <name>         run a Flow in this checkout\n\n",
             "Deliver\n",
             "  lf commit                  commit changes and push\n",
             "  lf sync                    merge the stack parent or default branch\n",
@@ -984,7 +980,7 @@ mod landing_tests {
     fn landing_semantics_keep_shortcuts_flags_and_explicit_definition_kinds() {
         for (words, merges) in [
             ("lf land --no-wait", true),
-            ("lf wt land --strict", true),
+            ("lf ws land --strict", true),
             ("lf land --local", false),
             ("lf task pr land", false),
             ("lf pr arm", false),

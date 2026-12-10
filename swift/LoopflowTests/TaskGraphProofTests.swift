@@ -714,7 +714,7 @@ private actor GraphSource {
         switch (args.first, args.dropFirst().first) {
         case ("plan", "list"):
             return String(decoding: try JSONSerialization.data(withJSONObject: roadmap), as: UTF8.self)
-        case ("session", "history"): return #"{"truncated":false,"items":[]}"#
+        case ("session", "ls"): return #"{"truncated":false,"items":[]}"#
         case ("session", "list"): return #"{"entries":\#(session),"next":null}"#
         case ("graph", "list"): return catalog
         case ("-b", "task") where args.dropFirst(2).first == "run":

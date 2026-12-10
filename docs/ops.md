@@ -103,7 +103,7 @@ printf '# Plan\n' > .lf/scratch/plan.md
 lf commit -m "retry budget"              # push source changes and back up notes
 
 # From a fresh clone or after removing the local worktree
-lf ws place --work LOO-12                # restore notes into an empty .lf/scratch/
+lf worktree create --work LOO-12         # restore notes into an empty .lf/scratch/
 ```
 
 Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
@@ -123,12 +123,12 @@ rail show the working notes. Recent edits postpone stale checkout pruning.
   tree, and PR diff untouched. Unchanged notes add no commit. Clearing all
   notes records an empty snapshot so a fresh checkout does not resurrect them.
 - **Restore and cleanup.** Any clone can restore notes from `origin` when
-  placing that branch with `lf ws place`. Restore fills an empty `.lf/scratch/`
+  placing that branch with `lf worktree create`. Restore fills an empty `.lf/scratch/`
   and leaves existing notes and tracked files untouched.
   Loopflow passes the refspec on its own fetches instead of editing
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
   Checkout retirement deletes the remote ref even if GitHub already removed the
-  branch head. This includes `lf ws rm` and checkout cleanup after Task
+  branch head. This includes `lf worktree rm` and checkout cleanup after Task
   completion or abandonment. A merge keeps the backup while the checkout stays
   open. To clear a backup after manual branch and checkout removal, run
   `git push origin --delete refs/lf/scratch/<branch>`.
@@ -153,32 +153,34 @@ lf commit --no-push -m "draft"      # keep the commit local
 lf sync --plan                      # preview what sync would do without touching git
 lf sync                             # merge main (or stack parent) into this branch (`lf ws sync`)
 lf sync LOO-12                      # stack this Task on LOO-12 and merge its branch
-lf ws place spike                   # create a managed Workspace under ~/.lf/workspaces/
-lf ws place spike --stack           # branch from this Workspace's branch; sync and PRs follow it
-lf ws place --work LOO-12           # place a Workspace for existing Work
-lf ws ls --json                     # inspect live managed Workspaces and their IDs
-lf ws path spike                    # print the Workspace's path on disk
-lf ws rm spike                      # remove a managed Workspace
-lf ws prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
+lf worktree create spike            # create a managed worktree under ~/.lf/workspaces/ (`lf wt create`)
+lf worktree create spike --stack    # branch from this checkout's branch; sync and PRs follow it
+lf worktree create --work LOO-12    # place a local checkout for existing Work
+lf worktree ls --json               # inspect live managed worktrees and their IDs
+lf worktree path spike              # print the worktree's path on disk
+lf worktree rm spike                # remove a managed worktree
+lf worktree prune --branches --dry-run  # preview cleanup of merged PRs and finished Tasks
 ```
 
-(`lf wt` remains a compatible alias for `lf ws`.)
+`lf worktree` (alias `lf wt`) manages local Git worktrees; `lf ws` owns
+current-checkout delivery (`commit`, `sync`, `publish`, `submit`, `land`), all
+five of which elide to top level.
 
-With the default settings, `lf ws place spike` prints a path such as
+With the default settings, `lf worktree create spike` prints a path such as
 `~/.lf/workspaces/app-30115cfb/spike`. To choose another directory on this
 Machine, set [`workspaces_dir`](config.md#workspaces-directory).
 
-Existing Workspaces keep their path and ID. `lf ws ls --json` returns a
+Existing Workspaces keep their path and ID. `lf worktree ls --json` returns a
 `workspaces` array for this Machine, including Work-owned and standalone
-Workspaces. The list shows registered placements, even if a checkout has
+worktrees. The list shows registered placements, even if a checkout has
 gone missing from disk. Linked Git worktrees stay out of the list until
-Loopflow manages them. `lf ws path` looks up a Git checkout path without
+Loopflow manages them. `lf worktree path` looks up a Git checkout path without
 adopting it, fetching, or switching your shell.
 
 Creation and publication require a branch in a working checkout. For a
 detached HEAD, run `git switch -c <branch>`. For a bare repository, enter a
 working checkout or clone one. If Loopflow detects a second clone, the error
-names the selected checkout where you can run `lf ws place <name>`.
+names the selected checkout where you can run `lf worktree create <name>`.
 
 The default branch and detached HEAD keep commits local. Pass paths after the
 message to commit only those files. On a clean checkout, `lf commit` pushes
@@ -225,7 +227,7 @@ Synced onto origin/jack/loo-12-retry-budget.
   $ lf sync
   stack parent LOO-12's PR #1971 closed without merging; `lf sync LOO-12` restacks this Task on its branch, `lf sync main` detaches it
   ```
-- Always record stacks with `lf run --stack-on`, `lf ws place --work <ID> --stack-on`,
+- Always record stacks with `lf run --stack-on`, `lf worktree create --work <ID> --stack-on`,
   or `lf sync <ID>`, not manual `git merge` or `gh pr edit --base`. If a PR's
   base disagrees with the recorded stack, `lf publish` leaves the base
   untouched and prints the command to align either side.
@@ -262,27 +264,28 @@ lf machine add mini                              # register an SSH host; offers 
 lf machine login codex mini                      # approve here; mini keeps its own login
 lf --machine mini work ls                               # run any lf command on mini
 lf --machine mini -b run API-12                         # run a Task on mini
-lf work move LOO-12 --machine mini               # move a Task, its Session, and working notes to mini
-lf --work product config set machine.tasks mini               # default new Tasks in `product` to mini
+lf work move LOO-12 --to mini                    # move a Task, its Session, and working notes to mini
+lf --work product config set machine.tasks mini  # default new Tasks in `product` to mini
 lf machine hub mini                              # exchange this Machine's plan with mini
+lf machine hub sync                              # ask the local server to exchange with the hub now
 lf machine hub --clear                           # use this Machine as its own hub
 ```
 
 `lf --machine <machine> <cmd…>` runs the
-command on the target host in its saved repository (list the Machine in `forward.agent`, or add it with `--forward-agent`, to forward this Machine's SSH agent). Only `session resume` moves a Session and its Task to the target; other Work commands for Work another Machine owns refuse and point to `lf work move`. To open a local tab attached to a Session
-running on another Machine, use `lf open --machine <machine> --session <id>`
+command on the target host in its saved repository (list the Machine in `forward.agent`, or add it with `--forward-agent`, to forward this Machine's SSH agent). `lf resume` attaches where the Session lives (locally or over SSH) and never silently moves Work across Machines; move Work explicitly with `lf work move <ID> --to <machine>` (`--machine` is kept as an alias). Other Work commands for Work another Machine owns refuse and point to `lf work move`. To open a local tab attached to a Session
+running on another Machine, use `lf open <session-id> --machine <machine>`
 ([Open a Task that runs on another Machine](workspaces.md#open-a-task-that-runs-on-another-machine)).
 A Task that runs on mini needs no `--machine` to inspect or edit its files:
-`lf work files`, `file`, `changes`, `diff` and `save` read
+`lf work files`, `file`, `diff`, and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. `lf work show` reads
 the saved plan and execution on the Machine answering. `lf machine state` and
-`lf machine ready` read this Machine and every live registered Machine together
-(including mini's Runs, Sessions, and checkpoints), and `lf work open` and
-`lf run answer --work <ID>` forward straight to the Machine running the Work.
-Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
+`lf ready` read this Machine and every live registered Machine together
+(including mini's Runs, Sessions, and checkpoints), and `lf attend` and
+`lf answer` forward straight to the Machine running the Work.
+Moving a Task (`lf work move LOO-12 --to mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
-(up to 2,000 entries, rejecting symlinks), pending Work steers, `open`/pause
+(up to 2,000 entries, rejecting symlinks), pending Work steers, `attended`/pause
 state, and the frozen Run with its waiting checkpoint while leaving
 `git status` clean. Across non-portable harnesses such as Antigravity (`agy`),
 the destination seeds a fresh provider conversation from the conversation log
@@ -353,7 +356,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   cap, collects Session history, and gives the rental back once its work is
   done. `lf run --rent` returns once the Task starts. It honors the
   selected Graph, `--from`, and `--agent` on the rental.
-- Open the Task's conversation with `lf resume --work <task>`. SSH jumps
+- Open the Task's conversation with `lf resume <task>`. SSH jumps
   through the hub, which supplies the rental's host key. The laptop needs its
   usual SSH access to the hub. Rentals that run their own SSH server use the
   laptop's default public key.
@@ -391,9 +394,9 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 - Your Machine collects rental Session history while its server runs. After a
   sandbox disappears, `lf session ls` names the origin (`from modal-1`) and
   says why the rental could not start a Session, when it could not.
-  Search the collected text with `lf session history search <text> --work <id>`.
-  Read the last collected transcript with `lf session history show <id> --transcript`
-  and its token and cost totals with `lf session usage --session <id>`.
+  Search the collected text with `lf session search <text> --work <id>`.
+  Read the last collected transcript with `lf session show <id> --transcript`
+  and its token and cost totals with `lf usage <id>`.
 - A Task sent directly to a rental brings its checkout notes. A rental
   requested through a hub starts from the hub's checkout of the repository.
   Task rentals return 15 minutes after their last Task finishes. Give-back
@@ -455,14 +458,14 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf work auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next breakpoint or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
-| `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …` | Git operations with Task and stack awareness |
+| `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …`, `lf worktree …` | Local Git worktrees (`lf wt`) and current-checkout delivery with Task and stack awareness |
 | `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
 | `lf machine login\|logins\|logout` | What each Machine is signed in to |
 | `lf server status`, `lf server diagnostics`, `lf install` | Local client server, runtime counters, and updates |
 
 Full flags: [`lf publish`](lf-reference.md#lf-ws-publish), [`lf submit`](lf-reference.md#lf-ws-submit),
 [`lf land`](lf-reference.md#lf-ws-land), [`lf repo`](lf-reference.md#lf-repo),
-[`lf ws`](workspaces.md), [`lf machine`](lf-reference.md#lf-machine).
+[`lf worktree` / `lf ws`](workspaces.md), [`lf machine`](lf-reference.md#lf-machine).
 
 Next: [Surfaces](surfaces.md): Loopflow Desktop, Rex, cmux, Herdr, tmux, and
 building your own UI.

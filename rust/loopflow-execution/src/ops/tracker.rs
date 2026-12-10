@@ -152,7 +152,7 @@ pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
 
 /// The command that explicitly makes a Work's Project.
 pub fn make_project_command(work: &str, tracker: TrackerKind) -> String {
-    format!("lf work link {work} {}:project", tracker.as_str())
+    format!("lf work link add {work} {}:project", tracker.as_str())
 }
 
 pub fn unbound_project(repo: &Path, work: &str) -> Option<String> {

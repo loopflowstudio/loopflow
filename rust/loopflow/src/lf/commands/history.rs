@@ -4,32 +4,18 @@ use clap::Subcommand;
 use crate::lf::commands::session_history::SessionView;
 use loopflow_execution::store::{open_store, storage_config_from_env};
 
-#[derive(Debug, clap::Args)]
-pub struct HistoryFeed {
-    /// Relative window (7d, 24h, 30m) or RFC3339 start
-    #[arg(long, default_value = "7d")]
-    pub since: String,
-    /// Maximum rows after Work filters (1-200)
-    #[arg(long, default_value_t = 50)]
-    pub limit: usize,
-    /// Include this Work and its descendants
-    #[arg(long, aliases = ["wave", "task"], conflicts_with_all = ["project", "id"])]
-    pub work: Option<String>,
-    #[arg(long, hide = true, conflicts_with = "id")]
-    pub project: Option<String>,
-    /// Print a JSON line now and each time the history changes, until stdin closes
-    #[arg(short = 's', long)]
-    pub subscribe: bool,
-    #[command(flatten)]
-    pub selection: crate::lf::Selection,
-}
-
 /// `session.usage`: provider-authored usage from recorded Session inputs.
 #[derive(Debug, clap::Args)]
 pub struct UsageArgs {
-    /// All recorded turn usage for one local or copied Session, with its origin
-    #[arg(long, conflicts_with_all = ["days","weekly","binds","parent","work","project","context"])]
+    /// A Session ID, provider conversation ID, or Work; defaults to the current scope
+    #[arg(value_name = "TARGET", conflicts_with_all = ["project", "parent", "binds"])]
+    pub target: Option<String>,
+    /// The Session `TARGET` named, filled in when the command is parsed
+    #[arg(skip)]
     pub session: Option<String>,
+    /// The Work `TARGET` or a global scope flag named, filled in when the command is parsed
+    #[arg(skip)]
+    pub work: Option<String>,
     /// Observation window, in days (zero means all time)
     #[arg(long, default_value_t = 30)]
     pub days: u32,
@@ -37,14 +23,11 @@ pub struct UsageArgs {
     #[arg(long, conflicts_with_all = ["days", "parent"])]
     pub weekly: bool,
     /// Compare Task and Wave usage under prospective and post-hoc bind attribution
-    #[arg(long, conflicts_with_all = ["days", "parent", "weekly", "context", "work", "project"])]
+    #[arg(long, conflicts_with_all = ["days", "parent", "weekly", "context", "project"])]
     pub binds: bool,
     /// Inputs issued by this Session or retained capture
-    #[arg(long, conflicts_with_all = ["work", "project"])]
+    #[arg(long, conflicts_with = "project")]
     pub parent: Option<String>,
-    /// Include this Work and its descendants
-    #[arg(long, aliases = ["wave", "task"], conflicts_with = "project")]
-    pub work: Option<String>,
     #[arg(long, hide = true)]
     pub project: Option<String>,
     /// Break each step's submitted input down by source, flagged against budgets
@@ -54,25 +37,6 @@ pub struct UsageArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum HistoryCommand {
-    /// Inspect a Session by identity
-    Show {
-        id: String,
-        /// Print a Session's last recorded provider conclusion
-        #[arg(long = "final")]
-        final_answer: bool,
-        /// Inspect an exact retained input belonging to this Session
-        #[arg(long)]
-        input: Option<String>,
-        /// Print only what the step's submitted input was made of, by source
-        #[arg(long, conflicts_with_all = ["final_answer", "instructions"])]
-        context: bool,
-        /// Explain recorded instruction inclusion and omission
-        #[arg(long, conflicts_with_all = ["final_answer", "context"])]
-        instructions: bool,
-        /// Print only the Session's conversation, as its providers kept it
-        #[arg(long, conflicts_with_all = ["final_answer", "context", "instructions", "input"])]
-        transcript: bool,
-    },
     /// Find text in the conversations of recent Sessions
     Search {
         text: String,
@@ -88,21 +52,14 @@ pub enum HistoryCommand {
         #[arg(long, default_value_t = 50)]
         limit: usize,
     },
-    /// Show where this Machine's Linear requests went, by hour, command and operation
-    #[command(
-        after_help = "Requests are recorded only on a Machine whose ~/.lf/config.yaml sets\n\n  logs:\n    linear_requests: true"
-    )]
-    Linear {
-        /// Relative window (7d, 24h, 30m) or RFC3339 start
-        #[arg(long, default_value = "1h")]
-        since: String,
-    },
     /// Launch a new execution from a captured provider request, while this Machine retains its capture
+    #[command(hide = true)]
     Replay {
         /// Captured input identity or an unambiguous displayed prefix
         run: String,
     },
     /// Export Session history, transcripts, usage and captures as JSON lines
+    #[command(hide = true)]
     Export {
         /// Resume at the checkpoint from an earlier export
         #[arg(long)]
@@ -117,9 +74,7 @@ impl HistoryCommand {
     /// Whether this command changes state, and so writes a journal trace.
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Show { .. } | Self::Search { .. } | Self::Linear { .. } | Self::Export { .. } => {
-                false
-            }
+            Self::Search { .. } | Self::Export { .. } => false,
             Self::Replay { .. } => true,
         }
     }
@@ -142,7 +97,7 @@ fn export(since: &str, after: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `lf session usage`.
+/// `lf usage`.
 pub fn usage(args: &UsageArgs, work: Option<&str>, json: bool) -> anyhow::Result<()> {
     let work = args.work.as_deref().or(work);
     let filter = super::WorkFilter {
@@ -160,6 +115,10 @@ pub fn usage(args: &UsageArgs, work: Option<&str>, json: bool) -> anyhow::Result
     if args.weekly {
         return super::context_cost::run(json, filter);
     }
+    if let (Some(work), false, false) = (work, json, args.context) {
+        super::work::print_spend(&std::env::current_dir()?, work)?;
+        println!();
+    }
     super::usage::run(
         args.context,
         json,
@@ -172,7 +131,6 @@ pub fn usage(args: &UsageArgs, work: Option<&str>, json: bool) -> anyhow::Result
 pub fn run(command: &HistoryCommand, json: bool) -> anyhow::Result<()> {
     match command {
         HistoryCommand::Replay { run } => super::replay::run(run),
-        HistoryCommand::Linear { since } => super::linear_requests::run(since, json),
         HistoryCommand::Export { since, after } => export(since, after.as_deref()),
         HistoryCommand::Search {
             text,
@@ -192,25 +150,65 @@ pub fn run(command: &HistoryCommand, json: bool) -> anyhow::Result<()> {
             *limit,
             json,
         ),
-        HistoryCommand::Show {
-            id,
-            final_answer,
-            input,
-            context,
-            instructions,
-            transcript,
-        } => {
-            let view = [
-                (*final_answer, SessionView::Final),
-                (*context, SessionView::Context),
-                (*instructions, SessionView::Instructions),
-                (*transcript, SessionView::Transcript),
-            ]
-            .into_iter()
-            .find_map(|(asked, view)| asked.then_some(view))
-            .unwrap_or(SessionView::Summary);
-            show(id, json, input.as_deref(), view)
-        }
+    }
+}
+
+/// `lf session show <ID>` with a view flag: one Session's recorded history.
+pub fn show_view(id: &str, json: bool, views: &ShowViews) -> anyhow::Result<()> {
+    let view = [
+        (views.final_answer, SessionView::Final),
+        (views.context, SessionView::Context),
+        (views.instructions, SessionView::Instructions),
+        (views.transcript, SessionView::Transcript),
+    ]
+    .into_iter()
+    .find_map(|(asked, view)| asked.then_some(view))
+    .unwrap_or(SessionView::Summary);
+    show(id, json, views.input.as_deref(), view)
+}
+
+/// The history views `lf session show` can print instead of the Session card.
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct ShowViews {
+    /// Print the recorded history: turns and inputs
+    #[arg(long)]
+    pub history: bool,
+    /// Print the Session's turns and observed receipts: start, usage, completion
+    #[arg(long, conflicts_with_all = ["history", "final_answer", "input", "context", "instructions", "transcript"])]
+    pub receipts: bool,
+    /// With --receipts: continue after an observed event sequence
+    #[arg(long, default_value_t = 0, requires = "receipts")]
+    pub after: i64,
+    /// With --receipts: maximum receipts
+    #[arg(long, default_value_t = 50, requires = "receipts")]
+    pub limit: usize,
+    /// Print a Session's last recorded provider conclusion
+    #[arg(long = "final")]
+    pub final_answer: bool,
+    /// Inspect an exact retained input belonging to this Session
+    #[arg(long)]
+    pub input: Option<String>,
+    /// Print only what the step's submitted input was made of, by source
+    #[arg(long, conflicts_with_all = ["final_answer", "instructions"])]
+    pub context: bool,
+    /// Explain recorded instruction inclusion and omission
+    #[arg(long, conflicts_with_all = ["final_answer", "context"])]
+    pub instructions: bool,
+    /// Print only the Session's conversation, as its providers kept it
+    #[arg(long, conflicts_with_all = ["final_answer", "context", "instructions", "input"])]
+    pub transcript: bool,
+}
+
+impl ShowViews {
+    /// Whether any flag asks for recorded history rather than the card.
+    pub fn any(&self) -> bool {
+        self.history
+            || self.receipts
+            || self.final_answer
+            || self.input.is_some()
+            || self.context
+            || self.instructions
+            || self.transcript
     }
 }
 

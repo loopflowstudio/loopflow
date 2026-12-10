@@ -116,7 +116,7 @@ struct TaskSessionLaunchProofTests {
             case "plan" where args.dropFirst().first == "list": return roadmap
             case "graph": return "[]"
             case "session" where args.dropFirst().first == "list": return "[]"
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected read in preparation proof")
             }
         }

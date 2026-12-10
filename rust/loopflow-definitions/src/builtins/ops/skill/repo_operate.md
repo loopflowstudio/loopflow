@@ -7,15 +7,15 @@ A Task is yours when its owner matches `lf config user` or names no person; leav
 
 ## Clear obsolete state
 
-Read `lf work list --json`, `lf session ls --json`, and `lf ws ls --json`; leave paused Tasks and their branches/checkouts untouched. Check:
+Read `lf work list --json`, `lf session ls --json`, and `lf worktree ls --json`; leave paused Tasks and their branches/checkouts untouched. Check:
 - Your open PRs (`gh pr list --author @me --state open --json number,title,headRefName,url,isDraft,mergeStateStatus,updatedAt`)
-- Worktrees (`lf ws prune --dry-run` — inactive is not abandoned; check dirty files, unpushed commits, linked Tasks, and live Sessions)
+- Worktrees (`lf worktree prune --dry-run` — inactive is not abandoned; check dirty files, unpushed commits, linked Tasks, and live Sessions)
 - Merged branches with post-merge commits, or stale remote-only branches (>60 days, no worktree/PR)
 
 Clean only what is unambiguously yours (when unsure, leave it):
 - **Ship:** run delivery in the Task checkout.
-- **Abandon:** `lf work abandon <issue>` (or `gh pr close <branch>` + `lf ws rm <branch>` for taskless branches).
-- **Prune:** `lf ws rm <branch>` or `lf ws prune` after checking dry-run.
+- **Abandon:** `lf work abandon <issue>` (or `gh pr close <branch>` + `lf worktree rm <branch>` for taskless branches).
+- **Prune:** `lf worktree rm <branch>` or `lf worktree prune` after checking dry-run.
 
 Never discard dirty files, unpushed commits, or live work; never use raw `git branch -D`, manual worktree removal, or SQLite edits. Reread state afterwards and report actual changes.
 

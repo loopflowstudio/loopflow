@@ -42,7 +42,7 @@ Read `lf help page` and the review-page authoring section of `lf help orchestrat
 
 Write `.lf/scratch/tech-map.md`: scope, base and head first (base equals head for a snapshot), then only the sections the scope calls for: structural diff and cutovers, surface counts and their queries, verified doc and help drift, and omissions.
 
-Build with `lf page build .lf/scratch/tech-map.page.html --base <base-sha>` in every case. Fix build errors in the source and, when a browser is available, check each map at wide and narrow widths. Open `.lf/scratch/tech-map.html` with `lf page open` and give the companion's path. Keep generated files in scratch.
+Build with `lf page build .lf/scratch/tech-map.page.html --base <base-sha>` in every case. Fix build errors in the source and, when a browser is available, check each map at wide and narrow widths. Open `.lf/scratch/tech-map.html` with `lf page show` and give the companion's path. Keep generated files in scratch.
 
 # Review
 
@@ -62,4 +62,4 @@ Write `.lf/scratch/tech-topics.page.html` with `lf help page` and the built-in t
 
 Each topic has its decision in the heading, real `<lf-file>` or `<lf-diff>` evidence, and two or three feasible options with consequences, plus a recommendation where the evidence supports one. Render `.lf-perspectives` only where perspectives actually disagree, labeled by angle. Use `data-choice` and `data-question` for decisions and direction sent with ⌘↩.
 
-Link each topic to the map with `tech-map.html#<panel-keys>`; on a multi-map page use `view:<map>&<group>:<key>`. In the map source, replace each related node panel's `<ul class="lf-topic-links">` as a unit with links to `tech-topics.html#topic:<n>`, and remove the list from nodes with no topic. Rebuild the map once, then the topics, each with `lf page build <source> --base <base-sha>`, check links in both directions, and open `.lf/scratch/tech-topics.html` with `lf page open`.
+Link each topic to the map with `tech-map.html#<panel-keys>`; on a multi-map page use `view:<map>&<group>:<key>`. In the map source, replace each related node panel's `<ul class="lf-topic-links">` as a unit with links to `tech-topics.html#topic:<n>`, and remove the list from nodes with no topic. Rebuild the map once, then the topics, each with `lf page build <source> --base <base-sha>`, check links in both directions, and open `.lf/scratch/tech-topics.html` with `lf page show`.

@@ -33,12 +33,6 @@ pub const MOVED: &[Moved] = &[
     moved(&["ops"], &[], &[]),
     moved(&["task", "edit"], &[], &["task", "update"]),
     moved(&["machine", "id"], &[], &["machine", "self"]),
-    moved(&["session", "history"], &["usage"], &["session", "usage"]),
-    moved(
-        &["session", "history"],
-        &["retention"],
-        &["session", "retention"],
-    ),
     moved(&["self", "doctor"], &[], &["machine", "doctor"]),
     moved(
         &["machine", "doctor"],
@@ -55,7 +49,6 @@ pub const MOVED: &[Moved] = &[
     moved(&["desktop", "task"], &[], &["task", "pane"]),
     moved(&["desktop", "done"], &[], &["task", "list", "--closed"]),
     moved(&["task", "ls"], &["--done"], &["task", "list", "--closed"]),
-    moved(&["task", "diff"], &["--files"], &["task", "changes"]),
     moved(&["desktop", "sessions"], &[], &["session", "list"]),
     moved(&["desktop", "plan"], &[], &["plan", "list"]),
     moved(&["planning"], &[], &["repo", "tracker"]),
@@ -87,7 +80,6 @@ pub const MOVED: &[Moved] = &[
     moved(&["task", "comment"], &["--steer"], &["steer"]),
     moved(&["task", "steer"], &[], &["steer"]),
     moved(&["session", "steer"], &[], &["steer"]),
-    moved(&["task", "comment"], &[], &["task", "report"]),
 ];
 
 /// The old spelling `path` (the command words resolved) and `rest` (every

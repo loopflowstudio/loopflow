@@ -95,7 +95,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, `--json` included.
     public var argv: [String]? {
         switch self {
-        case .sessionHistoryGet(let id): return ["session", "history", "show", id]
+        case .sessionHistoryGet(let id): return ["session", "show", id, "--history"]
         case .sessionTranscript(let id, let task, let before, let machine):
             return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
@@ -122,14 +122,14 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workTree: return nil
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
-        case .workspaceList: return ["ws", "ls", "--json"]
-        case .runGet(let id, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "status", id.rawValue, "--json"]
+        case .workspaceList: return ["worktree", "ls", "--json"]
+        case .runGet(let id, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "show", id.rawValue, "--json"]
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
         case .taskChanges(let issue, let base, let head):
-            return ["task", "changes", issue, "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
+            return ["work", "diff", issue, "--files", "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
         case .taskDiff(let issue, let path, let base, let head, let draft):
-            var argv = ["task", "diff", issue] + argument(nil, path)
+            var argv = ["work", "diff", issue] + argument(nil, path)
             argv += ["--base", base, "--json"] + argument("--head", head)
             if draft != nil { argv.append("--draft") }
             return argv
@@ -167,16 +167,18 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .desktopViewGet(_, let expression):
             return ["desktop", "view", "show"] + (expression.map { [$0] } ?? []) + ["--json"]
         case .sessionUsage(let days, let wave, let project, let task):
-            return ["session", "usage", "--days", String(days)] + Self.work(wave: wave, project: project, task: task) + ["--json"]
+            // One Work names the scope; a Task is narrower than its Wave.
+            let scope = Self.work(wave: nil, project: project, task: nil)
+            return ["usage", "--days", String(days)] + argument("--work", task ?? wave) + scope + ["--json"]
         case .taskContext(let task):
-            return ["task", "context", task, "--json"]
+            return ["usage", task, "--context", "--days", "0", "--json"]
         case .taskList(_, let wave, let after):
             return ["work", "closed-tasks", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
         case .machineStatus(let machine): return ["machine", "status", machine, "--json"]
         case .machineList:
             return ["machine", "list", "--json"]
         case .sessionHistory(let since, let limit, let wave, let project, let task):
-            return ["session", "history", "--since", since, "--limit", String(limit)]
+            return ["session", "ls", "--finished", "--since", since, "--limit", String(limit)]
                 + Self.work(wave: wave, project: project, task: task) + ["--json"]
         case .planList(_, let wave, let task, let all):
             var argv = ["plan", "list"] + argument(nil, wave) + argument("--task", task)
@@ -192,7 +194,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoPath(let id):
             return ["repo", "path", id]
         case .sessionRetention:
-            return ["session", "retention", "--json"]
+            return ["machine", "doctor", "--retention", "--json"]
         case .machineDoctor:
             return ["machine", "doctor", "--json"]
         case .skillList:
@@ -476,7 +478,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             if id == nil && task == nil && wave == nil { argv.append("--repository") }
             return argv + ["--prepare", "--json"]
         case .sessionNew(_, let requestID, let id, _, let agent):
-            return argument("--agent", agent) + ["session", "new", id, "--request-id", requestID, "--prepare", "--json"]
+            return argument("--agent", agent) + ["session", "restart", id, "--request-id", requestID, "--prepare", "--json"]
         case .sessionSteer, .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
@@ -1755,7 +1757,7 @@ public struct ContextReport: Decodable, Sendable, Hashable {
     public let totals: [ContextSourceUsage]
 }
 
-/// `lf history retention --json`. Mirrors Rust `RetentionSummary` exactly.
+/// `lf machine doctor --retention --json`. Mirrors Rust `RetentionSummary` exactly.
 public struct RetentionSummary: Codable, Sendable, Equatable {
     public let generatedAt: Int64
     public let sessions: Int

@@ -358,7 +358,7 @@ pub(crate) fn reject_control_plane_pr(repo: &Path) -> OpsResult<()> {
     let branch = current_branch(repo)?;
     if checkout == main_repo && branch.as_deref() == Some(default_branch.as_str()) {
         return Err(OpsError::Message(
-            "the default branch cannot open a PR; use `lf ws place <name>` or publish from the persistent conversation checkout"
+            "the default branch cannot open a PR; use `lf worktree create <name>` or publish from the persistent conversation checkout"
                 .to_string(),
         ));
     }

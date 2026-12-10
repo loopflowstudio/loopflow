@@ -40,7 +40,7 @@ def test_lf_placed_workspace_is_in_the_cleaners_inventory(tmp_path: Path, monkey
         "LF_HOME": str(home / ".lf"),
     }
     placed = subprocess.run(
-        [lf, "ws", "place", "probe", "--json"],
+        [lf, "worktree", "create", "probe", "--json"],
         cwd=repo,
         env=env,
         capture_output=True,

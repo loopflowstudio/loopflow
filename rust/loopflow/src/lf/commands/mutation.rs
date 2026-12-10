@@ -21,13 +21,11 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Save { .. }
                 | TaskCommand::Abandon { .. }
                 | TaskCommand::Update { .. }
-                | TaskCommand::Open { .. }
-                | TaskCommand::Close { .. }
-                | TaskCommand::Pin { .. }
-                | TaskCommand::Unpin { .. }
-                | TaskCommand::Link { .. }
-                | TaskCommand::Unlink { .. }
-                | TaskCommand::Retire { .. }
+                | TaskCommand::Attend { .. }
+                | TaskCommand::Unattend { .. }
+                | TaskCommand::Link {
+                    cmd: crate::lf::LinkCommand::Add { .. } | crate::lf::LinkCommand::Rm { .. }
+                }
                 | TaskCommand::Move { .. }
                 | TaskCommand::Auto {
                     cmd: crate::lf::AutoCommand::Off { .. }
@@ -58,10 +56,7 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
     let machine_local = matches!(
         cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Open { .. }
-                | TaskCommand::Close { .. }
-                | TaskCommand::Pin { .. }
-                | TaskCommand::Unpin { .. },
+            cmd: TaskCommand::Attend { .. } | TaskCommand::Unattend { .. },
         })
     );
     if !machine_local {
@@ -263,51 +258,67 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             }
             Ok(())
         }
-        TaskCommand::Abandon { issue, force } => {
-            let identifier =
-                loopflow_execution::ops::task::task_abandon(repo, issue.as_deref(), *force)?;
+        TaskCommand::Abandon {
+            issue,
+            children,
+            reason,
+            force,
+        } => {
+            let work = super::work::lookup(repo, issue)?
+                .with_context(|| format!("unknown Work {issue:?}"))?;
+            anyhow::ensure!(
+                !work.is_repository(),
+                "the repository root has no Work lifecycle"
+            );
+            let identifier = loopflow_execution::ops::task::task_abandon(
+                repo,
+                issue,
+                *force,
+                *children,
+                reason.as_deref(),
+            )?;
             if json {
-                writeln!(io.output, "{}", serde_json::to_string(&identifier)?)?;
-            } else {
-                writeln!(
-                    io.output,
-                    "{identifier}: canceled; PRs and branches removed"
-                )?;
+                let work = super::work::lookup(repo, work.id.as_str())?.context("unknown Work")?;
+                return super::work::print(&work, true, io);
             }
+            writeln!(
+                io.output,
+                "{identifier}: canceled; PRs and branches removed"
+            )?;
             Ok(())
         }
         TaskCommand::Link {
-            issue,
-            target,
-            project,
+            cmd:
+                crate::lf::LinkCommand::Add {
+                    issue,
+                    target,
+                    project,
+                },
         } => {
             let work =
                 super::work::change_project_link(repo, issue, target, project.as_deref(), false)?;
             super::work::print(&work, json, io)
         }
-        TaskCommand::Unlink { issue, target } => {
+        TaskCommand::Link {
+            cmd: crate::lf::LinkCommand::Rm { issue, target },
+        } => {
             let work = super::work::change_project_link(repo, issue, target, None, true)?;
             super::work::print(&work, json, io)
         }
-        TaskCommand::Retire { issue, reason } => super::work::retire(
-            repo,
-            issue.as_deref().context("no Work selected")?,
-            reason.as_deref(),
-            json,
-            io,
-        ),
-        TaskCommand::Pin { issue } | TaskCommand::Unpin { issue } => {
-            super::work::set_open(repo, issue, matches!(command, TaskCommand::Pin { .. })).map(drop)
-        }
-        TaskCommand::Open { issue } | TaskCommand::Close { issue } => {
-            let watching = matches!(command, TaskCommand::Open { .. });
-            let execution = super::work::set_open(repo, issue, watching)?;
+        TaskCommand::Attend { issue } | TaskCommand::Unattend { issue } => {
+            let attended = matches!(command, TaskCommand::Attend { .. });
+            let execution = super::work::set_open(repo, issue, attended)?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&execution)?)?;
-            } else if execution.watching {
-                writeln!(io.output, "Watching {issue}.")?;
             } else {
-                writeln!(io.output, "Stopped watching {issue}.")?;
+                // The route resolves a typed name to its ID; answer with the name.
+                let name = super::work::name(repo, issue)?;
+                let verb = if execution.attended {
+                    "Attending"
+                } else {
+                    "Unattended"
+                };
+                writeln!(io.output, "{verb} {name}.")?;
             }
             Ok(())
         }

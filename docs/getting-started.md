@@ -40,7 +40,7 @@ receives instructions to run `git init`, make an initial commit, and step into
 managed Work when ready. These chats do not appear in Desktop, Mobile, or
 `lf session ls`, cannot be reattached later, and their spend does not enter
 usage rollups or `lf config`. `lf work ls` also works outside Git, printing your saved `My Work` tree.
-Running `lf ws` or repo-scoped `lf work` commands outside Git prints a short
+Running `lf ws`, `lf worktree`, or repo-scoped `lf work` commands outside Git prints a short
 reminder to run `git init`, `cd` into a repository, or use bare `lf`.
 
 If you have more than one harness installed, save a default or an automatic
@@ -118,7 +118,7 @@ lf run <ID> --flow .lf/scratch/custom-flow.yaml
 
 ```bash
 lf work show <ID>                # saved brief and live execution on this Machine
-lf machine ready                 # checkpoints waiting for your answer
+lf ready                         # checkpoints waiting for your answer
 lf session ls                    # live conversations, OS-confirmed
 ```
 
@@ -130,9 +130,9 @@ ready, even if you closed its window while the build ran. Open
 try it, and what the worker recommends doing about anything left out.
 
 ```bash
-lf page open .lf/scratch/ship-review.html                  # open in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
-lf session attach --work <ID>                              # open the conversation from any terminal, on whichever harness it ran
-lf run answer <run-step-id> --generation <n> continue      # answer a checkpoint listed by `lf machine ready`
+lf page show .lf/scratch/ship-review.html                  # show in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
+lf resume <ID>                                             # open the conversation from any terminal, on whichever harness it ran
+lf answer <run-id>@<n> continue                            # answer a checkpoint listed by `lf ready` (or `lf answer <ID>` interactively)
 ```
 
 Highlight text and pick choices on the page, then press `⌘↩` to reply.
@@ -152,7 +152,7 @@ lf work auto off <ID>            # wait at the next checkpoint and disarm auto-m
 the remaining checkpoints, then `deliver` runs `reflect` (folds your feedback
 into skill improvements) and `lf land` (syncs, pushes, and repairs failing CI
 until the PR merges). It returns once the Run starts, like `lf run` (`-b` waits
-until merge). The Task completes when its PR merges, and `lf ws prune` cleans up
+until merge). The Task completes when its PR merges, and `lf worktree prune` cleans up
 finished Workspaces later.
 
 The same delivery verbs work on any branch outside a Task:

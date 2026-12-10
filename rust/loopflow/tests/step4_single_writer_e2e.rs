@@ -37,6 +37,53 @@ fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// `lf run pause RUN_ID` holds the Work whose current Run it names, through the
+/// real binary (the rewrite from Run to Work happens in `main`, not in a unit).
+#[test]
+fn run_pause_names_the_run_and_holds_its_work() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/graphs/proof.yaml",
+        "- cmd: graph show proof\n- breakpoint: review\n",
+    );
+    repo.stage_all();
+    repo.commit("A Graph which runs one command then waits");
+    repo.push();
+    let path = repo.path();
+    let created = json_cli(path, &home, &["work", "create", "Pause proof", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap().to_owned();
+    let _server = Server::start(path, &home);
+    json_cli(
+        path,
+        &home,
+        &[
+            "work",
+            "admit",
+            &work,
+            "proof",
+            "--request-id",
+            "req-1",
+            "--json",
+        ],
+    );
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let run_id: String = wait_for(|| {
+        db.query_row(
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
+            [work.as_str()],
+            |r| r.get(0),
+        )
+        .ok()
+    });
+    let paused = read(path, &home, &["run", "pause", &run_id], None);
+    assert!(paused.contains("paused"), "{paused}");
+}
+
 /// Demo step 2: of two devices replying to one waiting checkpoint, exactly
 /// one advances the Run; the other reads the winner's answer, and a stale
 /// generation is a conflict. Opening the Work writes one Machine-local fact.
@@ -326,13 +373,13 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             .expect("a Work with a live Run is on its Machine")
     };
     let closed = state();
-    assert!(!closed.watching);
+    assert!(!closed.attended);
     let opened = open(true);
-    assert!(opened.watching);
+    assert!(opened.attended);
     assert_eq!(opened.status, WorkExecutionStatus::Ready);
     assert_eq!(open(true), opened);
     let shown = state();
-    assert!(shown.watching, "machine.state shows the Work open");
+    assert!(shown.attended, "machine.state shows the Work open");
     let primary = shown.primary_run.expect("the Work's primary Run");
     assert_eq!(
         (
@@ -357,8 +404,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         workspace.primary_run_id.as_ref().map(RunId::as_str),
         Some(run_id.as_str())
     );
-    assert!(!open(false).watching);
-    assert!(!state().watching, "closing is the same one fact");
+    assert!(!open(false).attended);
+    assert!(!state().attended, "closing is the same one fact");
 }
 
 #[test]
@@ -375,10 +422,6 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     let work_detail = |directory: &Path| {
         let detail = json_cli(directory, &home, &["work", "show", work, "--json"]);
         assert_eq!(detail["work"]["id"], work);
-        assert_eq!(
-            json_cli(directory, &home, &["work", "spend", work, "--json"]),
-            detail["spend"]
-        );
     };
     work_detail(path); // An unplaced Work is readable from the repository.
     let _server = Server::start(path, &home);
@@ -421,7 +464,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
             .find(|stop| stop.addressee == CheckpointParty::Person)
     });
     let cli_workspaces: WorkspaceList =
-        serde_json::from_value(json_cli(path, &home, &["ws", "ls", "--json"])).unwrap();
+        serde_json::from_value(json_cli(path, &home, &["wt", "ls", "--json"])).unwrap();
     let served_workspaces: WorkspaceList = serde_json::from_value(
         Connection::open()
             .unwrap()
@@ -453,7 +496,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert!(plain.contains(&workspace.path), "{plain}");
     let run_id = admitted.run_id.as_str();
     let status = || -> Run {
-        serde_json::from_value(json_cli(path, &home, &["run", "status", run_id, "--json"])).unwrap()
+        serde_json::from_value(json_cli(path, &home, &["run", "show", run_id, "--json"])).unwrap()
     };
     let check_listing = |run: &Run| {
         assert_eq!(run.status.id, admitted.run_id);
@@ -462,11 +505,14 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
             "state": run.status.state,
             "sentence": run.sentence,
         }]);
-        for args in [&["run", "ls", "--json"][..], &["run", "ls", work, "--json"]] {
+        for args in [
+            &["run", "ls", "--json"][..],
+            &["run", "ls", "--work", work, "--json"],
+        ] {
             let page = json_cli(path, &home, args);
             assert_eq!(page, serde_json::json!({"entries": expected, "next": null}));
         }
-        let list = read(path, &home, &["run", "ls", work], None);
+        let list = read(path, &home, &["run", "ls", "--work", work], None);
         assert_eq!(list.trim_end(), format!("{run_id}  {}", run.sentence));
     };
     let waiting = status();
@@ -504,7 +550,8 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     let generation = checkpoint.generation.to_string();
     assert!(
         read(path, &home, &["machine", "ready"], None).contains(&format!(
-            "lf run answer {step} --generation {generation} continue"
+            "lf answer {}@{generation} continue",
+            checkpoint.run_id
         ))
     );
     let answer = || -> CheckpointReplyResult {
@@ -637,7 +684,7 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         );
         assert_eq!(reply["kind"], "accepted");
         let run_id = admitted["run_id"].as_str().unwrap();
-        let run = json_cli(path, home, &["run", "status", run_id, "--json"]);
+        let run = json_cli(path, home, &["run", "show", run_id, "--json"]);
         assert_eq!(run["status"]["state"], "ended");
         // A named Flow's completion request is durable even if its tracker
         // has not settled it yet. Ending the draft must not file that request.
@@ -840,7 +887,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
 
     let review = waiting("review");
     let state = child_state();
-    assert!(!state.watching);
+    assert!(!state.attended);
     assert_eq!(
         state
             .checkpoints
@@ -873,7 +920,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     open(&child, true);
     let opened: MachineState = serde_json::from_value(next(&ready_feed)).unwrap();
     assert!(
-        matches!(&opened.works[..], [work] if work.watching && work.status == WorkExecutionStatus::Ready
+        matches!(&opened.works[..], [work] if work.attended && work.status == WorkExecutionStatus::Ready
             && work.checkpoints.iter().any(|checkpoint| checkpoint.run_step_id == second.0)),
         "the filtered feed delivers the watched child's checkpoint: {opened:?}"
     );
@@ -882,10 +929,10 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         state
             .works
             .iter()
-            .any(|work| work.work_id.as_str() == child && work.watching),
+            .any(|work| work.work_id.as_str() == child && work.attended),
         "machine.state --subscribe delivers the opening"
     );
-    assert!(child_state().watching);
+    assert!(child_state().attended);
     assert_eq!(
         ready().as_slice(),
         std::slice::from_ref(&second.0),
@@ -1240,7 +1287,7 @@ exec {lf} server connect
         "{text}"
     );
     assert!(
-        text.contains("lf run answer") && text.contains(&format!("--work {work}")),
+        text.contains("lf answer run_") && text.contains("@1 continue"),
         "{text}"
     );
     let cli = json_cli(
@@ -1399,16 +1446,16 @@ exec {lf} server connect
         watching: true,
     };
     let opened = viewer.request(&open).unwrap().result;
-    assert_eq!(opened["watching"], true);
+    assert_eq!(opened["attended"], true);
     assert_eq!(opened["status"], "ready");
     assert_eq!(viewer.request(&open).unwrap().result, opened);
     assert_eq!(
-        one(&mut peer_connection, machine_state())["works"][0]["watching"],
+        one(&mut peer_connection, machine_state())["works"][0]["attended"],
         true
     );
-    laptop_cli(&["work", "close", work]);
+    laptop_cli(&["work", "unattend", work]);
     assert_eq!(
-        one(&mut peer_connection, machine_state())["works"][0]["watching"],
+        one(&mut peer_connection, machine_state())["works"][0]["attended"],
         false
     );
 

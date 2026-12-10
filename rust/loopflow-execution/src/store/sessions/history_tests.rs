@@ -373,7 +373,7 @@ fn aggregate_history_discovers_unattributed_native_receipts_without_a_capture() 
     assert_eq!(scoped[0].providers.len(), 1);
     assert_eq!(scoped[0].wave_id.as_ref(), Some(&wave));
 }
-/// `lf history` reads inputs by this bound and stops early, so an input
+/// `lf session ls --finished` reads inputs by this bound and stops early, so an input
 /// captured long ago whose completion is the newest fact still leads.
 #[test]
 fn no_decoded_time_follows_its_inputs_bound() {

@@ -1,4 +1,4 @@
-use crate::lf::{DeliveryArgs, SyncArgs, WsCommand};
+use crate::lf::{DeliveryArgs, SyncArgs, WorktreeCommand, WsCommand};
 use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
@@ -329,7 +329,12 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>, json: bool) -> 
         }
         WsCommand::Submit(delivery) => run_submit(repo, delivery, agent, json),
         WsCommand::Land { delivery, no_wait } => run_land(repo, delivery, *no_wait, agent, json),
-        WsCommand::Place(crate::lf::WorkspacePlaceArgs {
+    }
+}
+
+pub fn run_worktree(repo: &Path, cmd: &WorktreeCommand, json: bool) -> Result<()> {
+    match cmd {
+        WorktreeCommand::Create(crate::lf::WorkspacePlaceArgs {
             name,
             plan,
             persistent,
@@ -358,18 +363,17 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>, json: bool) -> 
             print_checkout(name, *persistent, &checkout)?;
             Ok(())
         }
-        WsCommand::Switch { name } => wt_switch(name),
-        WsCommand::Path { name } => {
+        WorktreeCommand::Path { name } => {
             println!("{}", resolve_worktree_in(repo, name)?.display());
             Ok(())
         }
-        WsCommand::Ls { sync } => ws_list(repo, json, *sync),
-        WsCommand::Rm { name, force } => {
+        WorktreeCommand::Ls { sync } => ws_list(repo, json, *sync),
+        WorktreeCommand::Rm { name, force } => {
             loopflow_execution::ops::wt::delete_worktree(repo, name, *force, &CliProgress)?;
             println!("Deleted {name}");
             Ok(())
         }
-        WsCommand::Prune {
+        WorktreeCommand::Prune {
             all,
             dry_run,
             builds,
@@ -442,12 +446,6 @@ fn print_checkout(
 /// worktree. Single source of truth: `loopflow_execution::ops::telemetry`.
 use loopflow_execution::ops::telemetry::record_ops_metric;
 
-fn wt_switch(name: &str) -> Result<()> {
-    let path = resolve_worktree(name)?;
-    loopflow_execution::ops::workspace::adopt(&path)?;
-    cd_directive(&path)
-}
-
 pub fn resolve_worktree(name: &str) -> Result<PathBuf> {
     resolve_worktree_in(&find_repo_root()?, name)
 }
@@ -476,13 +474,6 @@ fn resolve_worktree_in(repo: &Path, name: &str) -> Result<PathBuf> {
         (None, _) => Err(anyhow!("no worktree found for '{name}'")),
         _ => Err(anyhow!("multiple worktrees match '{name}'")),
     }
-}
-
-fn cd_directive(path: &Path) -> Result<()> {
-    if !write_shell_directive(&format!("cd {}", path.display()))? {
-        println!("cd {}", path.display());
-    }
-    Ok(())
 }
 
 fn ws_list(repo: &Path, json: bool, sync: bool) -> Result<()> {
@@ -662,7 +653,7 @@ fn print_prune_report(report: &WorktreePruneReport, all: bool, dry_run: bool) {
     if !all && releasable > 0 {
         println!(
             "{releasable} kept only for local changes, open PRs or recent activity; \
-             `lf ws prune --all` removes them and saves unpushed work under refs/lf/pruned/."
+             `lf worktree prune --all` removes them and saves unpushed work under refs/lf/pruned/."
         );
     }
 }

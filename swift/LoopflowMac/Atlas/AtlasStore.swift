@@ -513,8 +513,8 @@ final class AtlasStore {
         return Task {
             do {
                 let execution = try await transport.setWorkOpen(id, open: open, requestID: change.requestID)
-                finishOpen(id, requestID: change.requestID, open: execution.watching)
-                return execution.watching == open
+                finishOpen(id, requestID: change.requestID, open: execution.attended)
+                return execution.attended == open
             } catch {
                 guard let pending = pendingOpen[id], pending.requestID == change.requestID else { return false }
                 if (error as? ServerError)?.mayHaveHappened == true {

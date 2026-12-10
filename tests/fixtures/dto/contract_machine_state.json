@@ -80,7 +80,7 @@
         }
       ],
       "sentence": "Waiting for review.",
-      "watching": false,
+      "attended": false,
       "status": "ready"
     }
   ],

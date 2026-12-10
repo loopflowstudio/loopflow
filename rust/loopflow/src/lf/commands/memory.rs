@@ -338,6 +338,12 @@ pub enum MemoryCommand {
         #[arg(short = 's', long)]
         subscribe: bool,
     },
+    /// Show memory size targets, their sources, and current usage.
+    Budget {
+        /// Inspect memory for this Work
+        #[arg(long, aliases = ["task", "wave"])]
+        work: Option<String>,
+    },
     /// Read a full entry by ID or unique prefix.
     Show { id: String },
     /// Search notes across the repository.
@@ -369,7 +375,7 @@ impl MemoryCommand {
     pub(crate) fn changes_work(&self) -> bool {
         !matches!(
             self,
-            Self::List { .. } | Self::Show { .. } | Self::Search { .. }
+            Self::List { .. } | Self::Show { .. } | Self::Search { .. } | Self::Budget { .. }
         )
     }
 }
@@ -388,6 +394,9 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
                 text: &text,
                 source: &source,
             }
+        }
+        MemoryCommand::Budget { .. } => {
+            unreachable!("memory budget dispatches before Work binding")
         }
         MemoryCommand::Edit { id, note } => {
             text = note.read(directory)?;

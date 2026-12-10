@@ -131,7 +131,7 @@ impl StoppedRun {
         match started {
             Ok(crate::engine::task::TaskRun::Running { run_id, merges, .. }) => {
                 eprintln!("Running on {} as Run {run_id}", self.place);
-                eprintln!("  follow: lf run status {run_id}");
+                eprintln!("  follow: lf run show {run_id}");
                 if merges {
                     eprintln!(
                         "  merges: this run may merge the PR; `lf work auto off {name}` stops it"

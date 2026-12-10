@@ -179,6 +179,11 @@ struct RegistryQueryTests {
         #expect(named.argv == ["--batch", "skill", "run", "--", "-review"])
     }
 
+    @Test("The Workspace list falls back to the local worktree listing")
+    func workspaceListFallback() {
+        #expect(ServedRead.workspaceList.argv == ["worktree", "ls", "--json"])
+    }
+
     @Test("A Graph log subscribes to the Task alone; the server reads it wherever the Task runs")
     func taskRoutedGraphLog() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -287,7 +292,7 @@ struct RegistryQueryTests {
         let restart = ServedWrite.sessionNew(directory: "/r", requestID: "fixture-thread", id: "session_1", task: "FIX-1", agent: "codex")
         #expect(try object(restart) == object(
             #"{"kind":"session.new","directory":"/r","request_id":"fixture-thread","id":"session_1","task":"FIX-1","agent":"codex"}"#))
-        #expect(restart.argv == ["--agent", "codex", "session", "new", "session_1", "--request-id", "fixture-thread", "--prepare", "--json"])
+        #expect(restart.argv == ["--agent", "codex", "session", "restart", "session_1", "--request-id", "fixture-thread", "--prepare", "--json"])
     }
 
     @Test("Paired task and dashboard actions keep distinct wire kinds")
@@ -583,7 +588,7 @@ struct RegistryQueryTests {
         let json = try String(contentsOf: workActivityFixtureURL(), encoding: .utf8)
         let query = RegistryQuery { args, cwd in
             #expect(args == [
-                "session", "history", "--since", "7d", "--limit", "50",
+                "session", "ls", "--finished", "--since", "7d", "--limit", "50",
                 "--wave", "product", "--project", "mac-surface-ux",
                 "--task", "W2-144", "--json",
             ])
@@ -651,9 +656,9 @@ struct RegistryQueryTests {
         let query = RegistryQuery { args, cwd in
             #expect(cwd == nil)
             switch args {
-            case ["task", "changes", "INF-123", "--base", "parent", "--json"]:
+            case ["work", "diff", "INF-123", "--files", "--base", "parent", "--json"]:
                 return #"{"issue_identifier":"INF-123","task_id":"ts_1","base_commit":"abc","head_commit":"def","commits":[],"files":[{"path":"src/parser.rs","old_path":null,"committed":true,"staged":false,"unstaged":true,"untracked":false,"lines":{"added":2,"removed":1},"changes":2}],"scratch":[],"scratch_truncated":false}"#
-            case ["task", "diff", "INF-123", "src/parser.rs", "--base", "parent", "--json"]:
+            case ["work", "diff", "INF-123", "src/parser.rs", "--base", "parent", "--json"]:
                 return #"{"issue_identifier":"INF-123","task_id":"ts_1","path":"src/parser.rs","base_commit":"abc","patch":"@@ -1 +1 @@","binary":false,"truncated":false}"#
             case ["task", "file", "INF-123", "src/parser.rs", "--json"]:
                 return #"{"issue_identifier":"INF-123","task_id":"ts_1","path":"src/parser.rs","content":"fn parse() {}\n","state":"text","revision":"hash","recoveries": [], "size_bytes":14}"#
@@ -771,8 +776,8 @@ struct RegistryQueryTests {
 """
         let query = RegistryQuery { args, _ in
             #expect(args == [
-                "session", "usage", "--days", "7",
-                "--wave", "product", "--project", "sessions", "--task", "LOO-265", "--json",
+                "usage", "--days", "7",
+                "--work", "LOO-265", "--project", "sessions", "--json",
             ])
             return json
         }

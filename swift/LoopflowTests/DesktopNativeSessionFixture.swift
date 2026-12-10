@@ -49,7 +49,7 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
             record["open_argv"] = isolatedCommand(argv)
             return String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
         }
-        guard ["plan list", "task pane", "task detail", "task changes", "machine self", "session list", "session show", "session history", "task status", "task files", "task file", "task diff", "graph list"].contains(args.prefix(2).joined(separator: " ")) else {
+        guard ["plan list", "task pane", "task detail", "task changes", "machine self", "session list", "session show", "session ls", "task status", "task files", "task file", "work diff", "graph list"].contains(args.prefix(2).joined(separator: " ")) else {
             throw RegistryQueryError("Fixture does not execute \(args.prefix(2).joined(separator: " "))")
         }
         return try await Task.detached { try capture([cli] + args) }.value
@@ -93,7 +93,7 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
         // owned checkout remains the cwd for native execution. File commands use
         // the Task’s recorded checkout through the shared CLI reader.
         let command = Array(argv.dropFirst().prefix(2))
-        let inRepo = ["task", "graph", "wave"].contains(command.first ?? "") || command == ["session", "history"]
+        let inRepo = ["task", "graph", "wave"].contains(command.first ?? "") || command == ["session", "ls"]
         process.currentDirectoryURL = URL(fileURLWithPath: inRepo ? repo : checkout)
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = handle
@@ -201,7 +201,7 @@ struct DesktopNativeSessionTests {
         let copiedRecords = try await reads.records(binary: fixture.cli, home: snapshot, cwd: copiedRepo)
         let copiedRecord = try #require(copiedRecords.first)
         let activityJSON = try await reads.read(binary: fixture.cli, home: snapshot,
-            args: ["session", "history", "--since", "7d", "--limit", "50", "--json"], cwd: copiedRepo).get()
+            args: ["session", "ls", "--finished", "--since", "7d", "--limit", "50", "--json"], cwd: copiedRepo).get()
         let activity = try JSONDecoder().decode(WorkActivitySnapshot.self, from: Data(activityJSON.utf8))
         let work = WorkId(try #require(copiedRecord.work).id)
         #expect(activity.items.contains { $0.work == work })

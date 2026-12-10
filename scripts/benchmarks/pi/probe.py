@@ -336,7 +336,7 @@ def _steer_scenario(fixture: Fixture) -> dict:
         assert "LIVE_STEER" in json.dumps(model.requests[-1]), (
             "steer must reach the same run's next model call"
         )
-        history = json.loads(fixture.run(["session", "history", session, "--json"]).stdout)
+        history = json.loads(fixture.run(["session", "show", session, "--receipts", "--json"]).stdout)
 
         def ownership(event: dict) -> tuple:
             return event["provider_turn"], event["lf_process_id"], event["task_id"]
@@ -422,7 +422,7 @@ def _handoff_scenario(fixture: Fixture) -> dict:
         first.kill()
         first.wait(timeout=5)
         # Exercise the public viewer path while the original model call is pending.
-        replacement = attach(["session", "attach", session])
+        replacement = attach(["session", "resume", session])
         fixture.run(["steer", session, "HANDOFF_STEER 雪"])
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
@@ -441,7 +441,7 @@ def _handoff_scenario(fixture: Fixture) -> dict:
             assert replacement.poll() is None, bytes(output[-3000:])
             if select.select([master], [], [], 0.1)[0]:
                 output.extend(os.read(master, 65536))
-            history = json.loads(fixture.run(["session", "history", session, "--json"]).stdout)
+            history = json.loads(fixture.run(["session", "show", session, "--receipts", "--json"]).stdout)
             ends = [e for e in history if e["kind"] == "completed" and e["provider_turn"]]
             if ends:
                 break
@@ -514,7 +514,7 @@ def _crash_scenario(fixture: Fixture, *, native: bool = False) -> dict:
         _, stderr = process.communicate(timeout=20)
         assert process.returncode != 0, stderr
         assert fixture.identity() == (session, token)
-        history = json.loads(fixture.run(["session", "history", session, "--json"]).stdout)
+        history = json.loads(fixture.run(["session", "show", session, "--receipts", "--json"]).stdout)
         usage = [e for e in history if e["kind"] == "usage"]
         assert usage, "paid tool step must survive the crash"
         assert not any(
@@ -535,7 +535,7 @@ def _crash_scenario(fixture: Fixture, *, native: bool = False) -> dict:
             else:
                 fixture.run(["-b", "steer", session, "EXPLICIT_RECOVERY"])
             assert fixture.identity() == (session, token)
-            later = json.loads(fixture.run(["session", "history", session, "--json"]).stdout)
+            later = json.loads(fixture.run(["session", "show", session, "--receipts", "--json"]).stdout)
             assert all(event in later for event in usage), "recovery rewrote prior paid usage"
             assert sum(e["kind"] == "usage" for e in later) > len(usage)
         return {

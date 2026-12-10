@@ -40,7 +40,7 @@ struct SessionChromeProofTests {
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return #"{"generated_at":1,"waves":[]}"#
             case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Keybinds must not launch or mutate: \(args)")
             }
         }

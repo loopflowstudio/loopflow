@@ -28,7 +28,7 @@ tracker.
 ```bash
 lf work create "fix the flaky retry test" --run       # files it, admits its Flow, opens its conversation
 lf -b run <ID>                                        # follow recommendations through checkpoints
-lf session attach --work <ID>                         # pick up its conversation from any terminal
+lf resume <ID>                                        # pick up its conversation from any terminal
 ```
 
 Each Task carries:
@@ -39,17 +39,17 @@ Each Task carries:
   windows, `lf install` updates, crashes, and reboots.
 - **A Flow and its Runs.** Steps like `design`, `implement`, `qa`, `ship-review`,
   and `deliver`, each running on its configured agent in the Task's Workspace.
-  At a `- checkpoint`, the Run parks until you answer it (`lf machine ready` →
-  `lf run answer`) or reply in the Task conversation.
+  At a `- checkpoint`, the Run parks until you answer it (`lf ready` →
+  `lf answer`) or reply in the Task conversation.
 - **Its own pull request, branch, and tracker issue,** kept together through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history and spend.** Every conversation, Run, step, and rollup cost
-  (`lf work spend <ID>`, `lf config`).
+  (`lf usage <ID>`, `lf config`).
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
 lf work show <ID>                            # where it stands and what it needs from you
-lf machine ready                             # checkpoints waiting for your answer
+lf ready                                     # checkpoints waiting for your answer
 lf land                                      # merge when CI passes; repair failures if not
 ```
 
@@ -80,7 +80,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 lf design                                             # work on a design together in this terminal
 lf run <ID> ship-api                                  # run a named Flow on a Task
 lf run <ID> --flow .lf/scratch/custom-flow.yaml       # freeze an ephemeral Flow for one Run
-lf run answer <step-id> --generation <n> continue     # answer a parked checkpoint
+lf answer <run-id>@<n> continue                       # answer a parked checkpoint (or `lf answer <ID>` interactively)
 ```
 
 Built-in Flows (`feature`, `code`, `quick`, `research`, `optimize`) work out of
@@ -108,7 +108,7 @@ directly:
 lf : "fix the flaky retry test"            # launch your default agent (works outside Git too)
 lf -a codex : "fix the flaky retry test"   # run the same prompt on Codex
 lf debug -c                                # paste an error from clipboard, find and fix the cause
-lf session attach                          # return to this Workspace's conversation
+lf resume                                  # return to this Workspace's conversation
 ```
 
 Outside a Git repository, bare `lf`, `lf <skill>`, and `lf : <prompt>` skip the
@@ -163,7 +163,7 @@ Each page picks up where the previous one leaves off:
 |---|---|---|
 | Start | [Get started](getting-started.md) | Install, first Skill, first Task, review, and ship |
 | Work | [Work](work.md) | Multiple Tasks, steering, shared plans (hub/Linear/Asana), Waves |
-| Sessions | [Sessions](sessions.md) | Multi-view attach, `lf session attach`, bare `lf` outside Git, update/crash survival, switching agents |
+| Sessions | [Sessions](sessions.md) | Multi-view attach, `lf resume`, bare `lf` outside Git, update/crash survival, restarting or switching agents |
 | Ops | [Ops](ops.md) | PRs, CI repair, releases, checkouts/stacking, SSH & rented machines |
 | Surfaces | [Surfaces](surfaces.md) · [Workspaces](workspaces.md) | Desktop, Rex, cmux, Herdr, tmux, `lf open`, `--subscribe --json` |
 | Client server | [Connect clients](server.md) | Local server lifecycle, Desktop reconnect, phone access over Tailscale |

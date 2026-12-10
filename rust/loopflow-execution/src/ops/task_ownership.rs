@@ -241,7 +241,7 @@ pub(crate) fn describe_check(
     let from = crate::store::machines::machine_by_id(store, from)?
         .map_or_else(|| from.to_string(), |machine| machine.name());
     Ok(Some(format!(
-        "Checked move from {from} at {}\n  retry: lf task move {identifier} --machine {}",
+        "Checked move from {from} at {}\n  retry: lf work move {identifier} --to {}",
         crate::output::format_time(check.at),
         crate::store::ownership::local_label(),
     )))
@@ -263,7 +263,7 @@ pub(crate) fn describe_move(
 /// unreachable target may still be running it.
 pub(crate) fn ways_out(identifier: &str, place: &str) -> String {
     format!(
-        "  retry: lf task move {identifier} --machine {place}\n  take back: lf task claim {identifier}"
+        "  retry: lf work move {identifier} --to {place}\n  take back: lf task claim {identifier}"
     )
 }
 

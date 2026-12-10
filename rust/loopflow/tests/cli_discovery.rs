@@ -121,11 +121,11 @@ fn global_json_validates_the_selected_command_before_effects() {
     let home = tempfile::tempdir().unwrap();
     for (argv, message) in [
         (
-            &["--json", "page", "open", "missing.html"][..],
+            &["--json", "page", "show", "missing.html"][..],
             "--json is unavailable",
         ),
         (
-            &["page", "open", "missing.html", "--json"][..],
+            &["page", "show", "missing.html", "--json"][..],
             "--json is unavailable",
         ),
         (
@@ -134,11 +134,11 @@ fn global_json_validates_the_selected_command_before_effects() {
         ),
         (&["session", "ls", "--page"][..], "--page requires --json"),
         (
-            &["--json", "session", "history", "show", "missing", "--final"][..],
+            &["--json", "session", "show", "missing", "--final"][..],
             "--final conflicts with --json",
         ),
         (
-            &["session", "history", "show", "missing", "--final", "--json"][..],
+            &["session", "show", "missing", "--final", "--json"][..],
             "--final conflicts with --json",
         ),
     ] {
@@ -182,7 +182,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["help", "graph", "list"],
             vec!["graph", "list", "--help"],
         ],
-        vec![vec!["help", "wt", "create"], vec!["ws", "place", "--help"]],
+        vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
         vec![vec!["help", "land"], vec!["land", "--help"]],
         vec![vec!["self", "install", "--help"], vec!["install", "--help"]],
@@ -300,7 +300,7 @@ fn run_help_shows_start_and_control_verbs_without_launching() {
     for args in [["run", "--help"], ["help", "run"]] {
         let help = String::from_utf8(success(run(repo.path(), home.path(), &args))).unwrap();
         assert!(help.contains("[WORK] [FLOW]"), "{help}");
-        for verb in ["ls", "status", "pause", "resume", "answer"] {
+        for verb in ["ls", "show", "pause", "answer"] {
             assert!(
                 help.lines()
                     .any(|line| line.split_whitespace().next() == Some(verb)),
@@ -403,6 +403,41 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         !home.path().join(".lf").exists(),
         "invalid input wrote state"
     );
+}
+
+#[test]
+fn removed_core_noun_spellings_are_unrecognized() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    for args in [
+        &["work", "open", "X-1"][..],
+        &["work", "close", "X-1"],
+        &["work", "pin", "X-1"],
+        &["work", "unpin", "X-1"],
+        &["work", "retire", "X-1"],
+        &["work", "delete", "X-1"],
+        &["work", "report", "X-1"],
+        &["work", "spend", "X-1"],
+        &["work", "context", "X-1"],
+        &["work", "changes", "X-1"],
+        &["ws", "place", "x"],
+        &["ws", "switch", "x"],
+        &["session", "attach", "S"],
+        &["session", "new", "S"],
+        &["session", "switch", "S"],
+        &["session", "history", "S"],
+        &["session", "retention"],
+        &["session", "usage"],
+    ] {
+        let result = run(repo.path(), home.path(), args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}: {result:?}");
+        assert!(result.stdout.is_empty(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("unrecognized"),
+            "{args:?}: {result:?}"
+        );
+    }
+    assert!(!home.path().join(".lf").exists());
 }
 
 #[test]
@@ -585,7 +620,15 @@ fn help_preserves_location_without_promoting_query_filters() {
             Some("selected"),
         ),
         (
-            vec!["lf", "history", "list", "--task", "LOO-123", "--help"],
+            vec![
+                "lf",
+                "session",
+                "ls",
+                "--finished",
+                "--task",
+                "LOO-123",
+                "--help",
+            ],
             None,
         ),
     ] {
@@ -659,55 +702,56 @@ fn desktop_state_uses_the_retained_reader_without_an_inspect_alias() {
 }
 
 #[test]
-fn history_owns_recorded_reads_and_replay() {
+fn session_owns_recorded_reads_and_replay() {
     let parse = |args: &[&str]| {
         Cli::try_parse_from(normalize_args(args.iter().map(|s| s.to_string()).collect()).unwrap())
             .unwrap()
     };
     let cli = parse(&[
-        "lf", "history", "--task", "LOO-123", "--since", "24h", "--json",
+        "lf",
+        "session",
+        "ls",
+        "--finished",
+        "--work",
+        "LOO-123",
+        "--since",
+        "24h",
+        "--json",
     ]);
-    assert!(
-        cli.task.is_none(),
-        "history filters must not launch Task work"
-    );
     let Some(Commands::Session {
-        cmd:
-            loopflow::lf::SessionCommand::History {
-                id: None,
-                feed,
-                cmd: None,
-                ..
-            },
+        cmd: loopflow::lf::SessionCommand::List(args),
     }) = cli.command
     else {
-        panic!("expected the default history feed");
+        panic!("expected the finished Session list");
     };
-    assert_eq!(feed.work.as_deref(), Some("LOO-123"));
-    assert_eq!(feed.since, "24h");
+    assert!(args.finished);
+    assert_eq!(args.work.as_deref(), Some("LOO-123"));
+    assert_eq!(args.since, "24h");
     assert!(cli.json);
 
-    for verb in ["show", "replay"] {
-        let args = ["lf", "history", verb, "exact-capture"];
+    for verb in ["search", "replay"] {
+        let args = ["lf", "session", verb, "exact-capture"];
         assert!(matches!(
             parse(&args).command,
             Some(Commands::Session {
-                cmd: loopflow::lf::SessionCommand::History { cmd: Some(_), .. }
+                cmd: loopflow::lf::SessionCommand::Records(_)
             })
         ));
     }
-    assert!(matches!(
+    // Hidden operator tools take their full spelling.
+    assert!(!matches!(
         parse(&["lf", "replay", "exact-capture"]).command,
-        Some(Commands::Session {
-            cmd: loopflow::lf::SessionCommand::History { cmd: Some(_), .. }
-        })
+        Some(Commands::Session { .. })
     ));
     assert!(matches!(
         parse(&["lf", "usage"]).command,
-        Some(Commands::Session {
-            cmd: loopflow::lf::SessionCommand::Usage(_)
-        })
+        Some(Commands::Usage(_))
     ));
+    let usage = parse(&["lf", "usage", "47e58e"]);
+    let Some(Commands::Usage(args)) = usage.command else {
+        panic!("usage parses top-level")
+    };
+    assert_eq!(args.target.as_deref(), Some("47e58e"));
     assert!(Cli::command().find_subcommand("replay").is_none());
 }
 
@@ -715,21 +759,13 @@ fn history_owns_recorded_reads_and_replay() {
 fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    for verb in ["show", "usage", "replay"] {
-        let help = success(run(repo.path(), home.path(), &["history", verb, "--help"]));
+    for verb in ["show", "replay"] {
+        let help = success(run(repo.path(), home.path(), &["session", verb, "--help"]));
         assert_eq!(
             help,
-            success(run(repo.path(), home.path(), &["help", "history", verb]))
+            success(run(repo.path(), home.path(), &["help", "session", verb]))
         );
     }
-    assert_eq!(
-        success(run(repo.path(), home.path(), &["help", "activity"])),
-        success(run(
-            repo.path(),
-            home.path(),
-            &["help", "session", "history"]
-        )),
-    );
     assert!(!home.path().join(".lf").exists());
 
     for (command, args, expected) in [
@@ -741,29 +777,25 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
         (
             "monitor",
             vec!["activity", "--since", "24h"],
-            vec!["--since", "24h"],
+            vec!["ls", "--finished", "--since", "24h"],
         ),
         (
             "activity",
             vec!["--task", "LOO-123"],
-            vec!["--task", "LOO-123"],
+            vec!["ls", "--finished", "--task", "LOO-123"],
         ),
         ("replay", vec!["capture-id"], vec!["replay", "capture-id"]),
     ] {
         let saved = serde_json::json!({"command": command, "args": args});
         let restored: loopflow_execution::graph::Command = serde_json::from_value(saved).unwrap();
         assert_eq!(restored.command, "session");
-        assert_eq!(
-            restored.args,
-            [vec!["history"], expected.clone()].concat(),
-            "{command} {args:?}"
-        );
+        assert_eq!(restored.args, expected.clone(), "{command} {args:?}");
     }
     let usage: loopflow_execution::graph::Command =
         serde_json::from_value(serde_json::json!({"command": "usage", "args": ["--days", "0"]}))
             .unwrap();
-    assert_eq!(usage.command, "session");
-    assert_eq!(usage.args, ["usage", "--days", "0"]);
+    assert_eq!(usage.command, "usage");
+    assert_eq!(usage.args, ["--days", "0"]);
 }
 
 #[test]
@@ -797,22 +829,34 @@ fn transitive_lookup_prefers_exact_names_and_derives_unique_prefixes() {
 fn worktree_delivery_help_rejects_retired_pr_wrappers_and_flags() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    let help =
-        String::from_utf8(success(run(repo.path(), home.path(), &["wt", "--help"]))).unwrap();
-    for verb in [
-        "place", "ls", "rm", "path", "commit", "sync", "publish", "submit", "land",
-    ] {
-        assert!(help.split_whitespace().any(|word| word == verb), "{help}");
-    }
-    for old in ["create", "list", "switch", "delete"] {
-        assert!(
-            !help.lines().any(|line| line
-                .trim_start()
-                .split_once(' ')
-                .is_some_and(|(verb, _)| verb == old)),
-            "{help}"
-        );
-    }
+    let listing =
+        |args: &[&str]| String::from_utf8(success(run(repo.path(), home.path(), args))).unwrap();
+    let verbs = |help: &str, verbs: &[&str], present: bool| {
+        for verb in verbs {
+            let listed = help.lines().any(|line| {
+                line.trim_start()
+                    .split_once(' ')
+                    .is_some_and(|(v, _)| v == *verb)
+            });
+            assert_eq!(listed, present, "{verb}: {help}");
+        }
+    };
+    let ws = listing(&["ws", "--help"]);
+    verbs(&ws, &["commit", "sync", "publish", "submit", "land"], true);
+    verbs(
+        &ws,
+        &["create", "place", "ls", "rm", "path", "prune", "switch"],
+        false,
+    );
+    let wt = listing(&["wt", "--help"]);
+    verbs(&wt, &["create", "ls", "rm", "path", "prune"], true);
+    verbs(
+        &wt,
+        &[
+            "place", "list", "switch", "delete", "commit", "sync", "publish", "submit", "land",
+        ],
+        false,
+    );
     let land_help =
         String::from_utf8(success(run(repo.path(), home.path(), &["land", "--help"]))).unwrap();
     assert!(
@@ -956,6 +1000,7 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
         machine_commands,
         [
             "add",
+            "cleanup",
             "credentials",
             "doctor",
             "end",
@@ -1763,13 +1808,34 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
         commands
     };
 
-    for rel in [
-        "skills/loopflow/SKILL.md",
-        "rust/loopflow-definitions/src/builtins/LOOPFLOW.md",
-    ] {
+    let mut documents = vec![
+        "skills/loopflow/SKILL.md".to_string(),
+        "rust/loopflow-definitions/src/builtins/LOOPFLOW.md".to_string(),
+    ];
+    let mut pending = vec![workspace_root.join("rust/loopflow-definitions/src/builtins")];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "md")
+                && path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|n| n == "skill")
+            {
+                let rel = path.strip_prefix(&workspace_root).unwrap();
+                documents.push(rel.to_string_lossy().into_owned());
+            }
+        }
+    }
+    for rel in documents.iter().map(String::as_str) {
         let text = fs::read_to_string(workspace_root.join(rel)).unwrap();
         let invocations = extract_lf_commands(&text);
-        assert!(!invocations.is_empty(), "{rel} has no lf examples");
+        assert!(
+            !invocations.is_empty() || rel.contains("builtins/") && rel.contains("/skill/"),
+            "{rel} has no lf examples"
+        );
         for tokens in invocations {
             // Skip root flags before the command or skill name.
             let mut index = 0;
@@ -2000,4 +2066,25 @@ fn skill_show_and_customize_report_resolved_content_and_path() {
         .ends_with(".lf/skills/qa.md"));
     let skill = fs::read_to_string(repo.path().join(".lf/skills/qa.md")).unwrap();
     assert!(skill.contains("extends: lf:qa"), "{skill}");
+}
+
+#[test]
+fn work_diff_files_parses_through_the_task_alias_and_worktree_create_drops_handoff_flags() {
+    let parse = |args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect();
+        Cli::try_parse_from(normalize_args(args).unwrap())
+    };
+    for args in [
+        ["lf", "task", "diff", "W-1", "--files"],
+        ["lf", "work", "diff", "W-1", "--files"],
+        ["lf", "work", "diff", "W-1", "--stat"],
+    ] {
+        parse(&args).unwrap_or_else(|error| panic!("{args:?}: {error}"));
+    }
+    for flag in ["--directive", "--design"] {
+        assert!(
+            parse(&["lf", "worktree", "create", "scratch", flag, "x"]).is_err(),
+            "{flag}"
+        );
+    }
 }

@@ -50,7 +50,7 @@ small fix happens right here, in your checkout.
 ```bash
 lf work ls                   # open Tasks
 lf work show LOO-41           # saved Work and where it stands
-lf machine ready              # checkpoints waiting for your answer
+lf ready                      # checkpoints waiting for your answer
 ```
 
 ## Steer it while it runs
@@ -66,7 +66,7 @@ lf steer LOO-41 'keep the retry budget at 3'          # reaches running Sessions
 > *"Open the token Task's conversation."*
 
 ```bash
-lf session attach --work LOO-41
+lf resume LOO-41
 ```
 
 ## Land it

@@ -18,7 +18,6 @@ use super::{launch, Error, ErrorCode, Result};
 use crate::ops::task::{TaskControlResult, TaskSnapshot, TaskWaitUntil};
 use crate::ops::task_ownership::OwnershipChange;
 use crate::read_stream::{Subscription, Transport};
-use loopflow_model::comment::TaskComments;
 use loopflow_model::durable::TaskOwnership;
 use loopflow_model::id::{LfProcessId, RunId};
 
@@ -58,7 +57,7 @@ impl TaskRun {
                 log: Some(log),
                 ..
             } => Some(format!(
-                "{issue} · {run} running as Run {run_id}{}\n  follow: lf run status {run_id}\n  log:    {}",
+                "{issue} · {run} running as Run {run_id}{}\n  follow: lf run show {run_id}\n  log:    {}",
                 if *merges {
                     format!("\n  merges: this run may merge the PR; `lf work auto off {issue}` stops it")
                 } else {
@@ -255,26 +254,6 @@ pub async fn steer(
     })
 }
 
-/// `task.report`: progress for the Task's thread, as `lf task report <issue>
-/// <message>` does. An agent's report carries its Session's provenance
-/// (`<!-- loopflow-progress:… -->`) and steers nobody. Returns the thread
-/// with the entry.
-pub fn report(
-    directory: &Path,
-    issue: &str,
-    wave: Option<&str>,
-    message: &str,
-) -> Result<TaskComments> {
-    if message.trim().is_empty() {
-        return Err(Error::new(
-            ErrorCode::Invalid,
-            "Task comment cannot be empty",
-        ));
-    }
-    let repo = crate::ops::task::task_repository(directory, Some(issue)).map_err(written)?;
-    crate::ops::task::task_comment(&repo, issue, wave, Some(message), false).map_err(written)
-}
-
 /// `task.interrupt`: stop the Task's live Graph or Task run and its scheduled
 /// automation, as `lf task interrupt <issue>` does. The receipt says what the
 /// interrupt reached, or that nothing ran.
@@ -415,7 +394,7 @@ mod tests {
         ));
         let text = running.render().unwrap();
         assert!(text.contains("running as Run run_"));
-        assert!(text.contains("follow: lf run status run_"));
+        assert!(text.contains("follow: lf run show run_"));
         assert!(!text.contains("may merge the PR"));
         let TaskRun::Running {
             issue,

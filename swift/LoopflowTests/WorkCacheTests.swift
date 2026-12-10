@@ -875,7 +875,7 @@ private actor Source {
             return String(decoding: try JSONEncoder().encode(fixtureViewPlan(
                 owner: .init(repository: "repo", kind: .repository, id: "repo"), members: [])), as: UTF8.self)
         case "wave": return "[]"
-        case "session" where command.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+        case "session" where command.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
         default: throw RegistryQueryError("unexpected command")
         }
     }

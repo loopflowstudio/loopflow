@@ -180,27 +180,32 @@ the strip once every Machine is live and healthy.
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Sidebar tree and quiet status.** The sidebar lists your open Work under its
-  parent hierarchy (un-opened ancestors appear as quiet group rows so collapse
-  and status rollup keep working). Each row shows its short name (or title when
+- **Sidebar tree and quiet status.** The sidebar lists your attended Work under
+  its parent hierarchy (unattended ancestors appear as quiet group rows so
+  collapse and status rollup keep working; with none attended, the sidebar
+  reads **Nothing attended.**). Each row shows its short name (or title when
   unnamed), its muted full title underneath when a short name is set, and the
   owning Machine right-aligned for remote Work (omitted for this Mac). Healthy
-  rows carry no trailing status words. A single leading color dot marks state:
-  **red** for stopped Work (failed or interrupted Run, CI incident, or terminal
-  error), **amber** for a checkpoint or blocked landing reply or a mounted
-  terminal waiting on a prompt, and a quiet static dot while a live Run is
-  moving with nothing needing you. Pausing Work clears its red dot on that
-  Machine. A mounted terminal prompt can still need input. Expanded parents
-  show only their own state. Collapsed parents roll up the highest-priority
-  descendant dot and show a subtle marker when they contain the active Work.
-  Hover any dot for the full status sentence and Machine. Visit any Page to
-  inspect it, click **Open** to watch it in the sidebar, or hover its row and
-  click **×** to close it.
-- **Sidebar filters.** **Waiting** carries the live waiting count and surfaces
-  every waiting or stopped Work across live reports (including Work you aren't
-  attending yet). **Working** narrows to live running Runs. When multiple
-  Machines are registered, a **Machine** menu filters by Machine (hidden on
-  single-Machine setups). Clearing both filters returns to your open Work tree.
+  rows carry no trailing status words. A single leading color dot marks state
+  from live Machine reports: **red** for stopped Work (failed or interrupted
+  Run, or CI incident), **amber** for a checkpoint addressed to you or a
+  blocked PR landing, and a quiet static dot while a live Run is moving with
+  nothing waiting on you. Pausing Work clears its red dot on that Machine.
+  Expanded parents show only their own state. Collapsed parents roll up the
+  highest-priority descendant dot and show a subtle marker when they contain
+  the active Work. Hover any dot for the full status sentence and Machine.
+  Visit any Page to inspect it, click **Attend** to attend it in the sidebar,
+  or hover its row and click **×** to unattend it (under an attended parent,
+  checkpoints route back to that parent).
+- **Sidebar filters.** **Waiting** carries the live waiting count and lists
+  that exact set: every Work across live reports with a reply waiting on you
+  (a checkpoint addressed to you or a blocked PR landing, matching `lf ready`)
+  or a stopped Run or CI incident, including Work you aren't attending yet.
+  Checkpoints addressed to a parent's Session stay out of Waiting. **Working**
+  lists live running Runs that aren't waiting on you. When multiple Machines
+  are registered, a **Machine** menu filters by Machine (hidden on
+  single-Machine setups). Clearing both filters returns to your attended Work
+  tree.
 - **All Work and Ready.** **All Work** (`M`) shows the full Work tree plus
   unbound Sessions and Workspaces; search by title, ID, or Area, or select
   **Active only**. **Not started** requires Work history. You can bind a local
@@ -217,22 +222,23 @@ the strip once every Machine is live and healthy.
   Machines, even from a terminal or web view. Release **Control** to open the
   highlighted Page or press **Esc** to cancel.
 - **Next waiting.** Click **N waiting** in the top bar, click **Next waiting** in
-  the sidebar footer, or press **⌘⇧U** to visit replies first, then mounted
-  terminal prompts, then stopped Work. Each jump focuses the relevant pane or
-  composer. Only live reports count. Terminal prompts appear once this window
-  has mounted the terminal. Jumping to one opens its **TUI**, even if you
-  switched back to Chat.
+  the sidebar footer, or press **⌘⇧U** to visit replies first (checkpoints
+  addressed to you and blocked PR landings), then stopped Work (failed or
+  interrupted Runs and CI incidents). Jumping to an open checkpoint focuses
+  the composer; other jumps focus the Work Page. Only live Machine reports
+  count—terminal prompts stay inside their Session's Chat pane as
+  **Waiting in terminal** and never pull **⌘⇧U** into **TUI**.
 - **Visit history.** Press **⌘[** and **⌘]** (or swipe horizontally with two
   fingers) to step Back and Forward, restoring the pane and scroll position.
   Web views keep their gestures, as do native panes with room to scroll in that
   direction.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
-  to select a range in the sidebar. A quiet bottom bar offers **Close**,
-  **Pause**, **Complete**, and **Clear**. **Close** stops attending each
+  to select a range in the sidebar. A quiet bottom bar offers **Unattend**,
+  **Pause**, **Complete**, and **Clear**. **Unattend** stops attending each
   selected Work on its Machine (`WorkExecution.attended: false`, via `work.open`), lets any idle
   unviewed Task conversation shut down cleanly, and removes the Work from the
   sidebar without abandoning its branch or PR. Press **⌘Z** to undo
-  the most recent **Close** or **Complete** batch when focus is not inside a
+  the most recent **Unattend** or **Complete** batch when focus is not inside a
   text field, terminal, or web view. Undo Complete reopens the Task's planning
   state. Loopflow manages its checkout and execution separately.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
@@ -281,11 +287,11 @@ the strip once every Machine is live and healthy.
 | `M` | Switch to **All Work** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
-| **⌘⇧U** | Jump to the next waiting Work (replies → terminal prompts → stopped) |
+| **⌘⇧U** | Jump to the next waiting Work (replies → stopped) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
-| **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |
-| **⌘Z** | Undo the last sidebar **Close** or **Complete** batch (when not typing in a text field, terminal, or web view) |
+| **⌘W** | Unattend the current attended Work (routing its checkpoints to any attended parent). On All Work, Ready, or a Page you aren't attending, close the window. |
+| **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |
 | `1`–`9` | Choose a Flow Checkpoint option in the focused inline card or bottom input line in served order |
 | `Enter` / **⌘Enter** | Send a Steer immediately (`Enter`) or after the current turn (**⌘Enter**) |

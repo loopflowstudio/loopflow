@@ -218,6 +218,11 @@ struct ContractFixtureTests {
         }
     }
 
+    @Test func attendanceNamesTheMachineItChanged() throws {
+        let attendance = try check(WorkAttendance.self, "work_attendance")
+        #expect(attendance.machineId == "00000000-0000-4000-8000-000000000009")
+    }
+
     @Test func configKeepsThePrecedenceChainAndClearingLayer() throws {
         let config = try check(ConfigExplain.self, "config_explain")
         #expect(config.key == "agent")

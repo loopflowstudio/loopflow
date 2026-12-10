@@ -165,6 +165,7 @@ fn contract_session_round_trips_and_requires_keys() {
 #[test]
 fn contract_execution_round_trips_and_requires_keys() {
     assert_contract::<MachineState>(&fixture("machine_state"));
+    assert_contract::<WorkAttendance>(&fixture("work_attendance"));
 }
 
 #[test]

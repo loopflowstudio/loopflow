@@ -365,7 +365,7 @@ struct BacklogViewTests {
         conversation.stripHover("wave-tiles").isHovered = true
         let strip = HideablePart(part: .tiles, view: view, model: model, workspace: conversation) { Text("Tasks") }
         try strip.inspect().find(viewWithAccessibilityIdentifier: "wave-hide-tiles").button().tap()
-        // `lf desktop hide -p session` hides the conversation as its pane; `-p backlog` names the part.
+        // `lf desktop do hide -p session` hides the conversation as its pane; `-p backlog` names the part.
         let pane = try #require(conversation.multiplexer.sessionPane)
         conversation.setCollapsed(paneId: pane.id, collapsed: true)
         try DesktopAction.perform(DesktopActionRequest(repository: "repo", window: "window", pane: nil, action: "hide",
@@ -402,7 +402,7 @@ struct BacklogViewTests {
         }
         func parts() -> [DesktopViewPart] { model.desktopViewParts(repository: "repo") }
         model.setHidden(.tiles, false, in: view)
-        // The hover button and `lf desktop zoom -p backlog` share one zoom; the crumb names it.
+        // The hover button and `lf desktop do zoom -p backlog` share one zoom; the crumb names it.
         conversation.stripHover("wave-backlog").isHovered = true
         let backlogView = HideablePart(part: .backlog, view: view, model: model, workspace: conversation) { Text("Backlog") }
         try backlogView.inspect().find(viewWithAccessibilityIdentifier: "wave-zoom-backlog").button().tap()

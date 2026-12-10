@@ -1513,7 +1513,7 @@ pub(crate) fn end_here(sqlite: &SqliteStore, label: &str, force: bool) -> anyhow
         anyhow!("machine {label:?} is not added; `lf machine ondemand ls` shows rentals")
     })?;
     let rental = sqlite.rental_for_machine(&machine.id)?.ok_or_else(|| {
-        anyhow!("{label} is owned, and owned machines are never deleted; `lf machine remove {label}` forgets it")
+        anyhow!("{label} is owned, and owned machines are never deleted; `lf machine rm {label}` forgets it")
     })?;
     if !rental.state.is_live() {
         println!("{label} was already given back ({})", rental.state);

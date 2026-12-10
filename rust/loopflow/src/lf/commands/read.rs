@@ -213,7 +213,7 @@ pub enum Read {
     #[serde(rename = "desktop.view.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::work::selection::ViewPlan>>()))]
     DesktopViewList { directory: PathBuf },
-    /// `lf desktop view list --all [--expression <expression>]`: one selection
+    /// `desktop.view.list` across repositories: one selection
     /// across the portfolio repositories, as the phone lists open Tasks.
     #[serde(rename = "view.select")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::work::selection::ViewPlan>>()))]
@@ -232,7 +232,7 @@ pub enum Read {
         /// Only the Sessions of this Task, as `--task <task>` filters them.
         task: Option<String>,
     },
-    /// `lf plan board`: compact Task rows for a board.
+    /// `plan.board`: compact Task rows for a board.
     #[serde(rename = "plan.board")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::PlanBoard>()))]
     PlanBoard {
@@ -381,7 +381,7 @@ pub enum Read {
     #[serde(rename = "machine.self")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
     MachineSelf,
-    /// `lf desktop portfolio`: the repositories this Machine's windows show.
+    /// `desktop.portfolio`: the repositories this Machine's windows show.
     #[serde(rename = "desktop.portfolio")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::portfolio::Portfolio>()))]
     DesktopPortfolio,

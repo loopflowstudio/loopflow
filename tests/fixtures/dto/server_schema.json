@@ -408,12 +408,12 @@
       "oneOf": [
         {
           "const": "on",
-          "description": "`lf task auto on` or an `auto: on` configuration turned it on.",
+          "description": "`lf work update --auto on` or an `auto: on` configuration turned it on.",
           "type": "string"
         },
         {
           "const": "off",
-          "description": "`lf task auto off` turned it off; `-b` leaves it off.",
+          "description": "`lf work update --auto off` turned it off; `-b` leaves it off.",
           "type": "string"
         }
       ]
@@ -2854,7 +2854,7 @@
           "type": "array"
         }
       ],
-      "description": "A tile verb's output: Desktop-free edits print the record they wrote."
+      "description": "The record one tile edit wrote."
     },
     "Destination": {
       "description": "A user edit selects an owner, never a file plus an independently asserted scope.",
@@ -9045,7 +9045,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop view list --all [--expression <expression>]`: one selection\nacross the portfolio repositories, as the phone lists open Tasks.",
+          "description": "`desktop.view.list` across repositories: one selection\nacross the portfolio repositories, as the phone lists open Tasks.",
           "properties": {
             "expression": {
               "type": [
@@ -9141,7 +9141,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf plan board`: compact Task rows for a board.",
+          "description": "`plan.board`: compact Task rows for a board.",
           "properties": {
             "all": {
               "type": "boolean"
@@ -10147,7 +10147,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop portfolio`: the repositories this Machine's windows show.",
+          "description": "`desktop.portfolio`: the repositories this Machine's windows show.",
           "properties": {
             "kind": {
               "const": "desktop.portfolio",
@@ -10482,7 +10482,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf graph show <id>`: one Graph that ran, with its steps.",
+          "description": "One Graph that ran, with its steps.",
           "properties": {
             "id": {
               "type": "string"
@@ -11862,7 +11862,7 @@
       "type": "object"
     },
     "RoadmapSnapshot": {
-      "description": "`lf plan list` — every Wave's plan joined to durable Work and local delivery\nevidence, bucketed by planning section.",
+      "description": "`plan.list` — every Wave's plan joined to durable Work and local delivery\nevidence, bucketed by planning section.",
       "properties": {
         "generated_at": {
           "description": "RFC3339 time this read was taken.",
@@ -20264,7 +20264,7 @@
       "type": "object"
     },
     "TaskReferenceSnapshot": {
-      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`lf plan list`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
+      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`plan.list`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
       "properties": {
         "issue_url": {
           "type": [
@@ -24980,7 +24980,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task auto on <issue> --json`, started detached: turns auto on and returns the run, as\n`task.run` does. Nothing else turns auto on.",
+          "description": "Turns auto on and starts the Task's run detached, returning it as `task.run`\ndoes.",
           "examples": [
             {
               "directory": "/repo",
@@ -25021,7 +25021,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task auto off <issue> --json`: turns the Task's auto setting off.",
+          "description": "`lf work update <issue> --auto off`: turns the Task's auto setting off.",
           "examples": [
             {
               "directory": "/repo",
@@ -26293,7 +26293,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf -b [--agent <agent>] graph <name> [message]`, started detached: the\nProcess carrying the Graph.",
+          "description": "`lf -b [--agent <agent>] flow run <name> [message]`, started detached: the\nProcess carrying the Graph.",
           "examples": [
             {
               "agent": "claude",
@@ -26395,7 +26395,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop portfolio <change> --json`, run from `/`: which\nrepositories the app shows.",
+          "description": "`desktop.portfolio.set`, run from `/`: which\nrepositories the app shows.",
           "properties": {
             "change": {
               "$ref": "#/$defs/PortfolioCommand"
@@ -26416,7 +26416,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard query [--revision <revision>] -- <id> <expression>`.",
+          "description": "`desktop.dashboard.query [--revision <revision>] -- <id> <expression>`.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26453,7 +26453,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard pin <id> --revision <revision>`.",
+          "description": "`desktop.dashboard.pin <id> --revision <revision>`.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26483,7 +26483,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard unpin <id> --revision <revision>`.",
+          "description": "`desktop.dashboard.unpin <id> --revision <revision>`.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26513,7 +26513,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard rename --revision <revision> -- query:<id> <name>`.",
+          "description": "`desktop.dashboard.rename --revision <revision> -- query:<id> <name>`.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26547,7 +26547,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard hide query:<id>/<member>`.",
+          "description": "`desktop.dashboard.hide query:<id>/<member>`.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26576,7 +26576,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard show query:<id>/<member>`.",
+          "description": "`desktop.dashboard.show query:<id>/<member>`.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26605,7 +26605,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard slots query:<id> --revision <revision>`, with\n`slots` (JSON) on stdin.",
+          "description": "`desktop.dashboard.slots query:<id> --revision <revision>`, with\n`slots` (JSON) on stdin.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26639,7 +26639,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf desktop dashboard move <board>/<member> --destination <destination>`:\nmove to the target's slot, or place the member on its chosen side with `--side before|after`.",
+          "description": "`desktop.dashboard.move <board>/<member> --destination <destination>`:\nmove to the target's slot, or place the member on its chosen side with `--side before|after`.",
           "properties": {
             "board": {
               "type": "string"

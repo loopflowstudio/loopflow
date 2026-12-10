@@ -368,7 +368,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `--vcpus` and `--memory-gb`, so charges follow usage above that floor.
   Pass `--reserved` to pin floor equal to ceiling. Quotes, hourly limits,
   dollar caps, and timeouts still price the full ceiling; uptime-derived cost
-  in `lf ondemand ls` and `lf machine ondemand end` is labeled as a ceiling estimate.
+  in `lf machine ondemand ls` and `lf machine ondemand end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
 - A rental receives the repository plan before it runs the Task. It can file
@@ -407,7 +407,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 - If the provider already ended the sandbox, `lf machine ondemand end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`
-  and `lf ondemand ls` still show them.
+  and `lf machine ondemand ls` still show them.
 
 ## Updates and scheduling
 

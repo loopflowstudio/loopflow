@@ -763,7 +763,7 @@ impl SqliteStore {
     }
 
     /// The Task's overview and, for each of its Graphs in the same order, what
-    /// `lf graph show` says of it.
+    /// `graph.run.get` says of it.
     pub fn task_overview_records(
         &self,
         task: &TaskId,

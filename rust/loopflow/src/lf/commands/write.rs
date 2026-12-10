@@ -767,7 +767,7 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the
+    /// `lf -b [--agent <agent>] flow run <name> [message]`, started detached: the
     /// Process carrying the Graph.
     #[serde(rename = "graph.run")]
     GraphRun {
@@ -799,7 +799,7 @@ writes! {
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
-    /// `lf desktop portfolio <change> --json`, run from `/`: which
+    /// `desktop.portfolio.set`, run from `/`: which
     /// repositories the app shows.
     #[serde(rename = "desktop.portfolio.set")]
     DesktopPortfolioSet {
@@ -807,7 +807,7 @@ writes! {
     } => loopflow_execution::portfolio::Portfolio;
     { change } => loopflow_execution::portfolio::change(change, directory)?,
 
-    /// `lf desktop dashboard query [--revision <revision>] -- <id> <expression>`.
+    /// `desktop.dashboard.query [--revision <revision>] -- <id> <expression>`.
     #[serde(rename = "desktop.dashboard.query")]
     DesktopDashboardQuery {
         directory: PathBuf,
@@ -826,7 +826,7 @@ writes! {
         DashboardEdit::Query { expression, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard pin <id> --revision <revision>`.
+    /// `desktop.dashboard.pin <id> --revision <revision>`.
     #[serde(rename = "desktop.dashboard.pin")]
     DesktopDashboardPin {
         directory: PathBuf,
@@ -839,7 +839,7 @@ writes! {
         DashboardEdit::Pinned { pinned: true, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard unpin <id> --revision <revision>`.
+    /// `desktop.dashboard.unpin <id> --revision <revision>`.
     #[serde(rename = "desktop.dashboard.unpin")]
     DesktopDashboardUnpin {
         directory: PathBuf,
@@ -852,7 +852,7 @@ writes! {
         DashboardEdit::Pinned { pinned: false, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard rename --revision <revision> -- query:<id> <name>`.
+    /// `desktop.dashboard.rename --revision <revision> -- query:<id> <name>`.
     #[serde(rename = "desktop.dashboard.rename")]
     DesktopDashboardRename {
         directory: PathBuf,
@@ -868,7 +868,7 @@ writes! {
         DashboardEdit::Rename { name, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard hide query:<id>/<member>`.
+    /// `desktop.dashboard.hide query:<id>/<member>`.
     #[serde(rename = "desktop.dashboard.hide")]
     DesktopDashboardHide {
         directory: PathBuf,
@@ -883,7 +883,7 @@ writes! {
         TileEdit::Hide,
     )?,
 
-    /// `lf desktop dashboard show query:<id>/<member>`.
+    /// `desktop.dashboard.show query:<id>/<member>`.
     #[serde(rename = "desktop.dashboard.show")]
     DesktopDashboardShow {
         directory: PathBuf,
@@ -898,7 +898,7 @@ writes! {
         TileEdit::Show,
     )?,
 
-    /// `lf desktop dashboard slots query:<id> --revision <revision>`, with
+    /// `desktop.dashboard.slots query:<id> --revision <revision>`, with
     /// `slots` (JSON) on stdin.
     #[serde(rename = "desktop.dashboard.slots")]
     DesktopDashboardSlots {
@@ -918,7 +918,7 @@ writes! {
         DashboardEdit::Slots { slots, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard move <board>/<member> --destination <destination>`:
+    /// `desktop.dashboard.move <board>/<member> --destination <destination>`:
     /// move to the target's slot, or place the member on its chosen side with `--side before|after`.
     #[serde(rename = "desktop.dashboard.move")]
     DesktopDashboardMove {

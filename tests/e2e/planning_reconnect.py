@@ -299,7 +299,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             )
             graph_log = (root / "graph.log").open("w+")
             graph = subprocess.Popen(
-                [fixture["lf"], "-b", "--work", "INF-123", "graph", "reconnect"],
+                [fixture["lf"], "-b", "--work", "INF-123", "flow", "run", "reconnect"],
                 cwd=repo,
                 env=env,
                 stdout=graph_log,

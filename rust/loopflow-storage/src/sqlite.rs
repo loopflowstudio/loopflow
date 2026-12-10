@@ -804,13 +804,14 @@ impl SqliteStore {
 
         if require_shared {
             validate_shared_read_only(path, build, &conn)?;
-        } else if existing_database {
+        } else {
+            // Serialize initial migration too: concurrent first opens otherwise
+            // contend on BEGIN EXCLUSIVE and can outrun SQLite's busy timeout.
             super::migration_runner::apply_sqlite_with_backup(build, &conn, path, observers)?;
-            if !shared_database {
+            conn.busy_timeout(busy)?;
+            if existing_database && !shared_database {
                 validate_private_home(path, build, &conn)?;
             }
-        } else {
-            super::migration_runner::apply_sqlite(build, &conn, observers)?;
         }
         if may_apply_migrations {
             migrate_plaintext_provider_tokens(&mut conn, token_key)?;
@@ -1765,5 +1766,42 @@ mod wal_tests {
             .query_row("SELECT COUNT(*) FROM rows", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn concurrent_first_opens_serialize_initial_migration_beyond_busy_timeout() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("loopflow.db");
+        // A zero-byte file skips the pre-migrated test image while still
+        // taking the fresh-database open path (`existing_database == false`).
+        std::fs::File::create(&path).unwrap();
+        let start = std::sync::Barrier::new(2);
+        let open = || {
+            start.wait();
+            super::SqliteStore::open_prepared(
+                &path,
+                false,
+                true,
+                std::time::Duration::from_millis(50),
+                &crate::test_fixture::build(),
+                &crate::test_fixture::observers(),
+                crate::test_fixture::key,
+            )
+        };
+        std::thread::scope(|scope| {
+            let first = scope.spawn(open);
+            let second = scope.spawn(open);
+            let first = first.join().unwrap().unwrap();
+            let second = second.join().unwrap().unwrap();
+            let timeout: i64 = first
+                .conn
+                .lock()
+                .unwrap()
+                .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+                .unwrap();
+            assert_eq!(timeout, 50);
+            drop(second);
+        });
+        assert!(crate::migration_runner::migration_backups(&path).is_empty());
     }
 }

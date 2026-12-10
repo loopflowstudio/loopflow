@@ -6,6 +6,7 @@ use schemars::generate::SchemaSettings;
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde_json::{json, Value};
 
+use super::catalog;
 use super::wire::{ClientMessage, Hello, ServerMessage, Welcome, MIN_REVISION, REVISION};
 
 /// One document. Its root accepts any message either side sends; each
@@ -30,7 +31,30 @@ pub fn describe() -> Value {
         "$defs": generator.take_definitions(true),
     });
     add_examples(&mut schema);
+    add_catalog(&mut schema);
     schema
+}
+
+const OPERATIONS: [&str; 4] = ["Read", "Write", "ServerOperation", "MeasuredOperation"];
+
+/// Say on each operation what its catalog row says.
+fn add_catalog(schema: &mut Value) {
+    for group in OPERATIONS {
+        for arm in schema["$defs"][group]["oneOf"]
+            .as_array_mut()
+            .expect("an operation enum is a oneOf of its kinds")
+        {
+            let kind = arm["properties"]["kind"]["const"]
+                .as_str()
+                .expect("an operation arm names its kind");
+            let spec = catalog::spec(kind).expect("every operation has a catalog row");
+            arm["x-effect"] = json!(spec.effect);
+            arm["x-subscribable"] = json!(spec.subscribable);
+            arm["x-callers"] = json!(spec.callers);
+            arm["x-audience"] = json!(spec.audience);
+            arm["x-replay"] = json!(spec.replay);
+        }
+    }
 }
 
 /// Put each recorded exchange beside its operation: the request's operation
@@ -52,7 +76,7 @@ fn add_examples(schema: &mut Value) {
             .entry(kind)
             .or_insert_with(|| parse(text)["result"].clone());
     }
-    for group in ["Read", "Write", "ServerOperation", "MeasuredOperation"] {
+    for group in OPERATIONS {
         let Some(arms) = schema["$defs"][group]["oneOf"].as_array_mut() else {
             continue;
         };
@@ -792,6 +816,30 @@ mod tests {
         let wire = serde_json::to_value(time::OffsetDateTime::UNIX_EPOCH).unwrap();
         let tuple: TimeTuple = serde_json::from_value(wire).unwrap();
         assert_eq!(tuple, (1970, 1, 0, 0, 0, 0, 0, 0, 0));
+    }
+
+    #[test]
+    fn operations_and_catalog_rows_are_in_bijection() {
+        let schema = super::describe();
+        let mut arms = Vec::new();
+        for group in super::OPERATIONS {
+            for arm in schema["$defs"][group]["oneOf"].as_array().unwrap() {
+                let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
+                assert_eq!(arm["additionalProperties"], false, "{kind} accepts extras");
+                // Only a shared read decodes in a `subscribe` frame.
+                assert_eq!(arm["x-subscribable"], group == "Read", "{kind}");
+                arms.push(kind.to_owned());
+            }
+        }
+        let mut rows: Vec<String> = super::catalog::CATALOG
+            .iter()
+            .map(|spec| spec.kind.to_owned())
+            .collect();
+        arms.sort();
+        rows.sort();
+        assert_eq!(arms, rows);
+        rows.dedup();
+        assert_eq!(arms, rows, "a kind is declared once");
     }
 
     #[test]

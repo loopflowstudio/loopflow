@@ -5343,9 +5343,16 @@
             "query"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "inner",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MeasuredResult"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -5374,9 +5381,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "inner",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MeasuredResult"
-          }
+          },
+          "x-subscribable": false
         }
       ]
     },
@@ -8127,6 +8141,12 @@
             "refresh"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/HarnessCatalog"
           },
@@ -8195,7 +8215,8 @@
               }
             ],
             "observed_at": 1796650000
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8214,9 +8235,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8266,6 +8294,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionTranscriptPage"
           },
@@ -8467,7 +8501,8 @@
               "title": "Retained"
             },
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8514,6 +8549,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TranscriptItemChunk"
           },
@@ -8522,7 +8563,8 @@
             "offset": 20024,
             "text": "🦊",
             "total_bytes": 20028
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8563,6 +8605,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/SessionTurnDiff"
@@ -8594,7 +8642,8 @@
               "removed": 0,
               "turn": null
             }
-          ]
+          ],
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8619,6 +8668,12 @@
             "work"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkProof"
           },
@@ -8646,7 +8701,8 @@
               }
             ],
             "truncated": false
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8687,6 +8743,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionContinuity"
           },
@@ -8715,7 +8777,8 @@
             },
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8756,6 +8819,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionLiveTail"
           },
@@ -8766,7 +8835,8 @@
             ],
             "session_id": "session_00000000000000000000000000000001",
             "transcript_anchor": "3993f982750c36a7baf26ad8e9e96579ec86839dd3f9235828bca4d1e1ec3424"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8799,6 +8869,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -8837,7 +8913,8 @@
             },
             "work_id": "task_00000000000040008000000000000001",
             "workspace_id": "ws_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8879,6 +8956,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -8906,7 +8989,8 @@
               "kind": "work",
               "work_id": "task_00000000000040008000000000000001"
             }
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8959,6 +9043,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/CheckpointOutcome"
           },
@@ -8974,7 +9064,8 @@
               "run_step_id": "step_00000000000000000000000000000001"
             },
             "kind": "answered"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9008,6 +9099,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -9017,7 +9114,8 @@
                 "type": "null"
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9036,12 +9134,19 @@
             "directory"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/ViewPlan"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9063,12 +9168,19 @@
             "expression"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/ViewPlan"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9125,6 +9237,12 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -9137,7 +9255,8 @@
                 "$ref": "#/$defs/SessionPage"
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9174,9 +9293,16 @@
             "all"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanBoard"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9199,9 +9325,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskDetail"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9220,9 +9353,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionCard"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9245,9 +9385,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/DesktopTaskPane"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9277,6 +9424,12 @@
             "work"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkDetail"
           },
@@ -9358,7 +9511,8 @@
               "title": "Record one Run",
               "tracker": null
             }
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9405,6 +9559,12 @@
             "include_ended"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkList"
           },
@@ -9442,7 +9602,8 @@
                 "tracker": null
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9457,9 +9618,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SyncStatus"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9482,9 +9650,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Untyped"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9514,9 +9689,16 @@
             "head"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskChangesSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9560,9 +9742,16 @@
             "head"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskDiffSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9610,9 +9799,16 @@
             "at"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFileSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9642,9 +9838,16 @@
             "path"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskSymbols"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9671,9 +9874,16 @@
             "whole_word"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskGrepResults"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9708,9 +9918,16 @@
             "limit"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFileInventory"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9744,9 +9961,16 @@
             "show_ignored"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskDirectory"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9765,9 +9989,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFilesRevision"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9782,12 +10013,19 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/WaveSnapshot"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9818,6 +10056,12 @@
             "status"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MachineState"
           },
@@ -9940,7 +10184,8 @@
                 ]
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9971,6 +10216,12 @@
             "status"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/MachineReading_MachineState"
@@ -10018,7 +10269,8 @@
                 "reason": "Machine did not answer"
               }
             }
-          ]
+          ],
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10033,9 +10285,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkspaceList"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10068,6 +10327,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Run"
           },
@@ -10126,7 +10391,8 @@
             ],
             "work_id": "00000000-0000-4000-8000-000000000004",
             "workspace_id": "ws_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10141,9 +10407,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Machine"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10158,9 +10431,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Portfolio"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10175,12 +10455,19 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/Definition"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10227,12 +10514,19 @@
             "step"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/Inspection"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10265,9 +10559,16 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Scope"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10290,9 +10591,16 @@
             "key"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10334,10 +10642,17 @@
             "before"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/UsageReport"
           },
-          "x-result-example": null
+          "x-result-example": null,
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10360,9 +10675,16 @@
             "key"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ConfigExplain"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10385,9 +10707,16 @@
             "work"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10406,12 +10735,19 @@
             "directory"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/GraphCatalogEntry"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10444,9 +10780,16 @@
             "expression"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ViewPlan"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10476,9 +10819,16 @@
             "after"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/GraphProcessPage"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10497,9 +10847,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/GraphProcessDetail"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10541,12 +10898,19 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/SessionHistory"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10565,9 +10929,16 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ContextReport"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10590,6 +10961,12 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -10599,7 +10976,8 @@
                 "type": "null"
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10633,9 +11011,16 @@
             "closed"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ClosedTaskPageSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10650,12 +11035,19 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/MachineListing"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10674,12 +11066,19 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/MachineStatus"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10725,9 +11124,16 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkActivitySnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10764,9 +11170,16 @@
             "all"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/RoadmapSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10785,9 +11198,16 @@
             "directory"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TrackerStatus"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10824,6 +11244,12 @@
             "args"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MemoryReading"
           },
@@ -10864,7 +11290,8 @@
             },
             "plan_error": null,
             "selected": "task_11111111111111111111111111111111"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10887,12 +11314,19 @@
             "url"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/WorkLink2"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10911,9 +11345,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10939,9 +11380,16 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WaveGraph"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10956,9 +11404,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/RetentionSummary"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10973,9 +11428,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/DoctorReport"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -11016,6 +11478,12 @@
             "repo"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/CiReportDto"
           },
@@ -11074,7 +11542,8 @@
               "unresolved": 0
             },
             "wave": "product"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -11107,6 +11576,12 @@
             "path"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/Entry2"
@@ -11150,7 +11625,8 @@
               "name": "code",
               "source": ".lf/graphs/code.yaml"
             }
-          ]
+          ],
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -11173,9 +11649,16 @@
             "until"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Waited"
-          }
+          },
+          "x-subscribable": true
         }
       ]
     },
@@ -13162,6 +13645,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionAttached"
           },
@@ -13169,7 +13658,8 @@
             "expires_in_ms": 60000,
             "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
             "ticket": "Qk9nM3hLcjJwVnc5YVptRQ"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13251,12 +13741,19 @@
             "placement"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionStarted"
           },
           "x-result-example": {
             "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13307,6 +13804,12 @@
             "confirm_restart"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionSwitchResult"
           },
@@ -13316,7 +13819,8 @@
             "outcome": "restarted",
             "receipt": "restarted on claude:sonnet",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13367,13 +13871,20 @@
             "content_base64"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionImageSaved"
           },
           "x-result-example": {
             "byte_count": 68,
             "path": ".lf/scratch/attachments/Screenshot-a1b2c3d4.png"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13435,9 +13946,16 @@
             "command"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionStarted"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13467,9 +13985,16 @@
             "shell_id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionAttached"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13500,10 +14025,17 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13523,6 +14055,12 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Status"
           },
@@ -13537,7 +14075,8 @@
             },
             "error": "Sign in to Tailscale on this Machine",
             "ready": false
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13576,6 +14115,12 @@
             "configuration"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "properties": {
@@ -13604,7 +14149,8 @@
                 "user": 1
               }
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13623,9 +14169,16 @@
             "path"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PageUrl"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13652,6 +14205,12 @@
             "bytes"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "properties": {
@@ -13666,7 +14225,8 @@
           },
           "x-result-example": {
             "ticket": "f06b5872-b113-47e5-be82-4320e33d7a3d"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13766,6 +14326,12 @@
             "inbox"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionBoundaryAnswer"
           },
@@ -13773,7 +14339,8 @@
             "steers": null,
             "update": null,
             "waiting": false
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13827,6 +14394,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionContinuity"
           },
@@ -13844,7 +14417,8 @@
             "handoff": null,
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13893,6 +14467,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionDraftClaim"
           },
@@ -13924,7 +14504,8 @@
               "session_id": "session_00000000000000000000000000000001"
             },
             "text": "Check the retry budget before landing."
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14002,6 +14583,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionContinuity"
           },
@@ -14030,7 +14617,8 @@
             },
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14066,6 +14654,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -14084,7 +14678,8 @@
               }
             ],
             "summary": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14130,9 +14725,16 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionSteerPage"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14160,10 +14762,17 @@
             "directory"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14205,9 +14814,16 @@
             "records"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanApplyResponse"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14241,9 +14857,16 @@
             "since"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanChangesResponse"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14262,9 +14885,16 @@
             "repository"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TrackerReading"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14287,10 +14917,17 @@
             "since"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "format": "int64",
             "type": "integer"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14319,9 +14956,16 @@
             "action"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanReplicaAnswer"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14344,10 +14988,17 @@
             "origin"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14398,6 +15049,13 @@
             "max_usd"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "$ref": "#/$defs/RentalRented"
           },
@@ -14426,7 +15084,8 @@
               "state": "running",
               "usd_per_hour": "0.25"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14475,9 +15134,17 @@
             "launch"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "$ref": "#/$defs/RentalPlaced"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14515,6 +15182,13 @@
             "public_key"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "anyOf": [
               {
@@ -14537,7 +15211,8 @@
               "observed_at": "2026-12-02T16:00:00Z",
               "route": "ssh://lf@rental.example:2222"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14564,10 +15239,18 @@
             "force"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14587,6 +15270,12 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ServerDiagnostics"
           },
@@ -14595,7 +15284,8 @@
             "spawns": 2,
             "store_opens": 4,
             "threads": 16
-          }
+          },
+          "x-subscribable": false
         }
       ]
     },
@@ -24281,9 +24971,16 @@
             "run"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskCreated"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24321,12 +25018,19 @@
             "body"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
           },
           "x-result-example": {
             "id": "mem_11111111111111111111111111111111"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24361,9 +25065,16 @@
             "body"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24400,9 +25111,16 @@
             "target"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24432,9 +25150,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24469,9 +25194,16 @@
             "children"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskCompleted"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24494,9 +25226,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Task"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24535,9 +25274,16 @@
             "rank"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskEdit"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24560,9 +25306,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24585,9 +25338,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskOwnership"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24610,9 +25370,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskOwnership"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24692,6 +25459,12 @@
             "approve"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/RunAdmitResult"
           },
@@ -24736,7 +25509,8 @@
               "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
               "work_id": "00000000-0000-4000-8000-000000000004"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24812,6 +25586,12 @@
             "session"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/CheckpointReplyResult"
           },
@@ -24827,7 +25607,8 @@
               "run_step_id": "step_00000000000000000000000000000001"
             },
             "kind": "already_answered"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24862,6 +25643,12 @@
             "watching"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/WorkExecution"
           },
@@ -24874,7 +25661,8 @@
             "watching": true,
             "work_id": "task_00000000000040008000000000000001",
             "workspaces": []
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24965,6 +25753,12 @@
             "reason"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskRun"
           },
@@ -24976,7 +25770,8 @@
             "run": "code from implement",
             "run_id": "run_12345678901234567890123456789012",
             "state": "running"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25006,6 +25801,12 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskRun"
           },
@@ -25017,7 +25818,8 @@
             "run": "code from ship-review",
             "run_id": "run_12345678901234567890123456789012",
             "state": "running"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25062,13 +25864,20 @@
             "reason"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/AutoOff"
           },
           "x-result-example": {
             "issue": "LOO-1",
             "was_on": true
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25091,9 +25900,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25128,9 +25944,16 @@
             "message"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SteerReceipt"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25165,9 +25988,16 @@
             "message"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskComments"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25197,9 +26027,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25229,9 +26066,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskControlResult"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25268,6 +26112,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "anyOf": [
               {
@@ -25278,7 +26128,8 @@
               }
             ],
             "description": "Moving a Task changes its Wave membership or its Machine ownership."
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25313,9 +26164,16 @@
             "content"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskFileSave"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25384,6 +26242,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SteerReceipt"
           },
@@ -25401,7 +26265,8 @@
             },
             "identifier": null,
             "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25439,13 +26304,20 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SteerRetraction"
           },
           "x-result-example": {
             "at": 1796515200,
             "outcome": "retracted"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25480,6 +26352,12 @@
             "after_oid"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TurnFork"
           },
@@ -25487,7 +26365,8 @@
             "identifier": "LOO-13",
             "url": "loopflow://loopflow/task/LOO-13",
             "work": "task_00000000000000000000000000000002"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25514,6 +26393,12 @@
             "name"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SessionRecord"
           },
@@ -25574,7 +26459,8 @@
               "unavailable": null,
               "worktree": "/src/loopflow.task"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25646,9 +26532,16 @@
             "records"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/StatusRecorded"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25679,6 +26572,12 @@
             "preview"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "anyOf": [
               {
@@ -25688,7 +26587,8 @@
                 "$ref": "#/$defs/SessionBindingPreview"
               }
             ]
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25735,9 +26635,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SessionRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25779,9 +26686,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SessionRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25807,9 +26721,16 @@
             "name"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/WaveRenamed"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25835,9 +26756,16 @@
             "preview"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/WaveRemoval"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25863,9 +26791,16 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25895,9 +26830,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MoveReport"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25927,9 +26869,16 @@
             "objective"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/WaveAdded"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25952,6 +26901,12 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "anyOf": [
               {
@@ -25961,7 +26916,8 @@
                 "type": "null"
               }
             ]
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26023,6 +26979,12 @@
             "team_name"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "items": {
               "$ref": "#/$defs/LinearInitResult"
@@ -26042,7 +27004,8 @@
               "team_key": "LOO",
               "wave": "product"
             }
-          ]
+          ],
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26072,6 +27035,12 @@
             "apply"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/LinearReteamResult"
           },
@@ -26105,7 +27074,8 @@
             "waves": [
               "product"
             ]
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26128,9 +27098,16 @@
             "name"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Customized"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26189,6 +27166,12 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Committed"
           },
@@ -26197,7 +27180,8 @@
             "committed": true,
             "head": "4567def4567def4567def4567def4567def45678",
             "pushed": false
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26255,6 +27239,12 @@
             "adopt"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Sync"
           },
@@ -26272,7 +27262,8 @@
               "unique_commits": 3
             },
             "state": "planned"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26317,6 +27308,12 @@
             "stack"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Checkout"
           },
@@ -26326,7 +27323,8 @@
             "created": true,
             "path": "/Users/maya/src/loopflow.spike",
             "strategy": "create"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26372,6 +27370,12 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Launched"
           },
@@ -26380,7 +27384,8 @@
             "log": "/Users/maya/.lf/logs/graph-code-85c31c1e-850c-4821-878d-55527b6dba46.log",
             "operation": "graph.run",
             "run": "graph code"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26426,9 +27431,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Launched"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26447,9 +27459,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Portfolio"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26484,9 +27503,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26514,9 +27540,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26544,9 +27577,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26578,9 +27618,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26607,9 +27654,16 @@
             "member"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/DesktopTileRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26636,9 +27690,16 @@
             "member"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/DesktopTileRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26670,9 +27731,16 @@
             "slots"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26714,9 +27782,16 @@
             "side"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/DesktopTileRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26753,9 +27828,16 @@
             "value"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26778,9 +27860,16 @@
             "key"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26814,9 +27903,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Applied"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26850,9 +27946,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26886,9 +27989,16 @@
             "action"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Outcome"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26910,9 +28020,16 @@
             "value"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/ThemeDeclaration"
-          }
+          },
+          "x-subscribable": false
         }
       ]
     }

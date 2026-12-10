@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::answers::{Answer, Remembered};
+use super::catalog::{self, Callers, Effect, OperationSpec, Replay, Settings};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
@@ -874,87 +875,10 @@ enum Start {
 }
 
 impl Start {
-    /// Terminal setup and upload ticket admission need no repository origin.
-    /// The uploaded request still goes through the normal origin check.
-    fn bypasses_origin(&self) -> bool {
-        matches!(
-            self,
-            Self::Request(
-                Operation::Server(
-                    ServerOperation::SessionAttach { .. }
-                        | ServerOperation::SessionOpen { .. }
-                        | ServerOperation::RequestUpload { .. }
-                ),
-                None,
-                _
-            )
-        )
-    }
-    fn uses_resident_settings(&self) -> bool {
-        let resident_read = |read: &Read| {
-            matches!(
-                read,
-                Read::MachineStateGet { .. }
-                    | Read::HarnessCatalog { .. }
-                    | Read::RunGet { .. }
-                    | Read::SessionTranscript { .. }
-                    | Read::SessionTranscriptChunk { .. }
-                    | Read::SessionTurnDiffs { .. }
-                    | Read::WorkProof { .. }
-                    | Read::SessionContinuity { .. }
-                    | Read::SessionLiveTail { .. }
-                    | Read::SessionGet { .. }
-                    | Read::SteerGet { .. }
-                    | Read::CreationGet { .. }
-                    | Read::CheckpointGet { .. }
-            )
-        };
+    fn spec(&self) -> &'static OperationSpec {
         match self {
-            Self::Request(
-                Operation::Read(read)
-                | Operation::Measured(super::wire::MeasuredOperation::Read { query: read }),
-                ..,
-            )
-            | Self::Subscribe(read, ..) => return resident_read(read),
-            _ => {}
-        }
-        matches!(
-            self,
-            Self::Request(Operation::Write(Write::SteerRetract { .. }), ..)
-                | Self::Request(
-                    Operation::Server(
-                        ServerOperation::SessionSwitch { .. }
-                            | ServerOperation::SessionImageSave { .. }
-                            | ServerOperation::PlanApply(_)
-                            | ServerOperation::PlanChanges(_)
-                            | ServerOperation::PlanTracker { .. }
-                            | ServerOperation::PlanWatch { .. }
-                            | ServerOperation::PlanReplica { .. }
-                            | ServerOperation::RepoCheckout { .. }
-                            | ServerOperation::RentalRent { .. }
-                            | ServerOperation::RentalPlace { .. }
-                            | ServerOperation::RentalRoute { .. }
-                            | ServerOperation::RentalEnd { .. }
-                            | ServerOperation::SessionDraftSet { .. }
-                            | ServerOperation::SessionDraftClaim { .. }
-                            | ServerOperation::SessionReadingHandoff { .. }
-                            | ServerOperation::SteerPreview { .. }
-                            | ServerOperation::SessionSteers { .. }
-                    ),
-                    ..,
-                )
-        )
-    }
-
-    fn reads_all_machines(&self) -> bool {
-        match self {
-            Self::Request(
-                Operation::Read(read)
-                | Operation::Measured(super::wire::MeasuredOperation::Read { query: read }),
-                ..,
-            )
-            | Self::Subscribe(read, ..) => matches!(read, Read::MachinesState { .. }),
-            _ => false,
+            Self::Request(operation, ..) => operation.spec(),
+            Self::Subscribe(read, ..) => catalog::of(read),
         }
     }
 }
@@ -980,6 +904,38 @@ fn all_machines_requires_local() -> Error {
         ErrorCode::Invalid,
         "An all-Machines read needs a local client",
     )
+}
+
+/// Whether the connection is among the callers the operation's row names.
+/// `local_authority` is the private socket's; `origin` says who sent it.
+fn admit(
+    spec: &OperationSpec,
+    local_authority: bool,
+    origin: Option<&Origin>,
+) -> Result<(), Error> {
+    let allowed = spec.callers;
+    if allowed.includes(Callers::CLIENT)
+        || (local_authority
+            && match origin {
+                Some(Origin::Local { .. }) => allowed.includes(Callers::LOCAL),
+                Some(Origin::ResidentPeer) => allowed.includes(Callers::PEER),
+                Some(Origin::Machine(_)) | None => false,
+            })
+    {
+        return Ok(());
+    }
+    let from = match (
+        allowed.includes(Callers::LOCAL),
+        allowed.includes(Callers::PEER),
+    ) {
+        (true, true) => "the local socket or the Machine connection",
+        (true, false) => "this Machine's local socket",
+        _ => "the Machine connection over SSH",
+    };
+    Err(Error::new(
+        ErrorCode::Invalid,
+        format!("{} is only admitted from {from}", spec.kind),
+    ))
 }
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
@@ -1180,7 +1136,8 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
         }
-        if listed.machine && start.reads_all_machines() {
+        let spec = start.spec();
+        if listed.machine && spec.all_machines {
             send(
                 lines,
                 &ServerMessage::error(Some(id), all_machines_requires_local()),
@@ -1190,8 +1147,8 @@ pub(super) async fn session<C: Carrier>(
         }
         let origin = match (listed.machine, sender) {
             (true, Some(sender)) => Some(Origin::Machine(Box::new(sender))),
-            (true, None) if start.uses_resident_settings() => Some(Origin::ResidentPeer),
-            (true, None) if start.bypasses_origin() => None,
+            (true, None) if spec.settings == Settings::Resident => Some(Origin::ResidentPeer),
+            (true, None) if spec.settings == Settings::Unplaced => None,
             (true, None) => {
                 send(
                     lines,
@@ -1209,6 +1166,10 @@ pub(super) async fn session<C: Carrier>(
                 subscriptions: subscriptions.clone(),
             }),
         };
+        if let Err(refusal) = admit(spec, local_authority.is_some(), origin.as_ref()) {
+            send(lines, &ServerMessage::error(Some(id), refusal)).await?;
+            continue;
+        }
         // Where a local client's terminal request is sent on; never a peer's.
         let peers = match &origin {
             Some(Origin::Local { peers, .. }) => Some(peers.clone()),
@@ -1531,22 +1492,10 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Request(Operation::Server(ServerOperation::PlanWatch { since }), None, _) => {
-                let Some(authority) = local_authority
+                let Some(plan) = local_authority
                     .as_ref()
-                    .filter(|_| matches!(origin, Some(Origin::ResidentPeer)))
+                    .and_then(|authority| authority.plan.clone())
                 else {
-                    send(
-                        lines,
-                        &error(
-                            Some(id),
-                            ErrorCode::Invalid,
-                            "Watch for plan changes over the Machine connection",
-                        ),
-                    )
-                    .await?;
-                    continue;
-                };
-                let Some(plan) = authority.plan.clone() else {
                     send(
                         lines,
                         &error(
@@ -1598,7 +1547,7 @@ pub(super) async fn session<C: Carrier>(
             }
             Start::Request(operation, select, named) => {
                 let origin = origin.expect("only terminal requests run without an origin");
-                let write = if operation.is_write() {
+                let write = if operation.spec().effect == Effect::Write {
                     let Ok(write) = writes.clone().try_acquire_owned() else {
                         send(lines, &busy(&id, "writes", MAX_WRITES)).await?;
                         continue;
@@ -2378,7 +2327,7 @@ async fn request(
 ) {
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
-    let write = operation.is_write();
+    let write = operation.spec().effect == Effect::Write;
     let started = Instant::now();
     let trace_id = loopflow_model::id::TraceId::default();
     let answer = match operation {
@@ -2487,36 +2436,23 @@ async fn operate(
             "A forwarded Work change requires the Machine connection over SSH",
         )));
     }
+    let spec = operation.spec();
     if request_id.is_some() && matches!(operation.write(), Some(Write::RunAdmit(_))) {
         return Answer::read(Err(Error::new(
             ErrorCode::Invalid,
             "run.admit carries its request_id in the operation; send a null envelope request_id",
         )));
     }
-    if request_id.is_some()
-        && matches!(
-            operation,
-            Operation::Server(
-                ServerOperation::RentalRent { .. }
-                    | ServerOperation::RentalPlace { .. }
-                    | ServerOperation::RentalRoute { .. }
-                    | ServerOperation::RentalEnd { .. }
-            )
-        )
-    {
+    if request_id.is_some() && spec.replay == Replay::Never {
         return Answer::read(Err(Error::new(
             ErrorCode::Invalid,
-            "Rentals require a null request_id",
+            format!("{} cannot be replayed; send a null request_id", spec.kind),
         )));
     }
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
         .as_ref()
-        .filter(|_| {
-            operation
-                .write()
-                .is_some_and(|change| change.remembers_answer())
-        })
+        .filter(|_| spec.replay == Replay::IdempotencyKey)
         .map(|id| Remembered::new(id.clone(), &operation));
     let operation = match operation {
         Operation::Write(change)
@@ -2613,12 +2549,6 @@ async fn served(
             serde_json::to_value(result.await.map_err(unavailable)?).map_err(unavailable)
         }
         Operation::Server(ServerOperation::ServerDiagnostics) => {
-            if local_authority.is_none() {
-                return Err(Error::new(
-                    ErrorCode::Invalid,
-                    "Server diagnostics require the local socket",
-                ));
-            }
             let diagnostics = super::wire::ServerDiagnostics {
                 threads: loopflow_execution::process::OsProcess::current_thread_count(),
                 store_opens: loopflow_storage::instrumentation::opened_connections(),
@@ -2644,12 +2574,7 @@ async fn served(
             Ok(serde_json::json!({ "configuration": configuration }))
         }
         Operation::Server(ServerOperation::PageUrl { path }) => {
-            let Some(authority) = local_authority else {
-                return Err(Error::new(
-                    ErrorCode::Invalid,
-                    "Page URLs are only minted on the Machine itself",
-                ));
-            };
+            let authority = local_authority.expect("page.url is admitted on the local socket");
             let url = authority
                 .loopback
                 .map_err(|error| Error::new(ErrorCode::Unavailable, error))?
@@ -2844,24 +2769,17 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanSync { directory }) => {
-            let Some(authority) =
-                local_authority.filter(|_| matches!(origin, Origin::Local { .. }))
-            else {
-                return Err(Error::new(
-                    ErrorCode::Invalid,
-                    "Request plan sync on the Machine itself",
-                ));
-            };
-            let plan = authority.plan.ok_or_else(|| {
-                unavailable(anyhow::anyhow!(
-                    "plan synchronization worker is unavailable"
-                ))
-            })?;
+            let plan = local_authority
+                .and_then(|authority| authority.plan)
+                .ok_or_else(|| {
+                    unavailable(anyhow::anyhow!(
+                        "plan synchronization worker is unavailable"
+                    ))
+                })?;
             plan.sync(directory).await.map_err(unavailable)?;
             Ok(serde_json::json!({}))
         }
         Operation::Server(ServerOperation::PlanApply(request)) => {
-            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::apply_here(
                     store, &request,
@@ -2870,7 +2788,6 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanChanges(request)) => {
-            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::changes_here(
                     store, &request,
@@ -2879,7 +2796,6 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanTracker { repository }) => {
-            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::tracker_here(
                     store,
@@ -2896,7 +2812,6 @@ async fn served(
             hub,
             action,
         }) => {
-            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::replica_here(
                     store,
@@ -2911,12 +2826,6 @@ async fn served(
             repository,
             origin: url,
         }) => {
-            if local_authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
-                return Err(Error::new(
-                    ErrorCode::Invalid,
-                    "Request a checkout through the Machine connection over SSH",
-                ));
-            }
             with_machine_store(reservation, move |store| {
                 loopflow_execution::repository::location::checkout_of(
                     store,
@@ -2934,12 +2843,6 @@ async fn served(
             | ServerOperation::RentalRoute { .. }
             | ServerOperation::RentalEnd { .. }),
         ) => {
-            if local_authority.is_none() || matches!(origin, Origin::Machine(_)) {
-                return Err(Error::new(
-                    ErrorCode::Invalid,
-                    "Request a rental through the Machine connection or the local socket",
-                ));
-            }
             let relay = matches!(origin, Origin::Local { .. });
             with_machine_store(reservation, move |store| {
                 rental_on_hub(store, relay, operation)
@@ -3073,16 +2976,6 @@ fn rental_on_hub(
         }
         _ => unreachable!("only rental operations reach the hub"),
     })
-}
-
-fn require_plan_peer(authority: &Option<LocalAuthority>, origin: &Origin) -> Result<(), Error> {
-    if authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
-        return Err(Error::new(
-            ErrorCode::Invalid,
-            "Exchange the plan through the Machine connection over SSH",
-        ));
-    }
-    Ok(())
 }
 
 fn continuity_operation(

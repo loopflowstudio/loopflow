@@ -1106,12 +1106,6 @@ impl Write {
         )
     }
 
-    pub(crate) fn remembers_answer(&self) -> bool {
-        // Run admission recovers its IDs from a receipt and reads the Run live.
-        // The checkpoint itself holds its winning answer and sender.
-        !matches!(self, Self::RunAdmit(_) | Self::CheckpointReply { .. })
-    }
-
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(SteerDeliveryContext::Offline, |machine, sender, change| {
             use loopflow_execution::machine::client::Connection;

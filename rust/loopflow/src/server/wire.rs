@@ -1,5 +1,6 @@
 //! Typed operations accepted by the Machine dispatcher.
 
+use super::catalog::{self, OperationSpec};
 use crate::lf::commands::{read::Read, write::Write};
 pub use loopflow_execution::machine::wire::*;
 use schemars::JsonSchema;
@@ -29,19 +30,14 @@ impl Operation {
         }
     }
 
-    pub(super) fn is_write(&self) -> bool {
-        self.write().is_some()
-            || matches!(
-                self,
-                Self::Server(
-                    ServerOperation::RentalRent { .. }
-                        | ServerOperation::SessionSwitch { .. }
-                        | ServerOperation::SessionImageSave { .. }
-                        | ServerOperation::SessionDraftSet { .. }
-                        | ServerOperation::SessionDraftClaim { .. }
-                        | ServerOperation::SessionReadingHandoff { .. }
-                )
-            )
+    /// This operation's catalog row; a measurement answers with the row of
+    /// the operation it wraps.
+    pub(super) fn spec(&self) -> &'static OperationSpec {
+        match self {
+            Self::Measured(MeasuredOperation::Read { query }) => catalog::of(query),
+            Self::Measured(MeasuredOperation::Write { change }) => catalog::of(change),
+            operation => catalog::of(operation),
+        }
     }
 }
 

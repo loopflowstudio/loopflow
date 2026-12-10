@@ -33,7 +33,7 @@ Four separate controls answer four different questions:
 1. **Execution boundary:** which files, processes, and networks the OS permits.
 2. **Action policy:** which vendor tools run automatically or ask first.
 3. **Identity:** which accounts and external systems the process tree can use.
-4. **Graph breakpoints** let you review a finished step before the Graph continues.
+4. **Flow checkpoints** let you review a finished step before the Flow continues.
 
 Only the first is general containment. Review steps and approval workflows make
 work legible; they do not contain hostile code, skills, hooks, or MCP servers.
@@ -53,9 +53,9 @@ user can; the execution boundary above is the only containment. See
 ```bash
 lf machine add mini
 lf set --global forward.env '[CLAUDE_CODE_OAUTH_TOKEN]'
-lf machine login codex mini
-lf machine login github mini
-lf machine login linear mini
+lf machine auth login codex mini
+lf machine auth login github mini
+lf machine auth login linear mini
 lf --machine mini -a codex implement
 ```
 

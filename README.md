@@ -136,7 +136,7 @@ whenever you want.
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, area, or Task and sync across Machines | `lf memory add "…"` |
 | Draft release notes and run your repository's release workflow | `lf release-run 'ship <version>'` |
-| Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
+| Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine auth login codex mini` |
 
 ## Requirements
 

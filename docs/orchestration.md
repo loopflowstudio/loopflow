@@ -291,7 +291,7 @@ has two such stops.
 ```
 
 A checkpoint's `question` is its name (or the preceding step's name when
-unnamed), and its one option is `continue`. `lf ready` (`lf machine ready`)
+unnamed), and its one option is `continue`. `lf ready`
 lists checkpoints waiting for you across this Machine and every live registered
 Machine, with a compact copyable answer command and `lf work show` hint:
 
@@ -703,7 +703,7 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and
-`lf work auto off <ID>` still pauses before `land`. A brief bigger than one
+`lf work update <ID> --auto off` still pauses before `land`. A brief bigger than one
 bounded change stops `quick` at `implement`, blocked, before anything is built.
 
 Copy any builtin to customize it for your team:
@@ -753,23 +753,28 @@ Auto is a setting on the Task: on, off, or never set. Flows without checkpoints
 run straight to `ended` without needing auto. While auto is on, the Run follows
 each worker’s proposed continuation through checkpoints (using the same atomic
 reply path) and may merge the PR. Turning on **Auto** in Desktop also starts
-the Task.
+the Task; on the CLI, `lf work update <WORK> --auto on` only writes the mark
+and `lf run <WORK>` starts or continues the Run.
 
 ```bash
-lf work auto on LOO-12              # continue through checkpoints and allow merge
-lf work show LOO-12                 # LOO-12  moving · auto: on by Maya, Nov 18 09:04
-lf work auto off LOO-12             # LOO-12: auto off
+lf work update LOO-12 --auto on                       # allow checkpoint continuation and merge
+lf run LOO-12                                         # start or continue the Run
+lf work show LOO-12                                   # LOO-12  moving · auto: on by Maya, Nov 18 09:04
+lf work update LOO-12 --auto off --reason "hold PR"   # LOO-12: auto off
 ```
 
 - Turn auto on while `build` runs and the Run takes the recommendation
   when it reaches the checkpoint after `ship-review`.
-- `lf work auto off` kills nothing. The Run waits at its next checkpoint,
-  or before a merging step (`lf land`, `lf pr arm`, `pr-land`): "Waiting at pr
-  land: auto is off (Maya). `lf work auto on INF-1` lands it." Auto-merge that
-  Loopflow armed is disarmed.
-- Off stands: only `lf work auto on` turns it back on; an `auto: on` in
-  configuration never does. `lf -b run` crosses checkpoints for that invocation only.
-  With auto off it still waits at the landing step.
+- `lf work update <WORK> --auto off` kills nothing. The Run waits at its next
+  checkpoint, or before a merging step (`lf land`, `lf pr arm`, `pr-land`):
+  "Waiting at pr land: auto is off (Maya). `lf work update INF-1 --auto on`
+  lands it." Auto-merge that Loopflow armed on GitHub is disarmed.
+  `lf run pause <RUN_ID>` also disarms an armed merge on the Run's checkout
+  without writing a hold mark.
+- Off stands: only `lf work update <WORK> --auto on` turns it back on;
+  `lf run`, `lf -b run`, `lf run --from <step>`, and `auto: on` in
+  configuration all still wait at the merging step. `lf -b run` crosses
+  checkpoints for that invocation only.
 - Never set, a Run that reaches a merging step lands; `lf run` says so on
   its `merges:` line. A failing Run leaves auto alone.
 - Reopening a Task clears auto.

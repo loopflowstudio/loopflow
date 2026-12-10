@@ -176,7 +176,7 @@ Each page picks up where the previous one leaves off:
 
 ```text
 .lf/                      # Committed repo config and extensions
-  config.yaml             # Default flow/graph, tracker, context, merge method (read-only to lf)
+  config.yaml             # Default flow, tracker, context, merge method (read-only to lf)
   config.local.yaml       # Your private Machine-local repo overrides (auto-excluded from Git)
   skills/                 # Repo Skills (extend or replace builtins)
   flows/                  # Repo Flows (.lf/graphs/ stays readable until migrated)

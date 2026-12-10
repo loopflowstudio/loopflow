@@ -2,7 +2,7 @@
 
 ```bash
 lf server status               # check local client server readiness and any connection error
-lf server diagnostics --json   # live threads, SQLite opens, spawned commands, and held facts
+lf server status --diagnostics --json   # live threads, SQLite opens, spawned commands, and held facts
 lf install                     # update Loopflow and keep its server registration in sync
 ```
 
@@ -30,7 +30,7 @@ on the Machines you connect to together so they can negotiate the same revision.
 |---|---|
 | Run work on another computer | `lf machine add mini`, then `lf --machine mini …` |
 | Check Desktop's connection to Loopflow | `lf server status` |
-| Check server threads, store opens, and spawns | `lf server diagnostics --json` |
+| Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
 | Install or update Loopflow and its server | `lf install` |
 | Focus a Desktop window or script its panes | `lf desktop` |
 
@@ -40,7 +40,7 @@ clients (Desktop, `lf open`, `lf resume`, browser review pages from
 conversations on this Machine, and the Tasks that run on your other Machines:
 it opens a Task's files, changes, shells and Sessions on the Machine that owns
 it, over SSH connections it keeps open for a minute after use. Work trees and the board read this Machine's store (`work.tree`);
-`machines.state` (`lf machine state`, and `lf machine ready` with
+`machines.state` (`lf machine state`, and `lf ready` with
 `status: ["ready"]`) combines this Machine with every live registered Machine.
 Ordinary CLI commands work without the server; opening a Task or Wave
 conversation is the exception because the server starts its held agent.
@@ -69,7 +69,7 @@ disk or on GitHub.
   connection is lost; neither restarts the agent or replays uncertain
   keystrokes.
 - **Closing Desktop.** Quitting Desktop leaves the server, holders, and running
-  Graphs untouched. After a logout or reboot, the server automatically restarts
+  Flows untouched. After a logout or reboot, the server automatically restarts
   active Task work sessions and runs
   ([after a kill or reboot](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
 
@@ -89,7 +89,7 @@ receipt without retrying. If you already know its execution Machine ID,
 `--origin-machine <id>` reads only that Machine.
 
 - **Task created; start unconfirmed:** the Task exists, but launch confirmation
-  was lost. Inspect its status and Graph history before starting anything.
+  was lost. Inspect its status and Run history before starting anything.
 - **Conversation change unconfirmed:** a new-thread request was interrupted
   while stopping the previous provider. Use **Inspect** to check its receipt;
   recovery never repeats the stop.
@@ -116,12 +116,12 @@ reporting Machine.
 $ lf ready
 Laptop
   LOO-12 (attended): ship-review is waiting for your answer.
+    inspect: lf work show LOO-12
     lf answer run_00000000000000000000000000000012@2 continue
-    lf work show LOO-12
 mini
   LOO-15: explore is waiting for your answer.
-    lf answer run_00000000000000000000000000000015@1 continue
-    lf work show LOO-15
+    inspect: lf work show LOO-15
+    lf answer run_00000000000000000000000000000015@1 continue --work LOO-15
 gpu-box: unreachable (Connection refused)
 
 $ lf ready --json
@@ -163,7 +163,7 @@ $ lf ready --json
   }
 ]
 
-$ lf answer run_00000000000000000000000000000015@1 continue --json
+$ lf answer run_00000000000000000000000000000015@1 continue --work LOO-15 --json
 {
   "kind": "accepted",
   "answer": {
@@ -180,7 +180,7 @@ $ lf answer run_00000000000000000000000000000015@1 continue --json
 | Operation | What it returns or changes |
 |---|---|
 | `work.tree` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
-| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
+| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["ready"]`. |
 | `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. |
 | `run.get` | Takes `run` and optional `machine`. Returns a Run with `status` (`RunStatus`), its named or frozen ephemeral Flow, and steps whose `stop` is a typed `checkpoint` or `external_wait` (or `null`). |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
@@ -227,7 +227,7 @@ peer for `machines.state` over SSH returns `invalid`.
   `unreachable { last_seen_at, reason }` otherwise.
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
-  `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
+  `lf ready` and unfiltered `lf machine state` consumers). Disconnected
   streams retry every five seconds. Under steady writes, the Machine feed groups
   changes into one snapshot with a cooldown of up to one second. An explicit
   subscription checkpoint requests a fresh snapshot immediately. A newer
@@ -238,7 +238,7 @@ peer for `machines.state` over SSH returns `invalid`.
   between checks. Active provider waits expire on a live feed. Disk notices
   (`disk`) travel on each Machine's `MachineState` alongside `provider_limits`,
   pass through `status` filters, and print under the Machine label in
-  `lf machine state` and `lf machine ready`. Cached checkpoints stay visible
+  `lf machine state` and `lf ready`. Cached checkpoints stay visible
   with an “as of” time. Answering while their owner is offline returns
   `unavailable` and names the Machine.
 
@@ -374,7 +374,7 @@ tracker and Tasks canceled only upstream stay open here.
 ## Updates and disabled background access
 
 `lf install` updates the Machine without ending compatible held conversations
-or running Graphs. Existing agents keep their build. New conversations use the
+or running Flows. Existing agents keep their build. New conversations use the
 updated build. The supervisor runs `lf server run`.
 
 An additive update restarts the server after migrating the store. An update
@@ -396,7 +396,7 @@ Settings or enable its user service on Linux. Status checks, Retry, and
 Only the default Machine (`~/.lf`) is registered with macOS Background Items or
 systemd. A server started for a custom `LF_HOME` runs as an ordinary detached
 process: it exits after 10 minutes with no connected clients, held terminals, or
-unfinished Graphs or agents, or once its `LF_HOME` directory is removed. Holders
+unfinished Flows or agents, or once its `LF_HOME` directory is removed. Holders
 started for that home also close their PTYs and exit when the directory is
 removed; holders in an existing home still outlive server restarts and
 `lf install`.
@@ -404,7 +404,7 @@ removed; holders in an existing home still outlive server restarts and
 ## Runtime diagnostics
 
 ```bash
-lf server diagnostics --json
+lf server status --diagnostics --json
 ```
 
 ```json

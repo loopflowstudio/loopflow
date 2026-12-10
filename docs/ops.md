@@ -19,8 +19,9 @@ lf land --no-wait   # arm the exact head and return
 
 ### Land and repair CI automatically
 
-Run `lf --work LOO-12 land` from any directory to land that Task. To run
-its remaining Graph steps through delivery, use `lf work auto on LOO-12`.
+Run `lf --work LOO-12 land` from any directory to land that Task. To allow
+its remaining Flow steps and merge to proceed automatically, run
+`lf work update LOO-12 --auto on` and continue with `lf run LOO-12`.
 
 ```text
 $ lf land
@@ -110,7 +111,7 @@ Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
 to every linked worktree. Git keeps tracking existing files, and top-level
 `scratch/` remains ordinary project content.
 
-`lf work files`, `lf work find`, `lf work grep`, and Desktop’s Open & Scratch
+Agents, `lf page show`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
 - **Backup on `origin`.** Backup starts off. Use `lf set --local scratch.backup true`
@@ -261,7 +262,7 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
-lf machine login codex mini                      # approve here; mini keeps its own login
+lf machine auth login codex mini                 # approve here; mini keeps its own login
 lf --machine mini work ls                               # run any lf command on mini
 lf --machine mini -b run API-12                         # run a Task on mini
 lf work move LOO-12 --to mini                    # move a Task, its Session, and working notes to mini
@@ -275,10 +276,9 @@ lf machine hub --clear                           # use this Machine as its own h
 command on the target host in its saved repository (list the Machine in `forward.agent`, or add it with `--forward-agent`, to forward this Machine's SSH agent). `lf resume` attaches where the Session lives (locally or over SSH) and never silently moves Work across Machines; move Work explicitly with `lf work move <ID> --to <machine>` (`--machine` is kept as an alias). Other Work commands for Work another Machine owns refuse and point to `lf work move`. To open a local tab attached to a Session
 running on another Machine, use `lf open <session-id> --machine <machine>`
 ([Open a Task that runs on another Machine](workspaces.md#open-a-task-that-runs-on-another-machine)).
-A Task that runs on mini needs no `--machine` to inspect or edit its files:
-`lf work files`, `file`, `diff`, and `save` read
-and write mini's checkout, and Desktop and the phone read its files, changes,
-shells and Sessions from mini through your local server. `lf work show` reads
+A Task that runs on mini needs no `--machine` to inspect its changes:
+`lf work diff` reads mini's checkout, and Desktop and the phone read its files,
+changes, shells and Sessions from mini through your local server. `lf work show` reads
 the saved plan and execution on the Machine answering. `lf machine state` and
 `lf ready` read this Machine and every live registered Machine together
 (including mini's Runs, Sessions, and checkpoints), and `lf attend` and
@@ -293,7 +293,7 @@ instead of failing on missing transcript files. The
 source settles only after receiving the destination's exact arrival receipt: if
 the destination is unreachable after send, the source stays fenced
 (`sent, arrival unknown`), and retrying the same move returns the stored receipt
-without duplicating the Workspace, Run, Session, or steers. `lf machine remove
+without duplicating the Workspace, Run, Session, or steers. `lf machine rm
 mini` forgets the connection without stopping work running there.
 
 This Machine is its own hub by default. Name an always-on Machine as your hub
@@ -313,7 +313,7 @@ lf ondemand add gpu --provider runpod --vcpus 8 --memory-gb 32 --gpu A40 --max 1
 lf run LOO-570 --pool lab --rent modal --quote   # preview placement, burst ceiling, and max cost
 lf run LOO-570 --pool lab --rent modal           # use the least-loaded lab box, else rent one
 lf --work infrastructure config set machine.capacity modal   # Wave Tasks rent from `modal`
-lf machine end modal-1                                # copy records home and return early
+lf machine ondemand end modal-1                       # copy records home and return early
 ```
 
 ```text
@@ -324,7 +324,7 @@ lab
 $ lf run LOO-570 --rent modal --quote
 would rent 8 vCPU 16 GB burst on modal at $0.95184/h ceiling, ≤ $3.80736 until 18:40; runs nothing
 
-$ lf machine end modal-1
+$ lf machine ondemand end modal-1
 Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 ```
 
@@ -337,8 +337,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `lf pool slots <machine> <N>` accepts any positive capacity and preserves
   held Tasks. For multi-slot machines, `lf pool ls` shows used and total
   slots. Its JSON includes `ownership.slots` for every member.
-- When `lf run` takes up a Graph, an existing checkout
-  supplies its Graph, Skills, and config, including `auto: on`. Before the
+- When `lf run` takes up a Flow, an existing checkout
+  supplies its Flow, Skills, and config, including `auto: on`. Before the
   checkout exists, the same definitions come from the commit it will hold
   (the existing Task branch, the stack parent's branch, or the base revision).
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal
@@ -348,14 +348,14 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   then the Doppler project configured for its Loopflow home (normally `~/.lf`).
   A local shell can also pass keys with `doppler run -- lf …`.
 - With a remote hub, run `lf ondemand` commands, `lf run --rent`,
-  `lf machine login <provider> <rental>` and `lf machine end <rental>` from
+  `lf machine auth login <provider> <rental>` and `lf machine ondemand end <rental>` from
   your current Machine. They use the hub's templates and rentals. Give the
   hub's Machine server access to the provider credentials. The hub signs the
   rental in with its own logins, clones its checkout there, and starts the Task
   with what the hub's checkout forwards. It records the deadline and spending
   cap, collects Session history, and gives the rental back once its work is
   done. `lf run --rent` returns once the Task starts. It honors the
-  selected Graph, `--from`, and `--agent` on the rental.
+  selected Flow, `--from`, and `--agent` on the rental.
 - Open the Task's conversation with `lf resume <task>`. SSH jumps
   through the hub, which supplies the rental's host key. The laptop needs its
   usual SSH access to the hub. Rentals that run their own SSH server use the
@@ -368,16 +368,16 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `--vcpus` and `--memory-gb`, so charges follow usage above that floor.
   Pass `--reserved` to pin floor equal to ceiling. Quotes, hourly limits,
   dollar caps, and timeouts still price the full ceiling; uptime-derived cost
-  in `lf ondemand ls` and `lf machine end` is labeled as a ceiling estimate.
+  in `lf ondemand ls` and `lf machine ondemand end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
 - A rental receives the repository plan before it runs the Task. It can file
   follow-ups in other Waves and Tasks with no Wave.
-- If a remote launch fails, Loopflow asks the destination whether a Graph
+- If a remote launch fails, Loopflow asks the destination whether a Flow
   started. When it confirms nothing started, Loopflow frees the slot and
-  restores the previous ownership. A started Graph or an unreachable
+  restores the previous ownership. A started Flow or an unreachable
   destination keeps the claim. Repeat the placement command to check the
-  recorded Machine, or use `lf run` to advance its Graph.
+  recorded Machine, or use `lf run` to advance its Flow.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
   release or dev package before signing in. For a local build or an
   expired CI artifact, set `LF_RENT_LINUX_BIN` to the Linux executable.
@@ -389,7 +389,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   for a GitHub origin and Linear for a Linear-backed repository. Command
   approvers let sign-in run unattended. Claude uses a forwarded setup token.
   Linear receives a short-lived access token refreshed from your laptop.
-  Use `lf machine forward <label>` to refresh named files on a live rental.
+  Use `lf machine auth forward <label>` to refresh named files on a live rental.
   See [Rentals](subscriptions.md#rentals) and [Per-run secrets](subscriptions.md#per-run-secrets).
 - Your Machine collects rental Session history while its server runs. After a
   sandbox disappears, `lf session ls` names the origin (`from modal-1`) and
@@ -404,9 +404,9 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   and drains unsent plan records. Unpushed work or a failed copy blocks
   return unless you pass `--force`. A rental preempted before the final copy
   can lose notes still on the sandbox.
-- If the provider already ended the sandbox, `lf machine end modal-1` settles it
+- If the provider already ended the sandbox, `lf machine ondemand end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
-  leave `lf machine ls` and `lf machine status`; `lf machine status modal-1`
+  leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`
   and `lf ondemand ls` still show them.
 
 ## Updates and scheduling
@@ -439,13 +439,13 @@ credentials or runs an agent.
 ## Authentication
 
 ```bash
-lf machine login codex mini          # Codex's own sign-in, on mini
-lf machine login linear --chrome-profile Work
-lf machine logins mini
+lf machine auth login codex mini     # Codex's own sign-in, on mini (shortcut: `lf login`)
+lf machine auth login linear --chrome-profile Work
+lf machine auth ls mini
 ```
 
 Claude Code and Codex own their native logins and credential refresh;
-`lf machine login` runs them where they are used and signs in GitHub, Linear,
+`lf machine auth login` runs them where they are used and signs in GitHub, Linear,
 Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 
 ## Reference
@@ -455,13 +455,13 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
 | `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
-| `lf work auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next breakpoint or merging step |
+| `lf work update <WORK> --auto on\|off [--reason TEXT]` | Set or hold [auto](orchestration.md#auto) on a Work (`off` also disarms auto-merge; `lf run` starts the Run) |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …`, `lf worktree …` | Local Git worktrees (`lf wt`) and current-checkout delivery with Task and stack awareness |
 | `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
-| `lf machine login\|logins\|logout` | What each Machine is signed in to |
-| `lf server status`, `lf server diagnostics`, `lf install` | Local client server, runtime counters, and updates |
+| `lf machine auth [login\|logout\|ls\|forward]` | Manage provider logins and refresh `forward.files` on a Machine |
+| `lf server status [--diagnostics]`, `lf install` | Local client server, runtime counters, and updates |
 
 Full flags: [`lf publish`](lf-reference.md#lf-ws-publish), [`lf submit`](lf-reference.md#lf-ws-submit),
 [`lf land`](lf-reference.md#lf-ws-land), [`lf repo`](lf-reference.md#lf-repo),

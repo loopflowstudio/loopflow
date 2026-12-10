@@ -142,8 +142,29 @@ include!(concat!(env!("OUT_DIR"), "/builtin_docs.rs"));
 mod tests {
     use super::{
         builtin_skill_description, builtin_skill_names, get_builtin_graph, get_builtin_skill,
-        resolve_builtin_skill, BUILTIN_SKILLS, LOOPFLOW_DOC,
+        resolve_builtin_skill, BUILTIN_SKILLS, LOOPFLOW_DOC, PAGE_BASE_CSS,
     };
+
+    #[test]
+    fn builtin_page_css_braces_balance() {
+        let mut css = PAGE_BASE_CSS.to_string();
+        while let Some(start) = css.find("/*") {
+            let end = css[start..].find("*/").expect("comment closes") + start + 2;
+            css.replace_range(start..end, "");
+        }
+        let mut depth = 0i32;
+        for (line, text) in css.lines().enumerate() {
+            for c in text.chars() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                assert!(depth >= 0, "unmatched `}}` at base.css line {}", line + 1);
+            }
+        }
+        assert_eq!(depth, 0, "base.css leaves {depth} blocks open");
+    }
 
     /// Builtins run in repositories without this one's files; `docs:` belongs
     /// to repository skills.
@@ -273,6 +294,11 @@ mod tests {
             "s5-assess",
             "review-design",
             "pr-review",
+            "arch-map",
+            "arch-review",
+            "surface-map",
+            "surface-review",
+            "tech-map",
         ] {
             assert!(get_builtin_skill(name).is_none(), "{name}");
         }
@@ -291,6 +317,9 @@ mod tests {
             "govern-coordination",
             "govern-intelligence",
             "govern-identity",
+            "arch-review",
+            "surface-review",
+            "tech-review",
         ] {
             assert!(get_builtin_graph(name).is_none(), "{name}");
         }

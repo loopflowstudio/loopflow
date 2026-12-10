@@ -60,9 +60,9 @@ own settings.
 ## Review pages
 
 Review skills compile self-contained HTML pages under `.lf/scratch/`. For
-example, `surface-map` opens a public interface map, and `surface-review` and
-`tech-review` link decisions back to the maps they cover. You can annotate and
-answer from any host.
+example, `tech-review` opens a map of internal seams and public interfaces and
+links ranked decisions back to the map nodes they cover. You can
+annotate and answer from any host.
 
 ```bash
 lf page open .lf/scratch/ship-review.html                  # opens in your browser or Desktop Files
@@ -90,11 +90,11 @@ On the page:
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
-  node, lens switcher, or `data-show` trigger (or press `Enter`/`Space`) to
+  node or `data-show` trigger (or press `Enter`/`Space`) to
   switch `data-panel` views in place. Active non-default selections sync to the
-  URL hash (`#node:work`, `#lens:ux&node:run`), and relative links to sibling
+  URL hash (`#node:work`, `#view:api&node:run`), and relative links to sibling
   pages in the same scratch directory (such as `tech-topics.html#topic:1` and
-  `surface-map.html#node:cli`) open in Desktop Files. In a browser, open each
+  `tech-map.html#node:cli`) open in Desktop Files. In a browser, open each
   page with `lf page open` because a loopback token only serves its own file.
   Notes stay anchored to their enclosing panel even while it is hidden. Line
   notes include the panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``).

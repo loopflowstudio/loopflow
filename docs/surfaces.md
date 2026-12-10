@@ -190,7 +190,7 @@ the strip once every Machine is live and healthy.
   from live Machine reports: **red** for stopped Work (failed or interrupted
   Run, or CI incident), **amber** for a checkpoint addressed to you or a
   blocked PR landing, and a quiet static dot while a live Run is moving with
-  nothing waiting on you. Pausing Work clears its red dot on that Machine.
+  no open reply or stop. Pausing Work clears its red dot on that Machine.
   Expanded parents show only their own state. Collapsed parents roll up the
   highest-priority descendant dot and show a subtle marker when they contain
   the active Work. Hover any dot for the full status sentence and Machine.
@@ -198,14 +198,13 @@ the strip once every Machine is live and healthy.
   or hover its row and click **×** to unattend it (under an attended parent,
   checkpoints route back to that parent).
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
-  that exact set: every Work across live reports with a reply waiting on you
-  (a checkpoint addressed to you or a blocked PR landing, matching `lf ready`)
-  or a stopped Run or CI incident, including Work you aren't attending yet.
+  that exact set: every Work across live reports ready for a reply (a
+  checkpoint addressed to you or a blocked PR landing, matching `lf ready`) or
+  with a stopped Run or CI incident, including Work you aren't attending yet.
   Checkpoints addressed to a parent's Session stay out of Waiting. **Working**
-  lists live running Runs that aren't waiting on you. When multiple Machines
-  are registered, a **Machine** menu filters by Machine (hidden on
-  single-Machine setups). Clearing both filters returns to your attended Work
-  tree.
+  lists live running Runs outside Waiting. When multiple Machines are
+  registered, a **Machine** menu filters by Machine (hidden on single-Machine
+  setups). Clearing both filters returns to your attended Work tree.
 - **All Work and Ready.** **All Work** (`M`) shows the full Work tree plus
   unbound Sessions and Workspaces; search by title, ID, or Area, or select
   **Active only**. **Not started** requires Work history. You can bind a local

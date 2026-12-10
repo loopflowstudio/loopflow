@@ -412,7 +412,7 @@ the pane's mode, restores your draft, syncs your reading place, and detaches
 Desktop's terminal viewer (cancelling any attach still in progress), with
 keyboard input going to Chat.
 
-Leaving a Work or an Atlas terminal deck detaches its viewers. Returning to a
+Leaving a Work or closing its Session pane in the primary window detaches its viewers. Returning to a
 repository Work in **TUI** mode reattaches automatically. Chat can still read
 the saved transcript after the provider goes idle.
 [Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
@@ -1115,7 +1115,7 @@ same text size; also in the **View** menu), adjusts **Content size**
 independently across transcripts, Work pages, Markdown blocks, and code views
 (keeping pane headings larger than content text and chrome sized to density),
 or opens the color editor.
-**Shortcuts** lets you record and reset keys for Atlas and repository actions.
+**Shortcuts** lets you record and reset keys for Desktop and repository actions.
 Built-in app and editor shortcuts appear alongside them. Custom bindings are
 saved by action name so they survive default-key updates. When two actions
 share a key in the same window and scope, both rows show a conflict warning.

@@ -548,6 +548,31 @@ struct ServerProtocolTests {
         #expect(try encoded(.subscribe(id: "tasks-1", operation: .viewSelect(expression: "kind:task state:open"), select: nil, resume: nil)) == value("view_select"))
     }
 
+    @Test func plainRequestsMatchTheSharedFixtures() throws {
+        let personal = JSONValue.object(["kind": .string("personal_global")])
+        let session = "session_00000000000040008000000000000000"
+        let directory = "/Users/test/code/loopflow"
+        let operations: [(String, ServerOperation)] = [
+            ("config_catalog", .config(.configCatalog)),
+            ("config_unset", .config(.configUnset(destination: personal, key: "key"))),
+            ("config_edit", .config(.configEdit(destination: personal, key: "key", expected: [], change: .set("value")))),
+            ("config_theme", .config(.configTheme(value: nil))),
+            ("creation_get", .read(.creationGet(requestID: "creation-1", task: nil, machine: nil))),
+            ("machine_doctor", .read(.machineDoctor)),
+            ("machine_ls", .read(.machineLs)),
+            ("repo_path", .read(.repoPath(id: "id"))),
+            ("repo_tracker", .read(.repoTracker(directory: directory))),
+            ("work_link_resolve", .read(.workLinkResolve(directory: directory, url: "url"))),
+            ("workspace_ls", .read(.workspaceLs)),
+            ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false))),
+            ("session_rename", .command(.sessionRename(id: session, name: "name"))),
+        ]
+        for (name, operation) in operations {
+            let request = ServerClientMessage.request(id: name, operation: operation, select: nil, idempotencyKey: nil)
+            #expect(try encoded(request) == value(name), "\(name)")
+        }
+    }
+
     @Test func primarySessionSelectionUsesTheSharedViewPlanRead() throws {
         let request = ServerClientMessage.request(id: "view-1", operation: .read(
             .desktopViewGet(directory: "/repo", expression: "task:INF-123")), select: nil, idempotencyKey: nil)

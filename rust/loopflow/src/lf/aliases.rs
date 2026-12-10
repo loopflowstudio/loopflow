@@ -32,7 +32,6 @@ pub const MOVED: &[Moved] = &[
     moved(&["graph", "customize"], &[], &["flow", "customize"]),
     moved(&["ops"], &[], &[]),
     moved(&["task", "edit"], &[], &["task", "update"]),
-    moved(&["machine", "id"], &[], &["machine", "self"]),
     moved(&["self", "doctor"], &[], &["machine", "doctor"]),
     moved(
         &["machine", "doctor"],
@@ -41,7 +40,7 @@ pub const MOVED: &[Moved] = &[
     ),
     moved(&["config", "planning"], &[], &["repo", "tracker"]),
     moved(&["config", "planning"], &["status"], &["repo", "tracker"]),
-    moved(&["config", "repository"], &[], &["config", "repo"]),
+    moved(&["config", "repository"], &[], &["repo"]),
     moved(&["config", "repository"], &["--path"], &["repo", "path"]),
     moved(&["repository"], &[], &["repo"]),
     moved(&["repository"], &["planning"], &["repo", "tracker"]),

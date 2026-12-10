@@ -1415,7 +1415,7 @@ fi
     let login = machine.join("login");
     fs::write(&login, "old-fixture").unwrap();
     fs::write(machine.join("cut-input"), "").unwrap();
-    let forward = ["machine", "forward", "sandbox", "--task", &target];
+    let forward = ["machine", "auth", "forward", "sandbox", "--work", &target];
     let failed = local_cli(&forward).output().unwrap();
     assert!(!failed.status.success());
     let error = String::from_utf8_lossy(&failed.stderr);
@@ -1425,7 +1425,7 @@ fi
     fs::remove_file(machine.join("cut-input")).unwrap();
     // An existing reader keeps the complete old file when the new login arrives.
     let previous = fs::File::open(&login).unwrap();
-    succeed(&mut local_cli(&["machine", "forward", "sandbox"]));
+    succeed(&mut local_cli(&["machine", "auth", "forward", "sandbox"]));
     assert_eq!(std::io::read_to_string(previous).unwrap(), "old-fixture");
     assert_eq!(fs::read_to_string(&login).unwrap(), "rotated-fixture");
     assert_eq!(
@@ -1449,6 +1449,7 @@ fi
     let session = primary();
     succeed(&mut local_cli(&[
         "machine",
+        "auth",
         "forward",
         "sandbox",
         "--session",

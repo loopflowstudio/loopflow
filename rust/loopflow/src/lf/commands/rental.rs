@@ -1,4 +1,4 @@
-//! `lf pool`, `lf ondemand` and `lf machine end`: owned machines, rented
+//! `lf machine pool` and `lf machine ondemand`: owned machines, rented
 //! machines, and giving rented ones back.
 //!
 //! Provider calls block. A rental requested from a spoke runs in the hub's
@@ -342,13 +342,14 @@ pub fn run_ondemand(
                 );
                 if !batch {
                     println!(
-                        "Next: `lf machine login <provider> {label}` for each login it needs; \
+                        "Next: `lf machine auth login <provider> {label}` for each login it needs; \
                          launches carry `forward`; \
-                         `lf machine end {label}` gives it back"
+                         `lf machine ondemand end {label}` gives it back"
                     );
                 }
             }
         }
+        OndemandCommand::End { .. } => unreachable!("end dispatches in `machine::run`"),
         OndemandCommand::Remove { name } => {
             loopflow_execution::store::rentals::remove_ondemand(sqlite, name)?;
             println!("Removed on-demand {name}; its rentals' history stays");
@@ -1157,7 +1158,7 @@ fn rent_for_task(
         return Err(anyhow!(
             "a rental from {name} would have no agent login: forward {token} \
              (`lf set --global forward.env '[{token}]'` after `claude setup-token` and \
-             `doppler secrets set {token}`), or sign it in to Codex (`lf machine login codex` here)",
+             `doppler secrets set {token}`), or sign it in to Codex (`lf machine auth login codex` here)",
             token = login::CLAUDE_TOKEN_ENV,
         ));
     }
@@ -1428,7 +1429,7 @@ fn checkout_script(
         })
         .collect();
     let script = format!(
-        "{} && {identity}mkdir -p ~/src && cd ~/src && {{ [ -d {dir} ] || {clone} {dir}; }} && cd {dir} && lf config repo --bind {repository}",
+        "{} && {identity}mkdir -p ~/src && cd ~/src && {{ [ -d {dir} ] || {clone} {dir}; }} && cd {dir} && lf repo --bind {repository}",
         loopflow_execution::machine::ssh::remote_path(),
         dir = q(directory),
     );
@@ -1439,7 +1440,7 @@ fn checkout_script(
 // Giving back
 // ---------------------------------------------------------------------------
 
-/// `lf machine end`: give a rented machine back now. A rental this Machine
+/// `lf machine ondemand end`: give a rented machine back now. A rental this Machine
 /// does not hold is given back by the hub that does.
 pub fn end(label: &str, force: bool) -> anyhow::Result<()> {
     let store = open_store()?;
@@ -1586,7 +1587,7 @@ mod tests {
         // No store records either checkout: the Task alone names the repository.
         let repository = loopflow_model::durable::RepositoryId::new();
         let (_, script) = checkout_script(&worktree, &repository).unwrap();
-        assert!(script.ends_with(&format!("lf config repo --bind {repository}")));
+        assert!(script.ends_with(&format!("lf repo --bind {repository}")));
         assert!(script.contains("gh repo clone 'loopflowstudio/loopflow'"));
         assert!(script.contains("git config --global user.email 'jack@example.com'"));
     }

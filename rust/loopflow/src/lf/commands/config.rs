@@ -140,14 +140,6 @@ pub struct ShowOptions {
     pub explain: bool,
 }
 
-pub fn retained(replace: bool, keep: bool) -> anyhow::Result<()> {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&loopflow_execution::config::remote::inspect(replace, keep)?)?
-    );
-    Ok(())
-}
-
 pub fn print_user(json: bool) -> anyhow::Result<()> {
     let name = loopflow_execution::config::participant_name()?;
     if json {

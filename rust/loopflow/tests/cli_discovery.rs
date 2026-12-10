@@ -203,8 +203,8 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["install", "advance-switch", "--help"],
         ],
         vec![
-            vec!["help", "machine", "login"],
-            vec!["machine", "login", "--help"],
+            vec!["help", "machine", "auth", "login"],
+            vec!["machine", "auth", "login", "--help"],
         ],
         vec![
             vec!["help", "paired"],
@@ -498,7 +498,7 @@ fn ambiguous_commands_never_fall_back_to_installed_definitions() {
         assert_eq!(result.status.code(), Some(2));
         let message = String::from_utf8_lossy(&result.stderr);
         assert!(message.contains("lf session rename"), "{message}");
-        assert!(message.contains("lf machine rename"), "{message}");
+        assert!(message.contains("lf machine add --label"), "{message}");
     }
     let selected = success(run(repo.path(), home.path(), &["skill", "show", "rename"]));
     assert!(String::from_utf8_lossy(&selected).contains("Skill rename body."));
@@ -592,7 +592,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
         |args: &[&str]| normalize_args(args.iter().map(|arg| arg.to_string()).collect()).unwrap();
     assert_eq!(
         normalized(&["lf", "machine", "logo"]),
-        ["lf", "machine", "logout"]
+        ["lf", "machine", "auth", "logout"]
     );
     assert_eq!(
         normalized(&["lf", "land", "--no-wait"]),
@@ -891,10 +891,10 @@ fn sign_in_has_one_owner_without_predecessor_aliases() {
     let help = String::from_utf8(success(run(
         repo.path(),
         home.path(),
-        &["machine", "logins", "--help"],
+        &["machine", "auth", "ls", "--help"],
     )))
     .unwrap();
-    assert!(help.contains("lf machine logins"));
+    assert!(help.contains("lf machine auth ls"));
     assert!(help.contains("--json"));
     assert!(!home.path().join(".lf").exists());
 }

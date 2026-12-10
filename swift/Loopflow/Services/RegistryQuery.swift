@@ -150,14 +150,12 @@ public enum ServedRead: Equatable, Sendable, Encodable {
              .sessionTurnDiffs, .sessionLiveTail, .sessionGet, .harnessCatalog, .workProof, .checkpointGet:
             return nil
         case .machineSelf:
-            return ["machine", "self", "--json"]
+            return ["machine", "id", "--json"]
         case .viewSelect(let expression):
             return ["desktop", "view", "list", "--all", "--json"] + (expression.map { ["--expression", $0] } ?? [])
         case .desktopPortfolio:
             return ["desktop", "portfolio", "--json"]
-        case .configScope(let directory, let wave, let target):
-            return argument("--work", wave) + ["config", "scope", "--json"] + target.arguments
-                + (directory == nil ? ["--global"] : [])
+        case .configScope: return nil
         case .configSettings(_, let wave, let skill, let graph, let step):
             var argv = argument("--work", wave) + ["config", "settings", "--json"]
             argv += argument("--skill", skill) + argument("--graph", graph)
@@ -174,9 +172,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["usage", task, "--context", "--days", "0", "--json"]
         case .taskList(_, let wave, let after):
             return ["work", "closed-tasks", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
-        case .machineStatus(let machine): return ["machine", "status", machine, "--json"]
+        case .machineStatus(let machine): return ["machine", "ls", "--check", machine, "--json"]
         case .machineList:
-            return ["machine", "list", "--json"]
+            return ["machine", "ls", "--json"]
         case .sessionHistory(let since, let limit, let wave, let project, let task):
             return ["session", "ls", "--finished", "--since", since, "--limit", String(limit)]
                 + Self.work(wave: wave, project: project, task: task) + ["--json"]
@@ -841,7 +839,7 @@ public struct RegistryQuery: Sendable {
     /// Explicit workspace opening binds a plain repository to its local plan.
     /// Registration runs the complete CLI command.
     public func repositoryIdentity(cwd: String) async throws -> RepositoryIdentity {
-        try Self.decode(RepositoryIdentity.self, from: await run(["config", "repo", "--json"], cwd))
+        try Self.decode(RepositoryIdentity.self, from: await run(["repo", "--json"], cwd))
     }
 
     public func repositoryPath(id: String) async throws -> String {

@@ -75,7 +75,7 @@ fn repository_id(store: &Store, repo: &Path) -> Result<RepositoryId> {
         .repository_id(&repo.to_string_lossy())?
         .ok_or_else(|| {
             anyhow!(
-                "{} has no repository ID; run `lf config repo` there",
+                "{} has no repository ID; run `lf repo` there",
                 repo.display()
             )
         })
@@ -234,7 +234,7 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
                 action.error = None;
             }
         }
-        let command = format!("doppler run -- lf machine login {}", tracker.as_str());
+        let command = format!("doppler run -- lf machine auth login {}", tracker.as_str());
         let sign_in = if hub.is_local() {
             format!("Run `{command}`.")
         } else {

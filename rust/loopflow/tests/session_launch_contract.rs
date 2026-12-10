@@ -1005,7 +1005,7 @@ fn forwarded_secrets_reach_a_remote_launch_only_by_name() {
     // A command that launches no agent carries nothing, so it needs no value.
     let output = local
         .command()
-        .args(["--machine", "fixture", "machine", "self", "--json"])
+        .args(["--machine", "fixture", "machine", "id", "--json"])
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1029,7 +1029,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(
-        stderr.contains("fixture has no Codex login; run `lf machine login codex fixture`"),
+        stderr.contains("fixture has no Codex login; run `lf machine auth login codex fixture`"),
         "{stderr}"
     );
     assert!(!remote.home.path().join("received.json").exists());
@@ -1096,7 +1096,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(
-        stderr.contains("This Machine has no Codex login; run `lf machine login codex`"),
+        stderr.contains("This Machine has no Codex login; run `lf machine auth login codex`"),
         "{stderr}"
     );
     assert!(!local.home.path().join("received.json").exists());

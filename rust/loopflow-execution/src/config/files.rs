@@ -735,17 +735,23 @@ pub(crate) fn edit_document(
     let mut value = value;
     if let [prefix @ .., "machine"] = written.as_slice() {
         if let Some(incoming) = value.as_mut().filter(|v| v.is_string()) {
-            let existing_jobs = prefix
-                .iter()
-                .try_fold(&*document, |node, key| node.get(*key))
-                .and_then(|block| block.get("machine"))
-                .and_then(|machine| machine.get("jobs"))
-                .filter(|jobs| !jobs.is_null())
-                .cloned();
-            if let Some(jobs) = existing_jobs {
+            // The shorthand names destinations; it keeps this host's own fields.
+            let host: Vec<_> = ["jobs", "public"]
+                .into_iter()
+                .filter_map(|field| {
+                    let value = prefix
+                        .iter()
+                        .try_fold(&*document, |node, key| node.get(*key))?
+                        .get("machine")?
+                        .get(field)
+                        .filter(|value| !value.is_null())?;
+                    Some((field, value.clone()))
+                })
+                .collect();
+            if !host.is_empty() {
                 super::placement::expand_shorthand(incoming)?;
                 if let Some(map) = incoming.as_mapping_mut() {
-                    map.insert("jobs".into(), jobs);
+                    map.extend(host.into_iter().map(|(field, value)| (field.into(), value)));
                 }
             }
         }
@@ -787,53 +793,6 @@ pub(crate) fn edit_document(
         super::settings::validate_value(&[parts[root_index]], value)?;
     }
     Ok(changed || removed_alias)
-}
-
-/// Explicitly adopt authored recovery declarations into the addressed clone or global file.
-pub fn import(
-    repo: &Path,
-    wave: Option<&str>,
-    global: bool,
-    source: &Path,
-    pointer: &str,
-    replace: bool,
-) -> Result<PathBuf> {
-    let document = read(source)?;
-    let json = serde_json::to_value(document)?;
-    let incoming: Value = serde_json::from_value(
-        json.pointer(pointer)
-            .context("recovery pointer not found")?
-            .clone(),
-    )?;
-    super::settings::validate_preferences(&incoming, false, true)?;
-    let incoming = incoming
-        .as_mapping()
-        .context("import selects a settings mapping")?;
-    let destination = Destination::from_cli(repo, wave, global, false)?.resolve()?;
-    for (key, value) in incoming {
-        let key = key.as_str().context("setting key must be text")?;
-        if key == "skills" || key == "graphs" {
-            continue;
-        }
-        super::settings::validate_scope(key, destination.source, destination.scope)?;
-        super::settings::validate_value(&[key], value)?;
-    }
-    let (path, prefix) = (destination.path, destination.prefix);
-    update(&path, |document| {
-        for (key, value) in incoming {
-            let key = key.as_str().context("setting key must be text")?;
-            let parts: Vec<_> = prefix.iter().map(String::as_str).chain([key]).collect();
-            let written = super::keys::gather(document, &parts, super::keys::Root::General);
-            let written: Vec<&str> = written.iter().map(String::as_str).collect();
-            let existing = written
-                .iter()
-                .try_fold(&*document, |value, key| value.get(*key));
-            ensure!(replace || existing.is_none_or(|old| old == value), "{key} conflicts with saved settings; use --replace to adopt the imported declaration");
-            super::settings::insert(document, &written, value.clone());
-        }
-        Ok(())
-    })?;
-    Ok(path)
 }
 
 /// Copy a relocating Wave's declarations before its address changes. Cleanup
@@ -1111,28 +1070,6 @@ mod tests {
             None => crate::engine::config::unset(&destination, key)?,
         }
         .path)
-    }
-
-    #[test]
-    fn recovery_import_keeps_order_and_requires_explicit_replacement() {
-        let dir = tempfile::tempdir().unwrap();
-        let recovery = dir.path().join("recovery.yaml");
-        std::fs::write(&recovery, "repo: {old: {agents: [codex, claude]}}\n").unwrap();
-        let repo = dir.path().join("clone");
-        std::fs::create_dir(&repo).unwrap();
-        super::import(&repo, None, false, &recovery, "/repo/old", false).unwrap();
-        let path = private_path(&repo).unwrap();
-        assert_eq!(
-            crate::config::files::read(&path).unwrap()["agents"][0],
-            "codex"
-        );
-        set(&repo, None, false, false, "agents", Some("[claude, codex]")).unwrap();
-        assert!(super::import(&repo, None, false, &recovery, "/repo/old", false).is_err());
-        super::import(&repo, None, false, &recovery, "/repo/old", true).unwrap();
-        assert_eq!(
-            crate::config::files::read(&path).unwrap()["agents"][0],
-            "codex"
-        );
     }
 
     #[test]

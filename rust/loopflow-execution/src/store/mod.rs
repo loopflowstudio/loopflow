@@ -798,6 +798,22 @@ pub async fn open_existing_store() -> StoreResult<Option<Store>> {
     open_store(&StorageConfig::sqlite(path)).await.map(Some)
 }
 
+/// Ownership entries read `machines.public_name`, a copy of this host's
+/// `machine.public` setting. Without a store there is nothing to copy into.
+pub fn copy_public_name() -> anyhow::Result<()> {
+    let path = default_db_path();
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let declared = crate::config::placement::read_at(&lf_home_dir(), None)?;
+    let name = declared
+        .get("machine")
+        .and_then(|machine| machine.get("public"))
+        .and_then(serde_yaml_ng::Value::as_str);
+    open_sqlite(&path)?.set_local_public_name(name)?;
+    Ok(())
+}
+
 pub type SharedStore = Arc<Store>;
 #[cfg(test)]
 mod tests {

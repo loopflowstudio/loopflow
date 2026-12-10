@@ -432,7 +432,11 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         .portability
         == catalog::Portability::HostLocal
     {
-        return file_declaration(address, key, edit);
+        let declaration = file_declaration(address, key, edit)?;
+        if edit.is_write() && matches!(preference.as_str(), "machine" | "machine.public") {
+            crate::store::copy_public_name()?;
+        }
+        return Ok(declaration);
     }
     stored_declaration(
         address,

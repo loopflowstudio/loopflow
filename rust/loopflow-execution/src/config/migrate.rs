@@ -399,15 +399,10 @@ fn apply_edit(edit: &Edit) -> Result<()> {
 }
 
 pub fn preflight(conn: &Connection, guards: &mut Vec<File>) -> Result<()> {
-    cutover(conn, false, true, guards).map(|_| ())
+    cutover(conn, true, guards).map(|_| ())
 }
 
-fn cutover(
-    conn: &Connection,
-    accept: bool,
-    apply: bool,
-    guards: &mut Vec<File>,
-) -> Result<Vec<PathBuf>> {
+fn cutover(conn: &Connection, apply: bool, guards: &mut Vec<File>) -> Result<Vec<PathBuf>> {
     let mut exports = export(conn)?;
     let source = serde_json::to_string(&exports)?;
     // In-memory schema proofs have no host preferences. Production cutovers
@@ -519,7 +514,7 @@ fn cutover(
             after,
         });
     }
-    ensure!(accept || conflicts.is_empty(), "settings cutover needs an explicit precedence decision for {}; `lf config migrate --accept` preserves DB declarations at their authored scopes and accepts file precedence; no database preferences were removed", conflicts.join(", "));
+    ensure!(conflicts.is_empty(), "settings cutover needs an explicit precedence decision for {}; make those files agree with the saved preferences or remove the keys, then retry; no database preferences were removed", conflicts.join(", "));
     let paths = edits.iter().map(|edit| edit.path.clone()).collect();
     if apply {
         super::files::atomic_write(
@@ -536,26 +531,9 @@ fn cutover(
     Ok(paths)
 }
 
-pub fn run(accept: bool) -> Result<()> {
-    let path = crate::store::database_path_from_env()?;
-    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    conn.execute_batch("BEGIN EXCLUSIVE")?;
-    let mut guards = Vec::new();
-    let result = cutover(&conn, accept, accept, &mut guards);
-    conn.execute_batch("ROLLBACK")?;
-    for path in result? {
-        println!(
-            "{} {}",
-            if accept { "prepared" } else { "would migrate" },
-            path.display()
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{cutover, preflight};
+    use super::preflight;
     use crate::store::migrations::apply_before_migration;
 
     fn fixture(home: &std::path::Path) -> rusqlite::Connection {
@@ -615,12 +593,6 @@ mod tests {
         std::fs::write(&path, original).unwrap();
         assert!(preflight(&conn, &mut Vec::new()).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-        cutover(&conn, true, true, &mut Vec::new()).unwrap();
-        let value: serde_yaml_ng::Value =
-            serde_yaml_ng::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        assert_eq!(value["skills"]["implement"]["agent"], "codex");
-        let journal = std::fs::read_to_string(home.path().join("settings-cutover.json")).unwrap();
-        assert!(journal.contains("claude"));
     }
     #[test]
     fn exported_legacy_routes_retain_account_names() {

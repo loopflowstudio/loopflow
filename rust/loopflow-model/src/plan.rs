@@ -70,7 +70,7 @@ pub fn host_local_setting(key: &str) -> bool {
                 | "logs",
             ..
         ] | ["context", "paste", ..]
-            | ["machine", "jobs", ..]
+            | ["machine", "jobs" | "public", ..]
     )
 }
 

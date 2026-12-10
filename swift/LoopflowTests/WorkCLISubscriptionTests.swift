@@ -152,7 +152,7 @@ struct WorkCLISubscriptionTests {
         defer { keeping.cancel() }
         try await eventually { model.roadmap.value?.waves.first?.tasks.items.count == 1 }
         let wave = try #require(model.visibleRoadmaps.first)
-        let machine = try await fixture.json(["machine", "self", "--json"])
+        let machine = try await fixture.json(["machine", "id", "--json"])
         let machineID = try #require(machine["id"] as? String)
         let registry = SessionsWorkspaceRegistry(localMachineId: machineID)
         model.confirmMachine(machineID)
@@ -278,7 +278,7 @@ struct WorkCLISubscriptionTests {
         let keeping = Task { await model.keepWorkCurrent() }
         defer { keeping.cancel() }
         try await eventually { model.visibleWork.standaloneTasks.count == 1 }
-        let machine = try await fixture.json(["machine", "self", "--json"])
+        let machine = try await fixture.json(["machine", "id", "--json"])
         let machineId = try #require(machine["id"] as? String)
         let registry = SessionsWorkspaceRegistry(localMachineId: machineId)
         model.confirmMachine(machineId)

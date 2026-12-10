@@ -165,14 +165,11 @@ fn a_dev_rental_keeps_its_stream_and_receives_the_callers_skill_routes() {
             assert_eq!(shown[0]["settings"]["agent"]["value"], model);
             let general = read(repo.path(), home.path(), &["config", "show"], None);
             assert!(general.contains("codex:general"), "{general}");
-            let records: Value = serde_json::from_str(&read(
-                repo.path(),
-                home.path(),
-                &["config", "retained"],
-                None,
-            ))
+            let records: std::collections::BTreeMap<String, Value> = serde_json::from_str(
+                &fs::read_to_string(home.path().join("profile-retention.json")).unwrap(),
+            )
             .unwrap();
-            let receipt = &records[0]["receipt"];
+            let receipt = records.values().next().unwrap();
             assert_eq!(receipt["applied"]["skills"]["probe"]["agents"][0], model);
             assert_eq!(
                 receipt["status"],
@@ -1527,7 +1524,6 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 #[test]
 fn work_scoped_config_reads_match_their_cli_fallbacks() {
     use loopflow::lf::commands::read::Read;
-    use loopflow_execution::engine::config::ScopeTarget;
 
     let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
@@ -1553,12 +1549,7 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
             flow: None,
             step: None,
         };
-        let scope = Read::ConfigScope {
-            target: ScopeTarget::General,
-            directory: Some(directory.clone()),
-            wave: Some(wave),
-        };
-        for query in [settings, scope] {
+        for query in [settings] {
             let argv = query.argv().unwrap();
             let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
             let printed: Value =

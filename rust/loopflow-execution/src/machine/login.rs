@@ -1,4 +1,4 @@
-//! `lf machine login`: each provider's own sign-in, run on the Machine that
+//! `lf machine auth login`: each provider's own sign-in, run on the Machine that
 //! keeps the login and approved where `approvers.<provider>` says.
 //!
 //! For Codex the target runs `codex login --device-auth` unmodified, locally
@@ -49,7 +49,7 @@ pub async fn login(
     }
 }
 
-/// Whether `lf machine login` can sign another Machine in to `provider`:
+/// Whether `lf machine auth login` can sign another Machine in to `provider`:
 /// Codex runs its own login there, and GitHub, Linear and OpenCode send a
 /// credential. Claude arrives with each launch as a forwarded token; Asana
 /// and Doppler sign in on each Machine itself.
@@ -72,7 +72,7 @@ pub fn require_reach(provider: Provider, machine: Option<&str>) -> Result<()> {
     }
     if !reaches_other_machines(provider) {
         bail!(
-            "{} signs in on each Machine itself; run `lf machine login {}` there",
+            "{} signs in on each Machine itself; run `lf machine auth login {}` there",
             provider.display_name(),
             provider.as_str(),
         );
@@ -168,7 +168,7 @@ pub async fn logout(machine: &Machine, provider: Provider) -> Result<()> {
         } else {
             crate::machine::credentials::remote_command(
                 machine,
-                &["machine", "logout", provider.as_str()],
+                &["machine", "auth", "logout", provider.as_str()],
                 None,
             )?;
         }
@@ -197,7 +197,7 @@ fn logout_argv(provider: Provider) -> Option<&'static [&'static str]> {
     }
 }
 
-/// The added Machines `lf machine login <provider> --refused` signs in: those
+/// The added Machines `lf machine auth login <provider> --refused` signs in: those
 /// whose `provider` login reads signed out, or refused a launch with none
 /// since. A Machine that cannot answer comes back as its error.
 pub async fn refused(provider: Provider) -> Result<Vec<(String, Result<Machine>)>> {
@@ -289,7 +289,7 @@ impl LoginState {
 }
 
 /// Every provider's login on `machine`. Another Machine answers with its own
-/// `lf machine logins --json`, so its clients and store are the ones asked;
+/// `lf machine auth ls --json`, so its clients and store are the ones asked;
 /// its Claude row reads `forwarded` when this Machine's `forward.env` names
 /// `CLAUDE_CODE_OAUTH_TOKEN` and this Machine has its value, and says so when
 /// the name has no value here.
@@ -297,7 +297,7 @@ pub async fn logins(machine: &Machine) -> Result<Vec<LoginRow>> {
     if !machine.is_local() {
         let output = crate::machine::credentials::remote_command(
             machine,
-            &["machine", "logins", "--json"],
+            &["machine", "auth", "ls", "--json"],
             None,
         )?;
         let mut rows: Vec<LoginRow> = serde_json::from_slice(&output)
@@ -360,7 +360,7 @@ async fn service_login(store: &crate::store::SharedStore, provider: Provider) ->
         Err(crate::store::StoreError::ProviderTokenRead(_)) => (
             LoginState::Unknown,
             Some(format!(
-                "stored login unreadable. Restore the key or sign out unreadable services (`lf machine logout {provider}`) on this Machine before signing in again"
+                "stored login unreadable. Restore the key or sign out unreadable services (`lf machine auth logout {provider}`) on this Machine before signing in again"
             )),
         ),
         Err(error) => return Err(error.into()),
@@ -460,8 +460,8 @@ pub fn sign_in_advice(provider: Provider) -> String {
              or run under `doppler run`) and `forward.env` names it \
              (`lf set --global forward.env`)"
         ),
-        (Some(name), provider) => format!("run `lf machine login {} {name}`", provider.as_str()),
-        (None, provider) => format!("run `lf machine login {}`", provider.as_str()),
+        (Some(name), provider) => format!("run `lf machine auth login {} {name}`", provider.as_str()),
+        (None, provider) => format!("run `lf machine auth login {}`", provider.as_str()),
     }
 }
 
@@ -813,7 +813,7 @@ fn not_installed(provider: Provider, target: &str) -> anyhow::Error {
         other => other.display_name(),
     };
     anyhow!(
-        "{client} is not installed on {target}; install it there, then run `lf machine login {} {target}` again",
+        "{client} is not installed on {target}; install it there, then run `lf machine auth login {} {target}` again",
         provider.as_str()
     )
 }

@@ -288,7 +288,7 @@ fn check_history(database: &Path, now: i64) -> Check {
     if stale {
         Check::warn(
             NAME,
-            format!("{detail}; history is past retention: is the Machine server running? `lf machine prune` applies it now"),
+            format!("{detail}; history is past retention: is the Machine server running? `lf machine doctor --prune` applies it now"),
         )
     } else {
         Check::ok(NAME, detail)

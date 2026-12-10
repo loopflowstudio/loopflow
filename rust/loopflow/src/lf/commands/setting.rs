@@ -81,62 +81,6 @@ pub(super) fn print_declaration(
     Ok(())
 }
 
-#[derive(clap::Args, Debug)]
-pub struct ScopeArgs {
-    /// Read only your global preferences, outside any checkout
-    #[arg(long)]
-    global: bool,
-    /// Resolve the settings a launch of this Skill gets
-    #[arg(long, conflicts_with = "graph")]
-    skill: Option<String>,
-    /// Resolve the settings this Graph's --step gets
-    #[arg(long, requires = "step")]
-    graph: Option<String>,
-    /// The Graph step to resolve
-    #[arg(long, requires = "graph")]
-    step: Option<String>,
-    /// Print a reading whenever a settings file changes, until stdin closes
-    #[arg(short = 's', long)]
-    pub(crate) subscribe: bool,
-    #[command(flatten)]
-    selection: crate::lf::Selection,
-}
-
-impl ScopeArgs {
-    pub fn run(
-        &self,
-        wave: Option<&str>,
-        work: Option<&str>,
-        checkout: impl FnOnce() -> anyhow::Result<PathBuf>,
-    ) -> anyhow::Result<()> {
-        let directory = (!self.global).then(checkout).transpose()?;
-        let target = ScopeTarget::from_options(
-            self.skill.as_deref(),
-            self.graph.as_deref(),
-            self.step.as_deref(),
-        )?;
-        read_stream::select_output(
-            (!self.selection.select.is_empty()).then(|| self.selection.select.clone()),
-        );
-        if self.subscribe {
-            return subscribe_scope(
-                directory,
-                wave.map(str::to_owned),
-                work.map(str::to_owned),
-                target,
-                Transport::Stdio,
-            )
-            .map(drop);
-        }
-        let reading = scope(directory.as_deref(), wave, work, &target)?;
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&read_stream::selected_answer(&reading)?)?
-        );
-        Ok(())
-    }
-}
-
 pub(super) fn subscribe_scope(
     directory: Option<PathBuf>,
     wave: Option<String>,

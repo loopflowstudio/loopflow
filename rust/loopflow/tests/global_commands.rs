@@ -222,7 +222,7 @@ fn explicit_home_ignores_retired_control_home_pins() {
     let output = command(
         home.path(),
         home.path(),
-        &["machine", "rename", "proof", "renamed"],
+        &["machine", "add", "proof", "--label", "renamed"],
     )
     .env("LF_RUN_DIR", source.path().join("runs/parent"))
     .env("LF_CAPTURE_KEY", "run_parent")
@@ -335,7 +335,7 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
         vec!["skill", "ls"],
         vec!["flow", "show", "pursue"],
         vec!["help", "flow", "pursue"],
-        vec!["machine", "logins"],
+        vec!["machine", "auth", "ls"],
         vec!["plan", "list", "--all", "--json"],
     ] {
         let output = command(home.path(), cwd.path(), &args)

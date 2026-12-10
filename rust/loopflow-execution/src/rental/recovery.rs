@@ -129,7 +129,7 @@ fn refresh(
     Ok(Some(sqlite.rental(&rental.id)?))
 }
 
-/// `lf machine end`: settle a sandbox its provider already ended, without
+/// `lf machine ondemand end`: settle a sandbox its provider already ended, without
 /// asking it over SSH; give back one that still runs.
 ///
 /// # Errors
@@ -190,7 +190,7 @@ pub fn give_back(
         }
         GiveBack::Refuse(unpushed) => {
             let message = format!(
-                "{label} holds the only copy of: {}; push it, or `lf machine end {label} --force` discards it",
+                "{label} holds the only copy of: {}; push it, or `lf machine ondemand end {label} --force` discards it",
                 unpushed.join(", ")
             );
             if explicit {
@@ -212,7 +212,7 @@ pub fn give_back(
                 Err(error) if !force => {
                     let message = format!(
                         "{label} stays: final copy failed ({error:#}); \
-                         `lf machine end {label} --force` deletes it anyway"
+                         `lf machine ondemand end {label} --force` deletes it anyway"
                     );
                     return if explicit {
                         Err(anyhow!(message))
@@ -424,7 +424,7 @@ pub(crate) fn place_checkout_scratch(
 
 /// After a run forwarded to `machine` returns: if it is a live rental, give
 /// it back when its work has drained. Problems are reported, never raised;
-/// `lf machine end` or the periodic Task check gives it back later.
+/// `lf machine ondemand end` or the periodic Task check gives it back later.
 pub fn settle(machine: &MachineId, drain: DrainPlan) {
     let result = (|| -> anyhow::Result<()> {
         let store = open_store()?;
@@ -436,7 +436,7 @@ pub fn settle(machine: &MachineId, drain: DrainPlan) {
             return Ok(());
         }
         let api = Sandboxes::for_machine(sqlite, rental.provider)
-            .context("`lf machine end` gives it back once its provider can be reached")?;
+            .context("`lf machine ondemand end` gives it back once its provider can be reached")?;
         reconcile(sqlite, &api, &rental, drain)
     })();
     if let Err(error) = result {
@@ -483,7 +483,7 @@ pub fn check(drain: DrainPlan) -> anyhow::Result<()> {
     }
     anyhow::ensure!(
         due.is_empty(),
-        "past the soft deadline: {}; `lf machine end` gives each back, or its provider deletes it at the deadline",
+        "past the soft deadline: {}; `lf machine ondemand end` gives each back, or its provider deletes it at the deadline",
         due.join("; ")
     );
     Ok(())

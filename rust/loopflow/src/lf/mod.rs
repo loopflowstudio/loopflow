@@ -459,7 +459,7 @@ impl Cli {
                                 | commands::memory::MemoryCommand::Search { .. }
                         }
                         | Commands::Config {
-                            cmd: None | Some(ConfigCommand::Show { .. } | ConfigCommand::Scope(_)),
+                            cmd: None | Some(ConfigCommand::Show { .. }),
                             ..
                         }
                         | Commands::Task {
@@ -536,19 +536,10 @@ impl Cli {
                             ..
                         }),
                 }
-                | Commands::Config {
-                    cmd:
-                        Some(ConfigCommand::Scope(commands::setting::ScopeArgs {
-                            subscribe: true, ..
-                        })),
-                    ..
-                }
+                | Commands::Ready { subscribe: true }
                 | Commands::Machine {
                     cmd:
-                        MachineCommand::Ready {
-                            subscribe: true, ..
-                        }
-                        | MachineCommand::State {
+                        MachineCommand::State {
                             subscribe: true, ..
                         },
                 },
@@ -882,6 +873,12 @@ Writing rules:
         #[command(subcommand)]
         cmd: HolderCommand,
     },
+    /// List checkpoints addressed to you across registered Machines
+    Ready {
+        /// Print a JSON line now and each time the list changes, until stdin closes
+        #[arg(short = 's', long)]
+        subscribe: bool,
+    },
     /// Name, connect, pool and rent Machines
     Machine {
         #[command(subcommand)]
@@ -890,6 +887,12 @@ Writing rules:
     /// This repository: its identity and checkout, its tracker, CI and size
     #[command(args_conflicts_with_subcommands = true)]
     Repo {
+        /// Associate this checkout with a repository identity, retaining prior IDs
+        #[arg(long)]
+        bind: Option<loopflow_model::durable::RepositoryId>,
+        /// Reconnect retained Work after a move predating its Git locator
+        #[arg(long, conflicts_with = "bind")]
+        relocate: Option<loopflow_model::durable::RepositoryId>,
         #[command(subcommand)]
         cmd: Option<RepoCommand>,
     },
@@ -948,6 +951,7 @@ impl Commands {
             | Self::Open(_)
             | Self::Memory { .. }
             | Self::Usage(_)
+            | Self::Ready { .. }
             | Self::Plan { .. }
             | Self::Eval {
                 cmd:
@@ -972,13 +976,13 @@ impl Commands {
             }
             | Self::Server {
                 cmd:
-                    ServerCommand::Status
+                    ServerCommand::Status { .. }
                     | ServerCommand::Receipt { .. }
-                    | ServerCommand::Diagnostics { .. }
                     | ServerCommand::Describe { .. },
             }
             | Self::Repo {
                 cmd: None | Some(RepoCommand::Tracker { .. } | RepoCommand::Ci { .. }),
+                ..
             }
             | Self::Config {
                 cmd:
@@ -990,8 +994,6 @@ impl Commands {
                         | ConfigCommand::Unset { .. }
                         | ConfigCommand::Explain { .. }
                         | ConfigCommand::User { .. }
-                        | ConfigCommand::Repo { .. }
-                        | ConfigCommand::Scope(_)
                         | ConfigCommand::Show { .. },
                     ),
                 ..
@@ -1059,18 +1061,16 @@ impl Commands {
             ),
             Self::Machine { cmd } => matches!(
                 cmd,
-                MachineCommand::Logins { .. }
-                    | MachineCommand::Doctor { .. }
-                    | MachineCommand::Prune { .. }
+                MachineCommand::Auth {
+                    cmd: MachineAuthCommand::List { .. }
+                } | MachineCommand::Doctor { .. }
                     | MachineCommand::Cleanup { .. }
-                    | MachineCommand::Self_ { .. }
-                    | MachineCommand::Ready { .. }
+                    | MachineCommand::Id { .. }
                     | MachineCommand::State { .. }
                     | MachineCommand::Run { .. }
                     | MachineCommand::Runs { .. }
                     | MachineCommand::Add { .. }
                     | MachineCommand::List { .. }
-                    | MachineCommand::Status { .. }
                     | MachineCommand::Pool {
                         cmd: PoolCommand::List { .. }
                     }
@@ -1519,7 +1519,8 @@ impl Commands {
             Self::Ws { .. } => true,
             Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
-            Self::Server { .. } | Self::Holder { .. } | Self::Repo { .. } => false,
+            Self::Server { .. } | Self::Holder { .. } | Self::Ready { .. } => false,
+            Self::Repo { bind, relocate, .. } => bind.is_some() || relocate.is_some(),
             Self::Steer { .. } => true,
             Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
@@ -1822,9 +1823,11 @@ pub enum ServerCommand {
     #[command(hide = true)]
     Connect,
     /// Report local readiness without registering or starting anything.
-    Status,
-    /// Live runtime counters from the local server (threads, SQLite opens, spawns, held facts).
-    Diagnostics {},
+    Status {
+        /// Read the running server's counters instead: threads, SQLite opens, spawns, held facts
+        #[arg(long)]
+        diagnostics: bool,
+    },
     /// Configure private mobile access using this host's signed-in Tailscale installation.
     Mobile {
         /// Stop remote access without stopping local Sessions.
@@ -1842,15 +1845,15 @@ pub enum ServerCommand {
 impl MachineCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Self_ { .. }
-            | Self::Ready { .. }
+            Self::Id { .. }
             | Self::Run { .. }
             | Self::Runs { .. }
             | Self::State { .. }
-            | Self::Doctor { .. }
             | Self::List { .. }
-            | Self::Status { .. }
-            | Self::Logins { .. } => false,
+            | Self::Auth {
+                cmd: MachineAuthCommand::List { .. },
+            } => false,
+            Self::Doctor { prune, .. } => *prune,
             Self::Credentials { .. } => true,
             Self::Pool { cmd } => match cmd {
                 PoolCommand::List { .. } => false,
@@ -1865,23 +1868,17 @@ impl MachineCommand {
                 OndemandCommand::Add { .. }
                 | OndemandCommand::Max { .. }
                 | OndemandCommand::Rent { .. }
-                | OndemandCommand::Remove { .. } => true,
+                | OndemandCommand::Remove { .. }
+                | OndemandCommand::End { .. } => true,
             },
             Self::Hub {
                 machine,
                 clear,
                 cmd,
             } => machine.is_some() || *clear || cmd.is_some(),
-            Self::Prune { .. }
-            | Self::Cleanup { .. }
-            | Self::Forward { .. }
-            | Self::Login { .. }
-            | Self::Logout { .. }
-            | Self::Public { .. }
-            | Self::Add { .. }
-            | Self::Rename { .. }
-            | Self::Remove { .. }
-            | Self::End { .. } => true,
+            Self::Cleanup { .. } | Self::Auth { .. } | Self::Add { .. } | Self::Remove { .. } => {
+                true
+            }
         }
     }
 }
@@ -1899,14 +1896,9 @@ impl ConfigCommand {
             Self::User { .. }
             | Self::Show { .. }
             | Self::Catalog { .. }
-            | Self::Scope { .. }
             | Self::Get { .. }
             | Self::Explain { .. } => false,
             Self::Set { .. } | Self::Unset { .. } => true,
-            Self::Import { .. } => true,
-            Self::Migrate { accept } => *accept,
-            Self::Retained { replace, keep } => *replace || *keep,
-            Self::Repo { bind, relocate, .. } => bind.is_some() || relocate.is_some(),
         }
     }
 }
@@ -3263,34 +3255,8 @@ A stream whose build cannot open this Machine's store keeps the installed lf unt
 /// Read Loopflow configuration.
 #[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
-    /// Adopt a recovery mapping into this clone, or personal global configuration
-    Import {
-        path: PathBuf,
-        /// JSON pointer to the authored mapping, for example /repo/owner~1project
-        #[arg(long, default_value = "")]
-        pointer: String,
-        #[arg(long)]
-        global: bool,
-        /// Replace conflicting declarations explicitly
-        #[arg(long)]
-        replace: bool,
-    },
-    /// Inspect origin profile retention and explicitly keep or replace divergent files
-    Retained {
-        #[arg(long, conflicts_with = "keep")]
-        replace: bool,
-        #[arg(long)]
-        keep: bool,
-    },
-    /// Inspect the preference cutover; explicitly accept changed file precedence
-    Migrate {
-        #[arg(long)]
-        accept: bool,
-    },
     /// Discover typed settings, destinations, combination rules and portability
     Catalog {},
-    /// Inspect effective settings and declarations for Global, a checkout or a Wave
-    Scope(commands::setting::ScopeArgs),
     /// Show effective settings and their sources without launching
     #[command(alias = "settings")]
     Show {
@@ -3334,30 +3300,125 @@ pub enum ConfigCommand {
     },
     /// Print the configured participant display name.
     User {},
-    /// Establish or print this repository's selected planning identity
-    Repo {
-        /// Associate this checkout with a repository identity, retaining prior IDs
-        #[arg(long)]
-        bind: Option<loopflow_model::durable::RepositoryId>,
-        /// Reconnect retained Work after a move predating its Git locator
-        #[arg(long, conflicts_with = "bind")]
-        relocate: Option<loopflow_model::durable::RepositoryId>,
-    },
 }
 
 /// Name and connect to machines.
 #[derive(Debug, Subcommand)]
 pub enum MachineCommand {
-    /// Replace configured forward.files on the named Machine and optionally restart one conversation.
-    Forward {
-        label: String,
-        /// Restart this Task's primary Session after all files arrive
-        #[arg(long, conflicts_with = "session")]
-        task: Option<String>,
-        /// Restart this Session's provider after all files arrive
+    /// Discover a remote Machine and save its SSH destination, or relabel a saved one
+    Add {
+        /// An SSH destination, or a saved label to rename with `--label`
+        target: String,
         #[arg(long)]
-        session: Option<String>,
+        label: Option<String>,
+        /// The pool of machines you own it joins
+        #[arg(long)]
+        pool: Option<String>,
+        /// What it cost you, committed when added
+        #[arg(long, value_name = "USD")]
+        cost_usd: Option<loopflow_storage::rental::Usd>,
+        /// After this RFC 3339 time it takes no new work
+        #[arg(long, value_name = "RFC3339")]
+        expires_at: Option<String>,
+        /// Maximum unfinished Work this Machine holds at once (default 1)
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        slots: Option<u32>,
+        /// Forward this Machine's SSH agent whenever `lf --machine` reaches it
+        #[arg(long)]
+        forward_agent: bool,
     },
+    /// List saved Machines and this one; `--check` also connects to each
+    #[command(name = "ls", alias = "list")]
+    List {
+        label: Option<String>,
+        /// Check reachability and version without prompting
+        #[arg(long)]
+        check: bool,
+    },
+    /// Forget a connection without touching remote work
+    #[command(name = "rm")]
+    Remove { label: String },
+    /// Show this Machine's hub, select an added Machine as its hub, or sync the plan with it
+    #[command(args_conflicts_with_subcommands = true)]
+    Hub {
+        machine: Option<String>,
+        /// Use this Machine as its own hub
+        #[arg(long, conflicts_with = "machine")]
+        clear: bool,
+        #[command(subcommand)]
+        cmd: Option<HubCommand>,
+    },
+    /// Sign Machines in and out of providers, and refresh forwarded files
+    Auth {
+        #[command(subcommand)]
+        cmd: MachineAuthCommand,
+    },
+    /// Show Works, Workspaces and Sessions across registered Machines
+    State {
+        /// Print a JSON line now and each time the state changes, until stdin closes
+        #[arg(short = 's', long)]
+        subscribe: bool,
+    },
+    /// Diagnose installation, storage and stray lf processes
+    #[command(
+        after_help = "--prune ends runs and agents nobody saw exit, expires Session history past 90 \
+                      days and reclaims the space. The Machine server runs it every hour. Turns are \
+                      kept; history an earlier lf wrote into loopflow.db moves to history.db."
+    )]
+    Doctor {
+        /// Diagnose repository planning without changing it
+        #[arg(long = "plan")]
+        planning: bool,
+        /// Show how much Session history providers still keep, and what they remove next
+        #[arg(long, conflicts_with = "planning")]
+        retention: bool,
+        /// Apply store retention now
+        #[arg(long, conflicts_with_all = ["planning", "retention"])]
+        prune: bool,
+    },
+    /// Group machines you own; a pool takes new work only on a free machine
+    Pool {
+        #[command(subcommand)]
+        cmd: PoolCommand,
+    },
+    /// Rent machines from a provider within a limit and an hourly price
+    Ondemand {
+        #[command(subcommand)]
+        cmd: OndemandCommand,
+    },
+    /// Receive service credentials (credential bytes use stdin only).
+    #[command(hide = true)]
+    Credentials {
+        #[command(subcommand)]
+        cmd: MachineCredentialCommand,
+    },
+    /// Finish deleting the checkouts of ended Work: every pending one, or one Work's
+    #[command(hide = true)]
+    Cleanup {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
+    },
+    /// Print this Machine's identity; other Machines read it over SSH
+    #[command(hide = true)]
+    Id {},
+    /// Show one Run and every step it took or stopped at
+    #[command(hide = true)]
+    Run { run_id: String },
+    /// List Runs recorded on this Machine
+    #[command(hide = true)]
+    Runs {
+        issue: Option<String>,
+        #[arg(long)]
+        current: bool,
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+        #[arg(long)]
+        after: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MachineAuthCommand {
     /// Sign Machines in through each provider's own login, approved in this
     /// Machine's browser; with no Machine named, this one
     Login {
@@ -3387,126 +3448,20 @@ pub enum MachineCommand {
     },
     /// What a Machine is signed in to, asked of its own clients; with no
     /// Machine named, this one
-    Logins {
+    #[command(name = "ls", alias = "list")]
+    List {
         /// An added Machine
         machine: Option<String>,
     },
-    /// Receive service credentials (credential bytes use stdin only).
-    #[command(hide = true)]
-    Credentials {
-        #[command(subcommand)]
-        cmd: MachineCredentialCommand,
-    },
-    /// Name this Machine for teammates, or `off` to make it private again.
-    /// A private Machine's ownership entries carry only its id.
-    Public { name: String },
-    /// Diagnose installation, storage and stray lf processes
-    Doctor {
-        /// Diagnose repository planning without changing it
-        #[arg(long = "plan")]
-        planning: bool,
-        /// Show how much Session history providers still keep, and what they remove next
-        #[arg(long, conflicts_with = "planning")]
-        retention: bool,
-    },
-    /// Apply store retention: end runs and agents nobody saw exit, expire
-    /// Session history past 90 days and reclaim the space
-    #[command(
-        after_help = "The Machine server runs this every hour. Turns are kept; history an earlier \
-                      lf wrote into loopflow.db moves to history.db."
-    )]
-    Prune {},
-    /// Finish deleting the checkouts of ended Work: every pending one, or one Work's
-    #[command(hide = true)]
-    Cleanup {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-    },
-    /// Print this machine's stable local Machine identity.
-    #[command(name = "self")]
-    Self_ {},
-    /// List checkpoints addressed to you across registered Machines
-    Ready {
-        /// Print a JSON line now and each time the list changes, until stdin closes
-        #[arg(short = 's', long)]
-        subscribe: bool,
-    },
-    /// Show Works, Workspaces and Sessions across registered Machines
-    State {
-        /// Print a JSON line now and each time the state changes, until stdin closes
-        #[arg(short = 's', long)]
-        subscribe: bool,
-    },
-    /// Show one Run and every step it took or stopped at
-    #[command(hide = true)]
-    Run { run_id: String },
-    /// List Runs recorded on this Machine
-    #[command(hide = true)]
-    Runs {
-        issue: Option<String>,
-        #[arg(long)]
-        current: bool,
-        #[arg(long, default_value_t = 20)]
-        limit: u32,
-        #[arg(long)]
-        after: Option<String>,
-    },
-    /// Discover a remote machine and save its SSH destination
-    Add {
-        target: String,
-        #[arg(long)]
-        label: Option<String>,
-        /// The pool of machines you own it joins
-        #[arg(long)]
-        pool: Option<String>,
-        /// What it cost you, committed when added
-        #[arg(long, value_name = "USD")]
-        cost_usd: Option<loopflow_storage::rental::Usd>,
-        /// After this RFC 3339 time it takes no new work
-        #[arg(long, value_name = "RFC3339")]
-        expires_at: Option<String>,
-        /// Maximum unfinished Tasks this machine holds at once (default 1)
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
-        slots: Option<u32>,
-        /// Forward this Machine's SSH agent whenever `lf --machine` reaches it
-        #[arg(long)]
-        forward_agent: bool,
-    },
-    /// List saved machines without connecting
-    #[command(name = "ls", alias = "list")]
-    List { label: Option<String> },
-    /// Check reachability and version without prompting
-    Status { label: Option<String> },
-    /// Show this Machine's hub, select an added Machine as its hub, or sync the plan with it
-    #[command(args_conflicts_with_subcommands = true)]
-    Hub {
-        machine: Option<String>,
-        /// Use this Machine as its own hub
-        #[arg(long, conflicts_with = "machine")]
-        clear: bool,
-        #[command(subcommand)]
-        cmd: Option<HubCommand>,
-    },
-    /// Change a saved machine's label
-    Rename { label: String, name: String },
-    /// Forget a connection without touching remote work
-    Remove { label: String },
-    /// Give a rented machine back now: copy its records, then delete it
-    End {
+    /// Replace configured forward.files on the named Machine and optionally restart one conversation
+    Forward {
         label: String,
-        /// Delete even though it holds unpushed work, which is lost
+        /// Restart this Work's primary Session after all files arrive
+        #[arg(long, value_name = "WORK", conflicts_with = "session")]
+        work: Option<String>,
+        /// Restart this Session's provider after all files arrive
         #[arg(long)]
-        force: bool,
-    },
-    /// Group machines you own; a pool takes new work only on a free machine
-    Pool {
-        #[command(subcommand)]
-        cmd: PoolCommand,
-    },
-    /// Rent machines from a provider within a limit and an hourly price
-    Ondemand {
-        #[command(subcommand)]
-        cmd: OndemandCommand,
+        session: Option<String>,
     },
 }
 
@@ -3528,6 +3483,7 @@ pub enum PoolCommand {
     /// Take new work again
     On { name: String },
     /// Forget a pool; its machines stay added
+    #[command(name = "rm")]
     Remove { name: String },
 }
 
@@ -3576,7 +3532,7 @@ pub enum OndemandCommand {
     List {},
     /// Change how many machines it rents at once; current machines stay
     Max { name: String, max: u32 },
-    /// Rent a machine by hand; it lasts until its hours, its cap or `lf machine end`
+    /// Rent a machine by hand; it lasts until its hours, its cap or `lf machine ondemand end`
     Rent {
         name: String,
         #[arg(long)]
@@ -3586,7 +3542,15 @@ pub enum OndemandCommand {
         max_usd: Option<loopflow_storage::rental::Usd>,
     },
     /// Forget it; its rentals' history stays
+    #[command(name = "rm")]
     Remove { name: String },
+    /// Give a rented machine back now: copy its records, then delete it
+    End {
+        label: String,
+        /// Delete even though it holds unpushed work, which is lost
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -3750,7 +3714,15 @@ mod tests {
             vec!["lf", "session", "list", "--blocked"],
             vec!["lf", "machine", "credentials", "renew"],
             vec!["lf", "machine", "credentials", "inspect", "github", "jack"],
-            vec!["lf", "machine", "login", "codex", "mini", "--refused"],
+            vec![
+                "lf",
+                "machine",
+                "auth",
+                "login",
+                "codex",
+                "mini",
+                "--refused",
+            ],
         ] {
             assert!(Cli::try_parse_from(&args).is_err(), "{args:?}");
         }
@@ -3758,10 +3730,14 @@ mod tests {
             "claude", "codex", "github", "linear", "asana", "doppler", "opencode",
         ] {
             for verb in ["login", "logout"] {
-                assert!(Cli::try_parse_from(["lf", "machine", verb, provider, "mini"]).is_ok());
+                assert!(
+                    Cli::try_parse_from(["lf", "machine", "auth", verb, provider, "mini"]).is_ok()
+                );
             }
         }
-        assert!(Cli::try_parse_from(["lf", "machine", "login", "claude", "--refused"]).is_ok());
+        assert!(
+            Cli::try_parse_from(["lf", "machine", "auth", "login", "claude", "--refused"]).is_ok()
+        );
         assert!(
             Cli::try_parse_from(["lf", "session", "restart", "--on", "claude", "-a", "codex"])
                 .is_ok()
@@ -4070,7 +4046,7 @@ mod tests {
         assert!(matches!(
             command,
             Commands::Server {
-                cmd: ServerCommand::Status
+                cmd: ServerCommand::Status { .. }
             }
         ));
         let describe = Cli::try_parse_from(["lf", "server", "describe", "--json"])
@@ -4412,7 +4388,7 @@ mod tests {
             (vec!["lf", "submit"], vec!["lf", "ws", "submit"]),
             (vec!["lf", "resume"], vec!["lf", "session", "resume"]),
             (vec!["lf", "restart"], vec!["lf", "session", "restart"]),
-            (vec!["lf", "ready"], vec!["lf", "machine", "ready"]),
+            (vec!["lf", "ready"], vec!["lf", "ready"]),
             (
                 vec!["lf", "answer", "run_1@2", "continue"],
                 vec!["lf", "run", "answer", "run_1@2", "continue"],

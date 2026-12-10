@@ -2382,7 +2382,7 @@ fn list_primary_selects_current_scopes_before_paging() {
     });
 }
 
-/// `lf machine forward --session` after a refresh that left Codex without a
+/// `lf machine auth forward --session` after a refresh that left Codex without a
 /// usable login: the restart is refused before the running provider stops.
 #[test]
 fn a_restart_without_a_usable_login_leaves_the_running_provider_alone() {

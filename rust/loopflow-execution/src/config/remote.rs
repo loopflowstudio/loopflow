@@ -518,9 +518,13 @@ fn retain(
     );
     super::files::atomic_write(&metadata, &serde_json::to_string_pretty(&records)?)?;
     if status == "conflict" && changed && !applicable {
-        eprintln!("Origin preferences apply; {} needs its personal definition or matching occurrences installed before retention. `lf config retained` shows the pending declarations.", path.display());
+        eprintln!("Origin preferences apply; {} needs its personal definition or matching occurrences installed before retention.", path.display());
     } else if status == "conflict" && changed {
-        eprintln!("Remote execution uses {} preferences; {} keeps its independent edits. `lf config retained` shows the difference.", profile.origin, path.display());
+        eprintln!(
+            "Remote execution uses {} preferences; {} keeps its independent edits.",
+            profile.origin,
+            path.display()
+        );
     }
     Ok(())
 }

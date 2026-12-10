@@ -452,7 +452,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
 
     let checkpoint = wait_for(|| {
         let ready: MachineState = serde_json::from_value(
-            json_cli(path, &home, &["machine", "ready", "--json"])[0]["reading"]["value"].take(),
+            json_cli(path, &home, &["ready", "--json"])[0]["reading"]["value"].take(),
         )
         .unwrap();
         ready
@@ -548,12 +548,10 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
 
     let step = checkpoint.run_step_id.as_str();
     let generation = checkpoint.generation.to_string();
-    assert!(
-        read(path, &home, &["machine", "ready"], None).contains(&format!(
-            "lf answer {}@{generation} continue",
-            checkpoint.run_id
-        ))
-    );
+    assert!(read(path, &home, &["ready"], None).contains(&format!(
+        "lf answer {}@{generation} continue",
+        checkpoint.run_id
+    )));
     let answer = || -> CheckpointReplyResult {
         serde_json::from_value(json_cli(
             path,
@@ -658,7 +656,7 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         let admitted = json_cli(path, home, &args);
         let ready = wait_for(|| {
             let ready: MachineState = serde_json::from_value(
-                json_cli(path, home, &["machine", "ready", "--json"])[0]["reading"]["value"].take(),
+                json_cli(path, home, &["ready", "--json"])[0]["reading"]["value"].take(),
             )
             .unwrap();
             ready
@@ -1139,12 +1137,7 @@ exec {lf} server connect
     let repo_path = repo.to_str().unwrap();
     let identity = store.sqlite.repository_id(repo_path).unwrap().unwrap();
     let scope = SyncScope::repository(identity.clone());
-    read(
-        repo,
-        &mini,
-        &["config", "repo", "--bind", identity.as_str()],
-        None,
-    );
+    read(repo, &mini, &["repo", "--bind", identity.as_str()], None);
     let share_plan = |from: &loopflow_storage::sqlite::SqliteStore,
                       to: &loopflow_storage::sqlite::SqliteStore,
                       sender: &MachineId| {
@@ -1280,7 +1273,7 @@ exec {lf} server connect
         ErrorCode::NotFound,
     )
     .contains("--work"));
-    let text = read(repo, &laptop, &["machine", "ready"], None);
+    let text = read(repo, &laptop, &["ready"], None);
     assert!(text.contains("Studio Mini\n"), "{text}");
     assert!(
         text.contains("review is waiting for your answer."),
@@ -1429,7 +1422,7 @@ exec {lf} server connect
         );
         output
     };
-    let output = laptop_cli(&["machine", "ready", "--json"]);
+    let output = laptop_cli(&["ready", "--json"]);
     let offline: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(offline
         .as_array()

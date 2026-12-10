@@ -16,6 +16,8 @@ pub struct Placement {
     pub capacity: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jobs: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public: Option<String>,
 }
 
 #[derive(schemars::JsonSchema, Debug, Clone, Deserialize)]
@@ -27,6 +29,7 @@ enum PlacementInput {
         session: Option<String>,
         capacity: Option<String>,
         jobs: Option<usize>,
+        public: Option<String>,
     },
 }
 impl From<PlacementInput> for Placement {
@@ -37,17 +40,20 @@ impl From<PlacementInput> for Placement {
                 session: Some(id),
                 capacity: None,
                 jobs: None,
+                public: None,
             },
             PlacementInput::Fields {
                 tasks,
                 session,
                 capacity,
                 jobs,
+                public,
             } => Self {
                 tasks,
                 session,
                 capacity,
                 jobs,
+                public,
             },
         }
     }
@@ -216,7 +222,7 @@ impl Default for OnDemandDeclaration {
     }
 }
 
-/// Where `lf machine login` sends one provider's approval page; with none set,
+/// Where `lf machine auth login` sends one provider's approval page; with none set,
 /// the default browser.
 #[derive(schemars::JsonSchema, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]

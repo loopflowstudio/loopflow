@@ -162,7 +162,7 @@ struct RegistryQueryTests {
         let read = ServedRead.configSettings(directory: "/r", wave: "product", skill: nil, graph: "release", step: "write-code")
         #expect(read.argv == ["--work", "product", "config", "settings", "--json", "--graph", "release", "--step", "write-code"])
         let scope = ServedRead.configScope(directory: "/r", wave: "product", target: .skill("review"))
-        #expect(scope.argv == ["--work", "product", "config", "scope", "--json", "--skill", "review"])
+        #expect(scope.argv == nil)
         let data = try JSONEncoder().encode(read)
         let value = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(value["kind"] as? String == "config.settings")

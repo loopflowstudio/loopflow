@@ -235,7 +235,7 @@ struct TaskGraphTests {
                 return try await reader.ensure(issue: String(args[2].dropFirst("ensured-".count)))
             case ("session", "list"): return try await reader.inventory()
             case ("plan", "list"): return roadmapJSON
-            case ("machine", "self"): return #"{"id":"\#(fixtureMachineId)"}"#
+            case ("machine", "id"): return #"{"id":"\#(fixtureMachineId)"}"#
             default: throw RegistryQueryError("The fixture has no \(args.prefix(2).joined(separator: " "))")
             }
         }

@@ -764,11 +764,11 @@ impl Read {
             }
             // No command streams it; this is the read each revision repeats.
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
-            Self::MachineSelf => words(&["machine", "self", "--json"]),
+            Self::MachineSelf => words(&["machine", "id", "--json"]),
             Self::MachinesState { status }
                 if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
             {
-                words(&["machine", "ready", "--json"])
+                words(&["ready", "--json"])
             }
             Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
             Self::MachinesState { .. } => return None,
@@ -776,26 +776,7 @@ impl Read {
             Self::RunGet { run: run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
-            Self::ConfigScope {
-                directory,
-                wave,
-                target,
-            } => {
-                let mut argv = optional("--work", wave.as_ref());
-                argv.extend(directory.as_ref().map_or_else(
-                    || words(&["config", "scope", "--global", "--json"]),
-                    |dir| at(dir, &["config", "scope", "--json"]),
-                ));
-                use loopflow_execution::engine::config::ScopeTarget;
-                match target {
-                    ScopeTarget::General => {}
-                    ScopeTarget::Skill { name } => argv.extend(words(&["--skill", name])),
-                    ScopeTarget::Step { graph, step } => {
-                        argv.extend(words(&["--graph", graph, "--step", step]))
-                    }
-                }
-                argv
-            }
+            Self::ConfigScope { .. } => return None,
             Self::ConfigGet { destination, key } => {
                 destination_argv(destination, &["config", "get", key, "--json"])
             }
@@ -866,9 +847,9 @@ impl Read {
                 argv
             }
             Self::MachineStatus { machine } => {
-                words(&["machine", "status", machine.as_str(), "--json"])
+                words(&["machine", "ls", "--check", machine.as_str(), "--json"])
             }
-            Self::MachineList => words(&["machine", "list", "--json"]),
+            Self::MachineList => words(&["machine", "ls", "--json"]),
             Self::SessionHistory(window) => {
                 let mut argv = window.argv();
                 argv.push("--json".into());

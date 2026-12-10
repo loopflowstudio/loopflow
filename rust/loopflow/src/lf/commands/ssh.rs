@@ -356,10 +356,10 @@ pub(super) fn run_with_io(
                 &cli.command,
                 Some(crate::lf::Commands::Task {
                     cmd: crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
-                            request: None,
-                            notes: None,
-                            ..
-                        }),
+                        request: None,
+                        notes: None,
+                        ..
+                    }),
                 })
             );
             loopflow_execution::machine::ssh::run_ssh_io(

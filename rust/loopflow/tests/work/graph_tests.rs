@@ -793,7 +793,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let elsewhere = TempDir::new().unwrap();
     let capture = "- cmd: flow show research\n- breakpoint: first\n- cmd: flow show repo-proof\n- breakpoint: second\n- cmd: flow show code\n- breakpoint: last\n";
     write_graph(repo.path(), "conversation", capture);
-    write_graph(repo.path(), "repo-proof", "- cmd: help graph\n");
+    write_graph(repo.path(), "repo-proof", "- cmd: help flow\n");
 
     let start = run_lf(
         repo.path(),
@@ -804,10 +804,10 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let first = standalone_review(&start);
     assert!(first.contains("Breakpoint first"), "{first}");
     assert!(
-        first.contains("Continuing runs graph show repo-proof."),
+        first.contains("Continuing runs flow show repo-proof."),
         "{first}"
     );
-    assert!(!first.contains("op: graph show repo-proof"), "{first}");
+    assert!(!first.contains("op: flow show repo-proof"), "{first}");
     let first_id = continuation_id(&first);
     let status = |id: &str| {
         lf_json(
@@ -887,10 +887,10 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
         winner
     });
     let second = standalone_review(&winner);
-    assert!(second.contains("op: graph show repo-proof"), "{second}");
+    assert!(second.contains("op: flow show repo-proof"), "{second}");
     assert!(second.contains("Breakpoint second"), "{second}");
-    assert!(!second.contains("op: graph show research"), "{second}");
-    assert!(!second.contains("op: graph show code"), "{second}");
+    assert!(!second.contains("op: flow show research"), "{second}");
+    assert!(!second.contains("op: flow show code"), "{second}");
     let second_id = continuation_id(&second);
     assert_ne!(first_id, second_id);
     let second_attempt = waiting()["entries"][0]["id"].as_str().unwrap().to_owned();
@@ -912,7 +912,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
         None,
     );
     let end = standalone_review(&end);
-    assert!(end.contains("op: graph show code"), "{end}");
+    assert!(end.contains("op: flow show code"), "{end}");
     assert!(!end.contains("Continue with"), "{end}");
     assert!(waiting()["entries"].as_array().unwrap().is_empty());
     assert_eq!(status(run_id)["status"]["state"], "ended");
@@ -972,6 +972,7 @@ fn authored_graph_records_each_skill_as_one_session() {
     run_git(repo.path(), &["commit", "-m", "fixture"]);
 
     let home = TempDir::new().unwrap();
+    fs::write(home.path().join("config.yaml"), "default_agent: codex\n").unwrap();
     let bin = TempDir::new().unwrap();
     write_executable(
         &bin.path().join("codex"),
@@ -1058,7 +1059,7 @@ fn graph_output_shows_steps_and_agent_messages_with_opt_in_diagnostics() {
     write_graph(
         repo.path(),
         "readable",
-        "- default\n- cmd: graph list\n- work\n",
+        "- default\n- cmd: flow ls\n- work\n",
     );
     let bin = TempDir::new().unwrap();
     write_executable(
@@ -1098,7 +1099,7 @@ fn graph_output_shows_steps_and_agent_messages_with_opt_in_diagnostics() {
         assert!(output.status.success(), "{stderr}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("agent-readable-text"));
         assert!(stderr.contains("  default"), "{stderr}");
-        assert!(stderr.contains("  cmd: graph list"), "{stderr}");
+        assert!(stderr.contains("  cmd: flow ls"), "{stderr}");
         assert!(stderr.contains("  work"), "{stderr}");
         assert_eq!(stderr.contains("INFO"), verbose, "{stderr}");
         assert_eq!(stderr.contains("total"), verbose, "{stderr}");
@@ -1111,6 +1112,7 @@ fn graph_output_shows_steps_and_agent_messages_with_opt_in_diagnostics() {
 fn killed_graph_process_leaves_its_agent_step_as_history_without_another_turn() {
     let repo = loopflow_test_support::TestRepo::new();
     let home = TempDir::new().unwrap();
+    fs::write(home.path().join("config.yaml"), "default_agent: codex\n").unwrap();
     let bin = TempDir::new().unwrap();
     write_skill(repo.path(), "work", "Finish the selected work.");
     write_skill(repo.path(), "after", "Never reached.");
@@ -1988,7 +1990,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
         .all(|session| session["graph_lf_process_id"] == id));
     // The failed step is red and stays with the Graph for its caller.
     assert_eq!(execution["execution"]["state"], "blocked");
-    assert_eq!(execution["execution"]["step"], "graph show no-such-graph");
+    assert_eq!(execution["execution"]["step"], "flow show no-such-graph");
     let graph = roadmap_task(repo.path(), home.path());
     let record = &graph["latest_graph_process"];
     assert_eq!(record["entry"]["id"], id);
@@ -2003,7 +2005,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
                 "decide-proof",
                 "route-proof",
                 "decide-proof",
-                "graph show no-such-graph"
+                "flow show no-such-graph"
             ]
         );
         assert_eq!(read["current"], 7);
@@ -2053,7 +2055,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     );
     assert!(
         status.contains(
-            "latest Graph: graph show no-such-graph: Flow \"no-such-graph\" was not found"
+            "latest Graph: flow show no-such-graph: Flow \"no-such-graph\" was not found"
         ),
         "{status}"
     );
@@ -2371,7 +2373,8 @@ elif "<lf:skill:kickoff>" in turn:
         };
         let mut continued = None;
         if matches!(choice, LayoutChoice::Auto) {
-            check(&["task", "auto", "on", "INF-123", "--graph", "feature"]);
+            check(&["work", "update", "INF-123", "--auto", "on"]);
+            check(&["task", "run", "INF-123", "feature"]);
         } else {
             check(&["task", "run", "INF-123", "feature"]);
             let artifact = checkout.join(".lf/scratch/explore.html");

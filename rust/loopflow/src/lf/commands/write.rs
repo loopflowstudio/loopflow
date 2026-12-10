@@ -322,16 +322,21 @@ writes! {
         None => task::run(directory, issue, request, environment)?,
     },
 
-    /// `lf task auto on <issue> --json`, started detached: turns auto on and returns the run, as
-    /// `task.run` does. Nothing else turns auto on.
+    /// Turns auto on and starts the Task's run detached, returning it as `task.run`
+    /// does.
     #[serde(rename = "task.auto.on")]
     TaskAutoOn { directory: PathBuf, issue: String } => task::TaskRun;
     { issue, .. } => match remote {
         Some(remote) => remote.call()?,
-        None => task::auto_on(directory, issue, environment)?,
+        None => task::auto_on(
+            directory,
+            issue,
+            environment,
+            crate::lf::navigation::command_merges,
+        )?,
     },
 
-    /// `lf task auto off <issue> --json`: turns the Task's auto setting off.
+    /// `lf work update <issue> --auto off`: turns the Task's auto setting off.
     #[serde(rename = "task.auto.off")]
     TaskAutoOff {
         directory: PathBuf,

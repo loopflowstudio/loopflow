@@ -163,18 +163,6 @@ impl Cli {
         }
     }
 
-    /// `lf task auto on`: the Task's run, asked for auto.
-    pub fn turns_auto_on(&self) -> bool {
-        matches!(
-            &self.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Auto {
-                    cmd: AutoCommand::On { .. }
-                }
-            })
-        )
-    }
-
     pub fn may_launch_agent(&self) -> bool {
         match &self.command {
             None | Some(Commands::External(_) | Commands::Inline { .. }) => true,
@@ -184,11 +172,7 @@ impl Cli {
             Some(Commands::CarryRun) => true,
             Some(Commands::Task { cmd }) => matches!(
                 cmd,
-                TaskCommand::Run(_)
-                    | TaskCommand::Create(TaskCreateArgs { run: true, .. })
-                    | TaskCommand::Auto {
-                        cmd: AutoCommand::On { .. }
-                    }
+                TaskCommand::Run(_) | TaskCommand::Create(TaskCreateArgs { run: true, .. })
             ),
             Some(Commands::Session { cmd }) => matches!(
                 cmd,
@@ -414,27 +398,6 @@ impl Cli {
                     "use --machine with --session for a Session on that Machine; Work selects its own Machine"));
             }
         }
-        // `lf task auto on ISSUE` selects its Task as `--work` does: it runs it.
-        if let Some(Commands::Task {
-            cmd:
-                TaskCommand::Auto {
-                    cmd: AutoCommand::On { issue, .. },
-                },
-        }) = &mut self.command
-        {
-            if let Some(issue) = issue.take() {
-                if self.task.as_ref().is_some_and(|task| task != &issue) {
-                    return Err(clap::Error::raw(
-                        clap::error::ErrorKind::ArgumentConflict,
-                        format!(
-                            "conflicting Task selections: {} and {issue}\n",
-                            self.task.as_deref().unwrap_or_default()
-                        ),
-                    ));
-                }
-                self.task = Some(issue);
-            }
-        }
         if self.work.is_some()
             && !connects
             && !self.may_launch_agent()
@@ -459,7 +422,6 @@ impl Cli {
                             cmd: TaskCommand::Status { .. }
                                 | TaskCommand::Pause { .. }
                                 | TaskCommand::Checkout { .. }
-                                | TaskCommand::Auto { .. }
                         }
                         | Commands::Session {
                             cmd: SessionCommand::Transcript { .. }
@@ -998,7 +960,6 @@ impl Commands {
                     | TaskCommand::Pause { .. }
                     | TaskCommand::Interrupt { .. }
                     | TaskCommand::Wait { .. }
-                    | TaskCommand::Auto { .. }
                     | TaskCommand::List(_)
                     | TaskCommand::Create(_)
                     | TaskCommand::Reply(_)
@@ -1242,7 +1203,6 @@ impl TaskCommand {
                 cmd: LinkCommand::Add { .. } | LinkCommand::Rm { .. } | LinkCommand::Sync { .. },
             }
             | Self::Move { .. }
-            | Self::Auto { .. }
             | Self::Pause { .. }
             | Self::PauseRun { .. }
             | Self::Admit { .. }
@@ -1841,36 +1801,11 @@ pub struct SyncArgs {
     pub onto: Option<String>,
 }
 
-/// `lf task auto on|off`.
-#[derive(Subcommand, Debug)]
-pub enum AutoCommand {
-    /// Run the Task with nobody waited for: continue through breakpoints, and merge
-    #[command(
-        after_help = "Prints what `lf run` prints and returns once the run registers (`-b` \
-waits for it). A Task parked at a breakpoint continues on its worker's proposed path; a Task already \
-running carries on through its next breakpoints. With no ISSUE, the checkout's Task, or a new one \
-for its branch."
-    )]
-    On {
-        issue: Option<String>,
-        /// Take up this graph in place of the Task's remaining steps
-        #[arg(long)]
-        graph: Option<String>,
-        /// Direction for the run, published to the Task
-        #[arg(long)]
-        reason: Option<String>,
-    },
-    /// Take the breakpoints and the merge back: the run waits at its next one
-    #[command(
-        after_help = "Nothing is killed: the run waits at its next breakpoint, or before a \
-step that merges, and auto-merge Loopflow armed is disarmed. With no ISSUE, the checkout's Task."
-    )]
-    Off {
-        issue: Option<String>,
-        /// Why, saved as a Task comment
-        #[arg(long)]
-        reason: Option<String>,
-    },
+/// Whether Work runs on past its breakpoints and merges.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoSwitch {
+    On,
+    Off,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1924,20 +1859,6 @@ impl LinkCommand {
             | Self::Add { issue, .. }
             | Self::Rm { issue, .. }
             | Self::Sync { issue } => issue,
-        }
-    }
-}
-
-impl AutoCommand {
-    fn issue(&self) -> &Option<String> {
-        match self {
-            Self::On { issue, .. } | Self::Off { issue, .. } => issue,
-        }
-    }
-
-    fn issue_mut(&mut self) -> &mut Option<String> {
-        match self {
-            Self::On { issue, .. } | Self::Off { issue, .. } => issue,
         }
     }
 }
@@ -2275,7 +2196,7 @@ proposal or use --decision and --reason to choose another loop pass. A run that 
 step that failed. Use --from to rerun an earlier step. `-i` keeps the run in this terminal. \
 Workers run headless and the Task conversation presents their results at breakpoints. \
 A run that reaches a merging step, as `-b` does, may merge the PR \
-unless someone turned auto off; then it waits at the landing step until `lf task auto on`. `-b` turns \
+unless someone turned auto off; then it waits at the landing step until `lf work update <WORK> --auto on`. `-b` turns \
 no auto on: a run carried again after it dies stops at its next breakpoint. Add --open to open its primary conversation locally when the launch returns, \
 using lf open's ordinary host selection. Preview and --quote open nothing."
     )]
@@ -2401,6 +2322,13 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Parent Work selector, or `none` for the repository root
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
+        /// `on`: continue past breakpoints and merge. `off`: wait at the next
+        /// breakpoint or before merging, and disarm auto-merge Loopflow armed
+        #[arg(long, value_name = "on|off")]
+        auto: Option<AutoSwitch>,
+        /// Why auto changed, saved as a comment on the Work
+        #[arg(long, requires = "auto")]
+        reason: Option<String>,
     },
     /// Tracker links on Work: list, add, remove, or sync
     Link {
@@ -2418,11 +2346,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Destination Machine label or ID
         #[arg(long = "to", visible_alias = "machine", value_name = "LABEL_OR_ID")]
         machine: String,
-    },
-    /// Turn the Work's auto setting on or off: whether runs continue through breakpoints
-    Auto {
-        #[command(subcommand)]
-        cmd: AutoCommand,
     },
     /// Hold the Work’s Graph at its current step and keep its conversation open
     #[command(hide = true)]
@@ -2473,7 +2396,6 @@ impl TaskCommand {
             Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
             | Self::Checkout { issue, .. } => issue.as_deref(),
-            Self::Auto { cmd } => cmd.issue().as_deref(),
             Self::Link { cmd } => Some(cmd.issue()),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
@@ -2507,7 +2429,6 @@ impl TaskCommand {
             Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
             | Self::Checkout { issue, .. } => issue.as_mut(),
-            Self::Auto { cmd } => cmd.issue_mut().as_mut(),
             Self::Link { cmd } => Some(cmd.issue_mut()),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
@@ -3948,30 +3869,13 @@ mod tests {
                 }
             }
         }
-        // Auto on, and the Graph run `lf task run -a` starts, carry the
-        // run's agent to the steps they start.
+        // The Graph run `lf run -a` starts carries the run's agent to the
+        // steps it starts.
         let checked = |argv: &[&str]| Cli::try_parse_from(argv).unwrap().checked().unwrap();
-        for tail in [&["task", "auto", "on"][..], &["__run"]] {
-            let argv = [
-                &["lf", "--agent", "claude:opus", "--work", "LOO-1"][..],
-                tail,
-            ]
-            .concat();
-            assert!(checked(&argv).may_launch_agent(), "{argv:?}");
-        }
-        assert!(!checked(&["lf", "--work", "LOO-1", "task", "auto", "off"]).may_launch_agent());
-        // `lf task auto on ISSUE` selects its Task as `--work` does.
-        let on = checked(&[
-            "lf", "task", "auto", "on", "LOO-1", "--graph", "code", "--reason", "go", "--json",
-        ]);
-        assert!(on.json);
-        assert_eq!(on.task.as_deref(), Some("LOO-1"));
-        assert!(matches!(
-            &on.command,
-            Some(Commands::Task { cmd: TaskCommand::Auto { cmd: AutoCommand::On {
-                issue: None, graph: Some(graph), reason: Some(reason)
-            } } }) if reason == "go" && graph == "code"
-        ));
+        let carried = ["lf", "--agent", "claude:opus", "--work", "LOO-1", "__run"];
+        assert!(checked(&carried).may_launch_agent());
+        assert!(!checked(&["lf", "work", "update", "LOO-1", "--auto", "on"]).may_launch_agent());
+        assert!(Cli::try_parse_from(["lf", "work", "update", "LOO-1", "--reason", "go"]).is_err());
         // `lf ship` is no command of its own: it would name a skill.
         assert!(matches!(
             Cli::try_parse_from(["lf", "ship", "LOO-1"])
@@ -3979,8 +3883,6 @@ mod tests {
                 .command,
             Some(Commands::External(_))
         ));
-        // A graph is taken up as auto goes on; off takes none.
-        assert!(Cli::try_parse_from(["lf", "task", "auto", "off", "--graph", "code"]).is_err());
         // A Session id beside its Work selects the Session; Task and Wave
         // together stay one selection too many.
         for argv in [

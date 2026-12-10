@@ -115,10 +115,17 @@ pub fn pause(issue: &str) -> OpsResult<String> {
                 .map_err(refused)?
         };
         let finishing = finish(sqlite, &task, &sessions)?;
-        Ok(match finishing {
+        let mut report = match finishing {
             Some(run) => format!("{} pausing ({run} is finishing)", task.identifier),
             None => format!("{} paused", task.identifier),
-        })
+        };
+        // A paused run must not merge behind the person who paused it.
+        if let Ok(worktree) = task.worktree() {
+            if let Err(error) = super::clear_task_pr_merge_before_head_mutation(worktree, true) {
+                report.push_str(&format!("; auto-merge may still be armed: {error}"));
+            }
+        }
+        Ok(report)
     })
 }
 

@@ -26,9 +26,6 @@ pub fn accepts(cli: &Cli) -> bool {
                     cmd: crate::lf::LinkCommand::Add { .. } | crate::lf::LinkCommand::Rm { .. }
                 }
                 | TaskCommand::Move { .. }
-                | TaskCommand::Auto {
-                    cmd: crate::lf::AutoCommand::Off { .. }
-                }
         ),
         Some(Commands::Session { cmd }) => super::session::is_mutation(cmd),
         Some(Commands::Flow {
@@ -62,19 +59,10 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
             return forward.run(cli, directory, io);
         }
     }
-    // Session and auto select their own Work. Other
+    // Sessions select their own Work. Other
     // commands retain the CLI's explicit Task placement without changing
     // process cwd.
-    let binding = if !machine_local
-        && !matches!(
-            cli.command,
-            Some(
-                Commands::Session { .. }
-                    | Commands::Task {
-                        cmd: TaskCommand::Auto { .. }
-                    }
-            )
-        ) {
+    let binding = if !machine_local && !matches!(cli.command, Some(Commands::Session { .. })) {
         cli.task
             .as_deref()
             .map(|task| {
@@ -106,33 +94,6 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
 fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
     let json = cli.json;
     match cli.command.as_ref().context("missing mutation")? {
-        Commands::Task {
-            cmd:
-                TaskCommand::Auto {
-                    cmd: crate::lf::AutoCommand::Off { issue, reason },
-                },
-        } => {
-            let issue = issue
-                .as_deref()
-                .or(cli.task.as_deref())
-                .context("No Task selected")?;
-            // A Task another Machine runs is set there.
-            let super::write::WriteResult::TaskAutoOff(off) = super::write::Write::TaskAutoOff {
-                directory: directory.to_path_buf(),
-                issue: issue.to_owned(),
-                reason: reason.clone(),
-            }
-            .run()?
-            else {
-                unreachable!("task.auto.off answers with what it turned off")
-            };
-            if json {
-                writeln!(io.output, "{}", serde_json::to_string(&off)?)?;
-            } else {
-                writeln!(io.output, "{}", off.render())?;
-            }
-            Ok(())
-        }
         Commands::Task { cmd } => {
             let repo = selected_task_repository(cli, directory, cmd.selector())?;
             task(&repo, cmd, io, json)
@@ -293,6 +254,8 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             rank,
             assignee,
             parent,
+            auto,
+            reason,
         } => {
             use loopflow_model::plan::PlanField;
             let selected = super::work::lookup(repo, issue)?;
@@ -333,6 +296,35 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             }
             if let Some(assignee) = assignee {
                 fields.push(PlanField::Assignee(Some(assignee.clone())));
+            }
+            let edits = !fields.is_empty() || parent.is_some() || rank.is_some();
+            let said = match auto {
+                Some(crate::lf::AutoSwitch::On) => {
+                    let task =
+                        loopflow_execution::ops::task::auto::on(id.as_str(), reason.as_deref())?
+                            .with_context(|| format!("{issue} cannot run on its own"))?;
+                    Some(format!("{}: auto on", task.identifier))
+                }
+                // A Task another Machine runs is set there.
+                Some(crate::lf::AutoSwitch::Off) => {
+                    let super::write::WriteResult::TaskAutoOff(off) =
+                        super::write::Write::TaskAutoOff {
+                            directory: repo.to_path_buf(),
+                            issue: id.to_string(),
+                            reason: reason.clone(),
+                        }
+                        .run()?
+                    else {
+                        unreachable!("task.auto.off answers with what it turned off")
+                    };
+                    Some(off.render())
+                }
+                None => None,
+            };
+            // Setting only auto answers with what changed; `--json` reads the Work.
+            if let Some(said) = said.filter(|_| !edits && !json) {
+                writeln!(io.output, "{said}")?;
+                return Ok(());
             }
             let work = super::work::update(repo, &id, fields, parent.as_deref(), *rank)?;
             super::work::print(&work, json, io)

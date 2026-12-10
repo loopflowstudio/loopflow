@@ -344,7 +344,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
     let execution = matches!(
         &cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run(_) | TaskCommand::Checkout { .. } | TaskCommand::Auto { .. }
+            cmd: TaskCommand::Run(_) | TaskCommand::Checkout { .. }
         })
     );
     if !connects
@@ -487,6 +487,15 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             target: Some(target),
             ..
         }) if cli.task.as_ref() == Some(target) => None,
+        // Auto is turned on where the Task runs; `off` routes itself.
+        Some(Commands::Task {
+            cmd:
+                TaskCommand::Update {
+                    issue,
+                    auto: Some(crate::lf::AutoSwitch::On),
+                    ..
+                },
+        }) => Some(issue.as_str()),
         // Ownership is written only on the Task's writer.
         Some(Commands::Task {
             cmd:

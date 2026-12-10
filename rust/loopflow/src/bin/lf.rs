@@ -1101,9 +1101,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             loopflow::lf::commands::graph::reply_checkpoint(cli, repo, args)
         }
         TaskCommand::Run(_) => unreachable!("task run dispatches as an ordinary run"),
-        TaskCommand::Auto { .. } => {
-            unreachable!("auto on and shared mutation dispatch precede this command")
-        }
         TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print(Read::SyncStatus),
         TaskCommand::Detail { issue, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskDetail {
@@ -2029,7 +2026,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
                 branch: None,
                 start_at: None,
                 from_last_fetch: false,
-                auto_on: false,
             },
             cli.task_run_mode(),
         )?;
@@ -2332,13 +2328,12 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
                 ),
             })
     );
-    if (matches!(
+    if matches!(
         cli.command,
         Some(Commands::Task {
             cmd: TaskCommand::Run(_)
         })
-    ) || cli.turns_auto_on())
-        && loopflow_execution::transport::detach_current()?
+    ) && loopflow_execution::transport::detach_current()?
     {
         return Ok(());
     }
@@ -2366,20 +2361,18 @@ fn dispatch_here(
     let json = cli.json;
     // Only the operation a launcher started reports; a held terminal in
     // between passes the handoff on untouched.
-    if cli.turns_auto_on()
-        || matches!(
-            cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply(_)
-            }) | Some(Commands::Ws {
-                cmd: loopflow::lf::WsCommand::Sync(_) | loopflow::lf::WsCommand::Land { .. }
-            }) | Some(Commands::Skill {
-                cmd: SkillCommand::Run(_)
-            }) | Some(Commands::Flow {
-                cmd: loopflow::lf::FlowCommand::Run(_)
-            })
-        )
-    {
+    if matches!(
+        cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply(_)
+        }) | Some(Commands::Ws {
+            cmd: loopflow::lf::WsCommand::Sync(_) | loopflow::lf::WsCommand::Land { .. }
+        }) | Some(Commands::Skill {
+            cmd: SkillCommand::Run(_)
+        }) | Some(Commands::Flow {
+            cmd: loopflow::lf::FlowCommand::Run(_)
+        })
+    ) {
         loopflow_execution::engine::launch::expect();
     }
     if loopflow::lf::commands::mutation::accepts(&cli) {
@@ -2387,20 +2380,6 @@ fn dispatch_here(
             Some(name) => loopflow::lf::commands::ops::resolve_worktree(name)?,
             None => std::env::current_dir()?,
         };
-        if matches!(
-            &cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Auto {
-                    cmd: loopflow::lf::AutoCommand::Off { issue: None, .. }
-                }
-            })
-        ) && cli.task.is_none()
-        {
-            cli.task = Some(
-                checkout_task(&directory, cli.wave.as_deref())?
-                    .context("No Work selected. Name the Work or run from its checkout.")?,
-            );
-        }
         journal::admit_process(&directory, args);
         let mut stdin = std::io::stdin();
         let mut empty = std::io::empty();
@@ -2474,32 +2453,17 @@ fn dispatch_here(
     if cli.command.as_ref().is_none_or(Commands::changes_work) {
         loopflow_execution::config::remote::receive(Some(&std::env::current_dir()?))?;
     }
-    if (cli.turns_auto_on()
-        || matches!(
-            &cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Run(loopflow::lf::TaskRunArgs { issue: None, .. })
-                    | TaskCommand::Checkout { issue: None, .. }
-            })
-        ))
-        && cli.task.is_none()
+    if matches!(
+        &cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run(loopflow::lf::TaskRunArgs { issue: None, .. })
+                | TaskCommand::Checkout { issue: None, .. }
+        })
+    ) && cli.task.is_none()
     {
         cli.task = Some(
-            match checkout_task(&std::env::current_dir()?, cli.wave.as_deref())? {
-                Some(task) => task,
-                // Auto on for a branch with no Task first gives it one.
-                None if cli.turns_auto_on() => {
-                    let task = loopflow_execution::ops::task::auto::branch_task(
-                        &loopflow_execution::repo::working_directory()?,
-                        cli.wave.as_deref(),
-                    )?;
-                    eprintln!("Created {} for this branch", task.identifier);
-                    task.identifier
-                }
-                None => {
-                    anyhow::bail!("No Work selected. Name the Work or run from its checkout.")
-                }
-            },
+            checkout_task(&std::env::current_dir()?, cli.wave.as_deref())?
+                .context("No Work selected. Name the Work or run from its checkout.")?,
         );
     }
     if let Some(Commands::Task {
@@ -2678,35 +2642,6 @@ fn dispatch_here(
                 branch: None,
                 start_at: None,
                 from_last_fetch: false,
-                auto_on: false,
-            },
-            json,
-        );
-    }
-    if let Some(Commands::Task {
-        cmd:
-            TaskCommand::Auto {
-                cmd: loopflow::lf::AutoCommand::On { graph, reason, .. },
-            },
-    }) = &cli.command
-    {
-        journal::admit_process(&std::env::current_dir()?, args);
-        let issue = cli.task.clone().context("No Work selected")?;
-        let directory = loopflow_execution::repo::working_directory()?;
-        let repo = selected_task_repository(&cli, &directory, Some(&issue))?;
-        // The Task's run, asked for auto. It stands in at each interactive
-        // step because auto is on, not because of how it was launched.
-        return loopflow::lf::commands::graph::carry_task_run(
-            &cli,
-            &repo,
-            &issue,
-            loopflow_execution::ops::task::TaskProcessOptions {
-                wave: cli.wave.clone(),
-                graph: graph.clone(),
-                flow: None,
-                reason: reason.clone(),
-                auto_on: true,
-                ..Default::default()
             },
             json,
         );

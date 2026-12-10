@@ -3461,8 +3461,8 @@ fn server_operations_match_their_lf_commands() {
             .clone()
     };
     // Auto is the Task's setting: this Task has taken up no Graph and keeps
-    // the off, served or through `lf`.
-    compare(stop.clone(), &|| stop.clone(), &stopped);
+    // the off.
+    server_write(stop);
     assert!(!stopped().is_null(), "a Task with no Graph lost its off");
     // Why auto went off is a comment on the Task.
     server_write(Write::TaskAutoOff {
@@ -3975,17 +3975,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             path(directory),
             words(&["task", "unassign", issue, "--json"]),
         ),
-        Write::TaskAutoOff {
-            directory,
-            issue,
-            reason,
-        } => {
-            let mut spelled = words(&["task", "auto", "off", issue, "--json"]);
-            if let Some(reason) = reason {
-                spelled.extend(words(&["--reason", reason]));
-            }
-            (path(directory), spelled)
-        }
         Write::TaskSync { directory, issue } => {
             (path(directory), words(&["work", "link", "sync", issue]))
         }
@@ -4023,10 +4012,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             issue,
             request,
         } => (path(directory), request.argv(issue)),
-        Write::TaskAutoOn { directory, issue } => (
-            path(directory),
-            words(&["work", "auto", "on", issue, "--json"]),
-        ),
         Write::TaskSteer {
             directory,
             issue,
@@ -4195,6 +4180,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::CheckpointReply { .. }
         | Write::TaskSave { .. }
         | Write::SessionTurnFork { .. }
+        | Write::TaskAutoOn { .. }
+        | Write::TaskAutoOff { .. }
         | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),

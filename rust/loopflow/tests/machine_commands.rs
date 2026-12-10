@@ -532,14 +532,7 @@ fn remote_file_input_reaches_the_command_without_replacing_the_transport_script(
         "#!/bin/sh\ncat\n",
     );
     let mut child = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "work",
-            "create",
-            "Draft",
-            "--json",
-        ])
+        .command(&["--machine", "mini", "work", "create", "Draft", "--json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -9250,11 +9243,11 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
             remote = remote.display(),
         ),
     );
-    let held = fixture.json(&["task", "auto", "off", task.as_str(), "--json"]);
-    assert_eq!(
-        held,
-        serde_json::json!({"issue": plan.remote.task(&task).unwrap().unwrap().identifier, "was_on": false})
-    );
+    let held = fixture.run(&["work", "update", task.as_str(), "--auto", "off"]);
+    assert!(held.status.success(), "{held:?}");
+    let said = String::from_utf8_lossy(&held.stdout);
+    let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
+    assert!(said.contains(&format!("{identifier}: auto off")), "{said}");
 
     let commands = fs::read_to_string(record.join("commands")).unwrap();
     assert!(
@@ -9901,7 +9894,7 @@ esac
             ran.display()
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -9925,7 +9918,7 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
             1,
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -10027,7 +10020,7 @@ fn an_unreachable_destination_names_the_ssh_check_not_its_server() {
             1,
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(

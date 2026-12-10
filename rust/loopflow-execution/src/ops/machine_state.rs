@@ -250,7 +250,7 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             }
             (None, None) if facts.open => (
                 WorkExecutionStatus::Idle,
-                "Watching here with nothing running.".into(),
+                "Attending here with nothing running.".into(),
             ),
             (None, None) => (WorkExecutionStatus::Idle, "Idle here.".into()),
         },

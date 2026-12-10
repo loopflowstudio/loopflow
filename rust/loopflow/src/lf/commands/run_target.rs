@@ -21,7 +21,7 @@ pub enum Resolved {
         generation: u64,
         work: Option<WorkId>,
         /// What the checkpoint asked and offered, when it still waits.
-        waiting: Option<Checkpoint>,
+        waiting: Option<Box<Checkpoint>>,
     },
     /// A standalone Run parked at its checkpoint, on this Machine.
     Standalone(LfProcessId),
@@ -240,7 +240,7 @@ pub fn resolve(
         step: checkpoint.run_step_id.clone(),
         generation: checkpoint.generation,
         work: Some(work),
-        waiting: Some(checkpoint),
+        waiting: Some(Box::new(checkpoint)),
     })
 }
 
@@ -280,7 +280,7 @@ fn of_run(run: &RunId, generation: Option<u64>, prompt: bool) -> Result<Resolved
         step: checkpoint.run_step_id.clone(),
         generation: checkpoint.generation,
         work: checkpoint.work_id.clone(),
-        waiting: Some(checkpoint),
+        waiting: Some(Box::new(checkpoint)),
     })
 }
 

@@ -122,7 +122,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workTree: return nil
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
-        case .workspaceList: return ["ws", "ls", "--json"]
+        case .workspaceList: return ["worktree", "ls", "--json"]
         case .runGet(let id, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "show", id.rawValue, "--json"]
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil

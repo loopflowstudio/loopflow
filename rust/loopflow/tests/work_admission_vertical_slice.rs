@@ -225,7 +225,7 @@ fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     let rendered = read(path, home, &["work", "show", "viewer"], None);
     assert!(rendered.contains("viewer · viewer"), "{rendered}");
     assert!(
-        rendered.contains("Watching here with nothing running."),
+        rendered.contains("Attending here with nothing running."),
         "{rendered}"
     );
     let closed = json_cli(path, home, &["work", "unattend", "viewer", "--json"]);

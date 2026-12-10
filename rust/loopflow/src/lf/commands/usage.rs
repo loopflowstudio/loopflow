@@ -200,12 +200,15 @@ fn print_report(runs: &[SessionHistory], days: u32) {
         format!("last {days} days")
     };
     if runs.is_empty() {
-        println!("No provider usage recorded ({window}).");
+        println!("No provider usage recorded (this Machine, {window}).");
         return;
     }
 
     let colors = Colors::default();
-    println!("{}SESSION USAGE ({window}){}", colors.bold, colors.reset);
+    println!(
+        "{}SESSION USAGE (this Machine, {window}){}",
+        colors.bold, colors.reset
+    );
     println!(
         "{bold}{time:<12}  {repo:<REPO_WIDTH$}  {work:<WORK_WIDTH$}  {run:<SESSION_WIDTH$}  {input:>NUM_WIDTH$}  {output:>NUM_WIDTH$}  {cache:>NUM_WIDTH$}  {cost:>9}  {finality:>9}  {gaps:>5}  INPUT{reset}",
         bold = colors.bold,

@@ -201,7 +201,7 @@ fn canonical_ids_commands_read_the_upgraded_work_and_native_history() {
             "{json}"
         );
         assert!(!json.contains(PROCESS), "{json}");
-        if args[1] == "show" {
+        if args.contains(&"--history") {
             let canonical = args[2].to_ascii_lowercase();
             assert!(json.contains(&canonical), "{json}");
         }

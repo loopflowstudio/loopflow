@@ -179,6 +179,11 @@ struct RegistryQueryTests {
         #expect(named.argv == ["--batch", "skill", "run", "--", "-review"])
     }
 
+    @Test("The Workspace list falls back to the local worktree listing")
+    func workspaceListFallback() {
+        #expect(ServedRead.workspaceList.argv == ["worktree", "ls", "--json"])
+    }
+
     @Test("A Graph log subscribes to the Task alone; the server reads it wherever the Task runs")
     func taskRoutedGraphLog() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

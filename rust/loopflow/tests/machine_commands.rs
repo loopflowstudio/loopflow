@@ -3203,16 +3203,14 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let mini_server = loopflow_test_support::MachineServer::start(lf, &mini_home);
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     fs::write(flags.join("down"), "").unwrap();
-    for sync in [["machine", "hub", "sync"]] {
-        let stopped = laptop(&sync);
-        assert!(!stopped.status.success());
-        assert!(
-            String::from_utf8_lossy(&stopped.stderr)
-                .contains("only the Machine server syncs with a hub: Loopflow server unavailable"),
-            "{}",
-            String::from_utf8_lossy(&stopped.stderr)
-        );
-    }
+    let stopped = laptop(&["machine", "hub", "sync"]);
+    assert!(!stopped.status.success());
+    assert!(
+        String::from_utf8_lossy(&stopped.stderr)
+            .contains("only the Machine server syncs with a hub: Loopflow server unavailable"),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
     ok(&["memory", "list"]);
     ok(&["work", "list", "--named"]);
     ok(&["work", "create", "--name", "local-only-at-first"]);

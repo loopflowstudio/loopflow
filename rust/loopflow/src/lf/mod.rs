@@ -716,7 +716,7 @@ pub enum Commands {
     Run(RunArgs),
     /// Provider-authored usage for this scope, a Work, or a Session
     #[command(
-        after_help = "TARGET is a Session ID or Work (ID, name, or tracker identifier).\n  lf usage\n  lf usage <WORK> --context\n  lf usage <SESSION_ID>"
+        after_help = "TARGET is a Session ID or Work (ID, name, or tracker identifier).\n  lf usage\n  lf usage <WORK> --context\n  lf usage <SESSION_ID>\n\n--json is this Machine's view."
     )]
     Usage(commands::history::UsageArgs),
     /// Save and read memory on Work
@@ -2194,6 +2194,7 @@ pub enum SessionCommand {
     Resume {
         /// Session ID, Task identifier, or provider conversation ID; beside
         /// `--work` the Session ID takes precedence
+        #[arg(value_name = "TARGET")]
         id: Option<String>,
         #[command(flatten)]
         connection: SessionConnectionArgs,
@@ -2216,7 +2217,7 @@ pub enum SessionCommand {
         #[arg(long)]
         request_id: Option<String>,
         /// Session ID, Task identifier, or provider conversation ID
-        #[arg(conflicts_with_all = ["work", "on", "all"])]
+        #[arg(value_name = "TARGET", conflicts_with_all = ["work", "on", "all"])]
         id: Option<String>,
         #[command(flatten)]
         selector: SessionSelectorArgs,
@@ -4397,6 +4398,21 @@ mod tests {
                 vec!["lf", "work", "unattend", "LOO-42"],
             ),
             (vec!["lf", "land"], vec!["lf", "ws", "land"]),
+            (
+                vec!["lf", "abandon", "LOO-42"],
+                vec!["lf", "work", "abandon", "LOO-42"],
+            ),
+            (
+                vec!["lf", "complete", "LOO-42"],
+                vec!["lf", "work", "complete", "LOO-42"],
+            ),
+            (vec!["lf", "commit"], vec!["lf", "ws", "commit"]),
+            (vec!["lf", "sync"], vec!["lf", "ws", "sync"]),
+            (vec!["lf", "publish"], vec!["lf", "ws", "publish"]),
+            (vec!["lf", "submit"], vec!["lf", "ws", "submit"]),
+            (vec!["lf", "resume"], vec!["lf", "session", "resume"]),
+            (vec!["lf", "restart"], vec!["lf", "session", "restart"]),
+            (vec!["lf", "ready"], vec!["lf", "machine", "ready"]),
             (
                 vec!["lf", "answer", "run_1@2", "continue"],
                 vec!["lf", "run", "answer", "run_1@2", "continue"],

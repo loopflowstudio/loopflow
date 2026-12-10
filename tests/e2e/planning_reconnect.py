@@ -247,6 +247,13 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
         assert result.returncode == 0, result.stderr
         return result.stdout
 
+    def comment(issue: str, body: str) -> str:
+        """Save a comment on Work and return its id."""
+        run("steer", issue, body)
+        return db.execute(
+            "SELECT subject FROM tracker_actions WHERE kind='comment' ORDER BY seq DESC LIMIT 1"
+        ).fetchone()[0]
+
     def refresh_until(check, message: str) -> None:
         """Refresh named Work planning until `check` holds."""
         deadline = time.monotonic() + 90
@@ -286,7 +293,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
         if mode == "graph":
             (repo / ".lf/graphs").mkdir(exist_ok=True)
             (repo / ".lf/skills").mkdir(exist_ok=True)
-            (repo / ".lf/graphs/reconnect.yaml").write_text("- reconnect-proof\n- cmd: context\n")
+            (repo / ".lf/graphs/reconnect.yaml").write_text("- reconnect-proof\n- cmd: flow ls\n")
             (repo / ".lf/skills/reconnect-proof.md").write_text(
                 "---\nagent: claude\n---\nWait for the fixture.\n"
             )
@@ -305,8 +312,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert graph.poll() is None, (root / "graph.log").read_text()
         run("task", "edit", "INF-123", "--title", "Pending local title")
         run("task", "complete", "INF-124", "--reason", "Saved offline")
-        saved = json.loads(run("task", "comment", "INF-124", "Saved offline", "--json"))
-        comment_id = saved["pending_sync"][0]
+        comment_id = comment("INF-124", "Saved offline")
         receipt = db.execute(
             "SELECT id FROM tracker_actions WHERE task_id=? AND kind='state' "
             "ORDER BY seq DESC LIMIT 1",
@@ -412,9 +418,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             # pending; an open reader never delivers it, and the next refresh does.
             with server.lock:
                 state["offline"] = True
-            gap = json.loads(run("task", "comment", "INF-124", "Saved during an outage", "--json"))[
-                "pending_sync"
-            ][0]
+            gap = comment("INF-124", "Saved during an outage")
             with server.lock:
                 assert not any(c["id"] == gap for c in state["comments"])
                 state["offline"] = False

@@ -37,13 +37,13 @@ extension MobileReadyTests {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await feed.follow(client) }
                 defer { group.cancelAll() }
-                try await awaitAtlasChange { feed.reports[machine]?.stateReach.isLive == true }
+                try await awaitWorkChange { feed.reports[machine]?.stateReach.isLive == true }
                 #expect(feed.reports[machine]?.state?.works.isEmpty == true)
 
                 _ = try await fixture.run([
                     "work", "admit", work.rawValue, "proof", "--from", "review", "--request-id", UUID().uuidString, "--json",
                 ])
-                try await awaitAtlasChange {
+                try await awaitWorkChange {
                     feed.titles[work] == "Phone review"
                         && feed.reports[machine]?.state?.works.contains { $0.workId == work && $0.status == .ready } == true
                 }
@@ -89,7 +89,7 @@ extension MobileReadyTests {
                     return
                 }
                 #expect(earlier == winning)
-                try await awaitAtlasChange {
+                try await awaitWorkChange {
                     feed.reports[machine]?.state?.works.contains { $0.workId == work } == false
                 }
                 #expect(!feed.canReply(to: target))

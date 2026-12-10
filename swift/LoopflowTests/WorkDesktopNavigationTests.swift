@@ -9,9 +9,9 @@ import Testing
 @testable import LoopflowMac
 
 @MainActor
-struct AtlasNavigationTests {
+struct WorkDesktopNavigationTests {
     @Test func needsMeUsesLiveFleetEvidenceAndRollsUpCollapsedBranches() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
         let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" }?.key)
@@ -51,14 +51,14 @@ struct AtlasNavigationTests {
         local["works"] = rows
         machines[laptop]?.state = try decode(local)
 
-        let projection = AtlasTreeProjection(works: works, machines: machines)
+        let projection = WorkTreeProjection(works: works, machines: machines)
         #expect(projection.attention[reply.workId]?.map(\.value) == [
             .reply(sentence: "Required checks did not pass."), .stopped(sentence: "Failing checks · contract fixtures"),
         ])
         #expect(projection.attention[failed.workId]?.first?.value == .stopped(sentence: "Implement exited with status 1."))
         #expect(projection.attention[works[5].id]?.first?.value == .stopped(sentence: "Implement was interrupted."))
         let expected: Set<WorkId> = [reply.workId, failed.workId, works[5].id]
-        let waiting = AtlasSidebarFilter(run: .waiting)
+        let waiting = WorkSidebarFilter(run: .waiting)
         let expanded = projection.sidebarTree(open: [], filter: waiting, collapsed: [], active: failed.workId)
         #expect(Set(expanded.filter { $0.attention != nil }.map(\.id)) == expected)
         #expect(projection.attention.count == expected.count)
@@ -70,12 +70,12 @@ struct AtlasNavigationTests {
         #expect(group.hidesActive)
         #expect(group.attention?.value == .stopped(sentence: "Failing checks · contract fixtures"))
 
-        let stopped = AtlasSidebarFilter(run: .stopped, machine: studio)
+        let stopped = WorkSidebarFilter(run: .stopped, machine: studio)
         let filtered = projection.sidebarTree(open: [], filter: stopped, collapsed: [], active: nil)
         #expect(filtered.filter { $0.attention != nil }.map(\.id) == [failed.workId, works[5].id])
 
         machines[studio]?.stateReach = .unreachable(lastSeenAt: remote.observedAt, reason: "offline")
-        let cached = AtlasTreeProjection(works: works, machines: machines)
+        let cached = WorkTreeProjection(works: works, machines: machines)
         #expect(Set(cached.attention.keys) == [reply.workId])
         #expect(cached.sidebarTree(open: [failed.workId], filter: .init(run: .stopped),
                                     collapsed: [], active: nil).isEmpty)
@@ -84,7 +84,7 @@ struct AtlasNavigationTests {
     }
 
     @Test func runningWorkWithoutAskCountsAsMoving() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
@@ -103,17 +103,17 @@ struct AtlasNavigationTests {
         machine.stateReach = .live
         let work = try #require(state.works.first)
 
-        let live = AtlasTreeProjection(works: works, machines: [laptop: machine])
+        let live = WorkTreeProjection(works: works, machines: [laptop: machine])
         #expect(live.movingOrder == [work.workId])
         #expect(live.movingOrder.count == 1)
         #expect(live.attention[work.workId] == nil)
 
         machine.stateReach = .cached(at: nil)
-        #expect(AtlasTreeProjection(works: works, machines: [laptop: machine]).movingOrder.count == 0)
+        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).movingOrder.count == 0)
     }
 
     @Test func heldWorkKeepsOnlyMountedPromptAttention() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
@@ -131,10 +131,10 @@ struct AtlasNavigationTests {
         machine.stateReach = .live
         let work = try #require(state.works.first)
         let session = try #require(work.sessions.first)
-        let address = AtlasTreeProjection.SessionAddress(machine: laptop, id: session.id)
+        let address = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
         #expect(work.workspaces.contains { $0.ciIncident != nil })
 
-        let projection = AtlasTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .error])
+        let projection = WorkTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .error])
         #expect(projection.attention[work.workId] == nil)
         #expect(projection.attentionOrder.isEmpty)
         #expect(projection.sidebarTree(open: [work.workId], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
@@ -143,33 +143,33 @@ struct AtlasNavigationTests {
         #expect(row.id == work.workId)
         #expect(row.attention == nil)
 
-        let prompt = AtlasTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .blocked])
+        let prompt = WorkTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .blocked])
         #expect(prompt.attention[work.workId]?.map(\.value) == [.prompt(session: address)])
     }
 
     @Test(.timeLimit(.minutes(1)))
     func doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        try seedAtlasCache(await fixture.snapshot(), in: directory)
-        let store = AtlasStore(transport: fixture, directory: directory)
+        try seedWorkCache(await fixture.snapshot(), in: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
 
-            try await awaitAtlasChange { store.projection.attention.count == 1 }
+            try await awaitWorkChange { store.projection.attention.count == 1 }
             let checkpoint = try #require(store.projection.attention.first)
             #expect(checkpoint.value.first?.value == .reply(sentence: "Waiting for review."))
             #expect(store.navigationTargets.isEmpty)
             store.preferences.sidebarFilter.run = .waiting
             #expect(store.navigationTargets.last == .work(checkpoint.key))
             let index = try #require(store.navigationTargets.firstIndex(of: .work(checkpoint.key)))
-            #expect(AtlasAction.sidebar.perform(store))
-            #expect(AtlasAction.numbered[index].perform(store))
+            #expect(WorkAction.sidebar.perform(store))
+            #expect(WorkAction.numbered[index].perform(store))
             #expect(store.canvas == .page(.work(checkpoint.key)))
             store.preferences.sidebarFilter.run = .done
-            try await awaitAtlasChange { store.sidebarEntries.last?.work.ended != nil }
+            try await awaitWorkChange { store.sidebarEntries.last?.work.ended != nil }
             let ended = try #require(store.sidebarEntries.last)
             #expect(ended.work.title == "Retired fixture")
             #expect(!store.isOpen(ended.id))
@@ -178,11 +178,11 @@ struct AtlasNavigationTests {
             store.toggleSidebarBranch(parent)
             #expect(store.navigationTargets.last == .work(parent))
             await store.flushPreferences()
-            let relaunched = AtlasStore(transport: fixture, directory: directory)
+            let relaunched = WorkStore(transport: fixture, directory: directory)
             #expect(relaunched.preferences == store.preferences)
 
             store.preferences.sidebarFilter.run = .any
-            try await awaitAtlasChange { store.projection.work(ended.id) == nil }
+            try await awaitWorkChange { store.projection.work(ended.id) == nil }
             #expect(store.navigationTargets.isEmpty)
             #expect(await fixture.workTreeScopes == [false, true, false])
         }
@@ -193,19 +193,19 @@ struct AtlasNavigationTests {
             {"selection":{"work":{"_0":"task_old"}}}
             """.utf8))
         #expect(old.visits.current.canvas.selection == .work(WorkId("task_old")))
-        #expect(old.sidebarFilter == AtlasSidebarFilter())
+        #expect(old.sidebarFilter == WorkSidebarFilter())
         #expect(old.collapsedWork.isEmpty)
     }
 
     @Test func historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = AtlasStore(transport: fixture, directory: directory)
-        let local = AtlasSelection.work(WorkId("task_local"))
-        let remote = AtlasSelection.session(machineId: "studio", id: "session_remote")
-        let checkout = AtlasSelection.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_rental"))
-        let pane = AtlasVisit.Focus.terminal(.init(machine: "studio", id: "session_remote"))
+        let store = WorkStore(transport: fixture, directory: directory)
+        let local = WorkPageSelection.work(WorkId("task_local"))
+        let remote = WorkPageSelection.session(machineId: "studio", id: "session_remote")
+        let checkout = WorkPageSelection.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_rental"))
+        let pane = WorkVisit.Focus.terminal(.init(machine: "studio", id: "session_remote"))
 
         store.noteScroll(74, on: .allWork)
         store.show(.page(local))
@@ -215,7 +215,7 @@ struct AtlasNavigationTests {
         store.noteFocus(pane, on: .page(remote))
         store.noteScroll(82, on: .page(remote))
 
-        #expect(AtlasAction.back.perform(store))
+        #expect(WorkAction.back.perform(store))
         #expect(store.canvas == .page(local))
         #expect(store.restoringVisit.focus == .composer)
         #expect(store.restoringVisit.scrollOffsetY == 345)
@@ -235,7 +235,7 @@ struct AtlasNavigationTests {
         #expect(!store.canStep(.forward))
         #expect(store.recent == [checkout, local, remote])
         await store.flushPreferences()
-        let relaunched = AtlasStore(transport: fixture, directory: directory)
+        let relaunched = WorkStore(transport: fixture, directory: directory)
         #expect(relaunched.canvas == .page(checkout))
         #expect(relaunched.recent == store.recent)
         relaunched.step(.back)
@@ -243,15 +243,15 @@ struct AtlasNavigationTests {
     }
 
     @Test func historyCapsVisitsAndDeduplicatesRecentTargets() throws {
-        var log = AtlasVisitLog()
-        for index in 1...80 { log.record(AtlasVisit(canvas: .page(.work(.init("task_\(index)"))))) }
+        var log = WorkVisitLog()
+        for index in 1...80 { log.record(WorkVisit(canvas: .page(.work(.init("task_\(index)"))))) }
         #expect(log.recent.count == 64)
         #expect(log.recent.last == .work(.init("task_17")))
 
-        log.record(AtlasVisit(canvas: .page(.work(.init("task_75")))))
+        log.record(WorkVisit(canvas: .page(.work(.init("task_75")))))
         #expect(log.recent.first == .work(.init("task_75")))
         #expect(log.recent.count == 63)
-        #expect(try JSONDecoder().decode(AtlasVisitLog.self, from: JSONEncoder().encode(log)) == log)
+        #expect(try JSONDecoder().decode(WorkVisitLog.self, from: JSONEncoder().encode(log)) == log)
     }
 
     enum SwitcherFocus: CaseIterable {
@@ -264,10 +264,10 @@ struct AtlasNavigationTests {
     @Test(arguments: SwitcherFocus.allCases)
     func modifierReleaseCommitsWithTerminalOrWebFocus(focus: SwitcherFocus) throws {
         bootstrapLoopflowApp()
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 200),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -284,13 +284,13 @@ struct AtlasNavigationTests {
         }
         window.contentView?.addSubview(responder)
         #expect(window.makeFirstResponder(responder))
-        let monitor = AtlasKeyMonitor.Coordinator(store: store)
+        let monitor = WorkKeyMonitor.Coordinator(store: store)
         monitor.install(for: responder)
         defer { monitor.uninstall(); window.close() }
 
-        let first = AtlasSelection.work(WorkId("task_first"))
-        let second = AtlasSelection.session(machineId: "studio", id: "session_second")
-        let third = AtlasSelection.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_third"))
+        let first = WorkPageSelection.work(WorkId("task_first"))
+        let second = WorkPageSelection.session(machineId: "studio", id: "session_second")
+        let third = WorkPageSelection.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_third"))
         store.show(.page(first))
         store.show(.page(second))
         store.show(.page(third))
@@ -329,19 +329,19 @@ struct AtlasNavigationTests {
 
     @Test(.timeLimit(.minutes(1)))
     func needsMeJumpUsesLiveRepliesThenMountedPromptsThenStoppedWork() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        try seedAtlasCache(await fixture.snapshot(), in: directory)
-        let store = AtlasStore(transport: fixture, directory: directory)
+        try seedWorkCache(await fixture.snapshot(), in: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitAtlasChange { store.projection.attentionOrder.count == 1 && store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            try await awaitWorkChange { store.projection.attentionOrder.count == 1 && store.machines.values.allSatisfy { $0.stateReach.isLive } }
 
             let reply = try #require(store.projection.attentionOrder.first)
             let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            let prompt = AtlasTreeProjection.SessionAddress(machine: studio, id: "session_atlas_fixture")
+            let prompt = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
             let promptWork = try #require(store.projection.work(for: prompt))
             let stopped = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-8" }?.id)
 
@@ -358,15 +358,15 @@ struct AtlasNavigationTests {
             executions.append(failed)
             remote["works"] = executions
             await fixture.publishState(.live(value: try decode(remote)), to: studio)
-            try await awaitAtlasChange { store.projection.attention[stopped] != nil }
+            try await awaitWorkChange { store.projection.attention[stopped] != nil }
             await store.observeProgramStatuses([prompt: .blocked])
 
             #expect(store.projection.attentionOrder == [reply, promptWork, stopped])
-            #expect(AtlasAction.sidebar.perform(store))
+            #expect(WorkAction.sidebar.perform(store))
             #expect(store.preferences.sidebarCollapsed)
             store.show(.allWork)
-            for (work, focus) in [(reply, AtlasVisit.Focus.composer), (promptWork, .terminal(prompt)), (stopped, .page), (reply, .composer)] {
-                #expect(AtlasAction.nextWaiting.perform(store))
+            for (work, focus) in [(reply, WorkVisit.Focus.composer), (promptWork, .terminal(prompt)), (stopped, .page), (reply, .composer)] {
+                #expect(WorkAction.nextWaiting.perform(store))
                 #expect(store.canvas == .page(.work(work)))
                 #expect(store.restoringVisit.focus == focus)
             }
@@ -376,30 +376,30 @@ struct AtlasNavigationTests {
             #expect(store.projection.attention[promptWork]?.first?.value ==
                     .stopped(sentence: "Terminal reported an error.", session: prompt))
             await fixture.disconnect(studio)
-            try await awaitAtlasChange { store.projection.attentionOrder == [reply] }
+            try await awaitWorkChange { store.projection.attentionOrder == [reply] }
         }
     }
 
     @Test(.timeLimit(.minutes(1)))
     func sidebarBatchCloseAndUndoYieldToTextTerminalAndWebFocus() async throws {
         bootstrapLoopflowApp()
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        try seedAtlasCache(await fixture.snapshot(), in: directory)
-        let store = AtlasStore(transport: fixture, directory: directory)
+        try seedWorkCache(await fixture.snapshot(), in: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 200),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let monitor = AtlasKeyMonitor.Coordinator(store: store)
+        let monitor = WorkKeyMonitor.Coordinator(store: store)
         let undo = try event(.keyDown, flags: .command, text: "z", code: 6)
         #expect(!monitor.handle(undo, in: window))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitAtlasChange { store.localMachineId != nil && store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            try await awaitWorkChange { store.localMachineId != nil && store.machines.values.allSatisfy { $0.stateReach.isLive } }
             let works = try [4, 5, 6].map { index in
                 try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
@@ -430,7 +430,7 @@ struct AtlasNavigationTests {
             #expect(window.makeFirstResponder(nil))
             let canvas = store.canvas
             #expect(monitor.handle(undo, in: window))
-            try await awaitAtlasChange { !store.triaging && Set(works).isSubset(of: store.openWork) }
+            try await awaitWorkChange { !store.triaging && Set(works).isSubset(of: store.openWork) }
             #expect(store.canvas == canvas)
             #expect(!monitor.handle(undo, in: window))
         }
@@ -438,14 +438,14 @@ struct AtlasNavigationTests {
 
     @Test(.timeLimit(.minutes(1)))
     func batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitAtlasChange { store.localMachineId != nil && store.projection.entries(.all).count == 250 }
+            try await awaitWorkChange { store.localMachineId != nil && store.projection.entries(.all).count == 250 }
             let first = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
             for work in [first, second] { try #require(await store.open(work)?.value == true) }
@@ -475,16 +475,16 @@ struct AtlasNavigationTests {
 
     @Test(.timeLimit(.minutes(1)))
     func sidebarDropsStayOnTheirWorkAndSyncToTheLiveSeat() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         var saves = await fixture.observeDraftUpdates().makeAsyncIterator()
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            let live = AtlasTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_atlas_fixture")
-            try await awaitAtlasChange {
+            let live = WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
+            try await awaitWorkChange {
                 store.projection.hasLiveSession(live)
                     && store.projection.entries(.all).contains { $0.work.shortName == "fixture-5" }
             }
@@ -493,7 +493,7 @@ struct AtlasNavigationTests {
             let link = try #require(URL(string: "https://example.com/design"))
             let file = directory.appending(path: "Screen capture.png")
             let text = "Take a look at this"
-            let snippet = try #require(AtlasDrop.load(NSItemProvider(object: text as NSString)))
+            let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
             try await store.stageDrop(try await snippet.value, onto: work)
             #expect(store.canvas == .allWork)
             #expect(store.notices.current?.text == "Staged in fixture-4 draft")
@@ -511,8 +511,8 @@ struct AtlasNavigationTests {
             let draft = store.composer(for: .work(local))
             #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
             let invalid = try #require(URL(string: "javascript:alert(1)"))
-            await #expect(throws: AtlasDrop.Failure.unsupportedURL) { try await store.stageDrop(.url(invalid), onto: local) }
-            await #expect(throws: AtlasDrop.Failure.tooLarge) {
+            await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await store.stageDrop(.url(invalid), onto: local) }
+            await #expect(throws: WorkDrop.Failure.tooLarge) {
                 try await store.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
             }
             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
@@ -521,7 +521,7 @@ struct AtlasNavigationTests {
                 reply(png, nil)
                 return nil
             }
-            let image = try #require(AtlasDrop.load(provider))
+            let image = try #require(WorkDrop.load(provider))
             try await store.stageDrop(try await image.value, onto: local)
             let savedImage = try #require(draft.draft.components(separatedBy: "\n\n").last.flatMap(URL.init(string:)))
             #expect(savedImage.isFileURL)
@@ -533,7 +533,7 @@ struct AtlasNavigationTests {
 
             let waitingWork = try #require(store.projection.attentionOrder.first)
             let waiting = try #require(store.projection.checkpoint(for: waitingWork))
-            let reply = AtlasInputTarget.checkpoint(work: waitingWork, machine: waiting.machine, stop: waiting.value)
+            let reply = WorkInputTarget.checkpoint(work: waitingWork, machine: waiting.machine, stop: waiting.value)
             let answering = store.composer(for: .work(waitingWork))
             answering.edit("An unsent answer", to: reply)
             try await store.stageDrop(.text("Steer with this"), onto: waitingWork)
@@ -546,14 +546,14 @@ struct AtlasNavigationTests {
     }
 
     @Test func sidebarDropJoinsOnlyTheVisibleChatAndKeepsItsUnsentText() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         let work = WorkId("work")
         let composer = store.composer(for: .work(work))
-        let chat = AtlasTreeProjection.SessionAddress(machine: "studio", id: "shared")
-        let other = AtlasTreeProjection.SessionAddress(machine: "laptop", id: "shared")
+        let chat = WorkTreeProjection.SessionAddress(machine: "studio", id: "shared")
+        let other = WorkTreeProjection.SessionAddress(machine: "laptop", id: "shared")
         let model = SessionChatModel()
         model.draft = "Unsent text"
         let otherModel = SessionChatModel()
@@ -570,16 +570,16 @@ struct AtlasNavigationTests {
 
     @Test(.timeLimit(.minutes(1)))
     func chatWorkLinkOpensTheWorkOrItsExactSession() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            let session = AtlasTreeProjection.SessionAddress(
-                machine: "home_00000000000000000000000000000001", id: "session_atlas_fixture")
-            try await awaitAtlasChange { store.projection.hasLiveSession(session) }
+            let session = WorkTreeProjection.SessionAddress(
+                machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
+            try await awaitWorkChange { store.projection.hasLiveSession(session) }
             let work = try #require(store.projection.work(for: session))
             let pageLink = try #require(URL(string: "loopflow://fixture/task/example"))
             let sessionLink = try #require(URL(string: pageLink.absoluteString + "?session=\(session.id)"))

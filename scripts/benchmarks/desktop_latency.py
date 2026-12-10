@@ -1,4 +1,4 @@
-"""Measure Atlas server requests and native layout against disposable store copies."""
+"""Measure Desktop server requests and native layout against disposable store copies."""
 
 from __future__ import annotations
 
@@ -203,14 +203,14 @@ def _connect(endpoint: Path, revision: int):
                 "client": {
                     "kind": "benchmark",
                     "platform": platform.system().lower(),
-                    "name": "atlas_latency",
+                    "name": "desktop_latency",
                     "version": "1",
                 },
             }
         )
         welcome = peer.receive()
         if welcome["type"] != "welcome":
-            raise RuntimeError("Atlas server refused the benchmark handshake")
+            raise RuntimeError("Desktop server refused the benchmark handshake")
         yield peer, welcome
 
 
@@ -312,11 +312,11 @@ def _subscribe(peer: ServerPeer, operation: dict, name: str) -> dict:
     while True:
         message = peer.receive()
         if message.get("type") == "error":
-            raise RuntimeError("Atlas subscription failed")
+            raise RuntimeError("Desktop subscription failed")
         if message.get("type") == "reading" and message.get("id") == name:
             frame = message["frame"]
             if frame["body"] is None or frame["unavailable"] is not None:
-                raise RuntimeError("Atlas subscription unavailable")
+                raise RuntimeError("Desktop subscription unavailable")
             return frame
 
 
@@ -334,10 +334,10 @@ def _follow_feed(peer: ServerPeer):
             while not stopping.is_set():
                 message = peer.receive()
                 if message["type"] in ("error", "ended"):
-                    raise RuntimeError("Atlas feed ended during measurement")
+                    raise RuntimeError("Desktop feed ended during measurement")
                 if message["type"] == "reading":
                     if message["frame"]["unavailable"] is not None:
-                        raise RuntimeError("Atlas feed went unavailable during measurement")
+                        raise RuntimeError("Desktop feed went unavailable during measurement")
                     count += 1
         except (RuntimeError, OSError):
             if not stopping.is_set():
@@ -370,8 +370,8 @@ def _prepare_workload(machine: Machine, minimum: int, works: list[dict]) -> str:
         ids = [work, *(str(uuid.uuid4()) for _ in range(added - 1))]
         db.executemany(
             "INSERT INTO tasks(id, parent_task_id, issue_identifier, issue_title, created_at) "
-            "VALUES (?, ?, ?, 'Atlas benchmark Work', ?)",
-            [(id, PERSONAL_ROOT, f"ATLAS-BENCH-{i}", now) for i, id in enumerate(ids)],
+            "VALUES (?, ?, ?, 'Desktop benchmark Work', ?)",
+            [(id, PERSONAL_ROOT, f"DESKTOP-BENCH-{i}", now) for i, id in enumerate(ids)],
         )
     return work
 
@@ -379,10 +379,10 @@ def _prepare_workload(machine: Machine, minimum: int, works: list[dict]) -> str:
 def _prepare_native_inputs(machine: Machine, runs: int) -> tuple[str, list[str]]:
     # Park a one-step ephemeral Flow per trial. Answering it exercises the real
     # compare-and-set and advances to the end without starting a worker.
-    stop = "Atlas benchmark checkpoint"
+    stop = "Desktop benchmark checkpoint"
     graph = json.dumps(
         {
-            "name": "atlas-benchmark",
+            "name": "desktop-benchmark",
             "ephemeral": True,
             "steps": [{"Breakpoint": {"name": stop, "sources": [], "returns": None}}],
         }
@@ -398,15 +398,15 @@ def _prepare_native_inputs(machine: Machine, runs: int) -> tuple[str, list[str]]
         )
         db.execute(
             "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,input_published) "
-            "VALUES (?,'Atlas benchmark Session','human',?,?,0)",
+            "VALUES (?,'Desktop benchmark Session','human',?,?,0)",
             (session, now, str(machine.home)),
         )
         for work in checkpoints:
             db.execute(
                 "INSERT INTO tasks(id,parent_task_id,repository_id,issue_identifier,"
                 "issue_title,created_at,updated_at) "
-                "VALUES (?,?,?,?,'Atlas benchmark checkpoint',?,?)",
-                (work, repository, repository, f"ATLAS-{work}", now, now),
+                "VALUES (?,?,?,?,'Desktop benchmark checkpoint',?,?)",
+                (work, repository, repository, f"DESKTOP-{work}", now, now),
             )
             run = db.execute(
                 "INSERT INTO runs(task_id,graph,step,updated_at) VALUES (?,?,?,?) RETURNING run_id",
@@ -463,7 +463,7 @@ def _writers(machine: Machine, work: str, facts: dict[str, int]):
                     sequence += 1
                     db.execute(
                         "UPDATE agent_sessions SET title = ? WHERE id = ?",
-                        (f"Atlas benchmark write {sequence}", session),
+                        (f"Desktop benchmark write {sequence}", session),
                     )
                     db.commit()
                 except sqlite3.Error as error:
@@ -569,7 +569,7 @@ def _measure_native(
         ensure_ascii=False,
         separators=(",", ":"),
     )
-    limits = json.loads(BUDGETS_PATH.read_text())["atlas_desktop"]
+    limits = json.loads(BUDGETS_PATH.read_text())["desktop_native"]
     rows = {
         route: {
             name: Samples(unit, [], detail=detail)
@@ -587,9 +587,9 @@ def _measure_native(
             endpoint = endpoints[route]
             directory = root / "native" / route / str(trial)
             directory.mkdir(parents=True)
-            process_name = f"lf-atlas-{uuid.uuid4().hex}"
+            process_name = f"lf-desktop-{uuid.uuid4().hex}"
             atomic_temp_prefix = temporary_items / f"NSIRD_{process_name}_"
-            (directory / "atlas-snapshot.json").write_text(snapshot)
+            (directory / "desktop-snapshot.json").write_text(snapshot)
             (directory / "trial.json").write_text(
                 json.dumps(
                     {
@@ -608,12 +608,12 @@ def _measure_native(
                 "PATH": "/usr/bin:/bin",
                 "LF_HOME": str(directory / "app-home"),
                 "LF_BIN": "/bin/false",
-                "LF_ATLAS_MEASUREMENT": str(directory),
+                "LF_DESKTOP_MEASUREMENT": str(directory),
                 "LOOPFLOW_NATIVE_TESTS": "1",
             }
             try:
                 command = _native_command(
-                    "AtlasLatencyMeasurement",
+                    "DesktopLatencyMeasurement",
                     env,
                     directory,
                     optimized=True,
@@ -632,14 +632,14 @@ def _measure_native(
                     )
                 output = json.loads((directory / "result.json").read_text())
                 if output["display"] is False and process.returncode == 0:
-                    return ["Native Atlas measurements unavailable on this display host."]
+                    return ["Native Desktop measurements unavailable on this display host."]
                 values = output["measurements"]
                 if process.returncode:
-                    failures.append(f"Native Atlas trial {trial + 1} failed ({route}).")
+                    failures.append(f"Native Desktop trial {trial + 1} failed ({route}).")
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 values = {}
                 failures.append(
-                    f"Native Atlas trial {trial + 1} incomplete ({route}, {type(error).__name__})."
+                    f"Native Desktop trial {trial + 1} incomplete ({route}, {type(error).__name__})."
                 )
             finally:
                 for staging in temporary_items.glob(f"{atomic_temp_prefix.name}*"):
@@ -756,7 +756,7 @@ def _measure(
         facts["startup_slow_write_warnings"], facts["slow_write_warnings"] = _slow_write_counts(
             _server_log(machine), steady_log_start
         )
-    violations += _check_budgets(phases, WRITE_SECONDS, "atlas_server")
+    violations += _check_budgets(phases, WRITE_SECONDS, "desktop_server")
     if args.native:
         with _connect(server.socket, server.revision) as (seed, _):
             machine_id = seed.request("native-owner", {"kind": "machine.self"})["id"]
@@ -796,7 +796,7 @@ def _sql_work(frame: dict) -> str:
 
 
 async def _run(binary: Path, args: argparse.Namespace, samples, facts) -> list[str]:
-    with tempfile.TemporaryDirectory(prefix="lf-atlas-", dir="/tmp") as scratch:
+    with tempfile.TemporaryDirectory(prefix="lf-desktop-", dir="/tmp") as scratch:
         root = Path(scratch).resolve()
         with ExitStack() as servers:
             machine = await asyncio.to_thread(_copy, args.db, root / "primary", servers)
@@ -849,7 +849,7 @@ def _report(path: Path, context: str, samples: dict[str, Samples], notes: list[s
     path.parent.mkdir(parents=True, exist_ok=True)
     # Each run contributes its own table so different populations and binary
     # versions remain visible in the same report.
-    header = "<!doctype html><meta charset='utf-8'><title>Atlas latency</title>\n"
+    header = "<!doctype html><meta charset='utf-8'><title>Desktop latency</title>\n"
     with path.open("a+", encoding="utf-8", errors="replace") as report:
         report.seek(0)
         first = report.readline(len(header))
@@ -878,7 +878,7 @@ def _native_protocol_mismatch(binary: Path) -> str | None:
     if max(desktop_min, server_min) <= min(desktop_max, server_max):
         return None
     return (
-        f"Native Atlas requires Desktop wire revisions {desktop_min}–{desktop_max}; "
+        f"Native Desktop requires Desktop wire revisions {desktop_min}–{desktop_max}; "
         f"selected lf serves {server_min}–{server_max}. Use a matching lf with LOOPFLOW_TEST_LF."
     )
 
@@ -891,7 +891,7 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--min-works", type=int, default=0)
     parser.add_argument(
-        "--native", action="store_true", help="also build and measure the mounted Atlas window"
+        "--native", action="store_true", help="also build and measure the mounted Desktop window"
     )
     parser.add_argument("--report", type=Path, default=REPO / ".lf/scratch/measure.html")
     args = parser.parse_args()
@@ -939,9 +939,9 @@ def main() -> int:
         # Error payloads, the copied DB and the server logs can contain private
         # paths and prompts. The published measurement records counts only.
         site = traceback.extract_tb(error.__traceback__)[-1].name
-        violations = [f"Atlas measurement incomplete in {site} ({type(error).__name__})."]
+        violations = [f"Desktop measurement incomplete in {site} ({type(error).__name__})."]
     context = (
-        f"Atlas latency · {datetime.now(timezone.utc).isoformat(timespec='seconds')} · "
+        f"Desktop latency · {datetime.now(timezone.utc).isoformat(timespec='seconds')} · "
         f"{build} · {args.runs} trials · {args.rtt_ms:g} ms RTT"
     )
     if args.native:
@@ -959,7 +959,7 @@ def main() -> int:
     try:
         _report(args.report.expanduser(), context, samples, notes)
     except (OSError, ValueError) as error:
-        print(f"Could not append the Atlas report ({type(error).__name__}).", file=sys.stderr)
+        print(f"Could not append the Desktop report ({type(error).__name__}).", file=sys.stderr)
         return 1
     return int(
         bool(violations)

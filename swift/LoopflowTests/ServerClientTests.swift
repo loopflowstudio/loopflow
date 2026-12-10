@@ -8,7 +8,7 @@ import Testing
 @Suite(.serialized)
 struct ServerClientTests {
     @Test(.timeLimit(.minutes(1)))
-    func atlasRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() async throws {
+    func workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() async throws {
         let first = try ServerPeer()
         let recovered = try ServerPeer()
         let unchanged = try ServerPeer()
@@ -24,13 +24,13 @@ struct ServerClientTests {
             #expect(message["resume"] is NSNull)
             return false
         }
-        let atlas = LiveAtlasTransport(location: location)
-        var fleet = atlas.observeFleet().makeAsyncIterator()
+        let transport = LiveWorkTransport(location: location)
+        var fleet = transport.observeFleet().makeAsyncIterator()
         #expect(try await fleet.next()?.failure?.contains("Offline at launch") == true)
         #expect(try await fleet.next()?.failure == ServerLink.disconnected)
         first.serve { message, respond in
             if message["type"] as? String == "mark" {
-                respond(["type": "reading", "id": message["id"]!, "resume": "atlas",
+                respond(["type": "reading", "id": message["id"]!, "resume": "work",
                          "frame": ["answers": 0, "unavailable": NSNull(), "body": [], "read_at": NSNull()]])
             }
             return true
@@ -156,7 +156,7 @@ struct ServerClientTests {
     }
 
     @Test(.timeLimit(.minutes(1))) @MainActor
-    func sixAtlasPanesUseOneFleetSubscription() async throws {
+    func sixWorkPanesUseOneFleetSubscription() async throws {
         let peer = try ServerPeer()
         let fleet = try loadFixtureData("contract_machine_reading.json")
         let machine = try #require(try JSONDecoder().decode([MachineReading<MachineState>].self, from: fleet).first?.machine)
@@ -188,7 +188,7 @@ struct ServerClientTests {
                 case "work.tree":
                     body = try! JSONSerialization.jsonObject(with: work)
                 default:
-                    Issue.record("Unexpected Atlas subscription")
+                    Issue.record("Unexpected Work subscription")
                     return false
                 }
                 respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
@@ -197,7 +197,7 @@ struct ServerClientTests {
             case "request":
                 let operation = message["operation"] as? [String: Any]
                 guard operation?["kind"] as? String == "machine.self" else {
-                    Issue.record("A mounted Atlas pane issued a one-shot read")
+                    Issue.record("A mounted Work pane issued a one-shot read")
                     return false
                 }
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!,
@@ -208,8 +208,8 @@ struct ServerClientTests {
         }
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = AtlasStore(transport: LiveAtlasTransport(location: peer.location), directory: directory)
-        let ids = (1...6).map { "session_atlas_\($0)" }
+        let store = WorkStore(transport: LiveWorkTransport(location: peer.location), directory: directory)
+        let ids = (1...6).map { "session_work_\($0)" }
         let (read, received) = AsyncStream<String>.makeStream()
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
@@ -226,7 +226,7 @@ struct ServerClientTests {
                 }
             }
             defer { group.cancelAll() }
-            try await awaitAtlasChange { store.isLive(machine) && store.localMachineId == machine }
+            try await awaitWorkChange { store.isLive(machine) && store.localMachineId == machine }
             var responses = read.makeAsyncIterator()
             var mounted: Set<String> = []
             for _ in ids { mounted.insert(try #require(await responses.next())) }

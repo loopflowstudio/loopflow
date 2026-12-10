@@ -1,14 +1,14 @@
 import Foundation
 import Loopflow
 
-enum AtlasFilter: Hashable {
+enum WorkFilter: Hashable {
     case all, ready, active, notStarted
 }
 
-enum AtlasAttention: Hashable, Sendable {
+enum WorkAttention: Hashable, Sendable {
     case reply(sentence: String)
-    case prompt(session: AtlasTreeProjection.SessionAddress)
-    case stopped(sentence: String, session: AtlasTreeProjection.SessionAddress? = nil)
+    case prompt(session: WorkTreeProjection.SessionAddress)
+    case stopped(sentence: String, session: WorkTreeProjection.SessionAddress? = nil)
 
     var sentence: String {
         switch self {
@@ -27,7 +27,7 @@ enum AtlasAttention: Hashable, Sendable {
     }
 }
 
-struct AtlasSidebarFilter: Codable, Equatable, Sendable {
+struct WorkSidebarFilter: Codable, Equatable, Sendable {
     enum Run: String, CaseIterable, Codable, Sendable {
         case any, running, waiting, stopped, idle, done
 
@@ -49,7 +49,7 @@ struct AtlasSidebarFilter: Codable, Equatable, Sendable {
     var machine: String?
 }
 
-struct AtlasTreeProjection: Sendable {
+struct WorkTreeProjection: Sendable {
     /// A payload remains attributable to the reporting Machine even when its
     /// Work appears on another Machine too. nil cachedAt means a live report.
     struct Report<Value: Sendable>: Sendable {
@@ -85,14 +85,14 @@ struct AtlasTreeProjection: Sendable {
         let hasChildren: Bool
         let collapsed: Bool
         let hidesActive: Bool
-        let attention: Report<AtlasAttention>?
+        let attention: Report<WorkAttention>?
         let running: Report<WorkExecution>?
         let machine: String?
         var id: WorkId { work.id }
     }
 
     private struct SidebarBranch {
-        var attention: Report<AtlasAttention>? = nil
+        var attention: Report<WorkAttention>? = nil
         var running: Report<WorkExecution>? = nil
         var containsActive = false
 
@@ -111,14 +111,14 @@ struct AtlasTreeProjection: Sendable {
     }
 
     private struct EntryKey: Hashable {
-        let filter: AtlasFilter
+        let filter: WorkFilter
         let open: Set<WorkId>
         let search: String
     }
 
     private struct SidebarKey: Equatable {
         let open: Set<WorkId>
-        let filter: AtlasSidebarFilter
+        let filter: WorkSidebarFilter
         let collapsed: Set<WorkId>
         let active: WorkId?
     }
@@ -173,7 +173,7 @@ struct AtlasTreeProjection: Sendable {
     private(set) var openOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var attentionOrder: [WorkId] = []
-    private(set) var attention: [WorkId: [Report<AtlasAttention>]] = [:]
+    private(set) var attention: [WorkId: [Report<WorkAttention>]] = [:]
     /// Live, unended Work that is running and asks nothing of the person, in tree order.
     private(set) var movingOrder: [WorkId] = []
     private(set) var providerLimits: [Report<ProviderLimit>] = []
@@ -185,7 +185,7 @@ struct AtlasTreeProjection: Sendable {
     /// Carry only Work-tree lists when the source Works have not changed.
     init(works: [Work], machines: [String: MachineReport],
          programStatuses: [SessionAddress: ProgramStatusState] = [:],
-         carrying previous: AtlasTreeProjection? = nil) {
+         carrying previous: WorkTreeProjection? = nil) {
         self.machines = machines
         self.sourceWorks = works
         if let previous, previous.sourceWorks == works {
@@ -283,18 +283,18 @@ struct AtlasTreeProjection: Sendable {
         (childIds[id] ?? []).compactMap { works[$0] }
     }
 
-    func workspace(_ selection: AtlasSelection) -> Report<Workspace>? {
+    func workspace(_ selection: WorkPageSelection) -> Report<Workspace>? {
         guard case .workspace(let machine, let id) = selection else { return nil }
         return workspaces[machine]?[id]
     }
 
-    func session(_ selection: AtlasSelection) -> Report<SessionStatus>? {
+    func session(_ selection: WorkPageSelection) -> Report<SessionStatus>? {
         guard case .session(let machine, let id) = selection else { return nil }
         return sessionStatuses[SessionAddress(machine: machine, id: id)]
             ?? unboundSessions.first { $0.machine == machine && $0.value.id == id }
     }
 
-    func workID(for selection: AtlasSelection) -> WorkId? {
+    func workID(for selection: WorkPageSelection) -> WorkId? {
         switch selection {
         case .work(let id): id
         case .workspace: workspace(selection)?.value.workId
@@ -302,7 +302,7 @@ struct AtlasTreeProjection: Sendable {
         }
     }
 
-    func title(for selection: AtlasSelection) -> String {
+    func title(for selection: WorkPageSelection) -> String {
         switch selection {
         case .work(let id): work(id).map { $0.shortName ?? $0.title } ?? id.rawValue
         case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue
@@ -336,7 +336,7 @@ struct AtlasTreeProjection: Sendable {
 
     /// One walk per filter and search in this projection, with the open set
     /// also part of the query for the Active filter.
-    func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
+    func entries(_ filter: WorkFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
         memo.entries(EntryKey(filter: filter, open: filter == .active ? open : [], search: search)) {
             computeEntries(filter, open: open, search: search)
         }
@@ -345,7 +345,7 @@ struct AtlasTreeProjection: Sendable {
     /// Entry-list walks since this projection was built; tests read it.
     var entryWalks: Int { memo.walks }
 
-    private func computeEntries(_ filter: AtlasFilter, open: Set<WorkId>, search: String) -> [Entry] {
+    private func computeEntries(_ filter: WorkFilter, open: Set<WorkId>, search: String) -> [Entry] {
         let matches: [WorkId]
         switch filter {
         case .notStarted: return []
@@ -386,7 +386,7 @@ struct AtlasTreeProjection: Sendable {
     }
 
     func sidebarTree(
-        open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
+        open: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
     ) -> [SidebarEntry] {
         memo.sidebarEntries(SidebarKey(open: open, filter: filter, collapsed: collapsed, active: active)) {
             computeSidebarTree(open: open, filter: filter, collapsed: collapsed, active: active)
@@ -394,7 +394,7 @@ struct AtlasTreeProjection: Sendable {
     }
 
     private func computeSidebarTree(
-        open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
+        open: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
     ) -> [SidebarEntry] {
         var result: [SidebarEntry] = []
         let machinesMatch: (String) -> Bool = { filter.machine == nil || $0 == filter.machine }
@@ -475,11 +475,11 @@ struct AtlasTreeProjection: Sendable {
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
     }
 
-    func liveSessions(for selection: AtlasSelection) -> [SessionAddress] {
+    func liveSessions(for selection: WorkPageSelection) -> [SessionAddress] {
         sessionAddresses(for: selection, includingCached: false, where: Self.liveSession)
     }
 
-    func chatSessions(for selection: AtlasSelection) -> [SessionAddress] {
+    func chatSessions(for selection: WorkPageSelection) -> [SessionAddress] {
         sessionAddresses(for: selection, includingCached: true) { _ in true }
     }
 
@@ -487,7 +487,7 @@ struct AtlasTreeProjection: Sendable {
         sessionStatuses[address]
     }
 
-    private func sessionAddresses(for selection: AtlasSelection, includingCached: Bool,
+    private func sessionAddresses(for selection: WorkPageSelection, includingCached: Bool,
                                   where includes: (Report<SessionStatus>) -> Bool) -> [SessionAddress] {
         let reports: [Report<SessionStatus>]
         switch selection {
@@ -522,7 +522,7 @@ struct AtlasTreeProjection: Sendable {
     }
 
     /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
-    func machine(for selection: AtlasSelection) -> String? {
+    func machine(for selection: WorkPageSelection) -> String? {
         switch selection {
         case .workspace(let machine, _), .session(let machine, _): machine
         case .work(let id): states[id]?.first?.machine

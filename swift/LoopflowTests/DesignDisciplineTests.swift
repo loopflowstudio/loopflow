@@ -72,9 +72,9 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("Desktop Atlas views compose strictly from shared Design controls")
-    func atlasUsesSharedControls() throws {
-        let violations = try Self.violations(in: ["LoopflowMac/Atlas"], [
+    @Test("Desktop Work views compose strictly from shared Design controls")
+    func workUsesSharedControls() throws {
+        let violations = try Self.violations(in: ["LoopflowMac/Work"], [
             (#"\.buttonStyle\(\.borderless\b"#, "a raw borderless button; use LoopflowButtonStyle(.quiet)", false),
             (#"\.menuStyle\(\.borderlessButton\b"#, "a stock accent dropdown; use DropdownMenu or LoopflowButtonStyle(.quiet)", false),
             (#"\.textFieldStyle\(\.(roundedBorder|squareBorder)\b"#, "a stock text field bezel; use InputField", false),

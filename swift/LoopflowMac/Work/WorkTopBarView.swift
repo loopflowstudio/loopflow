@@ -1,8 +1,8 @@
 import Loopflow
 import SwiftUI
 
-struct AtlasTopBarView: View {
-    let store: AtlasStore
+struct WorkTopBarView: View {
+    let store: WorkStore
     @Environment(\.palette) private var palette
 
     static let height: CGFloat = 28
@@ -15,15 +15,15 @@ struct AtlasTopBarView: View {
             }
             if store.preferences.sidebarCollapsed {
                 Button {
-                    AtlasAction.sidebar.perform(store)
+                    WorkAction.sidebar.perform(store)
                 } label: {
                     Image(systemName: "sidebar.left")
                         .foregroundStyle(palette.textSecondary)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(AtlasAction.sidebar.title)
-                .help("\(AtlasAction.sidebar.title) (\(AtlasAction.sidebar.key.display))")
+                .accessibilityLabel(WorkAction.sidebar.title)
+                .help("\(WorkAction.sidebar.title) (\(WorkAction.sidebar.key.display))")
             }
             Spacer(minLength: 0)
             telemetry
@@ -33,7 +33,7 @@ struct AtlasTopBarView: View {
         .padding(.horizontal, Spacing.sm)
         .frame(height: Self.height)
         .background(palette.desk)
-        .accessibilityIdentifier("atlas-top-bar")
+        .accessibilityIdentifier("work-top-bar")
     }
 
     private var telemetry: some View {
@@ -42,11 +42,11 @@ struct AtlasTopBarView: View {
         return HStack(spacing: Spacing.xs) {
             if waiting > 0 {
                 Button {
-                    AtlasAction.nextWaiting.perform(store)
+                    WorkAction.nextWaiting.perform(store)
                 } label: {
                     count(waiting, "waiting").foregroundStyle(palette.warning)
                 }
-                .help("\(AtlasAction.nextWaiting.title) (\(AtlasAction.nextWaiting.key.display))")
+                .help("\(WorkAction.nextWaiting.title) (\(WorkAction.nextWaiting.key.display))")
                 dot
             }
             if moving > 0 {
@@ -56,7 +56,7 @@ struct AtlasTopBarView: View {
             Text(machineLabel).foregroundStyle(palette.textTertiary)
         }
         .lineLimit(1)
-        .accessibilityIdentifier("atlas-telemetry")
+        .accessibilityIdentifier("work-telemetry")
     }
 
     private var dot: some View { Text("·").foregroundStyle(palette.textTertiary) }
@@ -76,7 +76,7 @@ struct AtlasTopBarView: View {
 }
 
 struct MRUSwitcherHUD: View {
-    let store: AtlasStore
+    let store: WorkStore
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -118,11 +118,11 @@ struct MRUSwitcherHUD: View {
                 .allowsHitTesting(false)
         }
         .shadow(color: .black.opacity(0.22), radius: 8, y: 2)
-        .accessibilityIdentifier("atlas-recent-switcher")
+        .accessibilityIdentifier("work-recent-switcher")
     }
 }
 
-private extension AtlasSelection {
+private extension WorkPageSelection {
     var icon: String {
         switch self {
         case .work: "doc.text"
@@ -132,8 +132,8 @@ private extension AtlasSelection {
     }
 }
 
-private extension AtlasStore {
-    func navigationLabel(for selection: AtlasSelection) -> String {
+private extension WorkStore {
+    func navigationLabel(for selection: WorkPageSelection) -> String {
         let title = projection.title(for: selection)
         switch selection {
         case .work(let id):

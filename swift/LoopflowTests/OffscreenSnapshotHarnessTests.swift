@@ -11,8 +11,8 @@ private let snapshotOutputDirectory = ProcessInfo.processInfo.environment["LOOPF
 @Suite("Offscreen UI snapshots")
 struct OffscreenSnapshotHarnessTests {
     private enum Scene: String, Sendable {
-        case atlas = "LoopflowMac.AtlasView"
-        case atlasArea = "LoopflowMac.AtlasView · Area"
+        case work = "LoopflowMac.WorkWindowView"
+        case workArea = "LoopflowMac.WorkWindowView · Area"
         case navigator = "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
         case chat = "Loopflow.SessionChatView"
         case pane = "LoopflowMac.WorkspacePanesView · Chat"
@@ -23,6 +23,7 @@ struct OffscreenSnapshotHarnessTests {
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
+        case shortcuts = "LoopflowMac.KeyboardShortcutsView"
     }
 
     private struct Surface: Sendable {
@@ -35,9 +36,9 @@ struct OffscreenSnapshotHarnessTests {
 
         static let phoneViewport = [(name: "compact", width: 390, height: 844)]
         static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: phoneViewport)
-        static let atlas = Surface(group: "desktop", name: "atlas", scene: .atlas,
+        static let work = Surface(group: "desktop", name: "work", scene: .work,
                                    viewports: [("narrow", 900, 720), ("wide", 1440, 900)])
-        static let atlasArea = Surface(group: "desktop", name: "atlas-area", scene: .atlasArea,
+        static let workArea = Surface(group: "desktop", name: "work-area", scene: .workArea,
                                        viewports: [("wide", 1440, 900)])
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
@@ -47,14 +48,15 @@ struct OffscreenSnapshotHarnessTests {
              Surface(group: "mobile", name: name, scene: scene, viewports: phoneViewport)]
         }
         static let all = [
-            atlas,
-            atlasArea,
+            work,
+            workArea,
             Surface(group: "desktop", name: "navigator", scene: .navigator,
                     viewports: [("narrow", 900, 720), ("wide", 1440, 900)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "pane", scene: .pane,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
+            Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
             Surface(group: "desktop", name: "tui", scene: .tui, viewports: [("split", 1120, 720)]),
             Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
@@ -87,7 +89,7 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test(arguments: [Surface.mobileChat, Surface.atlas] + Surface.cards)
+    @Test(arguments: [Surface.mobileChat, Surface.work] + Surface.cards)
     private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -187,18 +189,18 @@ struct OffscreenSnapshotHarnessTests {
         defer { try? FileManager.default.removeItem(at: cache) }
         var observing: Task<Void, Never>?
         defer { observing?.cancel() }
-        let atlas: AtlasStore?
-        let atlasArea: AtlasStore?
-        if surfaces.contains(where: { $0.scene == .atlas || $0.scene == .atlasArea }) {
-            let fixture = try AtlasFixtureTransport()
+        let workStore: WorkStore?
+        let workAreaStore: WorkStore?
+        if surfaces.contains(where: { $0.scene == .work || $0.scene == .workArea }) {
+            let fixture = try WorkFixtureTransport()
             let snapshot = await fixture.snapshot()
             let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
             let task = try #require(snapshot.work?.works.first { $0.parentId == area.id })
             for work in [area, task] {
                 _ = try await fixture.setWorkOpen(work.id, open: true, requestID: UUID().uuidString)
             }
-            try seedAtlasCache(await fixture.snapshot(), in: cache)
-            let store = AtlasStore(transport: fixture, directory: cache)
+            try seedWorkCache(await fixture.snapshot(), in: cache)
+            let store = WorkStore(transport: fixture, directory: cache)
             store.show(.page(.work(area.id)))
             store.show(.page(.work(task.id)))
             // Live Machines drive the top-bar telemetry, the slip and the Session panes.
@@ -206,22 +208,22 @@ struct OffscreenSnapshotHarnessTests {
             for _ in 0..<100 where !(store.machines.count == 2 && store.machines.keys.allSatisfy(store.isLive)) {
                 try await Task.sleep(for: .milliseconds(50))
             }
-            atlas = store
-            let areaStore = AtlasStore(transport: fixture, directory: cache)
+            workStore = store
+            let areaStore = WorkStore(transport: fixture, directory: cache)
             areaStore.show(.page(.work(area.id)))
             let areaObserve = Task { await areaStore.observe() }
             for _ in 0..<100 where !(areaStore.machines.count == 2 && areaStore.machines.keys.allSatisfy(areaStore.isLive)) {
                 try await Task.sleep(for: .milliseconds(50))
             }
             areaObserve.cancel()
-            atlasArea = areaStore
+            workAreaStore = areaStore
         } else {
-            atlas = nil
-            atlasArea = nil
+            workStore = nil
+            workAreaStore = nil
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let deck = AtlasTerminalDeckStore(transcripts: SessionTranscriptRegistry(directory: cache))
-        if let atlas { await fixtures.openAtlasTranscripts(atlas, deck: deck) }
+        let deck = WorkSessionDeckStore(transcripts: SessionTranscriptRegistry(directory: cache))
+        if let workStore { await fixtures.openWorkTranscripts(workStore, deck: deck) }
         var snapshots: [Snapshot] = []
         for surface in surfaces {
             for viewport in surface.viewports {
@@ -233,7 +235,7 @@ struct OffscreenSnapshotHarnessTests {
                     if let card = try Fixtures.card(for: surface.scene) {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
                     } else {
-                        bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas, atlasArea: atlasArea, deck: deck),
+                        bitmap = try render(fixtures.view(for: surface.scene, workStore: workStore, areaStore: workAreaStore, deck: deck),
                                             size: size, theme: theme, density: density)
                     }
                     let png = try #require(bitmap.representation(using: .png, properties: [:]))
@@ -418,10 +420,10 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         // The offscreen render samples the Session panes before SwiftUI's view task runs.
-        func openAtlasTranscripts(_ atlas: AtlasStore, deck: AtlasTerminalDeckStore) async {
-            for address in atlas.projection.retainedSessions {
-                let work = atlas.projection.work(for: address)
-                let owner = work.flatMap { atlas.projection.work($0)?.owner?.machineId }
+        func openWorkTranscripts(_ workStore: WorkStore, deck: WorkSessionDeckStore) async {
+            for address in workStore.projection.retainedSessions {
+                let work = workStore.projection.work(for: address)
+                let owner = work.flatMap { workStore.projection.work($0)?.owner?.machineId }
                 let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
                                                sessionId: address.id, task: work?.rawValue)
                 await deck.transcripts.open(key, directory: "/", query: deck.query).model
@@ -430,15 +432,16 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         @ViewBuilder
-        func view(for scene: Scene, atlas: AtlasStore?, atlasArea: AtlasStore?, deck: AtlasTerminalDeckStore) throws -> some View {
+        func view(for scene: Scene, workStore: WorkStore?, areaStore: WorkStore?, deck: WorkSessionDeckStore) throws -> some View {
             switch scene {
-            case .atlas: AtlasView(store: try #require(atlas), deck: deck)
-            case .atlasArea: AtlasView(store: try #require(atlasArea), deck: deck)
+            case .work: WorkWindowView(store: try #require(workStore), deck: deck)
+            case .workArea: WorkWindowView(store: try #require(areaStore), deck: deck)
             case .navigator: desktopNavigator()
             case .chat: try chat()
             case .picker: try picker()
             case .pane: pane
             case .tui: tui
+            case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
             case .checkpoint, .pageCard, .pinnedDiff, .provenance: EmptyView()
             }

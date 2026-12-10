@@ -1,19 +1,19 @@
 import Loopflow
 import SwiftUI
 
-struct AtlasView: View {
-    let store: AtlasStore
-    let deck: AtlasTerminalDeckStore
+struct WorkWindowView: View {
+    let store: WorkStore
+    let deck: WorkSessionDeckStore
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @FocusState private var filterFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            AtlasTopBarView(store: store)
+            WorkTopBarView(store: store)
             HStack(spacing: 0) {
                 if !store.preferences.sidebarCollapsed {
-                    AtlasSidebarView(store: store)
+                    WorkSidebarView(store: store)
                         .frame(width: density == .compact ? 244 : 268)
                     DeskSeamTicks(vertical: true).frame(width: PaneGeometry.spacing)
                 }
@@ -28,7 +28,7 @@ struct AtlasView: View {
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
-        .background { AtlasKeyMonitor(store: store).frame(width: 0, height: 0) }
+        .background { WorkKeyMonitor(store: store).frame(width: 0, height: 0) }
         .overlay {
             if store.switcher.mode != nil {
                 Rectangle().fill(.black.opacity(0.12))
@@ -37,7 +37,7 @@ struct AtlasView: View {
             }
         }
         .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
-        .focusedSceneValue(\.atlasStore, store)
+        .focusedSceneValue(\.workStore, store)
         .task(id: deck.programStatuses) { await store.observeProgramStatuses(deck.programStatuses) }
         .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
         .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in
@@ -52,14 +52,14 @@ struct AtlasView: View {
     @ViewBuilder
     private var canvas: some View {
         let content = VStack(alignment: .leading, spacing: 0) {
-            AtlasFreshnessStrip(store: store)
+            WorkFreshnessStrip(store: store)
             switch store.canvas {
             case .allWork:
-                AtlasOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
+                WorkOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
             case .ready:
-                AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
+                WorkOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
             case .page(let selection):
-                AtlasPage(store: store, selection: selection, deck: deck)
+                WorkPage(store: store, selection: selection, deck: deck)
                     .id(selection)
             }
         }
@@ -73,17 +73,17 @@ struct AtlasView: View {
     }
 }
 
-private struct AtlasStoreKey: FocusedValueKey { typealias Value = AtlasStore }
+private struct WorkStoreKey: FocusedValueKey { typealias Value = WorkStore }
 
 extension FocusedValues {
-    var atlasStore: AtlasStore? {
-        get { self[AtlasStoreKey.self] }
-        set { self[AtlasStoreKey.self] = newValue }
+    var workStore: WorkStore? {
+        get { self[WorkStoreKey.self] }
+        set { self[WorkStoreKey.self] = newValue }
     }
 }
 
-struct AtlasFreshnessStrip: View {
-    let store: AtlasStore
+struct WorkFreshnessStrip: View {
+    let store: WorkStore
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -92,7 +92,7 @@ struct AtlasFreshnessStrip: View {
         if !disks.isEmpty {
             VStack(spacing: 0) {
                 ForEach(disks.indices, id: \.self) { index in
-                    AtlasNoticeRow(sentence: disks[index].value.sentence, evidence: atlasEvidence(disks[index]),
+                    WorkNoticeRow(sentence: disks[index].value.sentence, evidence: workEvidence(disks[index]),
                                    warning: disks[index].value.condition == .warning)
                 }
             }
@@ -120,15 +120,15 @@ struct AtlasFreshnessStrip: View {
     }
 }
 
-func atlasMachineName(_ machine: MachineRef) -> String {
+func workMachineName(_ machine: MachineRef) -> String {
     machine.label ?? machine.id ?? "Unknown Machine"
 }
 
-func atlasEvidence<Value: Sendable>(_ report: AtlasTreeProjection.Report<Value>) -> String {
+func workEvidence<Value: Sendable>(_ report: WorkTreeProjection.Report<Value>) -> String {
     [report.label, report.cachedAt.map(MachineReport.asOf)].compactMap { $0 }.joined(separator: " · ")
 }
 
-func atlasFlowName(_ run: Run) -> String {
+func workFlowName(_ run: Run) -> String {
     switch run.flow {
     case .named(let name): name
     case .ephemeral: "One-off Flow"
@@ -137,13 +137,13 @@ func atlasFlowName(_ run: Run) -> String {
 
 /// Read full steps only for mounted, live Run summaries. The store keeps
 /// the reading across remounts while that Machine still reports the position.
-struct AtlasRunRead<Content: View>: View {
-    let store: AtlasStore
-    let report: AtlasTreeProjection.Report<WorkExecution>
+struct WorkRunRead<Content: View>: View {
+    let store: WorkStore
+    let report: WorkTreeProjection.Report<WorkExecution>
     @ViewBuilder let content: (Run?) -> Content
     var body: some View {
         if report.cachedAt == nil, let status = report.value.primaryRun {
-            let position = AtlasTreeProjection.RunPosition(machine: report.machine, status: status)
+            let position = WorkTreeProjection.RunPosition(machine: report.machine, status: status)
             content(store.runReading(at: position)?.value)
                 .task(id: position) { await store.readRun(at: position) }
         } else {
@@ -152,18 +152,18 @@ struct AtlasRunRead<Content: View>: View {
     }
 }
 
-private struct AtlasVisitScroll: ViewModifier {
+private struct WorkVisitScroll: ViewModifier {
     private struct Extent: Equatable {
         let offset: Double
         let maximum: Double
     }
 
-    let store: AtlasStore
-    let canvas: AtlasCanvas
+    let store: WorkStore
+    let canvas: WorkCanvas
     @State private var position: ScrollPosition
     @State private var restoringOffset: Double?
 
-    init(store: AtlasStore, canvas: AtlasCanvas) {
+    init(store: WorkStore, canvas: WorkCanvas) {
         self.store = store
         self.canvas = canvas
         let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
@@ -198,7 +198,7 @@ private struct AtlasVisitScroll: ViewModifier {
 }
 
 extension View {
-    func atlasVisitScroll(_ store: AtlasStore, canvas: AtlasCanvas) -> some View {
-        modifier(AtlasVisitScroll(store: store, canvas: canvas))
+    func workVisitScroll(_ store: WorkStore, canvas: WorkCanvas) -> some View {
+        modifier(WorkVisitScroll(store: store, canvas: canvas))
     }
 }

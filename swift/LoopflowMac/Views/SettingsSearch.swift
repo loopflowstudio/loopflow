@@ -97,7 +97,7 @@ extension SettingsNavigation {
         var rows = SettingsPane.allCases.map(SettingsMatch.pane)
         rows += [.autosave, .chatBusySendMode, .chatActivity, .appearanceMode, .theme, .interfaceDensity, .mobileAccess]
         rows += [.chatFindCorner, .chatLiveTail, .contentSize, .codeSize, .notifications]
-        let shortcuts = AtlasAction.all.map(\.shortcut) + DesktopAction.all.flatMap(\.shortcuts)
+        let shortcuts = WorkAction.all.map(\.shortcut) + DesktopAction.all.flatMap(\.shortcuts)
         let bindings = Dictionary(grouping: shortcuts, by: \.settingsKey)
         rows += shortcuts.filter { bindings[$0.settingsKey]?.first?.id == $0.id }.map(SettingsMatch.shortcut)
         for definition in catalogue where !definition.isContainer && definition.pane != .appearance {

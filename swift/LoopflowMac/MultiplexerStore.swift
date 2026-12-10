@@ -55,7 +55,7 @@ public final class MultiplexerStore {
         zoomedPaneId = nil
     }
 
-    /// Atlas's live Sessions join and leave independently of the pane layout.
+    /// Desktop's live Sessions join and leave independently of the pane layout.
     /// Keep surviving leaves, split ratios and focus when that inventory changes.
     func reconcileSessionPanes(_ panes: [PaneState]) {
         guard let first = panes.first else { return }

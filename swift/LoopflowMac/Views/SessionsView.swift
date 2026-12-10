@@ -32,7 +32,7 @@ struct ConsoleCommands: Commands {
     let appearance: AppearanceStore
     @Environment(\.undoManager) private var undoManager
     @FocusedValue(\.consoleActions) private var actions
-    @FocusedValue(\.atlasStore) private var atlas
+    @FocusedValue(\.workStore) private var workStore
     @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
     var body: some Commands {
         CommandGroup(after: .pasteboard) {
@@ -41,13 +41,13 @@ struct ConsoleCommands: Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
             action("run")
-            if let atlas, let work = atlas.selectedOpenWork {
-                let parent = atlas.openAncestor(of: work)
-                let binding = AtlasAction.close.key
-                Button(parent == nil ? AtlasAction.close.title : "Hand back") { AtlasAction.close.perform(atlas) }
+            if let workStore, let work = workStore.selectedOpenWork {
+                let parent = workStore.openAncestor(of: work)
+                let binding = WorkAction.close.key
+                Button(parent == nil ? WorkAction.close.title : "Hand back") { WorkAction.close.perform(workStore) }
                     .keyboardShortcut(binding)
-                    .disabled(!AtlasAction.close.enabled(atlas))
-            } else if atlas == nil, actions != nil {
+                    .disabled(!WorkAction.close.enabled(workStore))
+            } else if workStore == nil, actions != nil {
                 action("close")
             }
             action("reopen")
@@ -66,7 +66,7 @@ struct ConsoleCommands: Commands {
             }
             ChatActivityPicker()
             action("chat-activity")
-            if atlas == nil {
+            if workStore == nil {
                 Button("Navigator") { actions?.navigate() }.keyboardShortcut(DesktopKeyBinding.repositoryNavigator)
                 Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut(DesktopKeyBinding.repositorySidebar)
             }
@@ -228,7 +228,7 @@ final class SessionsWorkspace {
 
     enum Key: Hashable {
         case legacy(WorkWorkspaceKey)
-        case atlas(AtlasSelection)
+        case work(WorkPageSelection)
 
         var legacy: WorkWorkspaceKey? {
             if case .legacy(let key) = self { return key }

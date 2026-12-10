@@ -64,7 +64,7 @@ enum AppTestMode: String {
     var bypassesRegistry: Bool { self != .live }
 
     /// True only for deterministic fixture modes. `live` keeps the screenshot
-    /// controls but must execute the same Atlas subscriptions as
+    /// controls but must execute the same Desktop subscriptions as
     /// production; testing `current() != nil` would silently turn it into an
     /// empty fixture surface.
     static var shouldBypassRegistry: Bool {
@@ -105,7 +105,7 @@ enum AppTestMode: String {
 
     /// Seconds the surface settles before the snapshot fires, from
     /// `LOOPFLOW_UI_TEST_DELAY`. The fixture legs render fast; the `live` leg
-    /// waits for live Atlas subscriptions, so a real-data capture gives it more
+    /// waits for live Desktop subscriptions, so a real-data capture gives it more
     /// room. Defaults to 2.5s — the value the fixture distinctness proof tuned.
     static var snapshotDelay: TimeInterval {
         guard let raw = ProcessInfo.processInfo.environment["LOOPFLOW_UI_TEST_DELAY"],

@@ -12,8 +12,8 @@ uv run python scripts/benchmarks/desktop-performance/record_live.py record --sec
 uv run python scripts/benchmarks/desktop-performance/record_live.py record --seconds 60 --process "Loopflow Dev"
 uv run python scripts/benchmarks/desktop-performance/record_live.py summarize /tmp/loopflow-live-recording
 
-# Benchmark Atlas against a read-only copy of a real store (local + 50 ms RTT).
-uv run python scripts/benchmarks/atlas_latency.py --runs 5 --rtt-ms 50
+# Benchmark Desktop against a read-only copy of a real store (local + 50 ms RTT).
+uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50
 
 # Compare native workspace journeys on the same host and build mode.
 uv run python scripts/desktop_performance.py run --output /tmp/desktop-baseline
@@ -182,7 +182,7 @@ Navigation signposts end after the view observes a change; they do not prove
 completed layout or on-screen presentation. CPU samples cover the app process,
 not its children.
 
-## Atlas real-DB latency benchmark
+## Desktop real-DB latency benchmark
 
 The macOS server baseline runs headless with a branch-built `lf`.
 It measures live subscriptions, Work detail and Open/Close
@@ -191,22 +191,22 @@ receipts, plus quiet and active-writer server resource use.
 ```sh
 # Copy ~/.lf/loopflow.db (read-only) into a temp LF_HOME and run 5 iterations
 # locally plus over a simulated 50 ms Unix-socket RTT relay.
-uv run python scripts/benchmarks/atlas_latency.py --runs 5 --rtt-ms 50
+uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50
 
-# Also build and run the mounted Atlas window against each private socket.
-uv run python scripts/benchmarks/atlas_latency.py --native --runs 5 --rtt-ms 50
+# Also build and run the mounted Desktop window against each private socket.
+uv run python scripts/benchmarks/desktop_latency.py --native --runs 5 --rtt-ms 50
 
 # Point at an explicit store copy, include a peer store (for example a copied
 # mini-heart DB), pad small stores to 1,000 active Works, or write the HTML
 # report outside the checkout.
 LOOPFLOW_TEST_LF=$PWD/target/release/lf \
-uv run python scripts/benchmarks/atlas_latency.py \
+uv run python scripts/benchmarks/desktop_latency.py \
   --db /path/to/loopflow.db \
   --peer-db /path/to/mini-heart/loopflow.db \
   --min-works 1000 \
   --rtt-ms 50 \
   --runs 5 \
-  --report /tmp/atlas-measure.html
+  --report /tmp/desktop-measure.html
 ```
 
 Excerpt from a five-trial server baseline:
@@ -219,7 +219,7 @@ open_ack_rtt_50ms                117.96 ms    141.05 ms    141.05 ms    5    0
 cached_tree_draw               unavailable  unavailable  unavailable    0    0  use --native on a display host
 ```
 
-`atlas_latency.py` uses the Desktop snapshot code and SQLite's online backup
+`desktop_latency.py` uses the Desktop snapshot code and SQLite's online backup
 API to copy `--db` (default `~/.lf/loopflow.db`) and sibling `history.db` when
 present. The selected `lf` binary (`LOOPFLOW_TEST_LF`, else `target/release/lf`
 or `target/debug/lf`) serves and migrates the disposable copy. A sandbox
@@ -237,7 +237,7 @@ budget check returns nonzero for budget misses and still writes the report.
 before building the Swift helper. If they do not overlap, point
 `LOOPFLOW_TEST_LF` at a matching binary. Each trial and route starts a fresh
 sandboxed Swift test process.
-Each process mounts `AtlasView` from the same saved tree and Machine reports,
+Each process mounts `WorkWindowView` from the same saved tree and Machine reports,
 then starts live reads on the chosen socket. The cached tree draw covers cache decode through first AppKit layout and draw.
 Work Page switching is sampled at rest and while six mounted Ghostty PTYs
 render output from disposable children. The return from a Work Page to All Work
@@ -246,7 +246,7 @@ optimistic action (`open_echo_action`, `close_echo_action`, under 16 ms) and the
 whole action plus AppKit draw. Each sample requires
 the optimistic open state and destination, committed confirmation on the
 Machine feed, and the persisted visit in the private fixture. The trial also
-checks that Atlas persisted its cache.
+checks that Desktop persisted its cache.
 
 Steer and Checkpoint samples time the optimistic Sending draw and the server
 receipt separately. Each Checkpoint answer, including relayed trials, advances
@@ -277,7 +277,7 @@ judge a p95 near its budget.
 | `--native` | off | Build and run the sandboxed native measurements on a macOS display host |
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
-The `server_idle`, `atlas_server` and `atlas_desktop` sections in
+The `server_idle`, `desktop_server` and `desktop_native` sections in
 `scripts/performance-budgets.json` supply thresholds for measured samples.
 Synchronous Open and Close echoes keep the `< 16 ms` p95 ceiling. Draw
 ceilings for mounts, page jumps, scroll and the `TUI ↔ Chat` toggle are
@@ -287,12 +287,12 @@ guards run in CI on every change:
 
 | Workload | Release budget | Structural guard |
 |---|---|---|
-| Cold launch → first painted tree | `atlas_desktop` ceiling | 0 transport calls before first paint |
-| Sidebar jump / Work switch (4–6 streaming Sessions) | `atlas_desktop` ceiling | 1 `machines.state` subscription total |
+| Cold launch → first painted tree | `desktop_native` ceiling | 0 transport calls before first paint |
+| Sidebar jump / Work switch (4–6 streaming Sessions) | `desktop_native` ceiling | 1 `machines.state` subscription total |
 | Optimistic write echo (Open, Close `⌘W`) | `< 16 ms` p95 UI echo | Local and `--rtt-ms` server ack tracked separately |
-| All Work Outliner scroll & `⌘K` search | `atlas_desktop` ceiling | 0 `lf` spawns across core clicks |
-| In-place `TUI ↔ Chat` toggle (`⇧⌘G`) | `atlas_desktop` ceiling | 0 PTY resize (`ghostty_surface_set_size`) calls |
-| Background `lf` server CPU & concurrent writers | `atlas_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 4–6 writers |
+| All Work Outliner scroll & `⌘K` search | `desktop_native` ceiling | 0 `lf` spawns across core clicks |
+| In-place `TUI ↔ Chat` toggle (`⇧⌘G`) | `desktop_native` ceiling | 0 PTY resize (`ghostty_surface_set_size`) calls |
+| Background `lf` server CPU & concurrent writers | `desktop_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 4–6 writers |
 
 Lock holds logged before the server is ready (a one-time migration of a
 pre-migration copy) are reported as `startup_slow_write_warnings` and do not
@@ -311,7 +311,7 @@ without wall-clock thresholds:
 ```sh
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib query_plans:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib read_stream:: < /dev/null
-swift test --package-path swift --filter "AtlasStoreTests|LiveAtlasTransportTests|AtlasDesktopTests|SessionPaneChatTests|sixAtlasPanesUseOneFleetSubscription|chatToggleDoesNotResizeSurface"
+swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|WorkDesktopTests|SessionPaneChatTests|sixWorkPanesUseOneFleetSubscription|chatToggleDoesNotResizeSurface"
 ```
 
 - `query_plans::`: 0 growing SQLite scans and 0 empty writes across
@@ -320,10 +320,10 @@ swift test --package-path swift --filter "AtlasStoreTests|LiveAtlasTransportTest
   with measured `sqlite_stat1`).
 - `read_stream::`: 0 redundant `machine.state` or `machines.state` frames
   emitted when only `observed_at` advances.
-- Swift Atlas and Session pane suites: 0 transport calls before first cached
+- Swift Work and Session pane suites: 0 transport calls before first cached
   paint, 1 `machines.state` subscription with 6 mounted Session panes, 1
   `run.get` across remounts at the same live Run position on a Machine, 0 `lf`
-  subprocess spawns across core Atlas clicks, and 0 PTY resizes on `TUI ↔ Chat`
+  subprocess spawns across core Work clicks, and 0 PTY resizes on `TUI ↔ Chat`
   toggle at steady pane geometry.
 
 ## Isolated startup and workspace checks
@@ -469,8 +469,8 @@ establish the latency of the native interaction.
 
 ### Wire-28 release baseline (775 Works, 5 trials, 50 ms RTT)
 
-`atlas_desktop` draw ceilings are release baselines with headroom, not the
+`desktop_native` draw ceilings are release baselines with headroom, not the
 original 16 ms goals: the SwiftUI mount and page-jump draws measure 0.1–1 s
 on this store. Only `open_echo_action` and `close_echo_action` keep the 16 ms
-ceiling. The `atlas_server` quiet phase includes about 30 git observations
+ceiling. The `desktop_server` quiet phase includes about 30 git observations
 from live Workspaces (31 spawns in 35 s), so its spawn ceiling is 45.

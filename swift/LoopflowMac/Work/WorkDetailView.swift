@@ -1,10 +1,10 @@
 import Loopflow
 import SwiftUI
 
-struct AtlasWorkDetailView: View {
-    let store: AtlasStore
-    let selection: AtlasSelection
-    var layout: Binding<AtlasPageLayout>? = nil
+struct WorkDetailView: View {
+    let store: WorkStore
+    let selection: WorkPageSelection
+    var layout: Binding<WorkPageLayout>? = nil
     var focused = true
     /// Keyboard focus landed in the page, so the Stage follows it here.
     var didFocus: () -> Void = {}
@@ -66,7 +66,7 @@ struct AtlasWorkDetailView: View {
                     }
                     if let layout {
                         Menu {
-                            AtlasPageLayoutPicker(layout: layout)
+                            WorkPageLayoutPicker(layout: layout)
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(Typography.meta)
@@ -92,12 +92,12 @@ struct AtlasWorkDetailView: View {
                     if let work {
                         workFacets(work)
                     } else if let report = store.projection.workspace(selection) {
-                        heading(report.value.branch, atlasEvidence(report))
+                        heading(report.value.branch, workEvidence(report))
                         workspaceFacet(report)
                         if report.value.workId == nil { bindFacet }
                     } else if let report = store.projection.session(selection) {
-                        heading(report.value.title, atlasEvidence(report))
-                        AtlasFacet("Session") { sessionLine(report.value, evidence: atlasEvidence(report)) }
+                        heading(report.value.title, workEvidence(report))
+                        WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
                         if store.projection.workID(for: selection) == nil { bindFacet }
                     } else {
                         Text("This Page isn’t in the reports available.")
@@ -108,7 +108,7 @@ struct AtlasWorkDetailView: View {
                 .frame(maxWidth: 1024, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .atlasVisitScroll(store, canvas: .page(selection))
+            .workVisitScroll(store, canvas: .page(selection))
             .focusable()
             .focusEffectDisabled()
             .focused($detailFocused)
@@ -137,7 +137,7 @@ struct AtlasWorkDetailView: View {
             }
         }
         .sheet(isPresented: $showBind) {
-            AtlasBindSheet(store: store, selection: selection)
+            WorkBindSheet(store: store, selection: selection)
         }
     }
 
@@ -147,7 +147,7 @@ struct AtlasWorkDetailView: View {
             Text("Page details unavailable · \(detailError)").foregroundStyle(palette.textSecondary)
         }
         if let detail, !detail.brief.isEmpty {
-            AtlasFacet("Brief") { Text(detail.brief).textSelection(.enabled) }
+            WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }
         }
         let reports = store.projection.states[work.id] ?? []
         let children = store.projection.children(of: work.id)
@@ -161,7 +161,7 @@ struct AtlasWorkDetailView: View {
             .id(work.id)
         }
         let allSessions = reports.flatMap { report in
-            report.value.sessions.map { (session: $0, evidence: atlasEvidence(report)) }
+            report.value.sessions.map { (session: $0, evidence: workEvidence(report)) }
         }
         ForEach(reports, id: \.machine) { report in
             if report.value.primaryRun != nil || !report.value.checkpoints.isEmpty {
@@ -172,17 +172,17 @@ struct AtlasWorkDetailView: View {
             }
         }
         if !allSessions.isEmpty {
-            AtlasFacet("Sessions") {
+            WorkFacet("Sessions") {
                 ForEach(allSessions, id: \.session.id) { item in
                     sessionLine(item.session, evidence: item.evidence)
                 }
             }
         }
-        AtlasRoutingMatrixView(store: store, work: work.id)
+        WorkRoutingMatrixView(store: store, work: work.id)
         if !children.isEmpty {
-            AtlasChildrenView(store: store, work: work.id, children: children)
+            WorkChildrenView(store: store, work: work.id, children: children)
         }
-        if let detail { AtlasPlanningFacets(store: store, detail: detail) }
+        if let detail { WorkPlanningFacets(store: store, detail: detail) }
     }
 
     private struct ProofRevision: Equatable {
@@ -190,7 +190,7 @@ struct AtlasWorkDetailView: View {
         let isLive: Bool
         let execution: WorkExecution
 
-        init(_ report: AtlasTreeProjection.Report<WorkExecution>) {
+        init(_ report: WorkTreeProjection.Report<WorkExecution>) {
             machine = report.machine
             isLive = report.cachedAt == nil
             execution = report.value
@@ -206,13 +206,13 @@ struct AtlasWorkDetailView: View {
         }
     }
 
-    private func runFacet(_ report: AtlasTreeProjection.Report<WorkExecution>) -> some View {
-        AtlasFacet("Run") {
-            Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
-            AtlasRunRead(store: store, report: report) { run in
+    private func runFacet(_ report: WorkTreeProjection.Report<WorkExecution>) -> some View {
+        WorkFacet("Run") {
+            Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            WorkRunRead(store: store, report: report) { run in
                 Text(report.value.sentence)
                 if let run {
-                    Text(atlasFlowName(run)).contentStrongFont()
+                    Text(workFlowName(run)).contentStrongFont()
                     ScrollView(.horizontal) {
                         HStack(spacing: Spacing.xs) {
                             ForEach(run.steps, id: \.id) { step in
@@ -249,10 +249,10 @@ struct AtlasWorkDetailView: View {
         }
     }
 
-    private func workspaceFacet(_ report: AtlasTreeProjection.Report<Workspace>) -> some View {
+    private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
-        return AtlasFacet("Workspace") {
-            Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+        return WorkFacet("Workspace") {
+            Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
             if case .work = selection {
                 Button { store.show(.page(.workspace(machineId: report.machine, id: workspace.id))) } label: {
                     HStack(spacing: Spacing.xs) {
@@ -281,7 +281,7 @@ struct AtlasWorkDetailView: View {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
             }
-            AtlasWorkspaceActions(store: store, selection: .workspace(machineId: report.machine, id: workspace.id))
+            WorkspaceActionsView(store: store, selection: .workspace(machineId: report.machine, id: workspace.id))
         }
     }
 
@@ -295,7 +295,7 @@ struct AtlasWorkDetailView: View {
     }
 
     private var bindFacet: some View {
-        AtlasFacet("Bind") {
+        WorkFacet("Bind") {
             Text("Attach this to a Work Page.")
             Button("Bind to Work…") { showBind = true }
                 .disabled(!store.canBind(selection))
@@ -304,7 +304,7 @@ struct AtlasWorkDetailView: View {
     }
 }
 
-struct AtlasFacet<Content: View>: View {
+struct WorkFacet<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     @Environment(\.palette) private var palette
@@ -323,8 +323,8 @@ struct AtlasFacet<Content: View>: View {
     }
 }
 
-struct AtlasChildrenView: View {
-    let store: AtlasStore
+struct WorkChildrenView: View {
+    let store: WorkStore
     let work: WorkId
     let children: [Work]
     @State private var showingAll = false
@@ -332,7 +332,7 @@ struct AtlasChildrenView: View {
 
     var body: some View {
         let isOpen = store.isOpen(work)
-        AtlasFacet("Children") {
+        WorkFacet("Children") {
             if isOpen {
                 SegmentedSwitch(
                     items: [.init(false, "Reporting here"), .init(true, "All children")],
@@ -346,7 +346,7 @@ struct AtlasChildrenView: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(visible, id: \.id) { child in
-                        AtlasWorkRow(store: store, entry: .init(work: child, depth: 0))
+                        WorkRow(store: store, entry: .init(work: child, depth: 0))
                     }
                 }
             }
@@ -354,14 +354,14 @@ struct AtlasChildrenView: View {
     }
 }
 
-struct AtlasPlanningFacets: View {
-    let store: AtlasStore
+struct WorkPlanningFacets: View {
+    let store: WorkStore
     let detail: WorkDetail
     @Environment(\.palette) private var palette
 
     var body: some View {
         if !detail.memory.isEmpty {
-            AtlasFacet("Memory") {
+            WorkFacet("Memory") {
                 ForEach(detail.memory, id: \.id) { note in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(source(note.workId)).font(Typography.meta).foregroundStyle(palette.textSecondary)
@@ -371,7 +371,7 @@ struct AtlasPlanningFacets: View {
             }
         }
         if !detail.comments.isEmpty {
-            AtlasFacet("Comments") {
+            WorkFacet("Comments") {
                 ForEach(detail.comments, id: \.id) { comment in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(author(comment.author)).font(Typography.meta).foregroundStyle(palette.textSecondary)
@@ -381,7 +381,7 @@ struct AtlasPlanningFacets: View {
             }
         }
         if !detail.spend.machines.isEmpty {
-            AtlasFacet("Spend by Machine") {
+            WorkFacet("Spend by Machine") {
                 ForEach(detail.spend.machines, id: \.machineId) { spend in
                     let machine = spend.machineId == store.localMachineId ? "This Mac" : store.machineName(spend.machineId)
                     let source = [machine, spend.syncedAt.map(MachineReport.asOf)]
@@ -405,14 +405,14 @@ struct AtlasPlanningFacets: View {
     }
 
     private func spendLine(_ machine: String, _ cost: Double?) -> some View {
-        Text("\(machine) · \(atlasCost(cost))")
+        Text("\(machine) · \(workCost(cost))")
             .font(Typography.meta)
     }
 }
 
-struct AtlasBindSheet: View {
-    let store: AtlasStore
-    let selection: AtlasSelection
+struct WorkBindSheet: View {
+    let store: WorkStore
+    let selection: WorkPageSelection
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var query = ""

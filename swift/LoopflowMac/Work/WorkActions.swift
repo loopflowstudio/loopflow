@@ -9,19 +9,19 @@ final class MRUSwitcherController {
     enum Mode: Equatable { case held, picker }
 
     private(set) var mode: Mode?
-    private(set) var targets: [AtlasSelection] = []
+    private(set) var targets: [WorkPageSelection] = []
     private(set) var index = 0
 
-    var highlighted: AtlasSelection? { targets.indices.contains(index) ? targets[index] : nil }
+    var highlighted: WorkPageSelection? { targets.indices.contains(index) ? targets[index] : nil }
 
-    func open(_ mode: Mode, recent: [AtlasSelection], current: AtlasSelection?) {
+    func open(_ mode: Mode, recent: [WorkPageSelection], current: WorkPageSelection?) {
         guard !recent.isEmpty else { return }
         self.mode = mode
         targets = recent
         index = current.flatMap { recent.firstIndex(of: $0) } ?? 0
     }
 
-    func cycle(_ offset: Int, recent: [AtlasSelection], current: AtlasSelection?) {
+    func cycle(_ offset: Int, recent: [WorkPageSelection], current: WorkPageSelection?) {
         if mode == nil {
             open(.held, recent: recent, current: current)
             if current == nil && offset > 0 { return }
@@ -35,7 +35,7 @@ final class MRUSwitcherController {
         index = (index + offset + targets.count) % targets.count
     }
 
-    func commit() -> AtlasSelection? {
+    func commit() -> WorkPageSelection? {
         let selection = highlighted
         cancel()
         return selection
@@ -49,16 +49,16 @@ final class MRUSwitcherController {
 }
 
 @MainActor
-struct AtlasAction: Identifiable {
+struct WorkAction: Identifiable {
     let id: String
     let title: String
     let defaultKey: DesktopKeyBinding
     var shortcut: DesktopShortcut {
-        DesktopShortcut(table: .atlas, action: id, title: title, scope: .window, defaultKey: defaultKey)
+        DesktopShortcut(table: .work, action: id, title: title, scope: .window, defaultKey: defaultKey)
     }
     var key: DesktopKeyBinding { DesktopShortcutStore.shared.key(for: shortcut) }
-    var enabled: (AtlasStore) -> Bool = { _ in true }
-    let run: (AtlasStore) -> Void
+    var enabled: (WorkStore) -> Bool = { _ in true }
+    let run: (WorkStore) -> Void
 
     static let search = Self(id: "search", title: "Search", defaultKey: .init(.character("k"), .command)) { $0.search() }
     static let allWork = Self(id: "all-work", title: "All Work", defaultKey: .init(.character("m"), [])) { $0.show(.allWork) }
@@ -98,15 +98,15 @@ struct AtlasAction: Identifiable {
     static let all = go + [close, undo] + numbered
 
     @discardableResult
-    func perform(_ store: AtlasStore) -> Bool {
+    func perform(_ store: WorkStore) -> Bool {
         guard enabled(store) else { return false }
         run(store)
         return true
     }
 }
 
-struct AtlasKeyMonitor: NSViewRepresentable {
-    let store: AtlasStore
+struct WorkKeyMonitor: NSViewRepresentable {
+    let store: WorkStore
 
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
@@ -121,9 +121,9 @@ struct AtlasKeyMonitor: NSViewRepresentable {
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.uninstall() }
 
     private final class WindowReader: NSView {
-        weak var store: AtlasStore?
+        weak var store: WorkStore?
 
-        init(store: AtlasStore) {
+        init(store: WorkStore) {
             self.store = store
             super.init(frame: .zero)
         }
@@ -145,12 +145,12 @@ struct AtlasKeyMonitor: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject {
-        let store: AtlasStore
+        let store: WorkStore
         private weak var view: NSView?
         private var monitor: Any?
         private var heldModifier: NSEvent.ModifierFlags = []
 
-        init(store: AtlasStore) { self.store = store }
+        init(store: WorkStore) { self.store = store }
 
         func install(for view: NSView) {
             self.view = view
@@ -205,15 +205,15 @@ struct AtlasKeyMonitor: NSViewRepresentable {
             }
             let responder = window.firstResponder
             guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
-            for action in AtlasAction.all {
+            for action in WorkAction.all {
                 let binding = action.key
                 guard binding.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
                                       specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
-                if action.id == AtlasAction.allWork.id, binding.modifiers.isEmpty, Self.acceptsTyping(responder) { continue }
-                if action.id == AtlasAction.undo.id,
+                if action.id == WorkAction.allWork.id, binding.modifiers.isEmpty, Self.acceptsTyping(responder) { continue }
+                if action.id == WorkAction.undo.id,
                    store.switcher.mode != nil || Self.acceptsTyping(responder) { continue }
                 guard action.perform(store) else { continue }
-                if store.switcher.mode == .held, [AtlasAction.recent.id, AtlasAction.reverse.id].contains(action.id),
+                if store.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),
                    let modifier = [NSEvent.ModifierFlags.control, .command, .option].first(where: binding.modifiers.contains) {
                     heldModifier = modifier
                 }
@@ -241,7 +241,7 @@ struct AtlasKeyMonitor: NSViewRepresentable {
             guard NSEvent.isSwipeTrackingFromScrollEventsEnabled, event.hasPreciseScrollingDeltas,
                   event.phase == .began, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
                   let content = window.contentView else { return false }
-            let direction: AtlasHistoryDirection = event.scrollingDeltaX > 0 ? .back : .forward
+            let direction: WorkHistoryDirection = event.scrollingDeltaX > 0 ? .back : .forward
             let location = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
             guard store.canStep(direction), !Self.consumesSwipe(content.hitTest(location), direction: direction) else { return false }
             let generation = store.navigationGeneration
@@ -263,7 +263,7 @@ struct AtlasKeyMonitor: NSViewRepresentable {
             return false
         }
 
-        private static func consumesSwipe(_ view: NSView?, direction: AtlasHistoryDirection) -> Bool {
+        private static func consumesSwipe(_ view: NSView?, direction: WorkHistoryDirection) -> Bool {
             if insideWebView(view) { return true }
             var current = view
             while let parent = current {
@@ -280,29 +280,29 @@ struct AtlasKeyMonitor: NSViewRepresentable {
     }
 }
 
-struct AtlasGoActions: View {
-    @FocusedValue(\.atlasStore) private var store
-    let openAtlas: () -> Void
+struct WorkGoActions: View {
+    @FocusedValue(\.workStore) private var store
+    let openWork: () -> Void
 
     var body: some View {
         if let store {
-            ForEach(AtlasAction.go.filter { $0.id != AtlasAction.reverse.id }) { action in
+            ForEach(WorkAction.go.filter { $0.id != WorkAction.reverse.id }) { action in
                 menuItem(action, in: store)
             }
             Menu("Go to Sidebar Target") {
-                ForEach(AtlasAction.numbered) { action in
+                ForEach(WorkAction.numbered) { action in
                     menuItem(action, in: store)
                 }
             }
         } else {
-            Button(AtlasAction.allWork.title, action: openAtlas)
+            Button(WorkAction.allWork.title, action: openWork)
         }
     }
 
     @ViewBuilder
-    private func menuItem(_ action: AtlasAction, in store: AtlasStore) -> some View {
+    private func menuItem(_ action: WorkAction, in store: WorkStore) -> some View {
         let button = Button(action.title) {
-            if action.id == AtlasAction.recent.id { store.openRecentPicker() }
+            if action.id == WorkAction.recent.id { store.openRecentPicker() }
             else { action.perform(store) }
         }
         .disabled(!action.enabled(store))

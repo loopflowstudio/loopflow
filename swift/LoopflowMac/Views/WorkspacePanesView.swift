@@ -55,7 +55,7 @@ struct WorkspacePanesView: View {
 }
 
 /// The split tree, focus, and geometry are shared. Each surface owns its leaf
-/// content and recovery actions, so Atlas does not prepare legacy records.
+/// content and recovery actions, so the Work window does not prepare legacy records.
 struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,7 +63,7 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
     let workspace: SessionsWorkspace
     let isFocused: Bool
     var face: PaneState? = nil
-    /// Desk margin around the panes; Atlas sets none because its stage insets itself.
+    /// Desk margin around the panes; the Work window sets none because its stage insets itself.
     var inset: CGFloat = PaneGeometry.spacing
     let show: (PaneState) -> Void
     @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
@@ -466,7 +466,7 @@ struct DeskSeamTicks: View {
 }
 
 struct SessionPaneView: View {
-    @Environment(AtlasStore.self) private var atlas: AtlasStore?
+    @Environment(WorkStore.self) private var workStore: WorkStore?
     @Environment(\.interfaceDensity) private var density
     @Environment(\.paneWindowVisible) private var windowVisible
     @Environment(\.theme) private var theme
@@ -1187,10 +1187,10 @@ struct SessionPaneView: View {
         let directory = localChatDirectory(checkout)
         let remoteMachine = key.machineId.flatMap { $0 == workspace.localMachineId ? nil : $0 }
         let work = item?.record.workId ?? task.map { WorkId($0.runtime?.workId ?? $0.id) }
-        let reported = work.flatMap { atlas?.projection.checkpoint(for: $0) }
+        let reported = work.flatMap { workStore?.projection.checkpoint(for: $0) }
         let checkpoint = reported?.value
-        let checkpointReply: SessionChatActions.CheckpointReply? = if let atlas, let work, let machine = reported?.machine {
-            { request, id in try await atlas.reply(request, work: work, machine: machine, requestID: id) }
+        let checkpointReply: SessionChatActions.CheckpointReply? = if let workStore, let work, let machine = reported?.machine {
+            { request, id in try await workStore.reply(request, work: work, machine: machine, requestID: id) }
         } else {
             nil
         }

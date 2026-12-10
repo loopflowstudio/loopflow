@@ -12,7 +12,7 @@ revision 23. The additive store migration runs during the upgrade.
   `ConfigLayerSource::RepoFile { work_id }`).
 - Send `watching` to `work.open` with `{ directory, work, watching }`. The
   command returns the updated `WorkExecution`, with `watching` and `status`
-  (`held`, `ready`, `running`, `waiting`, or `idle`). The Atlas preview derives
+  (`held`, `ready`, `running`, `waiting`, or `idle`). Loopflow Desktop derives
   its watched Work list from Machine reports.
 - Switch `machines.ready` and `ready.list` calls to `machines.state` with
   `status: ["ready"]`. `lf machine state --json` and `lf machine ready --json`

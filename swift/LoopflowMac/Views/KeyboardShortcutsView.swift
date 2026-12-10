@@ -11,8 +11,8 @@ struct KeyboardShortcutsView: View {
 
     var body: some View {
         Form {
-            Section("Atlas") {
-                rows(AtlasAction.all.map(\.shortcut))
+            Section("Desktop") {
+                rows(WorkAction.all.map(\.shortcut))
             }
             Section("Repository") {
                 rows(DesktopAction.all.flatMap(\.shortcuts))

@@ -3,7 +3,7 @@ import Loopflow
 
 /// Only bare contract bodies reach disk. Opening the file can never convey
 /// liveness or restore permission to send a command.
-actor AtlasSnapshotCache {
+actor DesktopSnapshotCache {
     struct Snapshot: Codable, Equatable {
         var work: WorkList?
         var machines: [String: MachineReport] = [:]
@@ -19,7 +19,7 @@ actor AtlasSnapshotCache {
     }
 
     static func url(in directory: URL) -> URL {
-        directory.appendingPathComponent("atlas-snapshot.json")
+        directory.appendingPathComponent("desktop-snapshot.json")
     }
 
     static func load(from directory: URL) -> Snapshot? {
@@ -56,7 +56,7 @@ actor AtlasSnapshotCache {
         // Keep the last usable snapshot rather than replacing it with one
         // that would exceed the cold-start read limit.
         guard data.count <= Self.maxBytes else {
-            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Atlas snapshot exceeds 8 MiB."])
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Desktop snapshot exceeds 8 MiB."])
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)

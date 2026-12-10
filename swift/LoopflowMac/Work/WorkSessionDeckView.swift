@@ -2,7 +2,7 @@ import AppKit
 import Loopflow
 import SwiftUI
 
-private typealias Address = AtlasTreeProjection.SessionAddress
+private typealias Address = WorkTreeProjection.SessionAddress
 
 private extension Address {
     var paneId: String { "\(machine)/\(id)" }
@@ -11,15 +11,15 @@ private extension Address {
 
 /// The window keeps pane layouts, but only visible TUI panes keep Session viewers.
 @MainActor @Observable
-final class AtlasTerminalDeckStore {
+final class WorkSessionDeckStore {
     let surfaces = GhosttySurfacePool()
     let query: RegistryQuery
     let transcripts: SessionTranscriptRegistry
     private var terminalModes: Set<Address> = []
-    private var workspaces: [AtlasSelection: SessionsWorkspace] = [:]
+    private var workspaces: [WorkPageSelection: SessionsWorkspace] = [:]
     private var sessionAddresses: Set<Address> = []
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
-    private var attachments: [Address: AtlasTerminalAttachment] = [:]
+    private var attachments: [Address: WorkTerminalAttachment] = [:]
     @ObservationIgnored private var comments: [WorkId: ReviewComments] = [:]
 
     init(query: RegistryQuery = RegistryQueryLocal.shared, transcripts: SessionTranscriptRegistry = .shared) {
@@ -34,22 +34,22 @@ final class AtlasTerminalDeckStore {
         return review
     }
 
-    func presentation(for address: AtlasTreeProjection.SessionAddress, reading: Session?,
-                      in projection: AtlasTreeProjection) -> AtlasSessionPresentation? {
+    func presentation(for address: WorkTreeProjection.SessionAddress, reading: Session?,
+                      in projection: WorkTreeProjection) -> WorkSessionPresentation? {
         guard let status = projection.sessionStatus(at: address) else { return nil }
         let work = projection.work(for: address)
         let owner = work.flatMap { projection.work($0)?.owner?.machineId }
         let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
                                        sessionId: address.id, task: work?.rawValue)
-        return AtlasSessionPresentation(key: key, status: status, reading: reading,
+        return WorkSessionPresentation(key: key, status: status, reading: reading,
                                         transcript: transcripts.store(for: key), mode: mode(for: address))
     }
 
-    func mode(for address: AtlasTreeProjection.SessionAddress) -> SessionChatStateStore.Mode {
+    func mode(for address: WorkTreeProjection.SessionAddress) -> SessionChatStateStore.Mode {
         terminalModes.contains(address) ? .tui : .chat
     }
 
-    func setMode(_ mode: SessionChatStateStore.Mode, for address: AtlasTreeProjection.SessionAddress, model: SessionChatModel?) {
+    func setMode(_ mode: SessionChatStateStore.Mode, for address: WorkTreeProjection.SessionAddress, model: SessionChatModel?) {
         guard mode != self.mode(for: address) else { return }
         switch mode {
         case .tui:
@@ -66,19 +66,19 @@ final class AtlasTerminalDeckStore {
         }
     }
 
-    func existingWorkspace(for selection: AtlasSelection) -> SessionsWorkspace? { workspaces[selection] }
+    func existingWorkspace(for selection: WorkPageSelection) -> SessionsWorkspace? { workspaces[selection] }
 
-    func workspace(for selection: AtlasSelection, title: String, sessions: [AtlasTreeProjection.SessionAddress]) -> SessionsWorkspace? {
+    func workspace(for selection: WorkPageSelection, title: String, sessions: [WorkTreeProjection.SessionAddress]) -> SessionsWorkspace? {
         let panes = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
         guard let first = panes.first else { return nil }
-        let workspace = workspaces[selection] ?? SessionsWorkspace(key: .atlas(selection), title: title,
+        let workspace = workspaces[selection] ?? SessionsWorkspace(key: .work(selection), title: title,
             location: nil, localMachineId: nil, surfaces: surfaces, layout: .leaf(first))
         workspaces[selection] = workspace
         workspace.multiplexer.reconcileSessionPanes(panes)
         return workspace
     }
 
-    func attachment(for address: AtlasTreeProjection.SessionAddress, from store: AtlasStore) async throws -> AtlasTerminalAttachment? {
+    func attachment(for address: WorkTreeProjection.SessionAddress, from store: WorkStore) async throws -> WorkTerminalAttachment? {
         guard mode(for: address) == .tui else { return nil }
         await surfaces.retirement(of: address.terminal)?.value
         try Task.checkCancellation()
@@ -90,23 +90,23 @@ final class AtlasTerminalDeckStore {
         return attachment
     }
 
-    var programStatuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState] {
+    var programStatuses: [WorkTreeProjection.SessionAddress: ProgramStatusState] {
         statusSurfaces.compactMapValues { surface in
             guard let state = surface.snapshot.summary?.state, state == .blocked || state == .error else { return nil }
             return state
         }
     }
 
-    func waitingInTerminal(for address: AtlasTreeProjection.SessionAddress) -> String? {
+    func waitingInTerminal(for address: WorkTreeProjection.SessionAddress) -> String? {
         guard let report = statusSurfaces[address]?.snapshot.summary, report.state == .blocked else { return nil }
         return report.displayText
     }
 
-    func trackProgramStatus(_ surface: ProgramStatusSurface, for address: AtlasTreeProjection.SessionAddress) {
+    func trackProgramStatus(_ surface: ProgramStatusSurface, for address: WorkTreeProjection.SessionAddress) {
         statusSurfaces[address] = surface
     }
 
-    func retain(_ sessions: Set<AtlasTreeProjection.SessionAddress>) {
+    func retain(_ sessions: Set<WorkTreeProjection.SessionAddress>) {
         for address in sessionAddresses.subtracting(sessions) {
             attachments.removeValue(forKey: address)
             surfaces.release(address.terminal)
@@ -115,28 +115,28 @@ final class AtlasTerminalDeckStore {
         sessionAddresses = sessions
     }
 
-    func pruneStatuses(keeping sessions: Set<AtlasTreeProjection.SessionAddress>) {
+    func pruneStatuses(keeping sessions: Set<WorkTreeProjection.SessionAddress>) {
         statusSurfaces = statusSurfaces.filter { sessions.contains($0.key) }
         terminalModes.formIntersection(sessions)
     }
 }
 
 @MainActor
-struct AtlasSessionPresentation {
+struct WorkSessionPresentation {
     let key: SessionTranscriptKey
-    let status: AtlasTreeProjection.Report<SessionStatus>
+    let status: WorkTreeProjection.Report<SessionStatus>
     let reading: Session?
     let transcript: SessionTranscriptStore?
     let mode: SessionChatStateStore.Mode
 
-    var address: AtlasTreeProjection.SessionAddress { .init(machine: status.machine, id: status.value.id) }
+    var address: WorkTreeProjection.SessionAddress { .init(machine: status.machine, id: status.value.id) }
 
     private var ended: Bool { reading?.endedAt != nil || transcript?.model.session?.isEnded == true }
     private var interactive: Bool? { reading?.interactive ?? transcript?.model.session?.interactive }
     var canOpenTerminal: Bool {
         // A recorded agent end can coexist with a live, resumable Session, and
         // a parked one wakes when its terminal opens.
-        status.cachedAt == nil && AtlasTreeProjection.isWakeable(status.value) && interactive == true
+        status.cachedAt == nil && WorkTreeProjection.isWakeable(status.value) && interactive == true
     }
     var showsTerminal: Bool { mode == .tui && canOpenTerminal }
     var isEndedHeadless: Bool { ended && interactive == false }
@@ -144,25 +144,25 @@ struct AtlasSessionPresentation {
     var ownsChatComposer: Bool { !showsTerminal && !isEndedHeadless }
 }
 
-struct AtlasPage: View {
-    let store: AtlasStore
-    let selection: AtlasSelection
-    let deck: AtlasTerminalDeckStore
+struct WorkPage: View {
+    let store: WorkStore
+    let selection: WorkPageSelection
+    let deck: WorkSessionDeckStore
     @Environment(\.palette) private var palette
 
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
-    @State private var layout: AtlasPageLayout = .both
+    @State private var layout: WorkPageLayout = .both
     @State private var splitRatio = 0.62
     @State private var pendingTerminalFocus: Address?
-    @State private var stageFocus: AtlasStageFocus = .session
+    @State private var stageFocus: WorkStageFocus = .session
     @State private var dropHost = UUID()
 
     private var workspace: SessionsWorkspace? { deck.existingWorkspace(for: selection) }
 
     var body: some View {
         let candidates = store.projection.chatSessions(for: selection)
-        let panes = candidates.compactMap { address -> AtlasSessionPresentation? in
+        let panes = candidates.compactMap { address -> WorkSessionPresentation? in
             let reading = readings[address]
             if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }
             return deck.presentation(for: address, reading: reading, in: store.projection)
@@ -209,14 +209,14 @@ struct AtlasPage: View {
                 return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
             }
             let showsInputBar = !interactive || composer.receipt != nil
-            let detail = AtlasWorkDetailView(store: store, selection: selection,
+            let detail = WorkDetailView(store: store, selection: selection,
                 layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
                 didFocus: { stageFocus = .detail })
             if sessions.isEmpty || layout == .page {
                 VStack(alignment: .leading, spacing: 0) {
                     detail
                     if showsInputBar {
-                        AtlasInputLineView(store: store, selection: selection,
+                        WorkInputLineView(store: store, selection: selection,
                             workspaceSession: focused.flatMap { address in
                                 store.projection.liveSession(at: address).map { (address, $0.title) }
                             })
@@ -239,7 +239,7 @@ struct AtlasPage: View {
                         } second: { stagedDetail }
                     }
                     if showsInputBar {
-                        AtlasInputLineView(store: store, selection: selection,
+                        WorkInputLineView(store: store, selection: selection,
                             workspaceSession: focused.flatMap { address in
                                 store.projection.liveSession(at: address).map { (address, $0.title) }
                             })
@@ -291,7 +291,7 @@ struct AtlasPage: View {
         }
     }
 
-    private func restoreTerminalFocus(in pane: AtlasSessionPresentation?) {
+    private func restoreTerminalFocus(in pane: WorkSessionPresentation?) {
         guard let pane, let workspace else { return }
         let address = pane.address
         guard pendingTerminalFocus == address,
@@ -329,24 +329,24 @@ struct AtlasPage: View {
     }
 }
 
-enum AtlasPageLayout: String, CaseIterable {
+enum WorkPageLayout: String, CaseIterable {
     case both = "Page + Session"
     case session = "Session"
     case page = "Page"
 }
 
-struct AtlasPageLayoutPicker: View {
-    @Binding var layout: AtlasPageLayout
+struct WorkPageLayoutPicker: View {
+    @Binding var layout: WorkPageLayout
 
     var body: some View {
         Picker("Page layout", selection: $layout) {
-            ForEach(AtlasPageLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            ForEach(WorkPageLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
     }
 }
 
-private extension AtlasPage {
-    func sessionDeck(_ workspace: SessionsWorkspace, panes: [AtlasSessionPresentation], checkpoint: AtlasTreeProjection.Report<Checkpoint>?,
+private extension WorkPage {
+    func sessionDeck(_ workspace: SessionsWorkspace, panes: [WorkSessionPresentation], checkpoint: WorkTreeProjection.Report<Checkpoint>?,
                      checkpointPane: Address?, dropPane: Address?, composerFocus: Address?) -> some View {
         let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
         return VStack(spacing: 0) {
@@ -365,7 +365,7 @@ private extension AtlasPage {
                 show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
                     if let presentation = byPane[pane.id] {
                         let address = presentation.address
-                        AtlasSessionPane(store: store, deck: deck, workspace: workspace,
+                        WorkSessionPane(store: store, deck: deck, workspace: workspace,
                             presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
                             work: store.projection.workID(for: selection),
                             dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
@@ -388,17 +388,17 @@ private extension AtlasPage {
 }
 
 /// Which companion pane holds the lit stage and keyboard focus.
-enum AtlasStageFocus { case session, composer, detail }
+enum WorkStageFocus { case session, composer, detail }
 
-private struct AtlasSessionPane: View {
-    let store: AtlasStore
-    let deck: AtlasTerminalDeckStore
+private struct WorkSessionPane: View {
+    let store: WorkStore
+    let deck: WorkSessionDeckStore
     let workspace: SessionsWorkspace
-    let presentation: AtlasSessionPresentation
-    let checkpoint: AtlasTreeProjection.Report<Checkpoint>?
+    let presentation: WorkSessionPresentation
+    let checkpoint: WorkTreeProjection.Report<Checkpoint>?
     let work: WorkId?
-    let dropComposer: AtlasComposer?
-    @Binding var layout: AtlasPageLayout
+    let dropComposer: WorkComposer?
+    @Binding var layout: WorkPageLayout
     let focused: Bool
     let terminalFocused: Bool
     let composerFocus: Int?
@@ -407,11 +407,11 @@ private struct AtlasSessionPane: View {
     @Environment(\.paneWindowVisible) private var windowVisible
     @State private var chatHost = UUID()
     @State private var compactTerminalSwitcher = true
-    @State private var attachment: AtlasTerminalAttachment?
+    @State private var attachment: WorkTerminalAttachment?
     @State private var readingAttachment = true
     @State private var message: String?
     @State private var completions = SessionChatCompletions()
-    @State private var reviewPage: AtlasReviewPageSheet.Page?
+    @State private var reviewPage: WorkReviewPageSheet.Page?
 
     private var address: Address { presentation.address }
     private var remote: Bool { address.machine != store.localMachineId }
@@ -427,7 +427,7 @@ private struct AtlasSessionPane: View {
         let showsTerminal = presentation.showsTerminal
         let visibility: SessionTranscriptStore.Presentation = !windowVisible ? .covered : showsTerminal ? .terminal : .chat
         VStack(spacing: 0) {
-            AtlasTerminalStrip(presence: presentation.status.value, viewers: presentation.reading?.viewers,
+            WorkTerminalStrip(presence: presentation.status.value, viewers: presentation.reading?.viewers,
                 machine: remote ? store.machineName(address.machine) : nil,
                 crumb: repository.flatMap { store.projection.work($0) }.map { $0.shortName ?? $0.title },
                 key: work.flatMap { store.projection.work($0)?.shortName }, layout: $layout,
@@ -492,7 +492,7 @@ private struct AtlasSessionPane: View {
             transcript?.wake()
         }
         .sheet(item: $reviewPage) { page in
-            AtlasReviewPageSheet(page: page, query: deck.query, comments: deck.reviewComments(for: page.work),
+            WorkReviewPageSheet(page: page, query: deck.query, comments: deck.reviewComments(for: page.work),
                 baseURL: localDirectory.map { URL(fileURLWithPath: $0).appending(path: page.path) },
                 openDeepLink: { url in
                     reviewPage = nil
@@ -522,7 +522,7 @@ private struct AtlasSessionPane: View {
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
                 showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint?.value,
                 checkpointShortcuts: focused,
-                commandBarHeader: focused ? AnyView(AtlasCommandSlipView(store: store)) : nil,
+                commandBarHeader: focused ? AnyView(WorkCommandSlipView(store: store)) : nil,
                 stageFocused: focused)
             .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
@@ -595,7 +595,7 @@ private struct AtlasSessionPane: View {
                     return await completions.files(matching: trigger.query, task: filesWork?.rawValue,
                                                    checkout: checkout, query: query)
                 case .work:
-                    return SessionChatCompletions.atlasWork(matching: trigger.query,
+                    return SessionChatCompletions.work(matching: trigger.query,
                         works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
                 case .skill:
                     guard let checkout, directory != nil else {
@@ -675,7 +675,7 @@ private struct AtlasSessionPane: View {
                 store.notices.post(Notice("This file is on \(store.machineName(address.machine))."))
                 return
             }
-            do { try AtlasStore.revealChatFile(path, relativeTo: localDirectory) }
+            do { try WorkStore.revealChatFile(path, relativeTo: localDirectory) }
             catch { store.notices.post(Notice(error.localizedDescription)) }
         }
     }
@@ -701,7 +701,7 @@ private struct AtlasSessionPane: View {
             }
             if let transcript, let session = transcript.model.session {
                 VStack(spacing: 0) {
-                    if focused { AtlasCommandSlipView(store: store).padding(.horizontal, Spacing.sm) }
+                    if focused { WorkCommandSlipView(store: store).padding(.horizontal, Spacing.sm) }
                     HStack(spacing: Spacing.sm) {
                         HarnessModelSwitcherView(model: transcript.model, session: session, switcher: switcher,
                                                  connected: transcript.model.awaitingFirstLive == nil, compact: compactTerminalSwitcher)
@@ -736,7 +736,7 @@ private struct AtlasSessionPane: View {
     }
 }
 
-private struct AtlasReviewPageSheet: View {
+private struct WorkReviewPageSheet: View {
     struct Page: Hashable, Identifiable {
         let work: WorkId
         let path: String
@@ -799,19 +799,19 @@ private struct AtlasReviewPageSheet: View {
     }
 }
 
-struct AtlasTerminalStrip: View {
+struct WorkTerminalStrip: View {
     let presence: SessionStatus
     let viewers: Viewers?
     let machine: String?
     var crumb: String? = nil
     var key: String? = nil
-    @Binding var layout: AtlasPageLayout
+    @Binding var layout: WorkPageLayout
     var mode: SessionChatStateStore.Mode? = nil
     var model: SessionChatModel? = nil
     var modeShortcut = false
     var focused = false
     var switchMode: (SessionChatStateStore.Mode) -> Void = { _ in }
-    let open: (AtlasTerminalViewer) -> Void
+    let open: (WorkTerminalViewer) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
@@ -840,7 +840,7 @@ struct AtlasTerminalStrip: View {
                         ChatActivityPicker()
                         ChatLiveTailToggle(model: model)
                     }
-                    .accessibilityIdentifier("atlas-activity-menu")
+                    .accessibilityIdentifier("work-activity-menu")
                 }
                 SegmentedSwitch(
                     items: [.init(.chat, "Chat"), .init(.tui, "TUI")],
@@ -860,10 +860,10 @@ struct AtlasTerminalStrip: View {
                 }
             }
             Menu {
-                AtlasPageLayoutPicker(layout: $layout)
+                WorkPageLayoutPicker(layout: $layout)
                 Divider()
                 Menu("Open in…") {
-                    ForEach(AtlasTerminalViewer.allCases, id: \.self) { viewer in
+                    ForEach(WorkTerminalViewer.allCases, id: \.self) { viewer in
                         Button("Open in \(viewer.rawValue)") { open(viewer) }
                     }
                 }
@@ -885,7 +885,7 @@ struct AtlasTerminalStrip: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("Pane options")
-            .accessibilityIdentifier("atlas-terminal-options")
+            .accessibilityIdentifier("work-terminal-options")
         }
         .font(Typography.meta)
         .frame(height: density.stripHeight)

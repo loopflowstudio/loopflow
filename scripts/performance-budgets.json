@@ -18,7 +18,7 @@
     "host_security_samples": 3,
     "sample_interval_seconds": 5.0
   },
-  "atlas_desktop": {
+  "desktop_native": {
     "cached_tree_draw": 2500,
     "work_page_switch_draw": 1500,
     "streaming_work_switch_draw": 1500,
@@ -65,7 +65,7 @@
       "max_store_opens": 0
     }
   },
-  "atlas_server": {
+  "desktop_server": {
     "quiet": {
       "max_cpu_percent": 12.0,
       "max_threads": 28,

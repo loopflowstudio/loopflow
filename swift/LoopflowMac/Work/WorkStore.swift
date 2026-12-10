@@ -4,16 +4,16 @@ import Loopflow
 import Observation
 import OSLog
 
-enum AtlasTriageAction: String, CaseIterable {
+enum WorkTriageAction: String, CaseIterable {
     case close = "Close"
     case pause = "Pause"
     case complete = "Complete"
 }
 
 @MainActor @Observable
-final class AtlasStore {
-    private let transport: any AtlasTransport
-    private let cache: AtlasSnapshotCache
+final class WorkStore {
+    private let transport: any WorkTransport
+    private let cache: DesktopSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
     @ObservationIgnored private var preferencesSave: Task<Void, Never>?
     private let imageDirectory: URL
@@ -22,7 +22,7 @@ final class AtlasStore {
     /// True once the window's title bar was folded into the Desk bar.
     var windowTitleBarMerged = false
     @ObservationIgnored private var publishedWorkTree: Bool
-    private let logger = Logger(subsystem: "studio.loopflow", category: "atlas")
+    private let logger = Logger(subsystem: "studio.loopflow", category: "work")
 
     private var workList: WorkList?
     var machines: [String: MachineReport] { projection.machines }
@@ -34,15 +34,15 @@ final class AtlasStore {
     var isPromptJump: Bool { promptNavigation == navigationGeneration }
     private(set) var searchRequest = 0
     let switcher = MRUSwitcherController()
-    @ObservationIgnored private var visitFocus: AtlasVisit.Focus?
+    @ObservationIgnored private var visitFocus: WorkVisit.Focus?
     @ObservationIgnored private var scrollOffsetY: Double
-    @ObservationIgnored private var programStatuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState] = [:]
-    @ObservationIgnored private var composers: [AtlasSelection: AtlasComposer] = [:]
-    @ObservationIgnored private var runReads: [AtlasTreeProjection.RunPosition: RunReading] = [:]
+    @ObservationIgnored private var programStatuses: [WorkTreeProjection.SessionAddress: ProgramStatusState] = [:]
+    @ObservationIgnored private var composers: [WorkPageSelection: WorkComposer] = [:]
+    @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
     @ObservationIgnored private(set) var runReadCounts = RunReadCounts()
     private var selectionAnchor: WorkId?
     private var selectedWorkIDs: Set<WorkId> = []
-    private var undoBatches: [(action: AtlasTriageAction, works: [WorkId])] = []
+    private var undoBatches: [(action: WorkTriageAction, works: [WorkId])] = []
     private(set) var triaging = false
     let notices = NoticeCenter()
 
@@ -77,12 +77,12 @@ final class AtlasStore {
         var isSending: Bool { if case .sending = phase { true } else { false } }
     }
 
-    private(set) var projection: AtlasTreeProjection
+    private(set) var projection: WorkTreeProjection
     private(set) var localMachineId: String?
     private(set) var workListError: String?
     private(set) var fleetError: String?
-    var canvas: AtlasCanvas { restoringVisit.canvas }
-    var restoringVisit: AtlasVisit { preferences.visits.current }
+    var canvas: WorkCanvas { restoringVisit.canvas }
+    var restoringVisit: WorkVisit { preferences.visits.current }
     var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
@@ -90,7 +90,7 @@ final class AtlasStore {
             preferencesSave = Task {
                 await previous?.value
                 do { try await store.save(latest) }
-                catch { logger.error("Could not save Atlas preferences: \(error.localizedDescription)") }
+                catch { logger.error("Could not save Desktop preferences: \(error.localizedDescription)") }
             }
         }
     }
@@ -98,22 +98,22 @@ final class AtlasStore {
     /// Waits for queued preference writes; relaunch assertions read the file afterward.
     func flushPreferences() async { await preferencesSave?.value }
 
-    convenience init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
+    convenience init(transport: any WorkTransport, directory: URL = WorkCache.homeDirectory,
                      localMachineId: String? = nil,
                      attentionNotifications: AttentionNotificationService? = nil) {
-        self.init(transport: transport, directory: directory, snapshot: AtlasSnapshotCache.load(from: directory),
+        self.init(transport: transport, directory: directory, snapshot: DesktopSnapshotCache.load(from: directory),
                   localMachineId: localMachineId, attentionNotifications: attentionNotifications)
     }
 
-    init(transport: any AtlasTransport, directory: URL, snapshot: AtlasSnapshotCache.Snapshot?,
+    init(transport: any WorkTransport, directory: URL, snapshot: DesktopSnapshotCache.Snapshot?,
          localMachineId: String? = nil,
          attentionNotifications: AttentionNotificationService? = nil) {
         self.transport = transport
         self.localMachineId = localMachineId
         self.attentionNotifications = attentionNotifications
-        cache = AtlasSnapshotCache(directory: directory, snapshot: snapshot)
+        cache = DesktopSnapshotCache(directory: directory, snapshot: snapshot)
         preferencesStore = DesktopPreferencesStore(directory: directory)
-        imageDirectory = directory.appending(path: "atlas-drops", directoryHint: .isDirectory)
+        imageDirectory = directory.appending(path: "work-drops", directoryHint: .isDirectory)
         let savedPreferences = DesktopPreferencesStore.load(from: directory)
         preferences = savedPreferences
         visitFocus = savedPreferences.visits.current.focus
@@ -123,10 +123,10 @@ final class AtlasStore {
         workList = snapshot?.work
         publishedWorkTree = snapshot?.work != nil
         fleet = cachedMachines
-        projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
+        projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
     }
 
-    /// One app observation feeds Atlas and repository windows after init publishes the cache.
+    /// One app observation feeds the Work window and repository windows after init publishes the cache.
     func observe() async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.observeWorkTreeScope() }
@@ -140,14 +140,14 @@ final class AtlasStore {
         if let id = try? await transport.localMachine() { localMachineId = id }
     }
 
-    var sidebarEntries: [AtlasTreeProjection.SidebarEntry] {
+    var sidebarEntries: [WorkTreeProjection.SidebarEntry] {
         let active = canvas.selection.flatMap(projection.workID)
         var filter = preferences.sidebarFilter
         if machines.count <= 1 { filter.machine = nil }
         return projection.sidebarTree(open: openWork, filter: filter, collapsed: preferences.collapsedWork, active: active)
     }
 
-    var navigationTargets: [AtlasSelection] {
+    var navigationTargets: [WorkPageSelection] {
         sidebarEntries.map { .work($0.id) }
     }
 
@@ -181,11 +181,11 @@ final class AtlasStore {
         sidebarEntries.map(\.id).filter(selectedWorkIDs.contains)
     }
 
-    func canTriage(_ action: AtlasTriageAction, selection: [WorkId]) -> Bool {
+    func canTriage(_ action: WorkTriageAction, selection: [WorkId]) -> Bool {
         !triaging && selection.contains { canApply(action, to: $0) }
     }
 
-    private func canApply(_ action: AtlasTriageAction, to id: WorkId) -> Bool {
+    private func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
         if action == .close { return isOpen(id) && canSetOpen(id) }
         guard let work = projection.work(id), work.ended == nil, !work.isRepository,
               projection.ancestors(of: id).contains(where: \.isRepository) else { return false }
@@ -194,7 +194,7 @@ final class AtlasStore {
         return reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }
     }
 
-    func triage(_ action: AtlasTriageAction) async {
+    func triage(_ action: WorkTriageAction) async {
         let works = sidebarSelection
         guard canTriage(action, selection: works) else { return }
         triaging = true
@@ -284,11 +284,11 @@ final class AtlasStore {
         try await transport.setAgent(agent, for: key, in: work)
     }
 
-    func show(_ canvas: AtlasCanvas, focus: AtlasVisit.Focus? = nil) {
+    func show(_ canvas: WorkCanvas, focus: WorkVisit.Focus? = nil) {
         navigationGeneration += 1
         guard canvas != self.canvas || focus != nil else { return }
         var log = capturedVisits
-        log.record(AtlasVisit(canvas: canvas, focus: focus))
+        log.record(WorkVisit(canvas: canvas, focus: focus))
         restore(log)
     }
 
@@ -297,28 +297,28 @@ final class AtlasStore {
         searchRequest += 1
     }
 
-    func noteFocus(_ focus: AtlasVisit.Focus, on canvas: AtlasCanvas) {
+    func noteFocus(_ focus: WorkVisit.Focus, on canvas: WorkCanvas) {
         if canvas == self.canvas { visitFocus = focus }
     }
 
-    func noteScroll(_ offset: Double, on canvas: AtlasCanvas) {
+    func noteScroll(_ offset: Double, on canvas: WorkCanvas) {
         if canvas == self.canvas { scrollOffsetY = offset }
     }
 
     func saveViewport() { preferences.visits = capturedVisits }
 
-    func canStep(_ direction: AtlasHistoryDirection) -> Bool {
+    func canStep(_ direction: WorkHistoryDirection) -> Bool {
         direction == .back ? preferences.visits.canGoBack : preferences.visits.canGoForward
     }
 
-    func step(_ direction: AtlasHistoryDirection) {
+    func step(_ direction: WorkHistoryDirection) {
         var log = capturedVisits
         guard log.step(direction) else { return }
         navigationGeneration += 1
         restore(log)
     }
 
-    var recent: [AtlasSelection] { preferences.visits.recent }
+    var recent: [WorkPageSelection] { preferences.visits.recent }
 
     func openRecentPicker() {
         switcher.open(.picker, recent: recent, current: canvas.selection)
@@ -330,7 +330,7 @@ final class AtlasStore {
         let current = canvas.selection.flatMap(projection.workID)
         let next = current.flatMap { order.firstIndex(of: $0) }.map { order[($0 + 1) % order.count] } ?? first
         guard let signal = projection.attention[next]?.min(by: { $0.value.rank < $1.value.rank }) else { return }
-        let focus: AtlasVisit.Focus = switch signal.value {
+        let focus: WorkVisit.Focus = switch signal.value {
         case .reply: projection.checkpoint(for: next).map { $0.cachedAt == nil } == true ? .composer : .page
         case .prompt(let session), .stopped(_, .some(let session)): .terminal(session)
         case .stopped: .page
@@ -339,27 +339,27 @@ final class AtlasStore {
         if case .prompt = signal.value { promptNavigation = navigationGeneration }
     }
 
-    func observeProgramStatuses(_ statuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState]) async {
+    func observeProgramStatuses(_ statuses: [WorkTreeProjection.SessionAddress: ProgramStatusState]) async {
         guard statuses != programStatuses else { return }
         programStatuses = statuses
         await rebuildProjection()
     }
 
-    private var capturedVisits: AtlasVisitLog {
+    private var capturedVisits: WorkVisitLog {
         var log = preferences.visits
         log.updateCurrent(focus: visitFocus, scrollOffsetY: scrollOffsetY)
         return log
     }
 
-    private func restore(_ log: AtlasVisitLog) {
+    private func restore(_ log: WorkVisitLog) {
         visitFocus = log.current.focus
         scrollOffsetY = log.current.scrollOffsetY
         preferences.visits = log
     }
 
-    func composer(for selection: AtlasSelection) -> AtlasComposer {
+    func composer(for selection: WorkPageSelection) -> WorkComposer {
         if let composer = composers[selection] { return composer }
-        let composer = AtlasComposer()
+        let composer = WorkComposer()
         composers[selection] = composer
         return composer
     }
@@ -378,7 +378,7 @@ final class AtlasStore {
                 return
             }
         }
-        let work = try await target.atlasWorkID(using: query)
+        let work = try await target.workID(using: query)
         if let path = target.path {
             guard let localMachineId, target.executionMachine == nil || target.executionMachine == localMachineId else {
                 throw RegistryQueryError("This link names a file on another Machine.")
@@ -421,8 +421,8 @@ final class AtlasStore {
         NSWorkspace.shared.activateFileViewerSelecting([file])
     }
 
-    func stageDrop(_ drop: AtlasDrop, onto id: WorkId) async throws {
-        let selection = AtlasSelection.work(id)
+    func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws {
+        let selection = WorkPageSelection.work(id)
         let title = projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: imageDirectory)
         let composer = composer(for: selection)
@@ -435,13 +435,13 @@ final class AtlasStore {
                     try await transport.stageSessionDraft(session: address.id, work: id, machine: address.machine,
                                                           seat: .installation(device: "Mac"), text: text)
                 } catch {
-                    logger.error("Could not sync Atlas draft: \(String(describing: type(of: error)))")
+                    logger.error("Could not sync Work draft: \(String(describing: type(of: error)))")
                 }
             }
         } else {
             write = nil
         }
-        let target = AtlasInputTarget.steer(.work(workId: id), title: projection.work(id)?.title ?? title, machine: nil)
+        let target = WorkInputTarget.steer(.work(workId: id), title: projection.work(id)?.title ?? title, machine: nil)
         do {
             try composer.stage(text, to: target, session: session, write: write)
         } catch {
@@ -554,7 +554,7 @@ final class AtlasStore {
 
     /// Drop an answered change once its Machine's live reading covers it. A
     /// queued reading from before the write stays behind the fence.
-    private func releaseAnswered(_ id: WorkId, in reading: AtlasTreeProjection) {
+    private func releaseAnswered(_ id: WorkId, in reading: WorkTreeProjection) {
         guard case .answered(let machine, let revisions) = pendingAttend[id]?.phase,
               let report = reading.machines[machine], report.stateReach.isLive,
               report.state?.readAt.covers(revisions) == true else { return }
@@ -565,7 +565,7 @@ final class AtlasStore {
         projection.ready.count
     }
 
-    func runReading(at position: AtlasTreeProjection.RunPosition) -> RunReading? {
+    func runReading(at position: WorkTreeProjection.RunPosition) -> RunReading? {
         if let reading = runReads[position] { return reading }
         guard projection.liveRunPositions.contains(position) else { return nil }
         let reading = RunReading()
@@ -573,7 +573,7 @@ final class AtlasStore {
         return reading
     }
 
-    func readRun(at position: AtlasTreeProjection.RunPosition) async {
+    func readRun(at position: WorkTreeProjection.RunPosition) async {
         guard !Task.isCancelled, let reading = runReading(at: position) else { return }
         if reading.value != nil {
             runReadCounts.cacheHits += 1
@@ -596,7 +596,7 @@ final class AtlasStore {
         await request.value
     }
 
-    func canBind(_ selection: AtlasSelection) -> Bool {
+    func canBind(_ selection: WorkPageSelection) -> Bool {
         switch selection {
         case .work: return false
         case .session(let machine, _):
@@ -607,12 +607,12 @@ final class AtlasStore {
         }
     }
 
-    func bind(_ selection: AtlasSelection, to work: WorkId) async throws {
+    func bind(_ selection: WorkPageSelection, to work: WorkId) async throws {
         guard canBind(selection), projection.work(work) != nil else {
-            throw AtlasBindingUnavailable()
+            throw WorkBindingUnavailable()
         }
         switch selection {
-        case .work: throw AtlasBindingUnavailable()
+        case .work: throw WorkBindingUnavailable()
         case .session(let machine, let id):
             try await transport.bindSession(id, on: machine, to: work)
         case .workspace(let machine, let id):
@@ -621,22 +621,22 @@ final class AtlasStore {
         if canvas == .page(selection) { show(.page(.work(work))) }
     }
 
-    func canOperateWorkspace(_ selection: AtlasSelection) -> Bool {
+    func canOperateWorkspace(_ selection: WorkPageSelection) -> Bool {
         guard case .workspace(let machine, _) = selection,
               let report = projection.workspace(selection) else { return false }
         return isLive(machine) && report.value.endedAt == nil
     }
 
-    func workspaceDestinations(from selection: AtlasSelection) -> [String] {
+    func workspaceDestinations(from selection: WorkPageSelection) -> [String] {
         guard case .workspace(let source, _) = selection else { return [] }
         return machines.keys.filter { $0 != source && isLive($0) }.sorted { (machineName($0), $0) < (machineName($1), $1) }
     }
 
-    func perform(_ action: AtlasWorkspaceAction, on selection: AtlasSelection) async throws -> Workspace {
+    func perform(_ action: WorkspaceAction, on selection: WorkPageSelection) async throws -> Workspace {
         guard case .workspace(let source, let id) = selection,
-              canOperateWorkspace(selection) else { throw AtlasWorkspaceUnavailable() }
+              canOperateWorkspace(selection) else { throw WorkspaceUnavailable() }
         if case .move(let destination) = action {
-            guard workspaceDestinations(from: selection).contains(destination) else { throw AtlasMachineUnavailable() }
+            guard workspaceDestinations(from: selection).contains(destination) else { throw WorkMachineUnavailable() }
         }
         let workspace = try await transport.perform(action, workspace: id, on: source)
         if case .move(let destination) = action, canvas == .page(selection) {
@@ -696,23 +696,23 @@ final class AtlasStore {
         try await transport.retractSteer(id, on: machine, requestID: UUID().uuidString)
     }
 
-    func observeSession(_ address: AtlasTreeProjection.SessionAddress) async -> AsyncThrowingStream<Session, any Error> {
+    func observeSession(_ address: WorkTreeProjection.SessionAddress) async -> AsyncThrowingStream<Session, any Error> {
         await transport.observeSession(address.id, on: address.machine)
     }
 
-    func attachment(for address: AtlasTreeProjection.SessionAddress) async throws -> AtlasTerminalAttachment? {
-        guard projection.hasWakeableSession(address) else { throw AtlasMachineUnavailable() }
+    func attachment(for address: WorkTreeProjection.SessionAddress) async throws -> WorkTerminalAttachment? {
+        guard projection.hasWakeableSession(address) else { throw WorkMachineUnavailable() }
         do {
             return try await transport.attachment(for: address.id, on: address.machine)
         } catch where ServerLink.lostLink(error) || (error as? ServerError)?.code == .unavailable {
             try await Task.sleep(for: .milliseconds(250))
-            guard projection.hasWakeableSession(address) else { throw AtlasMachineUnavailable() }
+            guard projection.hasWakeableSession(address) else { throw WorkMachineUnavailable() }
             return try await transport.attachment(for: address.id, on: address.machine)
         }
     }
 
-    func openViewer(_ viewer: AtlasTerminalViewer, for address: AtlasTreeProjection.SessionAddress) async throws {
-        guard projection.hasWakeableSession(address) else { throw AtlasMachineUnavailable() }
+    func openViewer(_ viewer: WorkTerminalViewer, for address: WorkTreeProjection.SessionAddress) async throws {
+        guard projection.hasWakeableSession(address) else { throw WorkMachineUnavailable() }
         try await transport.openViewer(viewer, session: address.id, on: address.machine)
     }
 
@@ -775,7 +775,7 @@ final class AtlasStore {
         await rebuildProjection()
     }
 
-    private func reconcileAttend(with next: AtlasTreeProjection) {
+    private func reconcileAttend(with next: WorkTreeProjection) {
         for (work, change) in pendingAttend {
             switch change.phase {
             case .sending: continue
@@ -798,7 +798,7 @@ final class AtlasStore {
         let previous = projection
         let programs = programStatuses
         let next = await Task.detached(priority: .userInitiated) {
-            AtlasTreeProjection(works: works, machines: machines, programStatuses: programs, carrying: previous)
+            WorkTreeProjection(works: works, machines: machines, programStatuses: programs, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
         reconcileAttend(with: next)
@@ -817,12 +817,12 @@ final class AtlasStore {
 
     private func persist(_ write: () async throws -> Void) async {
         do { try await write() }
-        catch { logger.error("Could not save Atlas snapshot: \(error.localizedDescription)") }
+        catch { logger.error("Could not save Desktop snapshot: \(error.localizedDescription)") }
     }
 }
 
 extension WorkLink.Target {
-    func atlasWorkID(using query: RegistryQuery) async throws -> WorkId {
+    func workID(using query: RegistryQuery) async throws -> WorkId {
         switch kind {
         case .task:
             if let taskId { return WorkId(taskId) }
@@ -835,15 +835,15 @@ extension WorkLink.Target {
     }
 }
 
-private struct AtlasBindingUnavailable: LocalizedError {
+private struct WorkBindingUnavailable: LocalizedError {
     var errorDescription: String? { "Binding requires a live Machine and an unbound Session or Workspace." }
 }
 
-private struct AtlasMachineUnavailable: LocalizedError {
+private struct WorkMachineUnavailable: LocalizedError {
     var errorDescription: String? { "The target Machine is not live." }
 }
 
 
-private struct AtlasWorkspaceUnavailable: LocalizedError {
+private struct WorkspaceUnavailable: LocalizedError {
     var errorDescription: String? { "Workspace actions require a live checkout." }
 }

@@ -61,7 +61,7 @@ final class SessionChatCompletions {
         }, text: text)
     }
 
-    static func atlasWork(matching text: String, works: some Sequence<Work>, pullRequest: PullRequest?) -> ChatCompletions {
+    static func work(matching text: String, works: some Sequence<Work>, pullRequest: PullRequest?) -> ChatCompletions {
         var linked = works.compactMap { work in
             work.tracker?.identifier.map { ChatCompletionCandidate(token: "#" + $0, detail: work.title) }
         }

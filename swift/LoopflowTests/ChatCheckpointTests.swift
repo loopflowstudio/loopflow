@@ -71,7 +71,7 @@ struct ChatCheckpointTests {
         #expect(model.openCheckpoint(nil) == nil)
         model.machineAnswered(live)
         model.machineAnswered(live)
-        try await awaitAtlasChange { !model.checkpointSending }
+        try await awaitWorkChange { !model.checkpointSending }
         #expect(sent == [CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation,
                                                 value: checkpoint.options[1].value)])
         #expect(model.heldCheckpoint == nil)

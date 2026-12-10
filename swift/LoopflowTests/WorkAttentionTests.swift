@@ -5,9 +5,9 @@ import Testing
 @testable import LoopflowMac
 
 @MainActor
-struct AtlasAttentionTests {
+struct WorkAttentionTests {
     @Test func alertsFollowHumanBoundariesAndIgnoreBaselinesAndFocusedWork() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
@@ -18,15 +18,15 @@ struct AtlasAttentionTests {
             return live
         }
         let work = try #require(machines[laptop]?.state?.works.first?.workId)
-        let address = AtlasTreeProjection.SessionAddress(machine: studio, id: "session_atlas_fixture")
-        let cached = AtlasTreeProjection(works: works, machines: snapshot.machines)
-        let ready = AtlasTreeProjection(works: works, machines: machines)
-        let prompt = AtlasTreeProjection(works: works, machines: machines, programStatuses: [address: .blocked])
-        let stopped = AtlasTreeProjection(works: works, machines: machines, programStatuses: [address: .error])
+        let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
+        let cached = WorkTreeProjection(works: works, machines: snapshot.machines)
+        let ready = WorkTreeProjection(works: works, machines: machines)
+        let prompt = WorkTreeProjection(works: works, machines: machines, programStatuses: [address: .blocked])
+        let stopped = WorkTreeProjection(works: works, machines: machines, programStatuses: [address: .error])
         let terminalWork = try #require(prompt.work(for: address))
-        let headless = AtlasTreeProjection(works: works, machines: machines, programStatuses: [address: .done])
+        let headless = WorkTreeProjection(works: works, machines: machines, programStatuses: [address: .done])
 
-        func changes(_ previous: AtlasTreeProjection, _ next: AtlasTreeProjection, focused: WorkId? = nil) -> [AttentionNotification] {
+        func changes(_ previous: WorkTreeProjection, _ next: WorkTreeProjection, focused: WorkId? = nil) -> [AttentionNotification] {
             AttentionNotificationService.changes(from: previous, to: next, focused: focused)
         }
         #expect(changes(cached, ready).isEmpty)
@@ -45,7 +45,7 @@ struct AtlasAttentionTests {
         frame["works"] = executions
         state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
         running[laptop]?.state = state
-        let idle = AtlasTreeProjection(works: works, machines: running)
+        let idle = WorkTreeProjection(works: works, machines: running)
         #expect(changes(idle, ready).filter { $0.work == work }.map(\.sentence) == ["Waiting for review."])
 
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
@@ -54,7 +54,7 @@ struct AtlasAttentionTests {
         executions[0]["sentence"] = "Implement exited with status 1."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
-        let failed = AtlasTreeProjection(works: works, machines: running)
+        let failed = WorkTreeProjection(works: works, machines: running)
         #expect(changes(idle, failed).map(\.sentence) == ["Implement exited with status 1."])
 
         run["state"] = "interrupted"
@@ -63,13 +63,13 @@ struct AtlasAttentionTests {
         executions[0]["sentence"] = "Held here."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
-        let held = AtlasTreeProjection(works: works, machines: running)
+        let held = WorkTreeProjection(works: works, machines: running)
         #expect(changes(failed, held).isEmpty)
     }
 
     @Test(.timeLimit(.minutes(1)))
     func storePublishesProjectChangesWhileDeliveryIsWaiting() async throws {
-        let fixture = try AtlasFixtureTransport()
+        let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "attention-notification-tests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -77,22 +77,22 @@ struct AtlasAttentionTests {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: directory)
         }
-        try seedAtlasCache(await fixture.snapshot(), in: directory)
+        try seedWorkCache(await fixture.snapshot(), in: directory)
         defaults.set(true, forKey: AttentionNotificationService.enabledKey)
         let delivery = HoldingDelivery()
-        let store = AtlasStore(transport: fixture, directory: directory,
+        let store = WorkStore(transport: fixture, directory: directory,
                                attentionNotifications: .init(delivery: delivery, defaults: defaults))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitAtlasChange { store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            try await awaitWorkChange { store.machines.values.allSatisfy { $0.stateReach.isLive } }
             let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            let address = AtlasTreeProjection.SessionAddress(machine: studio, id: "session_atlas_fixture")
+            let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
             let work = try #require(store.projection.work(for: address))
 
             await store.observeProgramStatuses([address: .blocked])
             defer { delivery.release() }
-            try await awaitAtlasChange { delivery.notice != nil }
+            try await awaitWorkChange { delivery.notice != nil }
             let notification = try #require(delivery.notice)
             #expect(notification.work == work)
             #expect(notification.sentence == "Terminal is waiting for input.")

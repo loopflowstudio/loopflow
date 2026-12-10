@@ -732,7 +732,7 @@ struct ServerProtocolTests {
         #expect(state.observedAt.rawValue == 1796507000)
     }
 
-    @Test func atlasOperationsMatchTheWire() throws {
+    @Test func workOperationsMatchTheWire() throws {
         let work = WorkId("task_00000000000040008000000000000001")
         let machine = "home_00000000000000000000000000000002"
         let reply = CheckpointReplyRequest(runStepId: RunStepId(rawValue: "step_00000000000000000000000000000001"),

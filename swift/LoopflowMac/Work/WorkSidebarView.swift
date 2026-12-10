@@ -2,8 +2,8 @@ import AppKit
 import Loopflow
 import SwiftUI
 
-struct AtlasSidebarView: View {
-    let store: AtlasStore
+struct WorkSidebarView: View {
+    let store: WorkStore
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
@@ -72,7 +72,7 @@ struct AtlasSidebarView: View {
                 } else {
                     LazyVStack(spacing: density == .compact ? 0 : Spacing.xxs) {
                         ForEach(entries) { entry in
-                            AtlasSidebarRow(store: store, entry: entry, depthOffset: depthOffset) {
+                            WorkSidebarRow(store: store, entry: entry, depthOffset: depthOffset) {
                                 let modifiers = NSApp.currentEvent?.modifierFlags ?? []
                                 store.selectSidebarWork(entry.id, ordered: entries.map(\.id), extending: modifiers.contains(.shift),
                                                         toggling: modifiers.contains(.command))
@@ -86,7 +86,7 @@ struct AtlasSidebarView: View {
             if !selection.isEmpty || store.triaging {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
                 HStack(spacing: Spacing.xs) {
-                    ForEach(AtlasTriageAction.allCases, id: \.self) { action in
+                    ForEach(WorkTriageAction.allCases, id: \.self) { action in
                         Button(action.rawValue) { Task { await store.triage(action) } }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                             .disabled(!store.canTriage(action, selection: selection))
@@ -103,8 +103,8 @@ struct AtlasSidebarView: View {
 
             Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
             HStack(spacing: Spacing.sm) {
-                footerLink("Recent", AtlasAction.recent)
-                footerLink("Next waiting", AtlasAction.nextWaiting)
+                footerLink("Recent", WorkAction.recent)
+                footerLink("Next waiting", WorkAction.nextWaiting)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Spacing.sm)
@@ -116,7 +116,7 @@ struct AtlasSidebarView: View {
     private var searchTrigger: some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
         return Button {
-            AtlasAction.search.perform(store)
+            WorkAction.search.perform(store)
         } label: {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: "magnifyingglass")
@@ -126,7 +126,7 @@ struct AtlasSidebarView: View {
                     .font(Typography.meta)
                     .foregroundStyle(palette.textTertiary)
                 Spacer(minLength: 0)
-                Keycap(AtlasAction.search.key.display)
+                Keycap(WorkAction.search.key.display)
             }
             .padding(.horizontal, Spacing.sm)
             .frame(height: density.controlHeight)
@@ -135,11 +135,11 @@ struct AtlasSidebarView: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(AtlasAction.search.title)
-        .help("\(AtlasAction.search.title) (\(AtlasAction.search.key.display))")
+        .accessibilityLabel(WorkAction.search.title)
+        .help("\(WorkAction.search.title) (\(WorkAction.search.key.display))")
     }
 
-    private func footerLink(_ title: String, _ action: AtlasAction) -> some View {
+    private func footerLink(_ title: String, _ action: WorkAction) -> some View {
         Button { action.perform(store) } label: {
             HStack(spacing: Spacing.xs) {
                 Text(verbatim: title)
@@ -151,9 +151,9 @@ struct AtlasSidebarView: View {
     }
 }
 
-private struct AtlasSidebarRow: View {
-    let store: AtlasStore
-    let entry: AtlasTreeProjection.SidebarEntry
+private struct WorkSidebarRow: View {
+    let store: WorkStore
+    let entry: WorkTreeProjection.SidebarEntry
     var depthOffset = 0
     let select: () -> Void
     @Environment(\.palette) private var palette
@@ -244,8 +244,8 @@ private struct AtlasSidebarRow: View {
         }
         .clipShape(shape)
         .contentShape(shape)
-        .onDrop(of: AtlasDrop.types, isTargeted: $dropTargeted) { providers in
-            let drops = providers.compactMap(AtlasDrop.load)
+        .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in
+            let drops = providers.compactMap(WorkDrop.load)
             guard !drops.isEmpty else { return false }
             Task {
                 var failure: (any Error)?
@@ -290,9 +290,9 @@ private struct AtlasSidebarRow: View {
             case .stopped: palette.failure
             case .reply, .prompt: palette.warning
             }
-            dot(ink, "\(signal.value.sentence) · \(atlasEvidence(signal))")
+            dot(ink, "\(signal.value.sentence) · \(workEvidence(signal))")
         } else if let running = entry.running {
-            dot(palette.working.opacity(0.75), "\(running.value.sentence) · \(atlasEvidence(running))")
+            dot(palette.working.opacity(0.75), "\(running.value.sentence) · \(workEvidence(running))")
         } else {
             Color.clear.frame(width: 0, height: 0)
         }

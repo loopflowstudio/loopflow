@@ -16,14 +16,14 @@ private func enrichProcessPathForGUILaunch() {
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let cachedLocalMachineId: String?
     let workspaces: RepositoryWorkspaces
-    lazy var atlas = AtlasStore(
-        transport: LiveAtlasTransport(),
+    lazy var workStore = WorkStore(
+        transport: LiveWorkTransport(),
         localMachineId: cachedLocalMachineId,
         attentionNotifications: AppTestMode.current() == nil ? .init(delivery: SystemAttentionNotifications()) : nil)
-    var openAtlasWindow: (() -> Void)?
-    let atlasDeck = AtlasTerminalDeckStore()
+    var openWorkWindow: (() -> Void)?
+    let workDeck = WorkSessionDeckStore()
     private var quitting = false
-    private var atlasObservation: Task<Void, Never>?
+    private var workObservation: Task<Void, Never>?
 
     override init() {
         let local = AppTestMode.shouldBypassRegistry ? nil : WorkCache.home.load()?.machineId
@@ -35,7 +35,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !AppTestMode.shouldBypassRegistry else { return }
         if AppTestMode.current() == nil { SystemAttentionNotifications.center?.delegate = self }
-        atlasObservation = Task { [atlas] in await atlas.observe() }
+        workObservation = Task { [workStore] in await workStore.observe() }
     }
 
     nonisolated func userNotificationCenter(
@@ -52,9 +52,9 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     ) async -> UNNotificationPresentationOptions { [.banner, .list] }
 
     private func openNotification(work: WorkId) {
-        atlas.show(.page(.work(work)))
+        workStore.show(.page(.work(work)))
         NSApp.activate()
-        openAtlasWindow?()
+        openWorkWindow?()
     }
 
     /// Quit can start inside a MainActor job (the UI-test snapshot's `.task`).
@@ -63,12 +63,12 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
         quitting = true
-        atlasObservation?.cancel()
+        workObservation?.cancel()
         workspaces.prepareForQuit()
         // Let leave cross SSH before AppKit tears down the PTYs. If delivery
         // fails, the remote connection's bounded absence policy owns cleanup.
         workspaces.detachViewersForQuit()
-        atlasDeck.surfaces.detachForQuit()
+        workDeck.surfaces.detachForQuit()
         guard hasRunningRelays else { return .terminateNow }
         let deadline = Date().addingTimeInterval(2)
         let timer = Timer(timeInterval: 0.05, repeats: true) { [self] timer in
@@ -84,7 +84,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     }
 
     private var hasRunningRelays: Bool {
-        workspaces.hasRunningRelays || atlasDeck.surfaces.hasRunningRelays
+        workspaces.hasRunningRelays || workDeck.surfaces.hasRunningRelays
     }
 }
 
@@ -143,11 +143,11 @@ struct LoopflowApp: App {
                              sessionWorkspaces: workspaces.registry(for: "fixture"), initialRepoPath: launchRepoURL?.path,
                              query: registryQuery)
                 } else {
-                    AtlasView(store: delegate.atlas, deck: delegate.atlasDeck)
+                    WorkWindowView(store: delegate.workStore, deck: delegate.workDeck)
                         .persistedInterfaceDensity()
                         .onAppear {
                             let openWindow = openWindow
-                            delegate.openAtlasWindow = { openWindow(id: "workspace") }
+                            delegate.openWorkWindow = { openWindow(id: "workspace") }
                         }
                         .task { await selectLaunchRepo(launchRepoURL) }
                 }
@@ -188,8 +188,8 @@ struct LoopflowApp: App {
             }
 
             CommandMenu("Go") {
-                AtlasGoActions {
-                    if !AppTestMode.shouldBypassRegistry { AtlasAction.allWork.perform(delegate.atlas) }
+                WorkGoActions {
+                    if !AppTestMode.shouldBypassRegistry { WorkAction.allWork.perform(delegate.workStore) }
                     openWindow(id: "workspace")
                 }
                 Button("Portfolio") {
@@ -221,7 +221,7 @@ struct LoopflowApp: App {
                     workspaces: workspaces, query: registryQuery, router: taskLinks,
                     openRepository: requestRepository,
                     openResolvedWorkLink: { try await openResolvedWorkLink($0) })
-                    .environment(AppTestMode.shouldBypassRegistry ? nil : delegate.atlas)
+                    .environment(AppTestMode.shouldBypassRegistry ? nil : delegate.workStore)
                     .modifier(appAppearance)
                     .onOpenURL { handleDeepLink($0) }
             }
@@ -291,16 +291,16 @@ struct LoopflowApp: App {
     private func selectLaunchRepo(_ url: URL?) async {
         guard let url, !didSelectLaunchRepo else { return }
         didSelectLaunchRepo = true
-        let atlas = delegate.atlas
-        let navigation = atlas.navigationGeneration
+        let workStore = delegate.workStore
+        let navigation = workStore.navigationGeneration
         do {
             let repository = try await RegistryQueryLocal.shared.workDetail(selector: "repository", directory: url.path)
             try Task.checkCancellation()
-            if navigation == atlas.navigationGeneration { atlas.show(.page(.work(repository.work.id))) }
+            if navigation == workStore.navigationGeneration { workStore.show(.page(.work(repository.work.id))) }
         } catch is CancellationError {
             return
         } catch {
-            atlas.notices.post(Notice(error.localizedDescription))
+            workStore.notices.post(Notice(error.localizedDescription))
         }
     }
 
@@ -348,9 +348,9 @@ struct LoopflowApp: App {
     private func openResolvedWorkLink(_ resolved: WorkLink, raises: @MainActor () -> Bool = { true }) async throws {
         let exactSession = URLComponents(string: resolved.url)?.queryItems?.contains { $0.name == "session" } == true
         if !exactSession, resolved.target.path == nil, !AppTestMode.shouldBypassRegistry {
-            let id = try await resolved.target.atlasWorkID(using: RegistryQueryLocal.shared)
+            let id = try await resolved.target.workID(using: RegistryQueryLocal.shared)
             if raises() {
-                delegate.atlas.show(.page(.work(id)))
+                delegate.workStore.show(.page(.work(id)))
                 openWindow(id: "workspace")
             }
             return

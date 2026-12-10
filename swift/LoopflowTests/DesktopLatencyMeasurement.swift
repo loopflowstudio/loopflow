@@ -6,10 +6,10 @@ import Testing
 @testable import Loopflow
 @testable import LoopflowMac
 
-/// Invoked by atlas_latency.py with a private cache, socket and owned Work.
+/// Invoked by desktop_latency.py with a private cache, socket and owned Work.
 @Suite(.requiresDisplay, .serialized)
 @MainActor
-struct AtlasLatencyMeasurement {
+struct DesktopLatencyMeasurement {
     private struct Trial: Decodable {
         let socket: String
         let machine: String
@@ -26,9 +26,9 @@ struct AtlasLatencyMeasurement {
         var measurements: [String: Double] = [:]
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["LF_ATLAS_MEASUREMENT"] != nil))
-    func mountedAtlas() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["LF_ATLAS_MEASUREMENT"])
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LF_DESKTOP_MEASUREMENT"] != nil))
+    func mountedWork() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["LF_DESKTOP_MEASUREMENT"])
         let directory = URL(fileURLWithPath: path, isDirectory: true)
         let trial = try JSONDecoder().decode(Trial.self, from: Data(contentsOf: directory.appending(path: "trial.json")))
         ProcessInfo.processInfo.processName = trial.processName
@@ -53,22 +53,22 @@ struct AtlasLatencyMeasurement {
             let status = ["socket": JSONValue.string(trial.socket), "ready": .bool(true)]
             return String(decoding: try JSONEncoder().encode(status), as: UTF8.self)
         }
-        let transport = LiveAtlasTransport(location: location) { _, _ in
-            Issue.record("Unexpected Atlas subprocess")
+        let transport = LiveWorkTransport(location: location) { _, _ in
+            Issue.record("Unexpected Desktop subprocess")
             throw CancellationError()
         }
-        let cacheURL = AtlasSnapshotCache.url(in: directory)
+        let cacheURL = DesktopSnapshotCache.url(in: directory)
         let seeded = try #require(cacheModified(at: cacheURL))
         let started = ProcessInfo.processInfo.systemUptime
-        let snapshot = AtlasSnapshotCache.load(from: directory)
-        let store = AtlasStore(transport: transport, directory: directory, snapshot: snapshot)
-        let deck = AtlasTerminalDeckStore()
+        let snapshot = DesktopSnapshotCache.load(from: directory)
+        let store = WorkStore(transport: transport, directory: directory, snapshot: snapshot)
+        let deck = WorkSessionDeckStore()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         _ = window.measureFrame {
-            let host = NSHostingView(rootView: AtlasView(store: store, deck: deck)
+            let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck)
                 .transaction { $0.disablesAnimations = true })
             window.contentView = host
             window.orderFront(nil)
@@ -93,7 +93,7 @@ struct AtlasLatencyMeasurement {
         // The fixture Work has no real Session, checkout or checkpoint.
         for open in [true, false] {
             let metric = open ? "open_echo" : "close_echo"
-            let target: AtlasCanvas = if open { .page(.work(trial.work)) }
+            let target: WorkCanvas = if open { .page(.work(trial.work)) }
                 else if let parent = store.openAncestor(of: trial.work) { .page(.work(parent.id)) }
                 else { .allWork }
             var write: Task<Bool, Never>?
@@ -115,7 +115,7 @@ struct AtlasLatencyMeasurement {
             let saved = DesktopPreferencesStore.load(from: directory).visits.current
             try #require(saved.canvas == target)
             if open {
-                try await wait(for: "persisted Atlas cache") {
+                try await wait(for: "persisted Desktop cache") {
                     cacheModified(at: cacheURL).map { $0 > seeded } == true
                 }
                 let returned = window.measureFrame { store.show(.allWork) }
@@ -152,8 +152,8 @@ struct AtlasLatencyMeasurement {
         window.makeKey()
         // Route the event through the same coordinator as the app's local
         // monitor without depending on the sandboxed helper being active.
-        try #require(AtlasKeyMonitor(store: store).makeCoordinator().handle(search, in: window))
-        try await wait(for: "focused Atlas filter") { window.firstResponder is NSTextView }
+        try #require(WorkKeyMonitor(store: store).makeCoordinator().handle(search, in: window))
+        try await wait(for: "focused Desktop filter") { window.firstResponder is NSTextView }
         let editor = try #require(window.firstResponder as? NSTextView)
         let height = document.frame.height
         let filterDraw = window.measureFrame {
@@ -162,13 +162,13 @@ struct AtlasLatencyMeasurement {
         try #require(document.frame.height < height)
         result.measurements["outliner_filter_draw"] = filterDraw
 
-        let selection = AtlasSelection.work(trial.work)
+        let selection = WorkPageSelection.work(trial.work)
         let machine = trial.machine
         try #require(store.isLive(machine))
         _ = window.measureFrame { store.show(.page(selection)) }
         let steer = store.composer(for: selection)
-        steer.edit("Atlas benchmark steer", to: .steer(.session(sessionId: trial.session),
-            title: "Atlas benchmark Session", machine: machine))
+        steer.edit("Desktop benchmark steer", to: .steer(.session(sessionId: trial.session),
+            title: "Desktop benchmark Session", machine: machine))
         try await measureReply("steer", composer: steer, store: store, window: window, result: &result)
         try #require(steer.savedSteer?.steerID.isEmpty == false)
 
@@ -176,7 +176,7 @@ struct AtlasLatencyMeasurement {
             store.projection.checkpoint(for: trial.checkpointWork)?.machine == machine
         }
         let stop = try #require(store.projection.checkpoint(for: trial.checkpointWork)?.value)
-        let checkpointSelection = AtlasSelection.work(trial.checkpointWork)
+        let checkpointSelection = WorkPageSelection.work(trial.checkpointWork)
         _ = window.measureFrame { store.show(.page(checkpointSelection)) }
         let checkpoint = store.composer(for: checkpointSelection)
         checkpoint.edit("continue", to: .checkpoint(work: trial.checkpointWork, machine: machine, stop: stop))
@@ -193,7 +193,7 @@ struct AtlasLatencyMeasurement {
         #endif
     }
 
-    private func measureReply(_ name: String, composer: AtlasComposer, store: AtlasStore, window: NSWindow,
+    private func measureReply(_ name: String, composer: WorkComposer, store: WorkStore, window: NSWindow,
                               result: inout Result) async throws {
         let started = ProcessInfo.processInfo.systemUptime
         let submission = Task {
@@ -220,13 +220,13 @@ struct AtlasLatencyMeasurement {
         ["/bin/zsh", "-f", "-c", #"""
         zmodload zsh/zselect || exit 1
         for ((n=0; n<1500; ++n)); do
-            printf 'atlas-output-%05d\n' "$n"
+            printf 'desktop-output-%05d\n' "$n"
             zselect -t 4
         done
         """#]
     }
 
-    private func measureStreamingSwitch(_ trial: Trial, in directory: URL, store: AtlasStore,
+    private func measureStreamingSwitch(_ trial: Trial, in directory: URL, store: WorkStore,
                                         window: NSWindow, result: inout Result) async throws {
         let manager = GhosttyManager.shared
         manager.initialize()
@@ -234,7 +234,7 @@ struct AtlasLatencyMeasurement {
                                styleMask: .titled, backing: .buffered, defer: false)
         streams.isReleasedWhenClosed = false
         let views = (0..<trial.terminalCount).map { index in
-            GhosttyMetalView(terminal: .shell("atlas-\(index)", machineId: trial.machine),
+            GhosttyMetalView(terminal: .shell("desktop-\(index)", machineId: trial.machine),
                 frame: CGRect(x: index % 2 * 360, y: index / 2 * 160, width: 360, height: 160))
         }
         defer {
@@ -255,19 +255,19 @@ struct AtlasLatencyMeasurement {
         try #require(views.allSatisfy { $0.surface != nil && $0.window === streams })
         try await wait(for: "all owned PTYs to render output") {
             GhosttyManager.shared.tick()
-            return views.allSatisfy { $0.window === streams && terminalViewport($0).contains("atlas-output-") }
+            return views.allSatisfy { $0.window === streams && terminalViewport($0).contains("desktop-output-") }
         }
 
         _ = window.measureFrame { store.show(.allWork) }
         let before = views.map(terminalViewport)
-        let target = AtlasCanvas.page(.work(trial.work))
+        let target = WorkCanvas.page(.work(trial.work))
         let elapsed = window.measureFrame { store.show(target) }
         try #require(store.canvas == target)
         try await wait(for: "all owned PTYs to advance during the navigation trial") {
             GhosttyManager.shared.tick()
             return zip(views, before).allSatisfy { view, prior in
                 let current = terminalViewport(view)
-                return current != prior && current.contains("atlas-output-")
+                return current != prior && current.contains("desktop-output-")
             }
         }
         result.measurements["streaming_work_switch_draw"] = elapsed
@@ -276,8 +276,8 @@ struct AtlasLatencyMeasurement {
     private func measureToggle(_ trial: Trial, in directory: URL, machine: String, result: inout Result) async throws {
         let location = WorkspaceIdentity(machineId: machine, worktree: directory.path)
         let workspaces = SessionsWorkspaceRegistry(localMachineId: machine, opensUnvisitedWork: false)
-        let key = WorkWorkspaceKey(repository: "atlas-benchmark", kind: .task, id: trial.work.rawValue)
-        let workspace = workspaces.workspace(for: key, title: "Atlas benchmark", location: location)
+        let key = WorkWorkspaceKey(repository: "desktop-benchmark", kind: .task, id: trial.work.rawValue)
+        let workspace = workspaces.workspace(for: key, title: "Desktop benchmark", location: location)
         let query = RegistryQuery(subscribeRead: { _ in
             let (lines, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { continuation.finish() }, unreadable: { nil })
@@ -329,7 +329,7 @@ struct AtlasLatencyMeasurement {
         }
         try await wait(for: "mounted TUI output") {
             GhosttyManager.shared.tick()
-            return terminal.window === window && terminalViewport(terminal).contains("atlas-output-")
+            return terminal.window === window && terminalViewport(terminal).contains("desktop-output-")
         }
         let size = terminal.frame.size
         let resizes = terminal.surfaceResizeCount
@@ -366,7 +366,7 @@ struct AtlasLatencyMeasurement {
         // Seed a loaded Chat while TUI is still visible. The original toggle
         // above remains comparable with earlier waiting-transcript trials.
         let items = (0..<80).map { index in
-            ChatItem(key: .init(sourceGen: "atlas-benchmark", recordLocator: "\(index)", partOrdinal: 0),
+            ChatItem(key: .init(sourceGen: "desktop-benchmark", recordLocator: "\(index)", partOrdinal: 0),
                      content: .message(body: ChatText("Transcript row \(index)")))
         }
         let turn = ChatTurn(key: items.first?.key, conversation: .init(harness: "codex", agentSessionID: record.id),

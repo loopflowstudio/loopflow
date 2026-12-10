@@ -1,67 +1,67 @@
 import Foundation
 import Loopflow
 
-enum AtlasCanvas: Codable, Hashable {
-    case allWork, ready, page(AtlasSelection)
+enum WorkCanvas: Codable, Hashable {
+    case allWork, ready, page(WorkPageSelection)
 
-    var selection: AtlasSelection? {
+    var selection: WorkPageSelection? {
         if case .page(let selection) = self { selection } else { nil }
     }
 }
 
-struct AtlasVisit: Codable, Equatable, Identifiable {
+struct WorkVisit: Codable, Equatable, Identifiable {
     enum Focus: Codable, Equatable {
         case page
         case composer
-        case terminal(AtlasTreeProjection.SessionAddress)
+        case terminal(WorkTreeProjection.SessionAddress)
     }
 
     var id = UUID()
-    let canvas: AtlasCanvas
+    let canvas: WorkCanvas
     var focus: Focus?
     var scrollOffsetY: Double = 0
 }
 
-struct AtlasVisitLog: Codable, Equatable {
+struct WorkVisitLog: Codable, Equatable {
     // The records are in recency order. The spatial trail refers to the same
     // records, so a new branch can drop Forward without forgetting those visits.
-    private var visits: [AtlasVisit]
+    private var visits: [WorkVisit]
     private var trail: [UUID]
     private var cursor = 0
 
-    init(canvas: AtlasCanvas = .allWork) {
-        let first = AtlasVisit(canvas: canvas)
+    init(canvas: WorkCanvas = .allWork) {
+        let first = WorkVisit(canvas: canvas)
         visits = [first]
         trail = [first.id]
     }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        visits = try fields.decode([AtlasVisit].self, forKey: .visits)
+        visits = try fields.decode([WorkVisit].self, forKey: .visits)
         trail = try fields.decode([UUID].self, forKey: .trail)
         cursor = try fields.decode(Int.self, forKey: .cursor)
         let ids = Set(visits.map(\.id))
         guard visits.count <= 64, ids.count == visits.count, Set(trail).count == trail.count,
               ids.isSuperset(of: trail), trail.indices.contains(cursor), visits.first?.id == trail[cursor] else {
-            throw DecodingError.dataCorruptedError(forKey: .trail, in: fields, debugDescription: "Invalid Atlas visit trail")
+            throw DecodingError.dataCorruptedError(forKey: .trail, in: fields, debugDescription: "Invalid Work visit trail")
         }
     }
 
     private enum CodingKeys: String, CodingKey { case visits, trail, cursor }
 
-    var current: AtlasVisit { visits[0] }
+    var current: WorkVisit { visits[0] }
     var canGoBack: Bool { cursor > 0 }
     var canGoForward: Bool { cursor + 1 < trail.count }
 
-    var recent: [AtlasSelection] {
-        var seen: Set<AtlasSelection> = []
+    var recent: [WorkPageSelection] {
+        var seen: Set<WorkPageSelection> = []
         return visits.compactMap { visit in
             guard let selection = visit.canvas.selection, seen.insert(selection).inserted else { return nil }
             return selection
         }
     }
 
-    mutating func record(_ visit: AtlasVisit) {
+    mutating func record(_ visit: WorkVisit) {
         guard current.canvas != visit.canvas else {
             visits[0].focus = visit.focus
             return
@@ -79,13 +79,13 @@ struct AtlasVisitLog: Codable, Equatable {
         }
     }
 
-    mutating func updateCurrent(focus: AtlasVisit.Focus?, scrollOffsetY: Double) {
+    mutating func updateCurrent(focus: WorkVisit.Focus?, scrollOffsetY: Double) {
         visits[0].focus = focus
         visits[0].scrollOffsetY = scrollOffsetY
     }
 
     @discardableResult
-    mutating func step(_ direction: AtlasHistoryDirection) -> Bool {
+    mutating func step(_ direction: WorkHistoryDirection) -> Bool {
         let index = cursor + direction.rawValue
         guard trail.indices.contains(index),
               let visit = visits.firstIndex(where: { $0.id == trail[index] }) else { return false }
@@ -96,7 +96,7 @@ struct AtlasVisitLog: Codable, Equatable {
     }
 }
 
-enum AtlasHistoryDirection: Int {
+enum WorkHistoryDirection: Int {
     case back = -1
     case forward = 1
 }

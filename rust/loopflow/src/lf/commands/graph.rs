@@ -74,7 +74,7 @@ pub fn run(
 /// at its breakpoint or at `end`.
 pub fn run_task_graph(cli: &Cli, repo: &Path, binding: Option<&WorkBinding>) -> Result<()> {
     let Some(WorkRef::Task(task)) = binding.map(|binding| &binding.work) else {
-        anyhow::bail!("`lf graph run` carries a Task's Graph; `lf run` starts it");
+        anyhow::bail!("`lf __run` carries a Task's Flow; `lf run` starts it");
     };
     let store = block_on(open_graph_store())?;
     store.sqlite.require_task_launch(task)?;
@@ -319,7 +319,7 @@ pub fn run_task_graph_for(
     announce: &mut dyn FnMut(&LfProcessId, Option<&Path>) -> Result<()>,
 ) -> Result<()> {
     let checkout = task.worktree()?;
-    let args = task_run_args(cli, task.id.as_str(), &["graph", "run"]);
+    let args = task_run_args(cli, task.id.as_str(), &["__run"]);
     let store = block_on(open_graph_store())?;
     let store = &store.sqlite;
     let process =
@@ -2238,8 +2238,8 @@ mod tests {
         use clap::Parser;
         let mode = |argv: &[&str]| {
             let cli = crate::lf::Cli::try_parse_from(argv).unwrap();
-            let args = task_run_args(&cli, "INF-1", &["graph", "run"]);
-            assert!(args.ends_with(&["--work", "INF-1", "graph", "run"].map(String::from)));
+            let args = task_run_args(&cli, "INF-1", &["__run"]);
+            assert!(args.ends_with(&["--work", "INF-1", "__run"].map(String::from)));
             (
                 args.contains(&"--batch".to_owned()),
                 args.contains(&"--interactive".to_owned()),

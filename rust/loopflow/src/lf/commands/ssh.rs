@@ -112,8 +112,6 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Detail { .. }
                 | crate::lf::TaskCommand::Save { .. }
                 | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs { run: false, .. })
-        }) | Some(crate::lf::Commands::Plan {
-            cmd: crate::lf::PlanCommand::Board { .. }
         }) | Some(crate::lf::Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Shell { .. }
         })

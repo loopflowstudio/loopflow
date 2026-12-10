@@ -10,7 +10,7 @@ use tracing_subscriber::EnvFilter;
 
 use loopflow::lf::commands::mutation::{selected_task_repository, task_edit_update};
 use loopflow::lf::commands::read::Read;
-use loopflow::lf::{Cli, Commands, GraphCommand, SkillCommand, TaskCommand};
+use loopflow::lf::{Cli, Commands, SkillCommand, TaskCommand};
 use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
@@ -379,12 +379,6 @@ struct DefinitionInvocation<'a> {
 /// Read invocation syntax once for launch and preview, without loading definitions.
 fn definition_invocation(cli: &Cli) -> anyhow::Result<Option<DefinitionInvocation<'_>>> {
     let (name, messages, kind) = match &cli.command {
-        Some(Commands::Graph {
-            cmd: GraphCommand::External(rest),
-        }) => {
-            let (name, messages) = rest.split_first().context("no Flow specified")?;
-            (name, messages, Some(DefinitionKind::Graph))
-        }
         Some(Commands::Skill {
             cmd: SkillCommand::Run(run),
         }) => (
@@ -2466,9 +2460,6 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
             | Some(Commands::Flow {
                 cmd: loopflow::lf::FlowCommand::Run(_)
             })
-            | Some(Commands::Graph {
-                cmd: GraphCommand::External(_)
-            })
             | Some(Commands::Session {
                 cmd: loopflow::lf::SessionCommand::Records(
                     loopflow::lf::commands::history::HistoryCommand::Replay { .. }
@@ -2520,8 +2511,6 @@ fn dispatch_here(
                 cmd: SkillCommand::Run(_)
             }) | Some(Commands::Flow {
                 cmd: loopflow::lf::FlowCommand::Run(_)
-            }) | Some(Commands::Graph {
-                cmd: GraphCommand::External(_)
             })
         )
     {
@@ -2593,14 +2582,6 @@ fn dispatch_here(
         return loopflow::lf::commands::page::run(&cli, cmd);
     }
     let standalone = match &cli.command {
-        Some(Commands::Graph {
-            cmd:
-                GraphCommand::Continue {
-                    run,
-                    decision,
-                    reason,
-                },
-        }) => Some((run.clone(), *decision, reason.clone())),
         Some(Commands::Task {
             cmd: TaskCommand::Reply(args),
         }) => finish_command(loopflow::lf::commands::run_target::standalone_attempt(args))?
@@ -3168,46 +3149,6 @@ fn execute_command(
                     repo,
                 },
         }) => loopflow::lf::commands::ops::run_sync_skills(*yes, *no_prune, *repo),
-        Some(Commands::Plan {
-            cmd:
-                loopflow::lf::PlanCommand::Board {
-                    wave, task, all, ..
-                },
-        }) => loopflow::lf::commands::screens::print(Read::PlanBoard {
-            directory: std::env::current_dir()?,
-            wave: wave.clone(),
-            task: task.clone(),
-            all: *all,
-        }),
-        Some(Commands::Plan {
-            cmd:
-                loopflow::lf::PlanCommand::List {
-                    wave,
-                    task,
-                    all,
-                    subscribe,
-                    ..
-                },
-        }) => {
-            if *subscribe {
-                loopflow::lf::commands::waves::subscribe_show(
-                    std::env::current_dir()?,
-                    wave.clone(),
-                    task.clone(),
-                    *all,
-                    loopflow_execution::read_stream::Transport::Stdio,
-                )
-                .map(drop)
-            } else {
-                loopflow::lf::commands::screens::print(Read::PlanList {
-                    directory: std::env::current_dir()?,
-                    wave: wave.clone(),
-                    task: task.clone(),
-                    all: *all,
-                })
-            }
-        }
-
         // Local document access owns no Run lifecycle. Placement and the recorded
         // Git base come from the Task registry inside these operations.
         Some(Commands::Task {
@@ -3250,18 +3191,12 @@ fn execute_command(
         }) => {
             unreachable!("install dispatches before home routing")
         }
-        Some(Commands::Graph { cmd }) => match cmd {
-            GraphCommand::Run => {
-                let repo_root = loopflow_execution::repo::working_directory()?;
-                with_runtime(&repo_root, args, || {
-                    loopflow::lf::commands::graph::run_task_graph(cli, &repo_root, binding)
-                })
-            }
-            GraphCommand::List { inventory } if inventory.runs => {
-                loopflow::lf::commands::graph_inventory::list(inventory, json)
-            }
-            _ => anyhow::bail!("not a Graph inspection command: {cmd:?}"),
-        },
+        Some(Commands::CarryRun) => {
+            let repo_root = loopflow_execution::repo::working_directory()?;
+            with_runtime(&repo_root, args, || {
+                loopflow::lf::commands::graph::run_task_graph(cli, &repo_root, binding)
+            })
+        }
         Some(Commands::Skill { .. } | Commands::External(_)) => {
             anyhow::bail!("a command target must name a builtin command")
         }

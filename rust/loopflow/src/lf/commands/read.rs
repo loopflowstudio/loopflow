@@ -461,7 +461,7 @@ pub enum Read {
         task: String,
         after: Option<String>,
     },
-    /// `lf graph show <id>`: one Graph that ran, with its steps.
+    /// One Graph that ran, with its steps.
     #[serde(rename = "graph.run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::durable::GraphProcessDetail>()))]
     GraphRunGet { id: String },
@@ -611,7 +611,11 @@ impl Read {
             | Self::ViewSelect { .. }
             | Self::DesktopViewGet { .. }
             | Self::DesktopLayout { .. }
-            | Self::DesktopPortfolio => return None,
+            | Self::DesktopPortfolio
+            | Self::PlanBoard { .. }
+            | Self::PlanList { .. }
+            | Self::TaskRuns { .. }
+            | Self::GraphRunGet { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "show", id, "--history"]),
             Self::SessionTranscript {
                 session: id,
@@ -661,21 +665,6 @@ impl Read {
                 at(directory, &["task", "detail", issue, "--json"])
             }
             Self::SessionCard { id } => words(&["session", "show", id, "--json"]),
-            Self::PlanBoard {
-                directory,
-                wave,
-                task,
-                all,
-            } => {
-                let mut argv = at(directory, &["plan", "board"]);
-                argv.extend(wave.clone());
-                argv.extend(optional("--task", task.as_ref()));
-                if *all {
-                    argv.push("--all".into());
-                }
-                argv.push("--json".into());
-                argv
-            }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
             Self::WorkTree { .. } => return None,
@@ -794,18 +783,7 @@ impl Read {
                 argv.extend(optional("--step", step.as_ref()));
                 argv
             }
-            Self::GraphList { directory } => at(directory, &["graph", "list", "--json"]),
-            Self::TaskRuns {
-                directory,
-                task,
-                after,
-            } => {
-                let mut argv = at(directory, &["graph", "list", "--runs", "--for-task", task]);
-                argv.extend(optional("--after", after.as_ref()));
-                argv.push("--json".into());
-                argv
-            }
-            Self::GraphRunGet { id } => words(&["graph", "show", id, "--json"]),
+            Self::GraphList { directory } => at(directory, &["flow", "ls", "--json"]),
             Self::SessionUsage {
                 days,
                 wave,
@@ -838,21 +816,6 @@ impl Read {
             Self::MachineList => words(&["machine", "ls", "--json"]),
             Self::SessionHistory(window) => {
                 let mut argv = window.argv();
-                argv.push("--json".into());
-                argv
-            }
-            Self::PlanList {
-                directory,
-                wave,
-                task,
-                all,
-            } => {
-                let mut argv = at(directory, &["plan", "list"]);
-                argv.extend(wave.clone());
-                argv.extend(optional("--task", task.as_ref()));
-                if *all {
-                    argv.push("--all".into());
-                }
                 argv.push("--json".into());
                 argv
             }
@@ -1455,7 +1418,6 @@ impl Read {
             } => value(&graph_inventory::page(
                 directory,
                 &graph_inventory::GraphProcessInventoryArgs {
-                    runs: true,
                     for_task: Some(task.clone()),
                     after: after.clone(),
                     ..Default::default()

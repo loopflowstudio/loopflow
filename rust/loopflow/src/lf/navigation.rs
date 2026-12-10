@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use clap::{Command, CommandFactory};
 
-use crate::lf::{Cli, Commands, FlowCommand, GraphCommand, SkillCommand};
+use crate::lf::{Cli, Commands, FlowCommand, SkillCommand};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 
 static COMMAND_TREE: LazyLock<Command> = LazyLock::new(|| {
@@ -262,7 +262,7 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
             if current.get_name() == "help"
                 && output
                     .last()
-                    .is_some_and(|owner| matches!(owner.as_str(), "skill" | "flow" | "graph"))
+                    .is_some_and(|owner| matches!(owner.as_str(), "skill" | "flow"))
             {
                 output.push("--".to_string());
             }
@@ -369,11 +369,6 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
 pub fn inspect(cli: &Cli) -> Option<Result<()>> {
     let json = cli.json;
     let command = cli.command.as_ref()?;
-    if matches!(command,
-        Commands::Graph { cmd: GraphCommand::List { inventory, .. } } if inventory.runs
-    ) {
-        return None;
-    }
     if !matches!(
         command,
         Commands::Help { .. }
@@ -381,9 +376,6 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                 cmd: FlowCommand::List {}
                     | FlowCommand::Show { .. }
                     | FlowCommand::Customize { .. }
-            }
-            | Commands::Graph {
-                cmd: GraphCommand::List { .. } | GraphCommand::Show { .. }
             }
             | Commands::Skill {
                 cmd: SkillCommand::List {}
@@ -411,28 +403,6 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
             Commands::Flow {
                 cmd: FlowCommand::Show { name },
             } => crate::lf::commands::graph::show(name, &repo, json)?,
-            Commands::Graph {
-                cmd: GraphCommand::List { inventory },
-            } => {
-                anyhow::ensure!(
-                    inventory.is_empty(),
-                    "filters over Graphs that ran require --runs"
-                );
-                crate::lf::commands::graph::list(&repo, json)?;
-            }
-            Commands::Graph {
-                cmd: GraphCommand::Show { name },
-            } => {
-                // A name no authored Graph has may be a run's id.
-                if matches!(
-                    loopflow_execution::graph::load_authored_graph(name, &repo),
-                    Err(loopflow_execution::error::LoadError::GraphNotFound(_))
-                ) && crate::lf::commands::graph_inventory::show_run(name, json)?
-                {
-                    return Ok(());
-                }
-                crate::lf::commands::graph::show(name, &repo, json)?;
-            }
             Commands::Flow {
                 cmd: FlowCommand::Customize { .. },
             } => {
@@ -580,7 +550,7 @@ fn show_help(path: &[String], repo: &Path, all: bool, json: bool) -> Result<()> 
     if let Some((owner, name, escaped)) = typed {
         let kind = match owner.as_str() {
             "skill" => Some(DefinitionKind::Skill),
-            "flow" | "graph" => Some(DefinitionKind::Graph),
+            "flow" => Some(DefinitionKind::Graph),
             _ => None,
         };
         if let Some(kind) = kind {

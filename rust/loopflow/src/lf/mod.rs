@@ -182,12 +182,7 @@ impl Cli {
             Some(Commands::Skill { cmd }) => matches!(cmd, SkillCommand::Run(_)),
             Some(Commands::Flow { cmd }) => matches!(cmd, FlowCommand::Run(_)),
             Some(Commands::Steer { .. }) => self.batch,
-            Some(Commands::Graph { cmd }) => {
-                matches!(
-                    cmd,
-                    GraphCommand::Run | GraphCommand::Continue { .. } | GraphCommand::External(_)
-                )
-            }
+            Some(Commands::CarryRun) => true,
             Some(Commands::Task { cmd }) => matches!(
                 cmd,
                 TaskCommand::Run(_)
@@ -546,9 +541,6 @@ impl Cli {
             Some(Commands::Session {
                 cmd: SessionCommand::List(SessionListArgs { page: true, .. }),
             }) => (Some("--page requires --json"), None),
-            Some(Commands::Plan {
-                cmd: PlanCommand::List { .. },
-            }) => (Some("this command requires --json"), None),
             Some(Commands::Session {
                 cmd: SessionCommand::Receive { receipt: true, .. },
             }) => (None, Some("--receipt conflicts with --json")),
@@ -812,12 +804,9 @@ Writing rules:
         #[command(subcommand)]
         cmd: FlowCommand,
     },
-    /// Released Graph spellings. Step 6 removes them.
-    #[command(hide = true)]
-    Graph {
-        #[command(subcommand)]
-        cmd: GraphCommand,
-    },
+    /// Carry a Task's Flow from where `lf run` set out; that run starts it
+    #[command(name = "__run", hide = true)]
+    CarryRun,
     /// List, show, customize, or run Skills
     Skill {
         #[command(subcommand)]
@@ -830,11 +819,6 @@ Writing rules:
     Desktop {
         #[command(subcommand)]
         cmd: DesktopCommand,
-    },
-    /// Plans across Waves: what Desktop shows of each Wave's Project and Tasks
-    Plan {
-        #[command(subcommand)]
-        cmd: PlanCommand,
     },
     /// Commit, sync, and deliver the current checkout
     Ws {
@@ -937,7 +921,6 @@ impl Commands {
             | Self::Memory { .. }
             | Self::Usage(_)
             | Self::Ready { .. }
-            | Self::Plan { .. }
             | Self::Skill {
                 cmd:
                     SkillCommand::List {} | SkillCommand::Show { .. } | SkillCommand::Customize { .. },
@@ -945,9 +928,6 @@ impl Commands {
             | Self::Flow {
                 cmd:
                     FlowCommand::List { .. } | FlowCommand::Show { .. } | FlowCommand::Customize { .. },
-            }
-            | Self::Graph {
-                cmd: GraphCommand::List { .. } | GraphCommand::Show { .. },
             }
             | Self::Server {
                 cmd:
@@ -1221,11 +1201,10 @@ impl Commands {
             Self::Usage(_) => false,
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
-            Self::Graph { cmd } => cmd.changes_work(),
+            Self::CarryRun => true,
             Self::Flow { cmd } => matches!(cmd, FlowCommand::Run(_)),
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
-            Self::Plan { cmd } => cmd.changes_work(),
             Self::Ws { .. } => true,
             Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
@@ -1289,14 +1268,6 @@ impl TaskCommand {
     }
 }
 
-impl PlanCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Board { .. } | Self::List { .. } => false,
-        }
-    }
-}
-
 impl SessionCommand {
     pub fn changes_work(&self) -> bool {
         match self {
@@ -1312,17 +1283,6 @@ impl SessionCommand {
             | Self::Rename { .. }
             | Self::Send { .. }
             | Self::Receive { .. } => true,
-        }
-    }
-}
-
-impl GraphCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            // Customizing copies a definition into the repository's files,
-            // as an editor would; `lf` admits no Process for it.
-            Self::List { .. } | Self::Show { .. } => false,
-            Self::Run | Self::Continue { .. } | Self::External(_) => true,
         }
     }
 }
@@ -1573,33 +1533,6 @@ pub struct DefinitionRunArgs {
     pub name: String,
     /// Direction for this invocation
     pub message: Vec<String>,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum GraphCommand {
-    /// List authored graphs, or Graphs that ran
-    #[command(name = "ls", alias = "list")]
-    List {
-        #[command(flatten)]
-        inventory: commands::graph_inventory::GraphProcessInventoryArgs,
-    },
-    /// Inspect an authored graph, or a Graph run by its id
-    Show { name: String },
-    /// Start a fresh Graph run past a standalone run's breakpoint
-    Continue {
-        run: loopflow_model::id::LfProcessId,
-        /// Choose the loop's next move at this checkpoint
-        #[arg(long, value_enum)]
-        decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
-        /// Pass direction to the next step or loop pass
-        #[arg(long)]
-        reason: Option<String>,
-    },
-    /// Carry a Task's Graph from where its `lf task run` set out; that run starts it
-    #[command(hide = true)]
-    Run,
-    #[command(external_subcommand)]
-    External(Vec<String>),
 }
 
 /// Shared selection and preparation options for `resume` and `session restart`.
@@ -2768,37 +2701,6 @@ pub enum InstallCommand {
     },
 }
 
-#[derive(Subcommand, Debug)]
-pub enum PlanCommand {
-    /// Print compact Task rows for a board
-    Board {
-        wave: Option<String>,
-        #[arg(long)]
-        task: Option<String>,
-        #[arg(long)]
-        all: bool,
-        #[command(flatten)]
-        selection: crate::lf::Selection,
-    },
-    /// Print each Wave's plan as Desktop shows it: every Task's section, condition and controls
-    #[command(name = "ls", alias = "list")]
-    List {
-        /// One Wave; omitted reads the repository's Waves
-        wave: Option<String>,
-        /// Only this Task, open or closed
-        #[arg(long)]
-        task: Option<String>,
-        /// Every repository's Waves
-        #[arg(long)]
-        all: bool,
-        /// Print a JSON line now and each time the plan changes, until stdin closes
-        #[arg(short = 's', long)]
-        subscribe: bool,
-        #[command(flatten)]
-        selection: crate::lf::Selection,
-    },
-}
-
 /// Manage the installed artifacts and exported skills.
 #[derive(Debug, Subcommand)]
 pub enum SelfCommand {
@@ -3800,7 +3702,7 @@ mod tests {
             .filter(|command| command.is_hide_set())
             .map(|command| command.get_name().to_string())
             .collect::<Vec<_>>();
-        assert_eq!(hidden, ["__step", "graph", "holder", "__context-block"]);
+        assert_eq!(hidden, ["__step", "__run", "holder", "__context-block"]);
         fn internal(command: &clap::Command) -> Vec<String> {
             command
                 .get_subcommands()
@@ -3813,7 +3715,7 @@ mod tests {
                 })
                 .collect()
         }
-        assert_eq!(internal(&root), ["__step", "__context-block"]);
+        assert_eq!(internal(&root), ["__step", "__run", "__context-block"]);
         assert!(!root.get_arguments().any(|arg| arg.is_hide_set()));
     }
 
@@ -3887,14 +3789,6 @@ mod tests {
             }) if name == "placed"));
         }
         assert!(Cli::try_parse_from(["lf", "task", "create", "--graph", "proof"]).is_err());
-        assert!(
-            Cli::try_parse_from(["lf", "graph", "start", "proof"]).is_ok_and(|cli| !matches!(
-                cli.command,
-                Some(Commands::Graph {
-                    cmd: GraphCommand::List { .. } | GraphCommand::Show { .. }
-                })
-            ))
-        );
         let cli = Cli::try_parse_from(["lf", "-b", "task", "run", "INF-123", "proof"]).unwrap();
         assert!(cli.batch);
         assert!(matches!(
@@ -4152,7 +4046,7 @@ mod tests {
         // Auto on, and the Graph run `lf task run -a` starts, carry the
         // run's agent to the steps they start.
         let checked = |argv: &[&str]| Cli::try_parse_from(argv).unwrap().checked().unwrap();
-        for tail in [&["task", "auto", "on"][..], &["graph", "run"]] {
+        for tail in [&["task", "auto", "on"][..], &["__run"]] {
             let argv = [
                 &["lf", "--agent", "claude:opus", "--work", "LOO-1"][..],
                 tail,

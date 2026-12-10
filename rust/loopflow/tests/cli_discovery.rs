@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use clap::{CommandFactory, Parser};
 use loopflow::lf::navigation::normalize_args;
-use loopflow::lf::{Cli, Commands, GraphCommand};
+use loopflow::lf::{Cli, Commands};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 use loopflow_execution::graph::compile_graph;
 use loopflow_execution::graph::load_graph;
@@ -178,10 +178,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["debug", "--help"],
             vec!["skill", "show", "debug"],
         ],
-        vec![
-            vec!["help", "graph", "list"],
-            vec!["graph", "list", "--help"],
-        ],
+        vec![vec!["help", "flow", "ls"], vec!["flow", "ls", "--help"]],
         vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
         vec![vec!["help", "land"], vec!["land", "--help"]],
@@ -206,11 +203,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["help", "machine", "auth", "login"],
             vec!["machine", "auth", "login", "--help"],
         ],
-        vec![
-            vec!["help", "paired"],
-            vec!["paired", "--help"],
-            vec!["graph", "paired", "-a", "unused", "--help"],
-        ],
+        vec![vec!["help", "paired"], vec!["paired", "--help"]],
     ] {
         let expected = success(run(repo.path(), home.path(), &forms[0]));
         for form in &forms[1..] {
@@ -287,7 +280,7 @@ fn retired_launch_flags_are_rejected() {
     for args in [
         vec!["lf", "--max-turns", "2", "skill", "debug"],
         vec!["lf", "--no-loopflow", "skill", "debug"],
-        vec!["lf", "--steers-after", "42", "graph", "proof"],
+        vec!["lf", "--steers-after", "42", "flow", "run", "proof"],
     ] {
         assert!(Cli::try_parse_from(args).is_err());
     }
@@ -601,14 +594,6 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
         ["lf", "task", "frobnicate", "status"]
-    );
-    assert_eq!(
-        normalized(&["lf", "graph", "land", "--", "--help"]),
-        ["lf", "graph", "land", "--", "--help"]
-    );
-    let parsed = Cli::try_parse_from(normalized(&["lf", "graph", "--", "list"])).unwrap();
-    assert!(
-        matches!(parsed.command, Some(Commands::Graph { cmd: GraphCommand::External(args) }) if args == ["list"])
     );
 }
 
@@ -1077,7 +1062,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
     let output = success(run(
         repo.path(),
         home.path(),
-        &["help", "graph", "inspection"],
+        &["help", "flow", "inspection"],
     ));
     assert!(String::from_utf8_lossy(&output).contains("solo → breakpoint"));
     for (definition, expected) in [
@@ -1086,7 +1071,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
         ("- interactive:\n    name: solo\n    id: review\n- interactive:\n    name: solo\n    id: review\n", "duplicate step id"),
     ] {
         fs::write(&graph, definition).unwrap();
-        let output = run(repo.path(), home.path(), &["help", "graph", "inspection"]);
+        let output = run(repo.path(), home.path(), &["help", "flow", "inspection"]);
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         let error = String::from_utf8_lossy(&output.stderr);
@@ -1102,11 +1087,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
         "- step: solo\n",
     )
     .unwrap();
-    let output = success(run(
-        repo.path(),
-        home.path(),
-        &["help", "graph", "validate"],
-    ));
+    let output = success(run(repo.path(), home.path(), &["help", "flow", "validate"]));
     assert!(String::from_utf8_lossy(&output).contains("solo"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -1523,7 +1504,6 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                         "task"
                             | "pr"
                             | "session"
-                            | "graph"
                             | "flow"
                             | "skill"
                             | "wave"

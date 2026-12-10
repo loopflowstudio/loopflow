@@ -2773,12 +2773,6 @@ fn server_operations_match_their_lf_commands() {
                     directory: repo.path().to_owned(),
                     issue: "INF-123".into(),
                 },
-                Read::PlanBoard {
-                    directory: repo.path().to_owned(),
-                    wave: None,
-                    task: None,
-                    all: false,
-                },
                 Read::SessionCard {
                     id: session["id"].as_str().unwrap().into(),
                 },
@@ -2849,11 +2843,6 @@ fn server_operations_match_their_lf_commands() {
                 Read::GraphList {
                     directory: repo.path().to_owned(),
                 },
-                Read::TaskRuns {
-                    directory: repo.path().to_owned(),
-                    task: "INF-123".into(),
-                    after: None,
-                },
                 Read::SessionHistoryGet {
                     id: session["id"].as_str().unwrap().into(),
                 },
@@ -2862,7 +2851,6 @@ fn server_operations_match_their_lf_commands() {
                     work: None,
                     machine: None,
                 },
-                Read::GraphRunGet { id: graph },
                 Read::SessionUsage {
                     days: 0,
                     wave: None,
@@ -2886,13 +2874,6 @@ fn server_operations_match_their_lf_commands() {
                 },
                 Read::MachineList,
                 history(),
-                all_plans(),
-                Read::PlanList {
-                    directory: repo.path().to_owned(),
-                    wave: None,
-                    task: Some("INF-123".into()),
-                    all: false,
-                },
                 Read::RepoTracker {
                     directory: repo.path().to_owned(),
                 },
@@ -2932,7 +2913,6 @@ fn server_operations_match_their_lf_commands() {
             ],
             [
                 history(),
-                all_plans(),
                 memory(),
                 sessions(false),
                 sessions(true),
@@ -3019,6 +2999,25 @@ fn server_operations_match_their_lf_commands() {
         view(None),
         view(Some("state:backlog")),
         plans(),
+        all_plans(),
+        Read::PlanBoard {
+            directory: repo.path().to_owned(),
+            wave: None,
+            task: None,
+            all: false,
+        },
+        Read::PlanList {
+            directory: repo.path().to_owned(),
+            wave: None,
+            task: Some("INF-123".into()),
+            all: false,
+        },
+        Read::TaskRuns {
+            directory: repo.path().to_owned(),
+            task: "INF-123".into(),
+            after: None,
+        },
+        Read::GraphRunGet { id: graph },
         Read::ViewSelect {
             expression: Some("kind:task state:open".into()),
         },

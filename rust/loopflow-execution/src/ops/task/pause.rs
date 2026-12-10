@@ -101,7 +101,7 @@ fn draining(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String>> {
 }
 
 pub fn pause(issue: &str) -> OpsResult<String> {
-    block_on_task(async {
+    let (task, mut report) = block_on_task(async {
         let (store, task, _cleanup) = resolve(issue).await?;
         let sqlite = &store.sqlite;
         // Publish the hold before stopping the worker. Run admission observes it immediately.
@@ -115,18 +115,19 @@ pub fn pause(issue: &str) -> OpsResult<String> {
                 .map_err(refused)?
         };
         let finishing = finish(sqlite, &task, &sessions)?;
-        let mut report = match finishing {
+        let report = match finishing {
             Some(run) => format!("{} pausing ({run} is finishing)", task.identifier),
             None => format!("{} paused", task.identifier),
         };
-        // A paused run must not merge behind the person who paused it.
-        if let Ok(worktree) = task.worktree() {
-            if let Err(error) = super::clear_task_pr_merge_before_head_mutation(worktree, true) {
-                report.push_str(&format!("; auto-merge may still be armed: {error}"));
-            }
+        Ok::<_, OpsError>((task, report))
+    })?;
+    // A paused run must not merge behind the person who paused it.
+    if let Ok(worktree) = task.worktree() {
+        if let Err(error) = super::clear_task_pr_merge_before_head_mutation(worktree, true) {
+            report.push_str(&format!("; auto-merge may still be armed: {error}"));
         }
-        Ok(report)
-    })
+    }
+    Ok(report)
 }
 
 fn finish(

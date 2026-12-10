@@ -304,7 +304,7 @@ def _probe(
             )
             child.chmod(0o755)
             env["LF_BIN"] = str(child)
-            target = ["graph", "proof", argument]
+            target = ["flow", "run", "proof", argument]
         try:
             start = time.monotonic()
             result = _run(

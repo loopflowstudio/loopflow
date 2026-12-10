@@ -212,7 +212,7 @@ private actor HistorySource {
         case ("plan", "list"): return roadmap
         case ("session", "ls"): return #"{"truncated":false,"items":[]}"#
         case ("session", "list"): return #"{"entries":\#(session),"next":null}"#
-        case ("graph", "list"): return "[]"
+        case ("flow", "ls"): return "[]"
         case ("usage", _):
             reads.append(args)
             let task = args[4]

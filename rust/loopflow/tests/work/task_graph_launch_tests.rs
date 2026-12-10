@@ -2031,7 +2031,7 @@ fn a_run_stopped_by_a_usage_limit_is_not_started_again() {
             r#"#!/usr/bin/env python3
 import os, sqlite3, subprocess, sys
 binary = {binary}
-if sys.argv[-3:] != ['graph', 'show', 'late']:
+if sys.argv[-3:] != ['flow', 'show', 'late']:
     os.execv(binary, [binary, *sys.argv[1:]])
 code = subprocess.call([binary, *sys.argv[1:]])
 db = sqlite3.connect(os.path.join(os.environ['LF_HOME'], 'loopflow.db'), timeout=30)
@@ -2489,9 +2489,8 @@ graph = json.loads(status.stdout)['graph']
 assert graph['control'] == {'action': 'pausing', 'label': 'Pausing: commit --no-push -m drain'}, graph
 sentence = graph['sentence']
 assert 'commit --no-push -m drain is finishing' in sentence, sentence
-for args in [('run', 'INF-123'), ('auto', 'on', 'INF-123')]:
-    result = task(*args)
-    assert result.returncode != 0 and 'still finishing' in result.stderr, result"#,
+result = task('run', 'INF-123')
+assert result.returncode != 0 and 'still finishing' in result.stderr, result"#,
     );
 
     let ran = task.task_run(&["-b", "task", "run", "INF-123", "commit-then-sync"]);
@@ -2737,6 +2736,20 @@ fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
         support::recorded_graphs(task.home.path()).len(),
         graphs_before
     );
+    // Neither a headless run nor a jump to the merging step lifts the off.
+    for args in [
+        &["-b", "task", "run", "INF-123"][..],
+        &["task", "run", "INF-123", "--from", "land"],
+    ] {
+        let held = task.task_run(args);
+        assert!(held.success(), "{args:?}: {}", held.text);
+        assert_eq!(task.graph()["position"], at("land"), "{args:?}");
+        assert_eq!(
+            task.graph()["control"],
+            serde_json::json!({"action": "wait", "label": "Waiting: land"}),
+            "{args:?}"
+        );
+    }
 }
 
 #[test]
@@ -4384,7 +4397,9 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     assert!(ran.success(), "{}", ran.text);
     assert!(
         ran.text.contains("Waiting at land: auto is off (")
-            && ran.text.contains("`lf task auto on INF-123` lands it."),
+            && ran
+                .text
+                .contains("`lf work update INF-123 --auto on` lands it."),
         "{}",
         ran.text
     );
@@ -4405,7 +4420,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     let text = task.text_status();
     assert!(
         text.contains("latest Graph: Waiting at land: auto is off (")
-            && text.contains("`lf task auto on INF-123` lands it."),
+            && text.contains("`lf work update INF-123 --auto on` lands it."),
         "{text}"
     );
     assert!(text.contains("action: no_action"), "{text}");

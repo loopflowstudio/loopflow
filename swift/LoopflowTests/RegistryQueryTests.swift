@@ -268,7 +268,7 @@ struct RegistryQueryTests {
         #expect(move.cwd == "/r")
         let off = ServedWrite.taskAutoOff(directory: "/r", issue: "FIX-1")
         #expect(try object(off) == object(#"{"kind":"task.auto.off","directory":"/r","issue":"FIX-1","reason":null}"#))
-        #expect(off.argv == ["task", "auto", "off", "FIX-1", "--json"])
+        #expect(off.argv == ["work", "update", "FIX-1", "--auto", "off", "--json"])
         let save = ServedWrite.taskSave(directory: "/", issue: "FIX-1", path: "a.txt", revision: "r", content: "text")
         #expect(try object(save) == object(
             #"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#))

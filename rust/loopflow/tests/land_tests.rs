@@ -1798,7 +1798,7 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
     repo.create_branch("waited-repair");
     let worktree = repo.path().canonicalize().unwrap();
     // The graph lands, then reaches a breakpoint or its end.
-    let mut graph = "- cmd: graph show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
+    let mut graph = "- cmd: flow show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
     if destination != "end" {
         graph.push_str("- breakpoint: review\n");
     }

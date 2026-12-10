@@ -49,7 +49,7 @@ fn run_pause_names_the_run_and_holds_its_work() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: review\n",
+        "- cmd: flow show proof\n- breakpoint: review\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits");
@@ -97,7 +97,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
+        "- cmd: flow show proof\n- breakpoint: review\n- breakpoint: second\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits twice");
@@ -709,7 +709,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     std::env::set_var("LF_HOME", &home);
     support::seed_store(&home);
     let repo = TestRepo::new();
-    repo.create_file(".lf/graphs/proof.yaml", "- cmd: graph show proof\n");
+    repo.create_file(".lf/graphs/proof.yaml", "- cmd: flow show proof\n");
     repo.stage_all();
     repo.commit("A Graph an ephemeral Flow's command can show");
     repo.push();
@@ -732,7 +732,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     };
     let admitted: loopflow_model::contract::RunAdmitResult = serde_json::from_value(
         connection
-            .request(admit("- cmd: graph show proof\n"))
+            .request(admit("- cmd: flow show proof\n"))
             .unwrap()
             .result,
     )
@@ -778,7 +778,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
+        "- cmd: flow show proof\n- breakpoint: review\n- breakpoint: second\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits twice");

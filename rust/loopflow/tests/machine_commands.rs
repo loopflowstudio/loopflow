@@ -666,7 +666,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
     let repo = loopflow_test_support::TestRepo::new();
     let path = repo.path().canonicalize().unwrap();
     let identity = fixture
-        .command(&["config", "repository"])
+        .command(&["repo"])
         .current_dir(&path)
         .output()
         .unwrap();
@@ -981,7 +981,7 @@ fn remote_task_promotion_needs_no_provider_account() {
     let prefix = ["--machine", "mini"];
     for operation in [
         vec![
-            "task",
+            "work",
             "create",
             "--title",
             "Prototype",
@@ -1917,7 +1917,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/rental-check.yaml",
-        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- breakpoint: rental-review\n- cmd: graph show quick\n",
+        "- cmd: flow show no-such-graph\n- cmd: flow show rental-check\n- breakpoint: rental-review\n- cmd: flow show quick\n",
     );
     repo.stage_all();
     repo.commit("Add rental Graph");
@@ -2319,7 +2319,7 @@ esac
         "--rent",
         "modal",
         "--from",
-        "graph show rental-check",
+        "flow show rental-check",
     ]);
     assert_success(&placed);
     let said = String::from_utf8_lossy(&placed.stderr);
@@ -3104,7 +3104,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/offline-proof.yaml",
-        "- cmd: graph show offline-proof\n",
+        "- cmd: flow show offline-proof\n",
     );
     repo.stage_all();
     repo.commit("Add offline Graph");
@@ -8918,7 +8918,7 @@ fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
     let stale = publish("Old Machine checkout");
     git(&plan.remote_path, &["fetch", "-q", "origin", "main"]);
     git(&plan.remote_path, &["reset", "--hard", &stale]);
-    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    fs::write(plan.local_path.join(graph), "- cmd: flow show coverage\n").unwrap();
     fs::write(plan.local_path.join(config), "graph: coverage\n").unwrap();
     let current = publish("Current Task definitions");
 
@@ -9029,7 +9029,7 @@ fn pooled_tasks_reach_the_hub_before_launch() {
     let plan = SharedPlan::cloned(&fixture);
     let graph = ".lf/graphs/coverage.yaml";
     fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
-    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    fs::write(plan.local_path.join(graph), "- cmd: flow show coverage\n").unwrap();
     git(&plan.local_path, &["add", graph]);
     git(&plan.local_path, &["commit", "-qm", "Add coverage graph"]);
     git(&plan.local_path, &["push", "-q", "origin", "main"]);
@@ -9127,7 +9127,7 @@ fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     fs::create_dir_all(&graphs).unwrap();
     fs::write(
         graphs.join("fails.yaml"),
-        "- cmd: graph show no-such-graph\n",
+        "- cmd: flow show no-such-graph\n",
     )
     .unwrap();
     git(&plan.local_path, &["add", ".lf/graphs/fails.yaml"]);
@@ -10044,7 +10044,7 @@ fn a_served_resume_opens_the_session_on_your_session_machine_as_a_typed_operatio
     let repo = loopflow_test_support::TestRepo::new();
     let path = repo.path().canonicalize().unwrap();
     let identity = fixture
-        .command(&["config", "repository"])
+        .command(&["repo"])
         .current_dir(&path)
         .output()
         .unwrap();
@@ -10474,9 +10474,11 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
     assert_eq!(listed[0]["hub"], true);
-    assert_eq!(
-        fixture.json(&["machine", "ls", "--check", "--json"]),
-        json!([])
+    let checked = fixture.json(&["machine", "ls", "--check", "--json"]);
+    let checked = checked.as_array().unwrap();
+    assert!(
+        checked.iter().all(|row| row["machine"]["route"] == "local"),
+        "{checked:?}"
     );
     let listed = fixture.command(&["machine", "ls"]).output().unwrap();
     assert_success(&listed);

@@ -54,7 +54,7 @@ fn lf_json(repo: &Path, home: &Path, args: &[&str]) -> serde_json::Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// Every Graph on this Machine as `lf graph show --json` reads it back.
+/// Every Graph on this Machine as `lf flow show --json` reads it back.
 fn graph_details(home: &Path) -> Vec<serde_json::Value> {
     support::graph_runs(home, None, None)["entries"]
         .as_array()

@@ -249,7 +249,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
+        "- cmd: flow show proof\n- breakpoint: review\n- breakpoint: second\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits");
@@ -629,7 +629,7 @@ fn unplaced_task_runs_use_the_fetched_revision_without_updating_the_default_chec
     repo.stage_all();
     repo.commit("Old Machine checkout");
     let stale = repo.head_sha();
-    repo.create_file(graph, "- cmd: graph show coverage\n- breakpoint: review\n");
+    repo.create_file(graph, "- cmd: flow show coverage\n- breakpoint: review\n");
     repo.create_file(".lf/config.yaml", "graph: coverage\n");
     repo.stage_all();
     repo.commit("Current Task definitions");

@@ -1830,7 +1830,7 @@ fn repository_move_keeps_identity_work_and_sibling_checkouts() {
     .unwrap();
     let identity = |path: &Path| -> serde_json::Value {
         serde_json::from_str(&success(
-            command(home.path(), path, &["config", "repository", "--json"])
+            command(home.path(), path, &["repo", "--json"])
                 .output()
                 .unwrap(),
         ))
@@ -1914,7 +1914,7 @@ fn repository_recovery_refuses_copies_and_reuses_verified_legacy_identity() {
             .output()
             .unwrap(),
     );
-    let rejected = command(home.path(), &copy, &["config", "repository", "--json"])
+    let rejected = command(home.path(), &copy, &["repo", "--json"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());
@@ -1939,7 +1939,7 @@ fn repository_recovery_refuses_copies_and_reuses_verified_legacy_identity() {
         command(
             home.path(),
             &moved,
-            &["config", "repository", "--relocate", id.as_str(), "--json"],
+            &["repo", "--relocate", id.as_str(), "--json"],
         )
         .output()
         .unwrap(),
@@ -1950,7 +1950,7 @@ fn repository_recovery_refuses_copies_and_reuses_verified_legacy_identity() {
         command(
             home.path(),
             &moved,
-            &["config", "repository", "--relocate", id.as_str()],
+            &["repo", "--relocate", id.as_str()],
         )
         .output()
         .unwrap(),
@@ -1973,7 +1973,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         command(
             source_home.path(),
             source.path(),
-            &["config", "repository", "--json"],
+            &["repo", "--json"],
         )
         .output()
         .unwrap(),
@@ -1985,7 +1985,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         command(
             target_home.path(),
             target.path(),
-            &["config", "repository", "--bind", &id, "--json"],
+            &["repo", "--bind", &id, "--json"],
         )
         .output()
         .unwrap(),
@@ -2037,7 +2037,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     let rebound = command(
         target_home.path(),
         target.path(),
-        &["config", "repository", "--bind", other.as_str()],
+        &["repo", "--bind", other.as_str()],
     )
     .output()
     .unwrap();
@@ -2057,7 +2057,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
             command(
                 target_home.path(),
                 target.path(),
-                &["--cwd", prior_path.trim(), "config", "repository", "--json"],
+                &["--cwd", prior_path.trim(), "repo", "--json"],
             )
             .output()
             .unwrap(),
@@ -2850,7 +2850,7 @@ fn repository_upgrade_enrolls_retained_linked_work_without_manual_binding() {
             );
             assert_eq!(
                 success(
-                    command(home.path(), &checkout, &["config", "repository"])
+                    command(home.path(), &checkout, &["repo"])
                         .output()
                         .unwrap()
                 )
@@ -2868,7 +2868,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let old = original.path().canonicalize().unwrap();
     let before = success(
-        command(home.path(), &old, &["config", "repository"])
+        command(home.path(), &old, &["repo"])
             .output()
             .unwrap(),
     );
@@ -2883,7 +2883,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
             .output()
             .unwrap(),
     );
-    let rejected = command(home.path(), &old, &["config", "repository"])
+    let rejected = command(home.path(), &old, &["repo"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());
@@ -2899,7 +2899,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
             command(
                 home.path(),
                 &moved,
-                &["config", "repository", "--relocate", before.trim()]
+                &["repo", "--relocate", before.trim()]
             )
             .output()
             .unwrap()
@@ -2908,7 +2908,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
     );
     assert_ne!(
         success(
-            command(home.path(), &old, &["config", "repository"])
+            command(home.path(), &old, &["repo"])
                 .output()
                 .unwrap()
         ),
@@ -2924,7 +2924,7 @@ fn repository_locators_isolate_machines_and_collapse_symlink_aliases() {
     let experiment = tempfile::tempdir().unwrap();
     let identify = |home: &Path, cwd: &Path| {
         success(
-            command(home, cwd, &["config", "repository"])
+            command(home, cwd, &["repo"])
                 .output()
                 .unwrap(),
         )
@@ -2948,7 +2948,7 @@ fn repository_concurrent_reconciliation_retains_one_identity() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let original = success(
-        command(home.path(), repo.path(), &["config", "repository"])
+        command(home.path(), repo.path(), &["repo"])
             .output()
             .unwrap(),
     );
@@ -2957,7 +2957,7 @@ fn repository_concurrent_reconciliation_retains_one_identity() {
     fs::rename(repo.path(), &moved).unwrap();
     let children: Vec<_> = (0..4)
         .map(|_| {
-            command(home.path(), &moved, &["config", "repository"])
+            command(home.path(), &moved, &["repo"])
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
@@ -2985,7 +2985,7 @@ fn repository_move_with_a_separate_git_directory_keeps_work_readable() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let identity = success(
-        command(home.path(), &before, &["config", "repository"])
+        command(home.path(), &before, &["repo"])
             .output()
             .unwrap(),
     );
@@ -2998,7 +2998,7 @@ fn repository_move_with_a_separate_git_directory_keeps_work_readable() {
     );
     assert_eq!(
         success(
-            command(home.path(), &after, &["config", "repository"])
+            command(home.path(), &after, &["repo"])
                 .output()
                 .unwrap()
         ),

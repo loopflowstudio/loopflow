@@ -193,6 +193,8 @@ fn planning_statements_do_not_grow_with_its_tasks() {
             crate::support::record_graph(home.path(), &checkout, "code", "implement", "failed");
         }
     };
+    // Count what the read's own connections run, as the server does.
+    loopflow_storage::instrumentation::enable_request_tracing();
     create(2);
     // The first CLI plan read after task creation performs the one-time remote fetch.
     let _ = planning_statements(home.path(), repo.path());

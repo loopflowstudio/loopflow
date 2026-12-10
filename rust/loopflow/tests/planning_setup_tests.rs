@@ -6,7 +6,7 @@ use loopflow_test_support::TestRepo;
 use serde_json::Value;
 
 fn invoke(repo: &Path, home: &Path, args: &[&str]) -> Output {
-    invoke_lf(repo, home, &[&["config", "planning"][..], args].concat())
+    invoke_lf(repo, home, &[&["repo", "tracker"][..], args].concat())
 }
 
 fn invoke_lf(repo: &Path, home: &Path, args: &[&str]) -> Output {
@@ -61,13 +61,13 @@ fn without_a_tracker_the_plan_is_on_this_machine() {
             std::fs::write(repo.path().join(".lf/config.yaml"), config).unwrap();
         }
         let status: Value =
-            serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
+            serde_json::from_str(&run(repo.path(), home.path(), &["--json"])).unwrap();
         assert_eq!(status["tracker"], Value::Null, "{config:?}");
         assert_eq!(status["hub"]["machine"], "this Machine", "{config:?}");
         assert_eq!(status["hub"]["unsent"], 0, "{config:?}");
         assert!(status.get("plan").is_none());
         assert_eq!(
-            run(repo.path(), home.path(), &["status"]),
+            run(repo.path(), home.path(), &[]),
             "Hub this Machine."
         );
     }
@@ -85,7 +85,7 @@ fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
     )
     .unwrap();
     let status: Value =
-        serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
+        serde_json::from_str(&run(repo.path(), home.path(), &["--json"])).unwrap();
     assert_eq!(status["tracker"], "linear");
     assert_eq!(
         status["hub"]["line"],

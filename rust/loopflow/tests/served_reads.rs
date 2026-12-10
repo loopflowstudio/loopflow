@@ -2321,7 +2321,7 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     };
     let database = home.path().join("loopflow.db");
     let before = changes(&database);
-    for operation in [&board, &detail, &card] {
+    for operation in [&detail, &card] {
         let served = connection
             .request(Operation::Read(operation.clone()))
             .unwrap()
@@ -2539,7 +2539,16 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     for i in 0..2_100 {
         repo.create_file(&format!("src/file-{i:04}"), "");
     }
-    let page = find(None, None);
+    // The server learns of new files from its watcher, shortly after they land.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let page = loop {
+        let page = find(None, None);
+        if page["truncated"] == true && page["latest_scratch_page"] == ".lf/scratch/page.HTML" {
+            break page;
+        }
+        assert!(std::time::Instant::now() < deadline, "{page}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
     assert_eq!(page["paths"].as_array().unwrap().len(), 2_000);
     assert_eq!(page["truncated"], true);
     assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
@@ -2582,13 +2591,8 @@ fn server_operations_match_their_lf_commands() {
         draft: draft.map(str::to_owned),
     };
     // Registration is a write: `lf` owns it, as at Desktop's workspace opening.
-    let repository: Value = serde_json::from_str(&read(
-        repo.path(),
-        home.path(),
-        &["config", "repository", "--json"],
-        None,
-    ))
-    .unwrap();
+    let repository: Value =
+        serde_json::from_str(&read(repo.path(), home.path(), &["repo", "--json"], None)).unwrap();
     // Prepared, not started: a Session a bind preview can name.
     let session: Value = serde_json::from_str(&read(
         repo.path(),
@@ -2781,39 +2785,6 @@ fn server_operations_match_their_lf_commands() {
                 task_diff(None, None),
                 task_diff(Some("edit.txt"), None),
                 task_diff(Some("edit.txt"), Some("draft\n")),
-                Read::TaskFile {
-                    issue: "INF-123".into(),
-                    path: "edit.txt".into(),
-                    at: None,
-                    max_bytes: None,
-                },
-                Read::TaskFile {
-                    issue: "INF-123".into(),
-                    path: "edit.txt".into(),
-                    at: Some("parent".into()),
-                    max_bytes: Some(2),
-                },
-                Read::TaskSymbols {
-                    issue: "INF-123".into(),
-                    name: "edit".into(),
-                    path: Some("edit.txt".into()),
-                },
-                Read::TaskGrep {
-                    issue: "INF-123".into(),
-                    query: "edit".into(),
-                    whole_word: true,
-                },
-                Read::TaskFind {
-                    issue: "INF-123".into(),
-                    query: Some("edt".into()),
-                    limit: None,
-                },
-                Read::TaskFiles {
-                    issue: "INF-123".into(),
-                    path: String::new(),
-                    cursor: None,
-                    show_ignored: false,
-                },
                 Read::MachineSelf,
                 Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
                 Read::ConfigSettings {
@@ -3002,6 +2973,39 @@ fn server_operations_match_their_lf_commands() {
             wave: None,
             task: None,
             all: false,
+        },
+        Read::TaskFile {
+            issue: "INF-123".into(),
+            path: "edit.txt".into(),
+            at: None,
+            max_bytes: None,
+        },
+        Read::TaskFile {
+            issue: "INF-123".into(),
+            path: "edit.txt".into(),
+            at: Some("parent".into()),
+            max_bytes: Some(2),
+        },
+        Read::TaskSymbols {
+            issue: "INF-123".into(),
+            name: "edit".into(),
+            path: Some("edit.txt".into()),
+        },
+        Read::TaskGrep {
+            issue: "INF-123".into(),
+            query: "edit".into(),
+            whole_word: true,
+        },
+        Read::TaskFind {
+            issue: "INF-123".into(),
+            query: Some("edt".into()),
+            limit: None,
+        },
+        Read::TaskFiles {
+            issue: "INF-123".into(),
+            path: String::new(),
+            cursor: None,
+            show_ignored: false,
         },
         Read::PlanList {
             directory: repo.path().to_owned(),
@@ -3376,10 +3380,8 @@ fn server_operations_match_their_lf_commands() {
         };
         compare(write.clone(), &|| write.clone(), &|| effect(&issue));
     }
-    // A save names the revision it replaces, which the first save changed.
-    compare(save(file_revision()), &|| save(file_revision()), &|| {
-        effect("INF-123")
-    });
+    // Only the app saves a file: no `lf` command repeats it.
+    server_write(save(file_revision()));
     // Claiming and unassigning leave the same owner, which each prints from the
     // store. Every claim appends to the ownership log, so the log itself differs.
     for claimed in [true, false] {

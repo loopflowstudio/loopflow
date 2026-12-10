@@ -593,7 +593,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
     );
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
-        ["lf", "task", "frobnicate", "status"]
+        ["lf", "work", "frobnicate", "status"]
     );
 }
 

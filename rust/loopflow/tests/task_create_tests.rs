@@ -672,7 +672,7 @@ impl CreationFixture {
         );
         fixture.repo.create_file(
             ".lf/graphs/gate.yaml",
-            "- cmd: graph show absent-fixture-graph\n",
+            "- cmd: flow show absent-fixture-graph\n",
         );
         fixture.repo.stage_all();
         fixture.repo.commit("Fixture Graphs");
@@ -682,7 +682,7 @@ impl CreationFixture {
             fs::write(&path, text).unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let output = fixture.run(&["config", "repository", "--json"]);
+        let output = fixture.run(&["repo", "--json"]);
         assert!(
             output.status.success(),
             "{}",
@@ -957,7 +957,7 @@ fn batch_creation_returns_the_original_runs_success_after_a_failed_attempt() {
         &shim,
         format!(
             r#"#!/bin/sh
-if [ "$*" = 'graph show absent-fixture-graph' ]; then
+if [ "$*" = 'flow show absent-fixture-graph' ]; then
   if [ -f "$LF_HOME/first-attempt" ]; then
     printf -- '- cmd: help task\n' > .lf/graphs/absent-fixture-graph.yaml
   else
@@ -1247,7 +1247,13 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "Transport stays independent of SSH"
     );
     run(&["work", "update", parent_id, "--name", "loose"]);
-    let desktop = json(&["plan", "list", "--all", "--json"]);
+    let desktop = crate::support::plan_list(
+        fixture.home.path(),
+        fixture.repo.path(),
+        None,
+        None,
+        true,
+    );
     let tasks = desktop["tasks"]["items"].as_array().unwrap();
     for id in [parent_id, child_id] {
         let row = tasks.iter().find(|row| row["task"]["id"] == id).unwrap();
@@ -1336,7 +1342,13 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(child_detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(child_detail["row"]["task"]["rank_area_id"], parent_id);
     assert_eq!(child_detail["links"], detail["links"]);
-    let desktop = json(&["plan", "list", "--all", "--json"]);
+    let desktop = crate::support::plan_list(
+        fixture.home.path(),
+        fixture.repo.path(),
+        None,
+        None,
+        true,
+    );
     let inventory = desktop["tasks"]["items"].as_array().unwrap();
     assert!(inventory
         .iter()

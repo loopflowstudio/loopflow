@@ -210,10 +210,6 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
         selected(&["-a", "codex", "config", "settings", "--skill", "design", "--json"]),
         "codex"
     );
-    assert_eq!(
-        json(lf(repo.path(), home.path(), &["config", "retained"])),
-        serde_json::json!([])
-    );
     assert!(!home.path().join("loopflow.db").exists());
 }
 

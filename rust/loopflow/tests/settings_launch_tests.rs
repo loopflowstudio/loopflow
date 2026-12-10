@@ -628,7 +628,7 @@ graphs:
         launch_pair(&[], None, false)[0]["settings"]["agent"]["value"],
         "claude:edited-general"
     );
-    success(command(repo.path(), home.path(), &["repository"]));
+    success(command(repo.path(), home.path(), &["repo"]));
     success(command(
         repo.path(),
         home.path(),
@@ -1241,7 +1241,7 @@ fn context_namespace_agrees_across_files_and_preparation() {
 fn work_settings_reach_tasks_and_keep_explicit_local_values_on_the_machine() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    repo.create_file(".lf/graphs/work-settings.yaml", "- cmd: graph show code\n");
+    repo.create_file(".lf/graphs/work-settings.yaml", "- cmd: flow show code\n");
     let run = |args: &[&str]| success(command(repo.path(), home.path(), args));
     run(&["work", "create", "--name", "platform"]);
     let task: serde_json::Value = serde_json::from_slice(

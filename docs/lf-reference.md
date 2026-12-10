@@ -16,7 +16,7 @@ around core nouns — `lf work`, `lf worktree` (`wt`), `lf ws` (current-checkout
 delivery), `lf flow` / `lf run`, and `lf session` — alongside `lf skill`,
 `lf usage`, `lf memory`, `lf page`, `lf config`, `lf machine`, and unique
 top-level shortcuts (`lf attend`, `lf unattend`, `lf abandon`, `lf complete`,
-`lf reopen`, `lf commit`, `lf sync`, `lf publish`, `lf submit`, `lf land`,
+`lf commit`, `lf sync`, `lf publish`, `lf submit`, `lf land`,
 `lf resume`, `lf restart`, `lf answer`, `lf ready`, `lf steer`, `lf open`).
 Every collection noun uses `ls` with `--work <selector>` to filter by Work.
 Internal plumbing commands stay hidden from `lf help` output. See

@@ -271,7 +271,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             );
             let identifier = loopflow_execution::ops::task::task_abandon(
                 repo,
-                Some(issue),
+                issue,
                 *force,
                 *children,
                 reason.as_deref(),

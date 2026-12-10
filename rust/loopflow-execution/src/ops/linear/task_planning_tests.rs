@@ -754,7 +754,7 @@ fn assert_native_runner_is_quiet_until_its_turn_ends(agent: &str, task_bound: bo
 #[test]
 fn task_abandon_composes_cancellation_pr_and_git_from_anywhere() {
     let _lock = crate::journal::test_env_lock();
-    for selector in [Some("FIX-1"), Some("cancel-me"), None] {
+    for selector in ["FIX-1", "cancel-me"] {
         let _restore = PlanningEnvironment::isolate();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let fixture = runtime.block_on(Fixture::new());
@@ -904,12 +904,12 @@ esac
                 crate::ops::task::task_repository(&checkout, None).unwrap(),
                 checkout.canonicalize().unwrap()
             );
-            let caller = match selector {
-                None => &checkout,
-                Some("FIX-1") => fixture.directory.path(),
-                Some(_) => &repo,
+            let caller = if selector == "FIX-1" {
+                fixture.directory.path()
+            } else {
+                &repo
             };
-            if selector == Some("cancel-me") {
+            if selector == "cancel-me" {
                 let progress = LifecycleMessages::default();
                 crate::ops::wt::delete_worktree(&repo, "cancel-me", true, &progress).unwrap();
                 assert!(progress
@@ -1002,7 +1002,7 @@ esac
                 PrPhase::Abandoned
             );
             // Retry survives deletion of the checkout and refs.
-            crate::ops::task::task_abandon(&repo, Some("cancel-me"), false, None, None).unwrap();
+            crate::ops::task::task_abandon(&repo, "cancel-me", false, None, None).unwrap();
         });
         server.abort();
         std::env::set_var("PATH", path);

@@ -2986,7 +2986,7 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
     super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
 }
 
-/// `lf task sync` on the hub: exchange the Task with its tracker now. Linear
+/// `lf work link sync` on the hub: exchange the Task with its tracker now. Linear
 /// and Asana look for every sent action and resend what the tracker lacks.
 pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
@@ -3068,7 +3068,7 @@ async fn sync_tracked_task(
     synced(store, &task.id).await
 }
 
-/// What `lf task sync` prints once the exchange ran: each open action and recent retirement, else
+/// What `lf work link sync` prints once the exchange ran: each open action and recent retirement, else
 /// that the Task is in sync.
 async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> OpsResult<String> {
     let saved = store

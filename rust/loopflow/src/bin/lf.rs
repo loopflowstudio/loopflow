@@ -1359,6 +1359,43 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
     }
 }
 
+fn task_changes_listing(
+    issue: &str,
+    base: &str,
+    head: Option<&str>,
+    json: bool,
+) -> anyhow::Result<()> {
+    let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
+        task_read(Read::TaskChanges {
+            issue: issue.to_owned(),
+            base: base.to_owned(),
+            head: head.map(str::to_owned),
+        })?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&snapshot)?);
+    } else if snapshot.files.is_empty() {
+        println!("{} has no changes from its recorded base", issue);
+    } else {
+        for file in snapshot.files {
+            let mut states = Vec::new();
+            if file.committed {
+                states.push("committed");
+            }
+            if file.staged {
+                states.push("staged");
+            }
+            if file.unstaged {
+                states.push("unstaged");
+            }
+            if file.untracked {
+                states.push("untracked");
+            }
+            println!("{}\t{}", states.join(","), file.path);
+        }
+    }
+    Ok(())
+}
+
 fn main() -> std::process::ExitCode {
     // Before any thread exists: everything lf starts inherits this `PATH`.
     loopflow_execution::os_process::repair_path();
@@ -3702,7 +3739,6 @@ mod tests {
             ("open --cwd -c", "--cwd"),
             ("implement --cwd --", "--cwd"),
             ("task --wave --title x create", "task create --wave"),
-            ("session show id --after", "session show --after"),
         ] {
             let reordered = reorder_args(argv(input));
             assert_eq!(reordered, argv(expected), "{input}");
@@ -3800,41 +3836,4 @@ mod tests {
 fn initialize_test_build() {
     loopflow_execution::test_support::isolate_from_the_developers_machine();
     loopflow::build_info::initialize();
-}
-
-fn task_changes_listing(
-    issue: &str,
-    base: &str,
-    head: Option<&str>,
-    json: bool,
-) -> anyhow::Result<()> {
-    let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
-        task_read(Read::TaskChanges {
-            issue: issue.to_owned(),
-            base: base.to_owned(),
-            head: head.map(str::to_owned),
-        })?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&snapshot)?);
-    } else if snapshot.files.is_empty() {
-        println!("{} has no changes from its recorded base", issue);
-    } else {
-        for file in snapshot.files {
-            let mut states = Vec::new();
-            if file.committed {
-                states.push("committed");
-            }
-            if file.staged {
-                states.push("staged");
-            }
-            if file.unstaged {
-                states.push("unstaged");
-            }
-            if file.untracked {
-                states.push("untracked");
-            }
-            println!("{}\t{}", states.join(","), file.path);
-        }
-    }
-    Ok(())
 }

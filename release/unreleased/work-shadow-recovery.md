@@ -5,7 +5,7 @@ preserving Tasks, parent links, and unsent edits. If it cannot verify a row,
 it reports each conflicting Work ID and reason. The installed `lf` can still
 open the original store while you reconcile the rows.
 
-Run `lf work sync` in each affected repository, or let background sync run.
+Run `lf machine hub sync` in each affected repository, or let background sync run.
 Only those repositories replay the hub's plan from the start. Unsent local
 edits take precedence and upload after the final page commits cleanly. If the
 hub is unreachable or the Machine cannot import a record, uploads stay queued

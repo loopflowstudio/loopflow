@@ -1511,7 +1511,7 @@ fn retention_summary_keeps_states_expiries_and_policies_exactly() {
     assert_eq!(summary.groups[1].state, RetentionState::Facts);
     assert_eq!(summary.homes[1].policy, ExpiryPolicy::Kept);
     assert_eq!(summary.harnesses[1].next_expiry, None);
-    // What `lf history retention --json` prints is exactly what Swift decodes.
+    // What `lf machine doctor --retention --json` prints is exactly what Swift decodes.
     assert_eq!(
         serde_json::to_value(&summary).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

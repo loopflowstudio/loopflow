@@ -1,5 +1,5 @@
 //! Bulk moves over the Session selector: `lf session restart --on --all`. Interactive
-//! Sessions only. Report the same switch outcomes for one Session or a selection.
+//! Sessions only.
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -94,22 +94,6 @@ pub fn move_sessions(
     for session in &crate::runtime::block_on(list(store, &selection))? {
         record(&mut report, session, apply(&session.id));
     }
-    Ok(report)
-}
-
-/// Switch one recorded interactive Session using the same idle/busy decision as bulk switching.
-pub fn move_session(
-    store: &SharedStore,
-    id: &str,
-    apply: impl FnOnce(&LfSessionId) -> Result<SessionSwitchResult>,
-) -> Result<MoveReport> {
-    let saved = crate::runtime::block_on(super::session_by_id(store, id))?
-        .ok_or_else(|| super::session_not_found(id))?;
-    anyhow::ensure!(saved.interactive, "Session {id} is headless");
-    let session =
-        super::listed(store, saved.id.as_str())?.ok_or_else(|| super::session_not_found(id))?;
-    let mut report = MoveReport::default();
-    record(&mut report, &session, apply(&session.id));
     Ok(report)
 }
 

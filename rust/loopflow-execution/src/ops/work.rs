@@ -274,8 +274,8 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn set_open(store: &SqliteStore, id: &WorkId, watching: bool) -> anyhow::Result<WorkExecution> {
-    store.set_work_open(id, watching)?;
+pub fn set_open(store: &SqliteStore, id: &WorkId, attended: bool) -> anyhow::Result<WorkExecution> {
+    store.set_work_open(id, attended)?;
     super::machine_state::execution(store, id)
 }
 

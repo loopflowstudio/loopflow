@@ -142,7 +142,7 @@ pub struct ContextBudgetReport {
 
 impl ContextBudgetReport {
     pub fn render(&self) -> String {
-        let mut lines = vec!["Memory size targets (cl100k_base tokens; UTF-8 bytes). Query after edits: `lf context`. Targets do not truncate input or refuse launches.".into()];
+        let mut lines = vec!["Memory size targets (cl100k_base tokens; UTF-8 bytes). Query after edits: `lf memory budget`. Targets do not truncate input or refuse launches.".into()];
         for (key, limit) in &self.budgets.0 {
             lines.push(format!(
                 "{}: {} ({})",

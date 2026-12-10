@@ -59,7 +59,7 @@ still requests Work completion when it reaches the end.
 The Run captures the definition at admission, so there is no need to commit
 the file. Put `- checkpoint` after a step when its result needs review.
 `- checkpoint: approve` names a stop and runs no Skill. To reply, use the exact
-step and generation from the checkpoint (`lf run answer <step-id> --generation <n> continue`).
+Run and generation from the checkpoint (`lf answer <run-id>@<generation> continue`).
 Put reusable definitions in `.lf/flows/` and read `lf help orchestration --docs` for examples.
 
 **Lifecycle invariants:**

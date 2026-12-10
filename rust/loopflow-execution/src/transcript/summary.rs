@@ -1,4 +1,4 @@
-//! `lf history retention`: how much of your Session history the providers
+//! `lf machine doctor --retention`: how much of your Session history the providers
 //! still keep, and what they remove next. One SQL pass over Sessions and one
 //! directory walk per provider home; nothing is stored.
 

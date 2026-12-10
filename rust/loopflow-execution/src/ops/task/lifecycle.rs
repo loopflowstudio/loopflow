@@ -1,7 +1,6 @@
 //! Task decisions commit locally; PR and checkout cleanup retain separate authority.
 use std::path::Path;
 
-use crate::git::current_branch;
 use crate::git::worktrees::main_repo_root;
 use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
@@ -84,19 +83,13 @@ async fn historical_branch_task(store: &SharedStore, branch: &str) -> OpsResult<
 
 pub fn task_abandon(
     repo: &Path,
-    selector: Option<&str>,
+    selector: &str,
     force: bool,
     children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
     reason: Option<&str>,
 ) -> OpsResult<String> {
-    let selector = match selector {
-        Some(selector) => selector.to_string(),
-        None => {
-            current_branch(repo)?.ok_or_else(|| task_error("no Work selector or current branch"))?
-        }
-    };
-    let repo = task_repository(repo, Some(&selector))?;
-    block_on_task(abandon(&repo, &selector, force, children, reason)).map_err(|error| {
+    let repo = task_repository(repo, Some(selector))?;
+    block_on_task(abandon(&repo, selector, force, children, reason)).map_err(|error| {
         // A refusal wrote nothing, so there is nothing to retry.
         if matches!(error, crate::ops::OpsError::Refused(_)) {
             return error;

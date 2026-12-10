@@ -2832,7 +2832,7 @@ fn pi_native_failed_start_reopens_without_replacing_the_loopflow_session() {
     assert_eq!(pi_final_answer(&fixture, &id), "native answer");
 }
 
-/// What `lf history show --final` prints for a Session, read from Pi's file.
+/// What `lf session show --final` prints for a Session, read from Pi's file.
 fn pi_final_answer(fixture: &Fixture, session: &str) -> String {
     let output = fixture
         .command()

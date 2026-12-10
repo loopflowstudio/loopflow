@@ -285,8 +285,8 @@ fn _valid_task_url(value: &str) -> bool {
 
 fn _missing_task_pr_url(task: &Task) -> OpsError {
     task_error(format!(
-        "Task {} has no valid provider URL in the cached PM snapshot. Run `lf work sync` before publishing this Task PR",
-        task.identifier,
+        "Task {} has no valid provider URL in the cached PM snapshot. Run `lf work link sync {}` before publishing this Task PR",
+        task.identifier, task.identifier,
     ))
 }
 

@@ -1,4 +1,4 @@
-//! `lf history` — what Sessions did, each record tagged with the Work it was
+//! `lf session ls --finished` — what Sessions did, each record tagged with the Work it was
 //! attributed to. Work changes no Session made live on the Task itself.
 
 use anyhow::{anyhow, Result};
@@ -56,7 +56,7 @@ pub enum WorkActivityFact {
     },
 }
 
-/// What `lf history` reads; the flags of the same name, which a `--subscribe`
+/// What `lf session ls --finished` reads; the flags of the same name, which a `--subscribe`
 /// request can replace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -69,7 +69,7 @@ pub struct HistoryWindow {
 }
 
 impl HistoryWindow {
-    /// The `lf history` flags that read this window.
+    /// The `lf session ls --finished` flags that read this window.
     pub(crate) fn argv(&self) -> Vec<String> {
         let mut argv = vec![
             "session".into(),
@@ -92,7 +92,7 @@ impl HistoryWindow {
     }
 }
 
-/// `lf history --subscribe`. History is committed facts only; the clock just ages
+/// `lf session ls --finished --subscribe`. History is committed facts only; the clock just ages
 /// the window.
 pub(crate) fn subscribe(
     window: HistoryWindow,
@@ -150,7 +150,7 @@ pub fn run(window: HistoryWindow, subscribe: bool, work: Option<&str>, json: boo
     Ok(())
 }
 
-/// What `lf history --json` prints for `window`.
+/// What `lf session ls --finished --json` prints for `window`.
 pub(crate) fn snapshot(window: &HistoryWindow) -> Result<WorkActivitySnapshot> {
     read_snapshot(window, None, false)
 }

@@ -25072,7 +25072,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task sync <issue>`: exchange the Task with its tracker now.\nAnswers what the command prints.",
+          "description": "`lf work link sync <issue>`: exchange the Task with its tracker now.\nAnswers what the command prints.",
           "properties": {
             "directory": {
               "type": "string"

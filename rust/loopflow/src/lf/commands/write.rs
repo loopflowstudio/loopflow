@@ -239,7 +239,7 @@ writes! {
     { issue, .. } => {
         loopflow_execution::ops::task::task_abandon(
             &task_repo(issue)?,
-            Some(issue),
+            issue,
             false,
             None,
             None,
@@ -345,7 +345,7 @@ writes! {
         None => task::auto_off(issue, reason.as_deref())?,
     },
 
-    /// `lf task sync <issue>`: exchange the Task with its tracker now.
+    /// `lf work link sync <issue>`: exchange the Task with its tracker now.
     /// Answers what the command prints.
     #[serde(rename = "task.sync")]
     TaskSync {

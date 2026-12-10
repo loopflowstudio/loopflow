@@ -264,7 +264,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     )
     .unwrap();
     assert_eq!(blockers.len(), 1, "{blockers:?}");
-    assert!(blockers[0].contains(&format!("lf history show {graph}")));
+    assert!(blockers[0].contains(&format!("lf session show {graph} --history")));
     let gate = runtime
         .block_on(super::task_completion_refusal(
             &fixture.store,

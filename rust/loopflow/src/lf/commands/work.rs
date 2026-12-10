@@ -702,7 +702,7 @@ pub(crate) fn change_project_link(
     })
 }
 
-pub(crate) fn set_open(directory: &Path, address: &str, watching: bool) -> Result<WorkExecution> {
+pub(crate) fn set_open(directory: &Path, address: &str, attended: bool) -> Result<WorkExecution> {
     let repo = discover(directory)?;
     let work = block_on(async {
         let store = planning_sync::planning_store().await?;
@@ -711,7 +711,7 @@ pub(crate) fn set_open(directory: &Path, address: &str, watching: bool) -> Resul
     let super::write::WriteResult::WorkOpen(execution) = (super::write::Write::WorkOpen {
         directory: directory.to_path_buf(),
         work: work.id,
-        watching,
+        watching: attended,
     })
     .run()?
     else {

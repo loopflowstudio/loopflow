@@ -228,7 +228,7 @@ fn open_graph_execution_from_facts(
         let graph = &run.id;
         return Some(TaskExecutionSnapshot {
             state,
-            reason: format!("Graph {graph} has live or unresolved execution in the Task's work; inspect `lf history show {graph}` before launching further work"),
+            reason: format!("Graph {graph} has live or unresolved execution in the Task's work; inspect `lf session show {graph} --history` before launching further work"),
             step: None,
             captured: None,
             died: None,
@@ -428,7 +428,7 @@ pub(crate) fn execution_blockers(store: &SqliteStore, work: &[OpenWork]) -> OpsR
         .into_iter()
         .map(|(work, _)| {
             format!(
-                "{} has live or unresolved execution; inspect `lf history show {}`",
+                "{} has live or unresolved execution; inspect `lf session show {} --history`",
                 work.label(),
                 work_id(work)
             )

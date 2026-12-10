@@ -47,7 +47,7 @@ def capture(repo: Path, output: Path) -> None:
     waves = json.dumps([row["wave"] for row in roadmap["waves"]])
     (output / "waves.json").write_text(waves, encoding="utf-8")
     reads.append({"verb": "wave", "file": "waves.json", "ms": 0, "bytes": len(waves.encode())})
-    record("activity", "activity.json", ["history", "--since", "7d", "--limit", "50", "--json"])
+    record("activity", "activity.json", ["session", "ls", "--finished", "--since", "7d", "--limit", "50", "--json"])
     after, page = None, 0
     while True:
         args = ["desktop", "sessions", "--json", "--page", "--limit", "100"]

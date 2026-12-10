@@ -1755,7 +1755,7 @@ public struct ContextReport: Decodable, Sendable, Hashable {
     public let totals: [ContextSourceUsage]
 }
 
-/// `lf history retention --json`. Mirrors Rust `RetentionSummary` exactly.
+/// `lf machine doctor --retention --json`. Mirrors Rust `RetentionSummary` exactly.
 public struct RetentionSummary: Codable, Sendable, Equatable {
     public let generatedAt: Int64
     public let sessions: Int

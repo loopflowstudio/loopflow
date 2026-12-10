@@ -1324,7 +1324,7 @@ pub(super) fn require_task_planning_identity(conn: &Connection, task: &Task) -> 
         PlanningState::Invalid | PlanningState::Removed
     ) {
         return Err(StoreError::InvalidAuthority(format!(
-            "Task planning has invalid ownership, invalidation or removal evidence; run `lf task sync {}`",
+            "Task planning has invalid ownership, invalidation or removal evidence; run `lf work link sync {}`",
             task.identifier
         )));
     }

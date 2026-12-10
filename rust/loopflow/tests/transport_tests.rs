@@ -2802,7 +2802,7 @@ impl<'a> ServerProof<'a> {
     }
 
     fn mobile_status(&self) -> Value {
-        self.request(json!({"kind":"mobile.status"}))
+        self.request(json!({"kind":"server.mobile.status"}))
     }
 
     fn wait_for_mobile(&self, description: &str, reached: impl Fn(&Value) -> bool) -> Value {
@@ -2821,7 +2821,7 @@ impl<'a> ServerProof<'a> {
     }
 
     fn configure_remote(&self, configuration: Value) -> Value {
-        self.request(json!({"kind":"mobile.configure","configuration":configuration}))
+        self.request(json!({"kind":"server.mobile.configure","configuration":configuration}))
             ["configuration"]
             .clone()
     }
@@ -3198,7 +3198,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     abandoned
         .send(
             serde_json::from_value::<loopflow::server::wire::Operation>(
-                json!({"kind":"mobile.configure","configuration":proposed}),
+                json!({"kind":"server.mobile.configure","configuration":proposed}),
             )
             .unwrap(),
         )

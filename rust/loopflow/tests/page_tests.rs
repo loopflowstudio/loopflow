@@ -80,7 +80,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 <button data-lf='{"kind":"task.create","title":"Declared follow-up"}'>File follow-up</button>
 <button data-lf='{"kind":"server.diagnostics"}'>Diagnostics</button>
 <button data-lf='{"kind":"machine.self"}'>Machine</button>
-<button data-lf='{"kind":"session.attach","session":"session_fixture"}'>Terminal</button>
+<button data-lf='{"kind":"session.attach","session_id":"session_fixture"}'>Terminal</button>
 <button data-lf='{"kind":"request.upload","bytes":65536}'>Upload</button>
 <button data-lf='{"kind":"config.set","destination":{"kind":"personal_global"},"key":"theme","value":"dark"}'>Config</button>
 <button data-lf='{"kind":"task.create","directory":"/other","title":"Different repository"}'>Other repo</button>
@@ -286,7 +286,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         for denied in [
             request(serde_json::json!({"kind": "page.url", "path": page})),
             request(serde_json::json!({"kind": "server.diagnostics"})),
-            request(serde_json::json!({"kind": "session.attach", "session": "session_fixture", "terminal_id": null, "work": null, "machine": null})),
+            request(serde_json::json!({"kind": "session.attach", "session_id": "session_fixture", "terminal_id": null, "work_id": null, "machine": null})),
             request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
             request(serde_json::json!({"kind": "config.set", "destination": {"kind": "personal_global"}, "key": "theme", "value": "dark"})),
             request(serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},

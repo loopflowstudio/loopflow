@@ -1,1 +1,1 @@
-{"type":"request","id":"mobile-status-1","operation":{"kind":"mobile.status"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"mobile-status-1","operation":{"kind":"server.mobile.status"},"select":null,"sender":null,"idempotency_key":null}

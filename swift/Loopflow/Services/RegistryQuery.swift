@@ -253,7 +253,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workLs(let root, let depth, let includeEnded):
             TaggedFields("work.ls", ["root": root, "depth": depth, "include_ended": includeEnded])
         case .machinesState(let status): TaggedFields("machines.state", ["status": status])
-        case .workspaceList: TaggedFields("workspace.list")
+        case .workspaceList: TaggedFields("workspace.ls")
         case .runShow(let id, let machine): TaggedFields("run.show", ["run_id": id, "machine": machine])
         case .syncStatus: TaggedFields("sync.status")
         case .usageReport(let work, let from, let before):
@@ -293,14 +293,14 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskList(let directory, let wave, let after):
             TaggedFields("task.list", ["directory": directory, "wave": wave, "after": after, "closed": true])
         case .machineStatus(let machine): TaggedFields("machine.status", ["machine": machine])
-        case .machineList: TaggedFields("machine.list")
+        case .machineList: TaggedFields("machine.ls")
         case .sessionHistory(let since, let limit, let wave, let project, let task):
             TaggedFields("session.history", ["since": since, "limit": limit, "wave": wave, "project": project, "task": task])
         case .planList(let directory, let wave, let task, let all):
             TaggedFields("plan.list", ["directory": directory, "wave": wave, "task": task, "all": all])
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
         case .memoryList(let directory, let args):
-            TaggedFields("memory.list", ["directory": directory, "args": args])
+            TaggedFields("memory.ls", ["directory": directory, "args": args])
         case .workLink(let directory, let url):
             TaggedFields("work.link", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
@@ -308,7 +308,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("wave.graph", ["directory": directory, "wave": wave])
         case .sessionRetention: TaggedFields("session.retention")
         case .machineDoctor: TaggedFields("machine.doctor")
-        case .skillList(let directory, let path): TaggedFields("skill.list", ["directory": directory, "path": path])
+        case .skillList(let directory, let path): TaggedFields("skill.ls", ["directory": directory, "path": path])
         case .taskFilesWatch(let issue): TaggedFields("task.files.watch", ["issue": issue])
         }
     }
@@ -348,6 +348,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskUpdate(directory: String, issue: String, notes: String?, rank: Int?)
     case taskClaim(directory: String, issue: String)
     case taskUnassign(directory: String, issue: String)
+    case workComplete(work: WorkId, children: TaskChildPolicy?)
+    case workReopen(work: WorkId)
+    case workMove(work: WorkId, machine: String)
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case runAnswer(work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
@@ -446,6 +449,10 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                 + (rank.map { ["--rank=\($0)"] } ?? []) + ["--json"]
         case .taskClaim(_, let issue): return ["task", "claim", issue, "--json"]
         case .taskUnassign(_, let issue): return ["task", "unassign", issue, "--json"]
+        case .workComplete(let work, let children):
+            return ["work", "complete", work.rawValue] + (children.map { ["--children", $0.rawValue] } ?? []) + ["--json"]
+        case .workReopen(let work): return ["work", "reopen", work.rawValue, "--json"]
+        case .workMove(let work, let machine): return ["work", "move", work.rawValue, "--machine", machine, "--json"]
         case .runAdmit(let request):
             guard request.machine == nil else { return nil }
             var argv = request.approve ? ["--batch"] : []
@@ -579,6 +586,12 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("task.claim", ["directory": directory, "issue": issue])
         case .taskUnassign(let directory, let issue):
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
+        case .workComplete(let work, let children):
+            TaggedFields("work.complete", ["work_id": work, "children": children?.rawValue])
+        case .workReopen(let work):
+            TaggedFields("work.reopen", ["work_id": work])
+        case .workMove(let work, let machine):
+            TaggedFields("work.move", ["work_id": work, "machine": machine])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["creation_id": request.creationId,
                 "work_id": request.workId, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,

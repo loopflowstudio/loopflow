@@ -7547,8 +7547,8 @@ fn protocol_v2_gateway_runs_work_by_id() {
     }));
     let stop = &run["steps"][0]["stop"];
     let answered = phone.request(Operation::Write(Write::RunAnswer {
-        work_id: Some(work),
-        machine: Some(mini_id),
+        work_id: Some(work.clone()),
+        machine: Some(mini_id.clone()),
         reply: CheckpointReplyRequest {
             run_step_id: RunStepId::from_raw(stop["run_step_id"].as_str().expect("a waiting stop")),
             generation: stop["generation"].as_u64().unwrap(),
@@ -7557,6 +7557,25 @@ fn protocol_v2_gateway_runs_work_by_id() {
         session_id: None,
     }));
     assert_eq!(answered["kind"], "accepted", "{answered} {run}");
+
+    // Planning writes name the Work alone, and ownership goes to its writer.
+    phone.request(Operation::Write(Write::WorkUpdate {
+        work_id: work.clone(),
+        notes: Some("Revised from the phone".into()),
+        rank: None,
+    }));
+    let claimed = phone.request(Operation::Write(Write::WorkClaim {
+        work_id: work.clone(),
+    }));
+    assert_eq!(claimed["task_id"], work.as_str(), "{claimed}");
+    phone.request(Operation::Write(Write::WorkComplete {
+        work_id: work.clone(),
+        children: None,
+    }));
+    let reopened = phone.request(Operation::Write(Write::WorkReopen {
+        work_id: work.clone(),
+    }));
+    assert_eq!(reopened["id"], work.as_str(), "{reopened}");
 }
 
 #[test]

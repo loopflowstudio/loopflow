@@ -177,13 +177,13 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
         TaskCommand::Claim { issue } | TaskCommand::Unassign { issue } => {
             use super::write::{Write, WriteResult};
             use loopflow_execution::ops::task_ownership::render;
-            let (directory, issue) = (repo.to_path_buf(), issue.clone());
+            let work_id = loopflow_execution::ops::task::admission_work(repo, issue)?;
             let write = match command {
-                TaskCommand::Claim { .. } => Write::TaskClaim { directory, issue },
-                _ => Write::TaskUnassign { directory, issue },
+                TaskCommand::Claim { .. } => Write::WorkClaim { work_id },
+                _ => Write::WorkUnassign { work_id },
             };
             // A Task whose ownership another Machine writes is changed there.
-            let (WriteResult::TaskClaim(ownership) | WriteResult::TaskUnassign(ownership)) =
+            let (WriteResult::WorkClaim(ownership) | WriteResult::WorkUnassign(ownership)) =
                 write.run()?
             else {
                 unreachable!("an ownership write answers with ownership")

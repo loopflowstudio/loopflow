@@ -316,12 +316,12 @@ pub enum ServerOperation {
         machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Mobile access readiness; same-user local socket only.
-    #[serde(rename = "mobile.status")]
+    #[serde(rename = "server.mobile.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::mobile::Status>()))]
     MobileStatus {},
     /// Turn mobile access on with `configuration`, or off with null; same-user
     /// local socket only. Answers `{configuration}`.
-    #[serde(rename = "mobile.configure")]
+    #[serde(rename = "server.mobile.configure")]
     #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "properties": {"configuration": generator.subschema_for::<Option<super::mobile::Configuration>>()}, "required": ["configuration"], "additionalProperties": false}))) ]
     MobileConfigure {
         #[serde(deserialize_with = "Option::deserialize")]

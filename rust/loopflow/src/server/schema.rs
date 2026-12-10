@@ -279,7 +279,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "memory_reading",
-        "memory.list",
+        "memory.ls",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_reading.json"),
     ),
     (
@@ -405,7 +405,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "skill_entries",
-        "skill.list",
+        "skill.ls",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_entries.json"),
     ),
     (
@@ -448,7 +448,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "mobile_status",
-        "mobile.status",
+        "server.mobile.status",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/mobile_status.json"),
     ),
     (
@@ -460,7 +460,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "remote",
-        "mobile.configure",
+        "server.mobile.configure",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/remote.json"),
     ),
 ];
@@ -630,7 +630,7 @@ mod tests {
     #[test]
     fn a_memory_reading_requires_selected_and_hub_even_when_null() {
         let schema = describe();
-        let read = &operations(&schema)["memory.list"]["x-result"];
+        let read = &operations(&schema)["memory.ls"]["x-result"];
         let validator = validator(&schema, read);
         let reading = serde_json::json!({
             "selected": null,
@@ -884,14 +884,14 @@ mod tests {
         const NOT_YET_BY_ID: [(&str, &str); 10] = [
             ("memory.add", "directory"),
             ("memory.edit", "directory"),
-            ("memory.list", "directory"),
+            ("memory.ls", "directory"),
             ("memory.promote", "directory"),
             ("memory.retire", "directory"),
             ("repo.ci", "wave"),
             ("repo.tracker", "directory"),
             // A selector a person types, not an ID.
             ("session.bind", "task"),
-            ("skill.list", "directory"),
+            ("skill.ls", "directory"),
             ("skill.run", "directory"),
         ];
         let schema = super::describe();

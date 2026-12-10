@@ -45,11 +45,11 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     func completeWork(_ work: WorkId) async throws {
-        _ = try await write(.taskComplete(directory: "/", issue: work.rawValue, children: nil), requestID: UUID().uuidString)
+        _ = try await write(.workComplete(work: work, children: nil), requestID: UUID().uuidString)
     }
 
     func reopenWork(_ work: WorkId) async throws {
-        _ = try await write(.taskReopen(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+        _ = try await write(.workReopen(work: work), requestID: UUID().uuidString)
     }
 
     func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws {
@@ -185,7 +185,7 @@ actor LiveAtlasTransport: AtlasTransport {
             guard let work = checkout.workId else {
                 throw AtlasTransportUnavailable(action: "Moving an unbound Workspace", target: machine)
             }
-            _ = try await write(.taskMove(directory: checkout.path, issue: work.rawValue, wave: nil, machine: destination),
+            _ = try await write(.workMove(work: work, machine: destination),
                                 requestID: UUID().uuidString)
             let rows: [MachineReading<MachineState>] = try await read(.machinesState())
             for row in rows where row.machine == destination {

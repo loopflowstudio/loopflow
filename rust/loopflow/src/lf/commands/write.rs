@@ -85,7 +85,15 @@ macro_rules! writes {
                     Self::RunAnswer { work_id: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
-                    Self::WorkAttend { work_id: work, .. } | Self::RunAnswer { work_id: Some(work), .. } => {
+                    Self::WorkAttend { work_id: work, .. }
+                    | Self::WorkComplete { work_id: work, .. }
+                    | Self::WorkReopen { work_id: work }
+                    | Self::WorkAbandon { work_id: work }
+                    | Self::WorkUpdate { work_id: work, .. }
+                    | Self::WorkClaim { work_id: work }
+                    | Self::WorkUnassign { work_id: work }
+                    | Self::WorkMove { work_id: work, .. }
+                    | Self::RunAnswer { work_id: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
                     Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
@@ -221,9 +229,7 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
     } => super::waves::TaskCompleted;
-    { issue, children, .. } => super::waves::task_completed(
-        loopflow_execution::ops::task::task_complete(&task_repo(issue)?, issue, None, *children)?,
-    )?,
+    { issue, children, .. } => complete(&task_repo(issue)?, issue, *children)?,
 
     /// `lf task reopen <issue>`.
     #[serde(rename = "task.reopen")]
@@ -239,21 +245,13 @@ writes! {
         notes: Option<String>,
         rank: Option<u32>,
     } => loopflow_execution::ops::task::TaskEdit;
-    { issue, notes, rank, .. } => loopflow_execution::ops::task::task_edit(
-        &task_repo(issue)?,
-        issue,
-        None,
-        super::mutation::task_edit_update(&None, notes, *rank, &None),
-        None,
-    )?,
+    { issue, notes, rank, .. } => update(&task_repo(issue)?, issue, notes, *rank)?,
 
     /// `lf task abandon <issue>`: cancels the Task and removes its PRs and
     /// branches.
     #[serde(rename = "task.abandon")]
     TaskAbandon { directory: PathBuf, issue: String } => String;
-    { issue, .. } => {
-        loopflow_execution::ops::task::task_abandon(&task_repo(issue)?, Some(issue), false)?
-    },
+    { issue, .. } => abandon(&task_repo(issue)?, issue)?,
 
     /// `lf task claim <issue> --json`.
     #[serde(rename = "task.claim")]
@@ -283,13 +281,7 @@ writes! {
     #[serde(rename = "run.admit")]
     RunAdmit(RunAdmitRequest) => RunAdmitResult;
     (request) => {
-        let checkout = work_checkout(&TaskId::from_raw(request.work_id.as_str()))?.ok_or_else(|| {
-            Error::new(
-                ErrorCode::NotFound,
-                format!("Work {} has no checkout on this Machine", request.work_id),
-            )
-        })?;
-        task::admit(&checkout, request, environment)?
+        task::admit(&work_repository(&request.work_id)?, request, environment)?
     },
 
     /// Answer a waiting checkpoint once, by its exact step and generation:
@@ -310,6 +302,69 @@ writes! {
         session_id: Option<LfSessionId>,
     } => CheckpointReplyResult;
     { work_id, reply, session_id, .. } => carry_checkpoint_reply(work_id.as_ref(), reply, session_id.as_ref(), origin)?,
+
+    /// `lf work complete`: the Work is delivered.
+    #[serde(rename = "work.complete")]
+    WorkComplete {
+        work_id: WorkId,
+        /// What happens to open children; `null` refuses while any are open.
+        #[serde(deserialize_with = "Option::deserialize")]
+        children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    } => super::waves::TaskCompleted;
+    { work_id, children } => complete(&work_repository(work_id)?, work_id.as_str(), *children)?,
+
+    /// `lf work reopen`.
+    #[serde(rename = "work.reopen")]
+    WorkReopen { work_id: WorkId } => loopflow_storage::work::task::Task;
+    { work_id } => loopflow_execution::ops::task::task_reopen(work_id.as_str(), None)?,
+
+    /// `lf work abandon`: cancels the Work and removes its PRs and branches.
+    #[serde(rename = "work.abandon")]
+    WorkAbandon { work_id: WorkId } => String;
+    { work_id } => abandon(&work_repository(work_id)?, work_id.as_str())?,
+
+    /// `lf work edit`: a new brief, a new position in its Project, or both.
+    #[serde(rename = "work.update")]
+    WorkUpdate {
+        work_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        notes: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        rank: Option<u32>,
+    } => loopflow_execution::ops::task::TaskEdit;
+    { work_id, notes, rank } => update(&work_repository(work_id)?, work_id.as_str(), notes, *rank)?,
+
+    /// `lf work claim`, on the Machine that writes the Work's ownership.
+    #[serde(rename = "work.claim")]
+    WorkClaim { work_id: WorkId } => loopflow_model::durable::TaskOwnership;
+    { work_id } => match remote {
+        Some(remote) => remote.call()?,
+        None => task::ownership(
+            &work_repository(work_id)?,
+            work_id.as_str(),
+            loopflow_execution::ops::task_ownership::OwnershipChange::Claim,
+        )?,
+    },
+
+    /// `lf work unassign`, on the Machine that writes the Work's ownership.
+    #[serde(rename = "work.unassign")]
+    WorkUnassign { work_id: WorkId } => loopflow_model::durable::TaskOwnership;
+    { work_id } => match remote {
+        Some(remote) => remote.call()?,
+        None => task::ownership(
+            &work_repository(work_id)?,
+            work_id.as_str(),
+            loopflow_execution::ops::task_ownership::OwnershipChange::Unassign,
+        )?,
+    },
+
+    /// `lf work move --machine`: continue the Work on another Machine.
+    #[serde(rename = "work.move")]
+    WorkMove {
+        work_id: WorkId,
+        machine: MachineId,
+    } => loopflow_model::durable::TaskOwnership;
+    { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id.as_str(), machine.as_str(), None, run_task)?,
 
     /// Attend Work, or stop, on the Machine that runs it, or on `machine`.
     #[serde(rename = "work.attend")]
@@ -1068,6 +1123,13 @@ macro_rules! directory_of {
             | Write::DesktopDashboardSlots { directory, .. }
             | Write::DesktopDashboardMove { directory, .. } => Some(directory),
             Write::WorkAttend { .. }
+            | Write::WorkComplete { .. }
+            | Write::WorkReopen { .. }
+            | Write::WorkAbandon { .. }
+            | Write::WorkUpdate { .. }
+            | Write::WorkClaim { .. }
+            | Write::WorkUnassign { .. }
+            | Write::WorkMove { .. }
             | Write::RunAdmit(_)
             | Write::RunAnswer { .. }
             | Write::SteerSend { .. }
@@ -1375,6 +1437,9 @@ impl Write {
             Self::TaskClaim { issue, .. } | Self::TaskUnassign { issue, .. } => {
                 (remote_ownership_writer(issue, None)?, false)
             }
+            Self::WorkClaim { work_id } | Self::WorkUnassign { work_id } => {
+                (remote_ownership_writer(work_id.as_str(), None)?, false)
+            }
             _ => return Ok(None),
         };
         let Some(route) = route else {
@@ -1562,6 +1627,50 @@ impl Write {
     pub(crate) fn directory_mut(&mut self) -> Option<&mut PathBuf> {
         directory_of!(self)
     }
+}
+
+/// The repository checkout here of the Work an ID names.
+fn work_repository(work: &WorkId) -> anyhow::Result<PathBuf> {
+    work_checkout(&TaskId::from_raw(work.as_str()))?.ok_or_else(|| {
+        Error::new(
+            ErrorCode::NotFound,
+            format!("Work {work} has no checkout on this Machine"),
+        )
+        .into()
+    })
+}
+
+fn complete(
+    repository: &Path,
+    issue: &str,
+    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+) -> anyhow::Result<super::waves::TaskCompleted> {
+    super::waves::task_completed(loopflow_execution::ops::task::task_complete(
+        repository, issue, None, children,
+    )?)
+}
+
+fn update(
+    repository: &Path,
+    issue: &str,
+    notes: &Option<String>,
+    rank: Option<u32>,
+) -> anyhow::Result<loopflow_execution::ops::task::TaskEdit> {
+    Ok(loopflow_execution::ops::task::task_edit(
+        repository,
+        issue,
+        None,
+        super::mutation::task_edit_update(&None, notes, rank, &None),
+        None,
+    )?)
+}
+
+fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
+    Ok(loopflow_execution::ops::task::task_abandon(
+        repository,
+        Some(issue),
+        false,
+    )?)
 }
 
 /// Where the process that carries an answered Run starts: the Task's checkout

@@ -372,7 +372,7 @@ pub enum Read {
         status: Option<Vec<WorkExecutionStatus>>,
     },
     /// `lf ws ls --json`: live managed Workspaces on this Machine.
-    #[serde(rename = "workspace.list")]
+    #[serde(rename = "workspace.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
     WorkspaceList,
     /// `lf run status <run_id> --json`: one Run and every step it took or stopped at.
@@ -500,7 +500,7 @@ pub enum Read {
         closed: bool,
     },
     /// `lf machine list`: your registered Machines.
-    #[serde(rename = "machine.list")]
+    #[serde(rename = "machine.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::machine::MachineListing>>()))]
     MachineList,
     /// Check one registered connection by its durable identity.
@@ -530,7 +530,7 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<super::tracker::TrackerStatus>()))]
     RepoTracker { directory: PathBuf },
     /// `lf memory list`: active or historical notes on this Work and its ancestors.
-    #[serde(rename = "memory.list")]
+    #[serde(rename = "memory.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<memory::MemoryReading>()))]
     MemoryList { directory: PathBuf, args: ListArgs },
     /// `lf --cwd <directory> open <url> --link`: what a Work address opens.
@@ -570,7 +570,7 @@ pub enum Read {
     },
     /// `lf --cwd <directory> list [<path>…] --json`: the commands, skills,
     /// graphs and Waves under `path`.
-    #[serde(rename = "skill.list")]
+    #[serde(rename = "skill.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::skills::listing::Entry>>()))]
     SkillList {
         directory: PathBuf,

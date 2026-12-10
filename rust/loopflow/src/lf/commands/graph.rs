@@ -2275,7 +2275,7 @@ mod tests {
         let cli = Cli::try_parse_from(["lf"]).unwrap();
         let cmd = ConcreteStep::Command(ConcreteCommand {
             item: Command {
-                command: "graph".into(),
+                command: "flow".into(),
                 args: vec!["show".into(), "research".into()],
             },
             sources: Vec::new(),
@@ -2335,7 +2335,7 @@ mod tests {
             ..ExecutionCursor::default()
         };
         let review = running.breakpoint_review("after-cmd", &cursor).unwrap();
-        assert!(review.contains("graph show research"), "{review}");
+        assert!(review.contains("flow show research"), "{review}");
         assert!(review.contains(cmd_proc.as_str()), "{review}");
         assert!(review.contains("succeeded (exit 0)"), "{review}");
         assert!(review.contains(&log_path.display().to_string()), "{review}");

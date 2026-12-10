@@ -9281,6 +9281,14 @@
         {
           "additionalProperties": false,
           "description": "Look up a creation without starting or retrying it. Null confirms absence.",
+          "examples": [
+            {
+              "creation_id": "creation-1",
+              "kind": "creation.get",
+              "machine": null,
+              "work_id": null
+            }
+          ],
           "properties": {
             "creation_id": {
               "type": "string"
@@ -9962,6 +9970,17 @@
         {
           "additionalProperties": false,
           "description": "`lf work diff <work> [path] --base <base>`, read where the Work runs.",
+          "examples": [
+            {
+              "base": "base",
+              "draft": null,
+              "head": null,
+              "kind": "work.diff",
+              "machine": null,
+              "path": null,
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
           "properties": {
             "base": {
               "type": "string"
@@ -10022,6 +10041,12 @@
         {
           "additionalProperties": false,
           "description": "`lf work link ls`: tracker links on this Work and its ancestors.",
+          "examples": [
+            {
+              "kind": "work.link.ls",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "work.link.ls",
@@ -10581,6 +10606,13 @@
         {
           "additionalProperties": false,
           "description": "`lf worktree ls --json`: live managed Workspaces on this Machine.",
+          "examples": [
+            {
+              "kind": "workspace.ls",
+              "machine": null,
+              "work_id": null
+            }
+          ],
           "properties": {
             "kind": {
               "const": "workspace.ls",
@@ -10624,6 +10656,16 @@
         {
           "additionalProperties": false,
           "description": "One file of a Workspace, or its version at a commit.",
+          "examples": [
+            {
+              "at": null,
+              "kind": "workspace.file.read",
+              "machine": null,
+              "max_bytes": null,
+              "path": "src/lib.rs",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "at": {
               "type": [
@@ -10680,6 +10722,16 @@
         {
           "additionalProperties": false,
           "description": "One page of a Workspace directory's immediate entries.",
+          "examples": [
+            {
+              "cursor": null,
+              "kind": "workspace.files.ls",
+              "machine": null,
+              "path": "src/lib.rs",
+              "show_ignored": false,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "cursor": {
               "type": [
@@ -10730,6 +10782,15 @@
         {
           "additionalProperties": false,
           "description": "Matching paths across a Workspace.",
+          "examples": [
+            {
+              "kind": "workspace.files.find",
+              "limit": null,
+              "machine": null,
+              "query": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "workspace.files.find",
@@ -10781,6 +10842,15 @@
         {
           "additionalProperties": false,
           "description": "Search a Workspace for literal text.",
+          "examples": [
+            {
+              "kind": "workspace.files.grep",
+              "machine": null,
+              "query": "phone",
+              "whole_word": false,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "workspace.files.grep",
@@ -10824,6 +10894,15 @@
         {
           "additionalProperties": false,
           "description": "Find declarations of a name in a Workspace.",
+          "examples": [
+            {
+              "kind": "workspace.files.symbols",
+              "machine": null,
+              "name": "name",
+              "path": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "workspace.files.symbols",
@@ -10870,6 +10949,13 @@
         {
           "additionalProperties": false,
           "description": "Subscribe to changes in a Workspace. A new revision invalidates the file tree.",
+          "examples": [
+            {
+              "kind": "workspace.files.watch",
+              "machine": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "workspace.files.watch",
@@ -11003,6 +11089,16 @@
         {
           "additionalProperties": false,
           "description": "`lf run ls [--work <work>]`: recent Runs, newest first, of one Work or\nof every Work the Machine records.",
+          "examples": [
+            {
+              "after": null,
+              "current": false,
+              "kind": "run.ls",
+              "limit": 1,
+              "machine": null,
+              "work_id": null
+            }
+          ],
           "properties": {
             "after": {
               "type": [
@@ -11062,6 +11158,18 @@
         {
           "additionalProperties": false,
           "description": "`lf session ls [--work <work>]`: one page of unfinished Sessions, or\nwith `finished` what Sessions did since `since` (null reads 7 days).",
+          "examples": [
+            {
+              "after": null,
+              "finished": false,
+              "headless": false,
+              "kind": "session.ls",
+              "limit": 1,
+              "machine": null,
+              "since": null,
+              "work_id": null
+            }
+          ],
           "properties": {
             "after": {
               "description": "The previous page's `next`; finished history has no pages.",
@@ -11188,6 +11296,11 @@
         {
           "additionalProperties": false,
           "description": "`lf config catalog --json`: every typed setting and its policies.",
+          "examples": [
+            {
+              "kind": "config.catalog"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "config.catalog",
@@ -11316,6 +11429,15 @@
         {
           "additionalProperties": false,
           "description": "`lf config get <key> <destination flags> --json`: one file's declaration.",
+          "examples": [
+            {
+              "destination": {
+                "kind": "personal_global"
+              },
+              "key": "key",
+              "kind": "config.get"
+            }
+          ],
           "properties": {
             "destination": {
               "$ref": "#/$defs/Destination"
@@ -11998,6 +12120,11 @@
         {
           "additionalProperties": false,
           "description": "`lf machine list`: your registered Machines.",
+          "examples": [
+            {
+              "kind": "machine.ls"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "machine.ls",
@@ -12157,6 +12284,12 @@
         {
           "additionalProperties": false,
           "description": "`lf --cwd <directory> repo tracker`: where the repository's\nplanning is exchanged. Its subscription exchanges it while it runs.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "repo.tracker"
+            }
+          ],
           "properties": {
             "directory": {
               "type": "string"
@@ -12269,6 +12402,13 @@
         {
           "additionalProperties": false,
           "description": "`lf --cwd <directory> open <url> --link`: what a Work address opens.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "work.link.resolve",
+              "url": "url"
+            }
+          ],
           "properties": {
             "directory": {
               "type": "string"
@@ -12304,6 +12444,12 @@
         {
           "additionalProperties": false,
           "description": "`lf repo path <id>`: a repository plan's\ncheckout on this Machine.",
+          "examples": [
+            {
+              "id": "id",
+              "kind": "repo.path"
+            }
+          ],
           "properties": {
             "id": {
               "type": "string"
@@ -12391,6 +12537,11 @@
         {
           "additionalProperties": false,
           "description": "`lf machine doctor`: the ledger's self-audit.",
+          "examples": [
+            {
+              "kind": "machine.doctor"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "machine.doctor",
@@ -14821,6 +14972,18 @@
         {
           "additionalProperties": false,
           "description": "`lf session restart`: the Session continues on `agent`, or with\n`fresh_thread` on a new provider thread seeded with what the last knew.",
+          "examples": [
+            {
+              "agent": null,
+              "confirm_restart": false,
+              "creation_id": "creation-1",
+              "fresh_thread": false,
+              "kind": "session.restart",
+              "machine": null,
+              "session_id": "session_00000000000040008000000000000000",
+              "work_id": null
+            }
+          ],
           "properties": {
             "agent": {
               "description": "Required unless `fresh_thread`, which keeps the current agent.",
@@ -14952,6 +15115,18 @@
         {
           "additionalProperties": false,
           "description": "Start a shell in a Workspace on the Machine that holds it and answer\n`{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that\nanswers the same terminal and starts nothing.",
+          "examples": [
+            {
+              "bootstrap": null,
+              "cols": 1,
+              "command": [],
+              "kind": "workspace.shell.start",
+              "machine": null,
+              "rows": 1,
+              "shell_id": "one",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "bootstrap": {
               "type": [
@@ -15019,6 +15194,14 @@
         {
           "additionalProperties": false,
           "description": "A ticket for a Workspace shell's running terminal, like\n`session.attach`. It never starts one.",
+          "examples": [
+            {
+              "kind": "workspace.shell.attach",
+              "machine": null,
+              "shell_id": "one",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "workspace.shell.attach",
@@ -15058,6 +15241,14 @@
         {
           "additionalProperties": false,
           "description": "Close a Workspace shell and end its terminal; answers `{}`.",
+          "examples": [
+            {
+              "kind": "workspace.shell.close",
+              "machine": null,
+              "shell_id": "one",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "workspace.shell.close",
@@ -27042,6 +27233,15 @@
         {
           "additionalProperties": false,
           "description": "`lf run pause [--stop]`: hold the Work behind its current Run, or end\nthat Run. Answers the Run as it now reads.",
+          "examples": [
+            {
+              "kind": "run.pause",
+              "machine": null,
+              "run_id": "run_00000000000040008000000000000001",
+              "stop": false,
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "run.pause",
@@ -27359,6 +27559,14 @@
         {
           "additionalProperties": false,
           "description": "`lf work link add`: link a tracker Project; `null` creates one.",
+          "examples": [
+            {
+              "kind": "work.link.add",
+              "project": null,
+              "target": "target",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "work.link.add",
@@ -27402,6 +27610,13 @@
         {
           "additionalProperties": false,
           "description": "`lf work link rm`: remove the Project link directly on this Work.",
+          "examples": [
+            {
+              "kind": "work.link.rm",
+              "target": "target",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "work.link.rm",
@@ -27437,6 +27652,12 @@
         {
           "additionalProperties": false,
           "description": "`lf work link sync`: exchange this Work with its tracker.",
+          "examples": [
+            {
+              "kind": "work.link.sync",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "work.link.sync",
@@ -28123,6 +28344,13 @@
         {
           "additionalProperties": false,
           "description": "`lf session rename --json -- <id> <name>`.",
+          "examples": [
+            {
+              "kind": "session.rename",
+              "name": "name",
+              "session_id": "session_00000000000040008000000000000000"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "session.rename",
@@ -28289,6 +28517,14 @@
         {
           "additionalProperties": false,
           "description": "`lf session bind --json --task <task> -- <id>`; with `preview`,\n`--dry-run`: the Task a bind would assign, assigning nothing.",
+          "examples": [
+            {
+              "kind": "session.bind",
+              "preview": false,
+              "session_id": "session_00000000000040008000000000000000",
+              "task": "task"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "session.bind",
@@ -28903,6 +29139,18 @@
         {
           "additionalProperties": false,
           "description": "Commit in a Workspace, on the Machine that holds it.",
+          "examples": [
+            {
+              "agent": null,
+              "kind": "workspace.commit",
+              "machine": null,
+              "message": null,
+              "no_add": false,
+              "paths": [],
+              "push": false,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "agent": {
               "type": [
@@ -29063,6 +29311,16 @@
         {
           "additionalProperties": false,
           "description": "Save one file of a Workspace over the `revision` that was read.",
+          "examples": [
+            {
+              "content": "Saved\n",
+              "kind": "workspace.file.save",
+              "machine": null,
+              "path": "src/lib.rs",
+              "revision": "revision-1",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
           "properties": {
             "content": {
               "type": "string"
@@ -29684,6 +29942,15 @@
         {
           "additionalProperties": false,
           "description": "`lf config unset <key> <destination flags> --json`: remove that\ndeclaration so other sources choose.",
+          "examples": [
+            {
+              "destination": {
+                "kind": "personal_global"
+              },
+              "key": "key",
+              "kind": "config.unset"
+            }
+          ],
           "properties": {
             "destination": {
               "$ref": "#/$defs/Destination"
@@ -29716,6 +29983,20 @@
         {
           "additionalProperties": false,
           "description": "Change a catalog setting if its authored declarations still match.",
+          "examples": [
+            {
+              "change": {
+                "kind": "set",
+                "value": "value"
+              },
+              "destination": {
+                "kind": "personal_global"
+              },
+              "expected": [],
+              "key": "key",
+              "kind": "config.edit"
+            }
+          ],
           "properties": {
             "change": {
               "$ref": "#/$defs/Change"
@@ -29845,6 +30126,12 @@
         {
           "additionalProperties": false,
           "description": "The Machine's `theme:` choice: set to `value`, or read when null.\nDesktop owns its Apply/Cancel transaction and the phone reads it; no\nCLI spells it.",
+          "examples": [
+            {
+              "kind": "config.theme",
+              "value": null
+            }
+          ],
           "properties": {
             "kind": {
               "const": "config.theme",

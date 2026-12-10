@@ -1720,7 +1720,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         assert!(std::time::Instant::now() < deadline, "{mobile}");
         std::thread::sleep(Duration::from_millis(10));
     }
-    let catalog = request(Operation::Read(Read::ConfigCatalog)).unwrap();
+    let catalog = request(Operation::Read(Read::ConfigCatalog {})).unwrap();
     assert!(catalog
         .as_array()
         .unwrap()
@@ -2845,7 +2845,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
         | Read::ConfigScope { .. }
-        | Read::ConfigCatalog
+        | Read::ConfigCatalog {}
         | Read::ConfigGet { .. }
         | Read::ConfigExplain { .. }
         | Read::DesktopLayout { .. }
@@ -2861,7 +2861,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionUsage { .. }
         | Read::TaskContext { .. }
         | Read::TaskList { .. }
-        | Read::MachineList
+        | Read::MachineList {}
         | Read::MachineStatus { .. }
         | Read::SessionHistory(_)
         | Read::PlanList { .. }
@@ -2874,7 +2874,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionInventory { .. }
         | Read::RepoPath { .. }
         | Read::SessionRetention
-        | Read::MachineDoctor
+        | Read::MachineDoctor {}
         | Read::RepoCi { .. }
         | Read::TaskWait { .. } => (
             [
@@ -2963,7 +2963,7 @@ fn server_operations_match_their_lf_commands() {
                     directory: Some(repo.path().to_owned()),
                     wave: None,
                 },
-                Read::ConfigCatalog,
+                Read::ConfigCatalog {},
                 Read::ConfigGet {
                     destination: loopflow_execution::config::files::Destination::SharedRepository {
                         repository: repo.path().to_owned(),
@@ -3023,7 +3023,7 @@ fn server_operations_match_their_lf_commands() {
                     after: None,
                     closed: true,
                 },
-                Read::MachineList,
+                Read::MachineList {},
                 history(),
                 all_plans(),
                 Read::PlanList {
@@ -3057,7 +3057,7 @@ fn server_operations_match_their_lf_commands() {
                     task: Some("INF-123".into()),
                 },
                 Read::SessionRetention,
-                Read::MachineDoctor,
+                Read::MachineDoctor {},
                 // An absolute window: a relative one is measured from each run's now.
                 Read::RepoCi {
                     since: "2026-01-01T00:00:00Z".into(),
@@ -3171,7 +3171,7 @@ fn server_operations_match_their_lf_commands() {
             assert_eq!(served, Value::String(text), "{argv:?}");
             continue;
         };
-        if matches!(query, Read::MachineDoctor) {
+        if matches!(query, Read::MachineDoctor {}) {
             // The CLI and server read the Machine's PTY usage at different times.
             for report in [&mut served, &mut printed] {
                 let ptys = report["checks"]

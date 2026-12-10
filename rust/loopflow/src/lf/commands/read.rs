@@ -539,7 +539,7 @@ pub enum Read {
     /// `lf config catalog --json`: every typed setting and its policies.
     #[serde(rename = "config.catalog")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::config::catalog::Definition>>()))]
-    ConfigCatalog,
+    ConfigCatalog {},
     /// `lf --cwd <directory> [--work <work>] config settings [--skill|--graph
     /// [--step]] --json`: effective settings and their sources.
     #[serde(rename = "config.settings")]
@@ -679,7 +679,7 @@ pub enum Read {
     /// `lf machine list`: your registered Machines.
     #[serde(rename = "machine.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::machine::MachineListing>>()))]
-    MachineList,
+    MachineList {},
     /// Check one registered connection by its durable identity.
     #[serde(rename = "machine.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<super::machine::MachineStatus>>()))]
@@ -733,7 +733,7 @@ pub enum Read {
     /// `lf machine doctor`: the ledger's self-audit.
     #[serde(rename = "machine.doctor")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::doctor::DoctorReport>()))]
-    MachineDoctor,
+    MachineDoctor {},
     /// `lf repo ci --since <since> [--wave <wave>] [--repo <repo>]`:
     /// how failed CI was detected, repaired and landed on this Machine.
     #[serde(rename = "repo.ci")]
@@ -971,7 +971,7 @@ impl Read {
             | Self::WorkspaceFilesWatch { .. } => return None,
             Self::RunShow { run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
-            Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
+            Self::ConfigCatalog {} => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
                 directory,
                 wave,
@@ -1063,7 +1063,7 @@ impl Read {
             Self::MachineStatus { machine } => {
                 words(&["machine", "status", machine.as_str(), "--json"])
             }
-            Self::MachineList => words(&["machine", "list", "--json"]),
+            Self::MachineList {} => words(&["machine", "list", "--json"]),
             Self::SessionHistory(window) => {
                 let mut argv = window.argv();
                 argv.push("--json".into());
@@ -1101,7 +1101,7 @@ impl Read {
             }
             Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
             Self::SessionRetention => words(&["machine", "doctor", "--retention", "--json"]),
-            Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
+            Self::MachineDoctor {} => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
                 let mut argv = words(&["repo", "ci", "--since", since]);
                 if let Some(wave) = wave {
@@ -1887,7 +1887,7 @@ impl Read {
                 wave.as_deref(),
                 target,
             )?),
-            Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
+            Self::ConfigCatalog {} => value(&loopflow_execution::engine::config::catalog()),
             Self::ConfigShow {
                 directory,
                 skill,
@@ -2022,7 +2022,7 @@ impl Read {
             Self::MachineStatus { machine } => {
                 value(&block_on(super::machine::status_by_id(machine))??)
             }
-            Self::MachineList => value(&block_on(machines())??),
+            Self::MachineList {} => value(&block_on(machines())??),
             Self::SessionHistory(window) => value(&super::activity::snapshot(window)?),
             Self::PlanList {
                 directory,
@@ -2071,7 +2071,7 @@ impl Read {
                     )
                 })?,
             ),
-            Self::MachineDoctor => value(&super::doctor::report()?),
+            Self::MachineDoctor {} => value(&super::doctor::report()?),
             Self::RepoCi { since, wave, repo } => value(&loopflow_execution::engine::repo::ci(
                 since,
                 wave.as_deref(),
@@ -2160,7 +2160,7 @@ impl Read {
             | Self::WorkspaceSymbols { .. }
             | Self::WorkspaceFilesWatch { .. }
             | Self::DesktopPortfolio
-            | Self::ConfigCatalog
+            | Self::ConfigCatalog {}
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
             | Self::UsageReport { .. }
@@ -2170,12 +2170,12 @@ impl Read {
             | Self::GraphRunGet { .. }
             | Self::SessionUsage { .. }
             | Self::TaskContext { .. }
-            | Self::MachineList
+            | Self::MachineList {}
             | Self::MachineStatus { .. }
             | Self::SessionHistory(_)
             | Self::RepoPath { .. }
             | Self::SessionRetention
-            | Self::MachineDoctor
+            | Self::MachineDoctor {}
             | Self::RepoCi { .. }
             | Self::ServerStatus {}
             | Self::TaskWait { .. } => None,
@@ -2789,7 +2789,7 @@ mod tests {
 
     #[test]
     fn a_read_without_a_subscription_cannot_be_subscribed() {
-        let error = Read::MachineDoctor
+        let error = Read::MachineDoctor {}
             .subscribe(None, None, || {})
             .unwrap_err();
         assert!(error.to_string().contains("--subscribe"), "{error}");

@@ -1,0 +1,1 @@
+{"type":"request","id":"workspace_file_save","operation":{"content":"Saved\n","kind":"workspace.file.save","machine":null,"path":"src/lib.rs","revision":"revision-1","workspace_id":"ws_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}

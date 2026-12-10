@@ -3589,7 +3589,7 @@ mod tests {
     }
 
     fn catalog() -> Operation {
-        Operation::Read(crate::lf::commands::read::Read::ConfigCatalog)
+        Operation::Read(crate::lf::commands::read::Read::ConfigCatalog {})
     }
 
     #[test]
@@ -3716,7 +3716,7 @@ mod tests {
                 .send(&ClientMessage::Request {
                     id: "measured".into(),
                     operation: Operation::Measured(crate::server::wire::MeasuredOperation::Read {
-                        query: Read::ConfigCatalog,
+                        query: Read::ConfigCatalog {},
                     }),
                     select: None,
                     sender: None,

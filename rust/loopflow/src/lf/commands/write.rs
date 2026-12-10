@@ -1188,6 +1188,7 @@ writes! {
     /// CLI spells it.
     #[serde(rename = "config.theme")]
     ConfigTheme {
+        #[serde(deserialize_with = "Option::deserialize")]
         value: Option<String>,
     } => loopflow_execution::engine::config::ThemeDeclaration;
     { value: theme } => loopflow_execution::engine::config::theme(theme.as_deref())?,

@@ -100,6 +100,50 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_restart.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_shell_start.json"
+    ),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_shell_attach.json"
+    ),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_shell_close.json"
+    ),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/creation_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_diff.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_file_read.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_find.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_grep.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_symbols.json"
+    ),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_watch.json"
+    ),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_catalog.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_tracker.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_resolve.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_path.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_doctor.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_pause.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_add.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_rm.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_rename.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_bind.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_commit.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_file_save.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_unset.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_edit.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_theme.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/page_url.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_apply.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_changes.json"),
@@ -817,7 +861,7 @@ mod tests {
         let operations = operations(&describe());
         let wire = |value: Value| value["kind"].as_str().unwrap().to_owned();
         for kind in [
-            wire(serde_json::to_value(Read::MachineDoctor).unwrap()),
+            wire(serde_json::to_value(Read::MachineDoctor {}).unwrap()),
             wire(
                 serde_json::to_value(Write::TaskComplete {
                     directory: "/".into(),
@@ -841,7 +885,8 @@ mod tests {
     }
 
     /// The decoder refuses what the schema refuses: an unknown operation
-    /// property, and a required nullable key left out.
+    /// property, and a required nullable key left out. Every current operation
+    /// has a recorded request, so none escapes.
     #[test]
     fn requests_decode_no_more_than_their_schema_admits() {
         use crate::server::wire::ClientMessage;
@@ -849,10 +894,12 @@ mod tests {
         let schema = describe();
         let operations = operations(&schema);
         let mut accepted = Vec::new();
+        let mut recorded = BTreeSet::new();
         for (name, fixture) in fixtures() {
             if fixture["type"] != "request" {
                 continue;
             }
+            recorded.insert(fixture["operation"]["kind"].as_str().unwrap().to_owned());
             let decodes = |value: Value| serde_json::from_value::<ClientMessage>(value).is_ok();
             let kind = fixture["operation"]["kind"].as_str().unwrap();
             let arm = &operations[kind];
@@ -875,6 +922,13 @@ mod tests {
             }
         }
         assert!(accepted.is_empty(), "{accepted:#?}");
+        let unrecorded: Vec<_> = super::catalog::CATALOG
+            .iter()
+            .filter(|spec| spec.audience != super::catalog::Audience::Legacy)
+            .filter(|spec| !recorded.contains(spec.kind))
+            .map(|spec| spec.kind)
+            .collect();
+        assert!(unrecorded.is_empty(), "no recorded request: {unrecorded:?}");
     }
 
     #[test]

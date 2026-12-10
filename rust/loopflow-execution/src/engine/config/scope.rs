@@ -55,22 +55,6 @@ pub enum ScopeTarget {
 }
 
 impl ScopeTarget {
-    pub fn from_options(
-        skill: Option<&str>,
-        graph: Option<&str>,
-        step: Option<&str>,
-    ) -> Result<Self> {
-        Ok(match (skill, graph, step) {
-            (None, None, None) => Self::General,
-            (Some(name), None, None) => Self::Skill { name: name.into() },
-            (None, Some(graph), Some(step)) => Self::Step {
-                graph: graph.into(),
-                step: step.into(),
-            },
-            _ => anyhow::bail!("select a Skill or a Graph and step"),
-        })
-    }
-
     pub(super) fn from_key(key: &str) -> Result<(String, Self)> {
         let typed = crate::config::keys::typed_key(key);
         let parts: Vec<_> = typed.split('.').collect();

@@ -328,16 +328,6 @@ pub enum DesktopKey {
     End,
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Serialize, Deserialize, clap::ValueEnum, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum DesktopSplitAxis {
-    Horizontal,
-    Vertical,
-}
-
 impl DesktopKey {
     fn as_str(self) -> &'static str {
         match self {
@@ -354,18 +344,6 @@ impl DesktopKey {
             Self::End => "end",
         }
     }
-}
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Serialize, Deserialize, clap::ValueEnum, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum DesktopDirection {
-    Left,
-    Right,
-    Up,
-    Down,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1370,9 +1348,6 @@ enum VerbKind {
         args: std::collections::BTreeMap<String, String>,
     },
 }
-
-/// Verbs that read rather than perform a registry action.
-pub const READING_VERBS: &[&str] = &["ls", "state", "actions", "events", "wait", "capture"];
 
 impl Verb {
     fn parse(command: &crate::lf::DesktopCommand) -> Result<Self> {
@@ -3555,17 +3530,15 @@ mod tests {
             .collect::<Vec<_>>();
         let cli = <crate::lf::Cli as clap::CommandFactory>::command();
         let desktop = cli.find_subcommand("desktop").unwrap();
-        let saved = ["view", "dashboard", "layout", "portfolio"];
+        // Reads, the shell runtime, and `do`, which names its own action.
+        let others = [
+            "ls", "state", "actions", "events", "wait", "capture", "shell", "do",
+        ];
         for verb in desktop.get_subcommands().map(clap::Command::get_name) {
-            // The shell runtime never contacts the GUI; `do` names its own action.
-            if verb == "shell"
-                || verb == "do"
-                || saved.contains(&verb)
-                || super::READING_VERBS.contains(&verb)
-            {
-                continue;
-            }
-            assert!(names.contains(&verb), "{verb} is not a registry action");
+            assert!(
+                others.contains(&verb) || names.contains(&verb),
+                "{verb} is not a registry action"
+            );
         }
     }
 

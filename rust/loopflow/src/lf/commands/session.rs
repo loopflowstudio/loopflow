@@ -128,12 +128,14 @@ fn restart_selected(
             }
             Err(error) => return Err(error),
         };
-        let answer = client.request(ServerOperation::SessionSwitch {
-            session: session.clone(),
-            work: None,
+        let answer = client.request(ServerOperation::SessionRestart {
+            session_id: session.clone(),
+            work_id: None,
             machine: None,
-            agent: target.to_string(),
+            agent: Some(target.to_string()),
+            fresh_thread: false,
             confirm_restart: true,
+            creation_id: uuid::Uuid::new_v4().to_string(),
         })?;
         Ok(serde_json::from_value(answer.result)?)
     };

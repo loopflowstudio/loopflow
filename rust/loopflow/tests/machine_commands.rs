@@ -6809,6 +6809,21 @@ read -r answer < /dev/tty
         .request
         .as_deref()
         .is_some_and(|seed| seed.contains("keep going")));
+
+    // A fresh thread ends the running provider, so the caller confirms it.
+    let fresh = |confirm_restart| ServerOperation::SessionRestart {
+        session_id: id.as_str().into(),
+        work_id: None,
+        machine: None,
+        agent: None,
+        fresh_thread: true,
+        confirm_restart,
+        creation_id: "switch-fresh".into(),
+    };
+    assert!(client.request(fresh(false)).is_err());
+    let started = client.request(fresh(true)).unwrap().result;
+    assert_eq!(started["outcome"], "updated_for_next_start", "{started}");
+    assert_eq!(client.request(fresh(true)).unwrap().result, started);
 }
 
 /// Open a held terminal through a ticket the laptop's server issued: its
@@ -7594,6 +7609,27 @@ fn protocol_v2_gateway_runs_work_by_id() {
         machine: Some(mini_id.clone()),
     }));
     let stop = &run["steps"][0]["stop"];
+
+    // Runs list by Work ID from its Machine, and pausing names the current one.
+    let run_id = RunId::from_raw(admitted["run_id"].as_str().unwrap());
+    for machine in [None, Some(mini_id.clone())] {
+        let runs = phone.request(Operation::Read(Read::RunList {
+            work_id: Some(work.clone()),
+            machine,
+            current: true,
+            after: None,
+            limit: 20,
+        }));
+        assert_eq!(runs["entries"][0]["run_id"], run_id.as_str(), "{runs}");
+    }
+    let paused = phone.request(Operation::Write(Write::RunPause {
+        work_id: work.clone(),
+        run_id: run_id.clone(),
+        stop: false,
+        machine: None,
+    }));
+    assert_eq!(paused["status"]["id"], run_id.as_str(), "{paused}");
+
     let answered = phone.request(Operation::Write(Write::RunAnswer {
         work_id: Some(work.clone()),
         machine: Some(mini_id.clone()),
@@ -7605,6 +7641,26 @@ fn protocol_v2_gateway_runs_work_by_id() {
         session_id: None,
     }));
     assert_eq!(answered["kind"], "accepted", "{answered} {run}");
+    let refused = phone.request_frame(
+        Operation::Write(Write::RunPause {
+            work_id: work.clone(),
+            run_id,
+            stop: true,
+            machine: Some(mini_id.clone()),
+        }),
+        Some("pause-ended-run"),
+    );
+    assert_eq!(refused["code"], "conflict", "{refused}");
+    let finished = phone.request(Operation::Read(Read::SessionInventory {
+        work_id: Some(work.clone()),
+        machine: None,
+        headless: false,
+        finished: true,
+        since: None,
+        after: None,
+        limit: 20,
+    }));
+    assert!(finished["items"].is_array(), "{finished}");
 
     // Checkout reads follow the Work to the Machine that runs it.
     for machine in [None, Some(mini_id.clone())] {
@@ -7754,6 +7810,18 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         machine: None,
     }));
     assert_eq!(chunk["text"], &long[cut["text"].as_str().unwrap().len()..]);
+
+    // The same Session lists by its Work's ID, opened from here.
+    let listed = phone.request(Operation::Read(Read::SessionInventory {
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        machine: None,
+        headless: true,
+        finished: false,
+        since: None,
+        after: None,
+        limit: 20,
+    }));
+    assert_eq!(listed["entries"][0]["id"], id, "{listed}");
 
     let cli = fixture
         .command(&[

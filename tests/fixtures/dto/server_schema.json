@@ -4909,6 +4909,26 @@
       ],
       "type": "object"
     },
+    "ListedRun": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "LocalProgressEvidence": {
       "description": "The one definition of unsettled local Task progress. Every constituent is\nexplicit so a popover can explain the fold without running Git again.",
       "properties": {
@@ -10503,6 +10523,143 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf run ls [--work <work>]`: recent Runs, newest first, of one Work or\nof every Work the Machine records.",
+          "properties": {
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "current": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "run.ls",
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "machine",
+            "current",
+            "after",
+            "limit"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/RunList"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf session ls [--work <work>]`: one page of unfinished Sessions, or\nwith `finished` what Sessions did since `since` (null reads 7 days).",
+          "properties": {
+            "after": {
+              "description": "The previous page's `next`; finished history has no pages.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "finished": {
+              "type": "boolean"
+            },
+            "headless": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "session.ls",
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "since": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "machine",
+            "headless",
+            "finished",
+            "since",
+            "after",
+            "limit"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SessionPage"
+              },
+              {
+                "$ref": "#/$defs/WorkActivitySnapshot"
+              }
+            ]
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf machine id`: this Machine's identity.",
           "properties": {
             "kind": {
@@ -12732,6 +12889,29 @@
       ],
       "type": "object"
     },
+    "RunList": {
+      "additionalProperties": false,
+      "description": "A bounded inventory of Runs, with no step history.",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/ListedRun"
+          },
+          "type": "array"
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entries",
+        "next"
+      ],
+      "type": "object"
+    },
     "RunState": {
       "enum": [
         "running",
@@ -13926,6 +14106,73 @@
             "outcome": "restarted",
             "receipt": "restarted on claude:sonnet",
             "session_id": "session_00000000000000000000000000000001"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf session restart`: the Session continues on `agent`, or with\n`fresh_thread` on a new provider thread seeded with what the last knew.",
+          "properties": {
+            "agent": {
+              "description": "Required unless `fresh_thread`, which keeps the current agent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirm_restart": {
+              "type": "boolean"
+            },
+            "creation_id": {
+              "description": "The fresh thread's identity; a retry returns the same thread.",
+              "type": "string"
+            },
+            "fresh_thread": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "session.restart",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session_id": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "work_id",
+            "machine",
+            "agent",
+            "fresh_thread",
+            "confirm_restart",
+            "creation_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/SessionSwitchResult"
           },
           "x-subscribable": false
         },
@@ -25802,6 +26049,49 @@
               "run_step_id": "step_00000000000000000000000000000001"
             },
             "kind": "already_answered"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf run pause [--stop]`: hold the Work behind its current Run, or end\nthat Run. Answers the Run as it now reads.",
+          "properties": {
+            "kind": {
+              "const": "run.pause",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "stop": {
+              "type": "boolean"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "run_id",
+            "stop",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Run"
           },
           "x-subscribable": false
         },

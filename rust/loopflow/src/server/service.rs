@@ -1850,6 +1850,84 @@ async fn ask_there_reporting(
     .map_err(unavailable)
 }
 
+struct SessionRestart {
+    session: loopflow_model::id::LfSessionId,
+    agent: Option<String>,
+    fresh_thread: bool,
+    confirm_restart: bool,
+    /// Identifies a fresh thread; a switch in place needs none.
+    creation_id: String,
+}
+
+/// `session.restart` and its `session.switch` twin, on the Session's Machine.
+async fn restart_session(
+    restart: SessionRestart,
+    work: Option<String>,
+    machine: Option<loopflow_model::durable::MachineId>,
+    origin: Origin,
+    hosted: Arc<super::HostedSessions>,
+    reservation: Arc<Reservation>,
+) -> Result<serde_json::Value, Error> {
+    let SessionRestart {
+        session,
+        agent,
+        fresh_thread,
+        confirm_restart,
+        creation_id,
+    } = restart;
+    if let Origin::Local { peers, .. } = origin {
+        if let Some(machine) = terminal_machine(true, &session, work, machine).await? {
+            let operation = ServerOperation::SessionRestart {
+                session_id: session,
+                work_id: None,
+                machine: None,
+                agent,
+                fresh_thread,
+                confirm_restart,
+                creation_id,
+            };
+            return ask_there(peers, machine, None, operation, false).await;
+        }
+    }
+    loopflow_execution::journal::request::spawn_blocking(move || {
+        let _held = reservation;
+        use loopflow_execution::ops::session::switch;
+        let store =
+            loopflow_execution::runtime::block_on(loopflow_execution::store::open_existing_store())
+                .map_err(unavailable)?
+                .context("Machine registry is unavailable")
+                .map_err(unavailable)?;
+        let store = Arc::new(store);
+        let refused = |error| Error::refused(&error, ErrorCode::Unavailable);
+        let result = if fresh_thread {
+            loopflow_execution::runtime::block_on(switch::fresh_thread(
+                &store,
+                &session,
+                agent.as_deref(),
+                confirm_restart,
+                &creation_id,
+            ))
+            .map_err(refused)?
+        } else {
+            let agent = agent
+                .ok_or_else(|| Error::new(ErrorCode::Invalid, "Name the `agent` to continue on"))?;
+            let target = switch::parse_agent(&agent)
+                .map_err(|error| Error::refused(&error, ErrorCode::Invalid))?;
+            super::session_runtime::switch_agent(
+                &store,
+                hosted.terminals.as_deref(),
+                &session,
+                &target,
+                confirm_restart,
+            )
+            .map_err(refused)?
+        };
+        serde_json::to_value(result).map_err(unavailable)
+    })
+    .await
+    .map_err(unavailable)?
+}
+
 /// A terminal request follows the explicit Machine, the Work's owner,
 /// or this Machine's Session records. A peer's request runs here.
 async fn terminal_machine(
@@ -2676,41 +2754,33 @@ async fn served(
             agent,
             confirm_restart,
         }) => {
-            if let Origin::Local { peers, .. } = origin {
-                if let Some(machine) = terminal_machine(true, &session, work, machine).await? {
-                    let operation = ServerOperation::SessionSwitch {
-                        session,
-                        work: None,
-                        machine: None,
-                        agent,
-                        confirm_restart,
-                    };
-                    return ask_there(peers, machine, None, operation, false).await;
-                }
-            }
-            loopflow_execution::journal::request::spawn_blocking(move || {
-                let _held = reservation;
-                use loopflow_execution::ops::session::switch;
-                let target = switch::parse_agent(&agent)
-                    .map_err(|error| Error::refused(&error, ErrorCode::Invalid))?;
-                let store = loopflow_execution::runtime::block_on(
-                    loopflow_execution::store::open_existing_store(),
-                )
-                .map_err(unavailable)?
-                .context("Machine registry is unavailable")
-                .map_err(unavailable)?;
-                let result = super::session_runtime::switch_agent(
-                    &Arc::new(store),
-                    hosted.terminals.as_deref(),
-                    &session,
-                    &target,
-                    confirm_restart,
-                )
-                .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
-                serde_json::to_value(result).map_err(unavailable)
-            })
-            .await
-            .map_err(unavailable)?
+            let restart = SessionRestart {
+                session,
+                agent: Some(agent),
+                fresh_thread: false,
+                confirm_restart,
+                creation_id: String::new(),
+            };
+            restart_session(restart, work, machine, origin, hosted, reservation).await
+        }
+        Operation::Server(ServerOperation::SessionRestart {
+            session_id: session,
+            work_id,
+            machine,
+            agent,
+            fresh_thread,
+            confirm_restart,
+            creation_id,
+        }) => {
+            let restart = SessionRestart {
+                session,
+                agent,
+                fresh_thread,
+                confirm_restart,
+                creation_id,
+            };
+            let work = work_id.map(|work| work.to_string());
+            restart_session(restart, work, machine, origin, hosted, reservation).await
         }
         Operation::Server(ServerOperation::SessionImageSave {
             session_id: session,

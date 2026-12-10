@@ -2768,6 +2768,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::WorkLinkResolve { .. }
         | Read::WorkDiff { .. }
         | Read::WorkLinkList { .. }
+        | Read::RunList { .. }
+        | Read::SessionInventory { .. }
         | Read::RepoPath { .. }
         | Read::SessionRetention
         | Read::MachineDoctor
@@ -3174,6 +3176,7 @@ fn server_operations_match_their_lf_commands() {
         | Write::WorkLinkAdd { .. }
         | Write::WorkLinkRm { .. }
         | Write::WorkLinkSync { .. }
+        | Write::RunPause { .. }
         // Starting a run or a ship starts Processes; the Task Graph launch tests
         // cover parking at a breakpoint, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
@@ -4162,7 +4165,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WorkMove { .. }
         | Write::WorkLinkAdd { .. }
         | Write::WorkLinkRm { .. }
-        | Write::WorkLinkSync { .. } => unreachable!("names no checkout; shares its task twin"),
+        | Write::WorkLinkSync { .. }
+        | Write::RunPause { .. } => unreachable!("names no checkout; shares its task twin"),
         Write::SessionRename {
             session_id: id,
             name,

@@ -94,6 +94,7 @@ macro_rules! writes {
                     | Self::WorkClaim { work_id: work }
                     | Self::WorkUnassign { work_id: work }
                     | Self::WorkMove { work_id: work, .. }
+                    | Self::RunPause { work_id: work, .. }
                     | Self::RunAnswer { work_id: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
@@ -111,7 +112,9 @@ macro_rules! writes {
                     super::work_route::require_local_machine(expected)?;
                     super::work_route::pinned_work_route(work.as_str(), None, expected)?;
                 }
-                if let Self::WorkAttend { machine: Some(expected), .. } = &self {
+                if let Self::WorkAttend { machine: Some(expected), .. }
+                | Self::RunPause { machine: Some(expected), .. } = &self
+                {
                     super::work_route::require_local_machine(expected)?;
                 }
                 if let Some(directory) = self.directory_mut() {
@@ -345,6 +348,18 @@ writes! {
         session_id: Option<LfSessionId>,
     } => CheckpointReplyResult;
     { work_id, reply, session_id, .. } => carry_checkpoint_reply(work_id.as_ref(), reply, session_id.as_ref(), origin)?,
+
+    /// `lf run pause [--stop]`: hold the Work behind its current Run, or end
+    /// that Run. Answers the Run as it now reads.
+    #[serde(rename = "run.pause")]
+    RunPause {
+        work_id: WorkId,
+        run_id: loopflow_model::id::RunId,
+        stop: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => loopflow_model::contract::Run;
+    { work_id, run_id, stop, .. } => loopflow_execution::ops::run::pause(work_id, run_id, *stop)?,
 
     /// `lf work complete`: the Work is delivered.
     #[serde(rename = "work.complete")]
@@ -1200,6 +1215,7 @@ macro_rules! directory_of {
             | Write::WorkLinkSync { .. }
             | Write::RunAdmit(_)
             | Write::RunAnswer { .. }
+            | Write::RunPause { .. }
             | Write::SteerSend { .. }
             | Write::SteerRetract { .. }
             | Write::SessionRename { .. }
@@ -1323,6 +1339,7 @@ impl Write {
             Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
             Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
+            Self::RunPause { .. } => WriteResult::RunPause(remote.call_with(save)?),
             Self::RunAnswer {
                 session_id: None, ..
             } => WriteResult::RunAnswer(remote.call_with(save)?),
@@ -1477,6 +1494,9 @@ impl Write {
             }
             Self::TaskPause { issue, directory } => (remote_pause(issue, Some(directory))?, false),
             Self::WorkAttend {
+                work_id, machine, ..
+            }
+            | Self::RunPause {
                 work_id, machine, ..
             } => {
                 use loopflow_execution::machine::task::task_on;

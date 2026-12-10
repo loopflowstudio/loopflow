@@ -270,6 +270,24 @@ pub enum ServerOperation {
         agent: String,
         confirm_restart: bool,
     },
+    /// `lf session restart`: the Session continues on `agent`, or with
+    /// `fresh_thread` on a new provider thread seeded with what the last knew.
+    #[serde(rename = "session.restart")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
+    SessionRestart {
+        session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<loopflow_model::id::WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        /// Required unless `fresh_thread`, which keeps the current agent.
+        #[serde(deserialize_with = "Option::deserialize")]
+        agent: Option<String>,
+        fresh_thread: bool,
+        confirm_restart: bool,
+        /// The fresh thread's identity; a retry returns the same thread.
+        creation_id: String,
+    },
     /// Save a Chat image in the Session's checkout on its owning Machine.
     #[serde(rename = "session.image.save")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionImageSaved>()))]

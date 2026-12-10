@@ -423,6 +423,38 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// `lf run ls [--work <work>]`: recent Runs, newest first, of one Work or
+    /// of every Work the Machine records.
+    #[serde(rename = "run.ls")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::RunList>()))]
+    RunList {
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        current: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
+        after: Option<loopflow_model::id::RunId>,
+        limit: u32,
+    },
+    /// `lf session ls [--work <work>]`: one page of unfinished Sessions, or
+    /// with `finished` what Sessions did since `since` (null reads 7 days).
+    #[serde(rename = "session.ls")]
+    #[schemars(extend("x-result" = (crate::server::schema::either::<loopflow_execution::ops::session::SessionPage, crate::lf::commands::activity::WorkActivitySnapshot>(generator))))]
+    SessionInventory {
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        headless: bool,
+        finished: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
+        since: Option<String>,
+        /// The previous page's `next`; finished history has no pages.
+        #[serde(deserialize_with = "Option::deserialize")]
+        after: Option<String>,
+        limit: u32,
+    },
     /// `lf machine id`: this Machine's identity.
     #[serde(rename = "machine.self")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
@@ -728,7 +760,9 @@ impl Read {
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkShow { work_id } => words(&["work", "show", work_id.as_str(), "--json"]),
-            Self::WorkList { .. } => return None,
+            Self::WorkList { .. } | Self::RunList { .. } | Self::SessionInventory { .. } => {
+                return None
+            }
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
@@ -1063,7 +1097,7 @@ impl Read {
     ) -> anyhow::Result<()> {
         let label = serde_json::Value::from(machine.label.clone());
         match self {
-            Self::SessionList { .. } => {
+            Self::SessionList { .. } | Self::SessionInventory { .. } => {
                 super::ssh::localize_remote_sessions(reading, machine, route)?;
             }
             Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::TaskDetail { .. } => {
@@ -1115,6 +1149,16 @@ impl Read {
             | Self::SessionLiveTail { machine, .. }
             | Self::SessionShow { machine, .. }
             | Self::SteerGet { machine, .. }
+            | Self::RunList {
+                work_id: None,
+                machine,
+                ..
+            }
+            | Self::SessionInventory {
+                work_id: None,
+                machine,
+                ..
+            }
             | Self::CreationGet { machine, .. }
             | Self::CheckpointGet { machine, .. } => machine.take(),
             _ => None,
@@ -1211,6 +1255,16 @@ impl Read {
             Self::WorkProof { work_id, machine }
             | Self::WorkDiff {
                 work_id, machine, ..
+            }
+            | Self::RunList {
+                work_id: Some(work_id),
+                machine,
+                ..
+            }
+            | Self::SessionInventory {
+                work_id: Some(work_id),
+                machine,
+                ..
             } => Some((work_id, machine.as_ref())),
             _ => None,
         }
@@ -1516,6 +1570,57 @@ impl Read {
             }
             Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
             Self::RunShow { run_id, .. } => value(&loopflow_execution::ops::run::status(run_id)?),
+            Self::RunList {
+                work_id,
+                current,
+                after,
+                limit,
+                ..
+            } => value(&loopflow_execution::ops::run::list(
+                None,
+                work_id.as_ref().map(WorkId::as_str),
+                after.as_ref(),
+                page_limit(*limit)?,
+                *current,
+            )?),
+            Self::SessionInventory {
+                work_id,
+                headless,
+                finished: true,
+                since,
+                after,
+                limit,
+                ..
+            } => {
+                if after.is_some() || *headless {
+                    return Err(invalid("Finished history takes no `after` or `headless`").into());
+                }
+                value(&super::activity::finished(
+                    since.as_deref(),
+                    *limit as usize,
+                    work_id.as_ref(),
+                )?)
+            }
+            Self::SessionInventory {
+                work_id,
+                headless,
+                since,
+                after,
+                limit,
+                ..
+            } => {
+                if since.is_some() {
+                    return Err(invalid("`since` reads finished history").into());
+                }
+                value(&super::session::read_once(&SessionFilter {
+                    work: work_id.clone(),
+                    headless: *headless,
+                    raw: true,
+                    limit: page_limit(*limit)? as usize,
+                    after: Some(after.clone().unwrap_or_default()),
+                    ..Default::default()
+                })?)
+            }
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
                 directory,
@@ -1770,6 +1875,8 @@ impl Read {
             | Self::WaveList
             | Self::MachineSelf
             | Self::RunShow { .. }
+            | Self::RunList { .. }
+            | Self::SessionInventory { .. }
             | Self::MachineStateGet { .. }
             | Self::MachinesState { .. }
             | Self::WorkspaceList
@@ -2004,6 +2111,13 @@ impl Read {
         let command = SessionListArgs::augment_args(clap::Command::new("sessions"));
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
+    }
+}
+
+fn page_limit(limit: u32) -> anyhow::Result<u32> {
+    match limit {
+        1..=500 => Ok(limit),
+        _ => Err(invalid("`limit` is between 1 and 500").into()),
     }
 }
 

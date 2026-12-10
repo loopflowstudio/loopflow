@@ -29,6 +29,7 @@ pub(super) fn park_in(tx: &Transaction<'_>, task: &TaskId, payload: &str) -> Sto
 
 /// The Run Step holding checkpoint `generation` of `run`. Generations count
 /// up per Run, so the pair names one stop however many checkpoints it parks at.
+/// Stops recorded before that all carry 1; the open or latest one wins.
 pub(super) fn run_checkpoint_step_in(
     conn: &Connection,
     run: &RunId,
@@ -40,7 +41,8 @@ pub(super) fn run_checkpoint_step_in(
     let id: Option<String> = conn
         .query_row(
             "SELECT id FROM run_steps
-             WHERE run_id=?1 AND stop_kind='checkpoint' AND stop_generation=?2",
+             WHERE run_id=?1 AND stop_kind='checkpoint' AND stop_generation=?2
+             ORDER BY ended_at IS NULL DESC, seq DESC LIMIT 1",
             params![run.as_str(), generation],
             |row| row.get(0),
         )
@@ -1137,6 +1139,26 @@ mod tests {
         let second = run_checkpoint_step_in(&conn, &run, 2).unwrap().unwrap();
         assert_ne!(first, second);
         assert_eq!(run_checkpoint_step_in(&conn, &run, 3).unwrap(), None);
+
+        // Stops parked before generations climbed repeat 1; the open one wins.
+        conn.execute(
+            "INSERT INTO run_steps(run_id,started_at,ended_at,stop_kind,stop_generation,stop_payload)
+             VALUES(?1,2,3,'checkpoint',4,'{}'),(?1,4,NULL,'checkpoint',4,'{}'),
+                   (?1,5,6,'checkpoint',4,'{}')",
+            [run.as_str()],
+        )
+        .unwrap();
+        let open: String = conn
+            .query_row(
+                "SELECT id FROM run_steps WHERE stop_generation=4 AND ended_at IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            run_checkpoint_step_in(&conn, &run, 4).unwrap(),
+            Some(RunStepId::parse(&open).unwrap())
+        );
     }
 
     #[test]

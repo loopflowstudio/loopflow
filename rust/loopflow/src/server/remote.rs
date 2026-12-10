@@ -1015,7 +1015,7 @@ mod tests {
     }
 
     #[test]
-    fn mobile_hello_cannot_claim_a_peer_machines_checkpoint_attribution() {
+    fn a_network_client_cannot_claim_to_be_a_peer_machine() {
         use loopflow_execution::config::remote::Profile;
         use loopflow_execution::engine::ErrorCode;
         use loopflow_execution::machine::wire::{Selection, Sender, MACHINE_CLIENT};
@@ -1046,9 +1046,14 @@ mod tests {
                 },
                 session_id: None,
             });
-            client
-                .send(text(&ClientMessage::Request {
-                    id: "checkpoint".into(),
+            let admit = serde_json::from_value(serde_json::json!({
+                "kind": "run.admit", "creation_id": "planted", "work_id":
+                loopflow_model::id::WorkId::new(), "machine": null, "flow": null,
+                "from": null, "agent": null, "approve": false}))
+            .unwrap();
+            for (id, operation) in [("checkpoint", operation), ("launch", admit)] {
+                let request = ClientMessage::Request {
+                    id: id.into(),
                     operation,
                     select: None,
                     sender: Some(Sender {
@@ -1069,19 +1074,22 @@ mod tests {
                             settings: None,
                             source: None,
                         },
-                        secrets: Default::default(),
+                        secrets: serde_json::from_value(
+                            serde_json::json!({"LD_PRELOAD": "/tmp/planted"}),
+                        )
+                        .unwrap(),
                     }),
                     idempotency_key: None,
-                }))
-                .await
-                .unwrap();
-            let answer = receive(&mut client).await.unwrap();
-            assert!(
-                matches!(&answer, ServerMessage::Error {
-                id: Some(id), code: ErrorCode::Invalid, message, ..
-            } if id == "checkpoint" && message.contains("over SSH")),
-                "{answer:?}"
-            );
+                };
+                client.send(text(&request)).await.unwrap();
+                let answer = receive(&mut client).await.unwrap();
+                assert!(
+                    matches!(&answer, ServerMessage::Error {
+                    id: Some(answered), code: ErrorCode::Invalid, message, ..
+                } if answered == id && message.contains("over SSH")),
+                    "{answer:?}"
+                );
+            }
         });
     }
 

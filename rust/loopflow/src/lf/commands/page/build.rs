@@ -17,9 +17,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::lf::Cli;
-use crate::server::page_grant::{PageActions, WorkStamp};
+use crate::server::page_grant::{repository_work, PageActions, WorkStamp};
 use loopflow_model::contract::SteerTarget;
-use loopflow_model::id::WorkId;
 
 use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
@@ -288,22 +287,6 @@ fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarge
         WorkStamp::Repository => repository_work(repo_root)?,
     };
     Some(SteerTarget::Work { work_id })
-}
-
-/// The Work this Machine's plan holds for the checkout's repository.
-fn repository_work(repo_root: &Path) -> Option<WorkId> {
-    let repo = loopflow_execution::repository::containing(repo_root)
-        .ok()
-        .flatten()?;
-    let store = loopflow_execution::store::read_existing_registry()
-        .ok()
-        .flatten()?;
-    let identity = store
-        .sqlite
-        .repository_identity(&repo.to_string())
-        .ok()
-        .flatten()?;
-    WorkId::parse(identity.id.as_str()).ok()
 }
 
 fn readable_task_identifier(raw: &str) -> Option<String> {

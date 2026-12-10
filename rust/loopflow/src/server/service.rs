@@ -1155,6 +1155,13 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
         }
+        // A peer's request carries its own settings and secrets into what it
+        // launches; only SSH to the private socket proves who the peer is.
+        if listed.machine && local_authority.is_none() {
+            let message = "Another Machine connects over SSH";
+            send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
+            continue;
+        }
         let spec = start.spec();
         if matches!(&start, Start::Request(_, _, Some(_))) && spec.replay != Replay::IdempotencyKey
         {
@@ -2640,18 +2647,6 @@ async fn operate(
     {
         return Answer::read(Err(Write::checkpoint_session_requires_local()));
     }
-    if local_authority.is_none()
-        && matches!(origin, Origin::Machine(_))
-        && matches!(
-            operation.write(),
-            Some(Write::RunAnswer { .. } | Write::WorkAttend { .. })
-        )
-    {
-        return Answer::read(Err(Error::new(
-            ErrorCode::Invalid,
-            "A forwarded Work change requires the Machine connection over SSH",
-        )));
-    }
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = idempotency_key
         .as_ref()
@@ -3112,6 +3107,9 @@ fn telemetry(change: &crate::lf::commands::write::Write) -> anyhow::Result<serde
             "slots",
             "expression",
             "value",
+            "body",
+            "message",
+            "reason",
         ] {
             fields.remove(field);
         }
@@ -3499,6 +3497,16 @@ mod tests {
             Self::connect_with(server, None)
         }
 
+        /// Another Machine's `lf`, reaching the private socket over SSH.
+        fn peer(server: &Arc<Server>) -> Self {
+            let authority = super::LocalAuthority {
+                remote: mpsc::channel(1).0,
+                plan: None,
+                loopback: Err("not served".into()),
+            };
+            Self::connect_with(server, Some(authority))
+        }
+
         /// `authority` is what the private socket's connections hold.
         fn connect_with(server: &Arc<Server>, authority: Option<super::LocalAuthority>) -> Self {
             let (client, socket) = UnixStream::pair().unwrap();
@@ -3794,6 +3802,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn telemetry_keeps_authored_text_out_of_the_log() {
+        let mut seen = 0;
+        for raw in crate::server::schema::REQUESTS {
+            let ClientMessage::Request { operation, .. } = serde_json::from_str(raw).unwrap()
+            else {
+                continue;
+            };
+            let Some(change) = operation.write() else {
+                continue;
+            };
+            let logged = super::telemetry(change).unwrap();
+            for field in ["body", "message", "reason"] {
+                seen += usize::from(!serde_json::to_value(change).unwrap()[field].is_null());
+                assert!(logged.get(field).is_none(), "{logged}");
+            }
+        }
+        assert!(seen > 0, "no fixture carries authored text");
+    }
+
     /// Serialize the tests that read an empty Machine registry through env.
     fn with_empty_home(body: impl std::future::Future<Output = ()>) {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
@@ -3887,14 +3915,21 @@ mod tests {
                     Client::connect_with(&Server::fixture(), private.then(|| authority.clone()));
                 client.hello_as(kind, REVISION, MIN_REVISION).await;
                 for spec in CATALOG {
-                    if spec.callers.includes(Callers::CLIENT)
+                    // A network peer is refused even what any client may call.
+                    if (spec.callers.includes(Callers::CLIENT)
+                        && (private || kind != MACHINE_CLIENT))
                         || caller.is_some_and(|caller| spec.callers.includes(caller))
                     {
                         continue;
                     }
-                    let mut request = requests
+                    let recorded = requests
                         .iter()
-                        .find(|request| request["operation"]["kind"] == spec.kind)
+                        .find(|request| request["operation"]["kind"] == spec.kind);
+                    // Legacy rows any client may call need no recorded request.
+                    if recorded.is_none() && spec.callers.includes(Callers::CLIENT) {
+                        continue;
+                    }
+                    let mut request = recorded
                         .unwrap_or_else(|| panic!("{} has no request fixture", spec.kind))
                         .clone();
                     request["sender"] = if sends_sender {
@@ -3910,7 +3945,8 @@ mod tests {
                     assert_eq!(*code, ErrorCode::Invalid, "{who} {}: {message}", spec.kind);
                     assert!(
                         message.contains("is only admitted from")
-                            || message.contains("must carry its sender"),
+                            || message.contains("must carry its sender")
+                            || message.contains("connects over SSH"),
                         "{who} {}: {message}",
                         spec.kind
                     );
@@ -3941,7 +3977,7 @@ mod tests {
     #[test]
     fn a_machine_request_without_its_sender_is_invalid() {
         with_empty_home(async {
-            let mut client = Client::connect();
+            let mut client = Client::peer(&Server::fixture());
             client
                 .hello_as(
                     loopflow_execution::machine::wire::MACHINE_CLIENT,
@@ -3987,7 +4023,7 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
-                let mut client = Client::connect();
+                let mut client = Client::peer(&Server::fixture());
                 client
                     .hello_as(
                         loopflow_execution::machine::wire::MACHINE_CLIENT,
@@ -5534,7 +5570,7 @@ mod tests {
                     resume: None,
                     sender: Some(sender.clone()),
                 };
-                let mut client = Client::connect_to(&shared);
+                let mut client = Client::peer(&shared);
                 client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
                 let cancelled = super::subscription_measurement::pause("placing", "placement");
                 client.send(&subscribe).await;
@@ -5574,7 +5610,7 @@ mod tests {
                 client.disconnect().await;
                 assert_eq!(shared.slots.available_permits(), MAX_CONNECTIONS);
 
-                let mut retry = Client::connect_to(&shared);
+                let mut retry = Client::peer(&shared);
                 retry.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
                 retry.send(&subscribe).await;
                 assert!(matches!(
@@ -5625,7 +5661,7 @@ mod tests {
             ));
             local.disconnect().await;
 
-            let mut peer = Client::connect();
+            let mut peer = Client::peer(&Server::fixture());
             peer.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
             peer.send(&request).await;
             assert!(matches!(

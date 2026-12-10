@@ -78,13 +78,17 @@ impl Handle {
             )
         })?;
         let bytes = read_page(&path).await.map_err(page_error(&path))?;
-        let actions = content_type_for(&path)
-            .starts_with("text/html")
-            .then(|| PageActions::from_html(&bytes))
-            .flatten();
+        let html = content_type_for(&path).starts_with("text/html");
+        let digest = Sha256::digest(&bytes).into();
+        // The grant reads this Machine's plan.
+        let actions = loopflow_execution::journal::request::spawn_blocking(move || {
+            html.then(|| PageActions::from_html(&bytes)).flatten()
+        })
+        .await
+        .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))?;
         let grant = Arc::new(PageGrant {
             path,
-            digest: Sha256::digest(&bytes).into(),
+            digest,
             actions,
         });
         let token = random_token();

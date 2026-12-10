@@ -169,6 +169,41 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         "headless lf page show must never invoke OS browser opener"
     );
 
+    // The stamp is the page's own claim. Edited to name another repository's
+    // Task, it is granted neither that Task's update nor a steer to it.
+    let other = TestRepo::new();
+    let foreign = lf_cmd(other.path(), home.path())
+        .args(["task", "create", "Another repository's Task", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        foreign.status.success(),
+        "{}",
+        String::from_utf8_lossy(&foreign.stderr)
+    );
+    let foreign: serde_json::Value = serde_json::from_slice(&foreign.stdout).unwrap();
+    let foreign_id = foreign["task"]["id"].as_str().unwrap();
+    let foreign_actions = [
+        serde_json::json!({"kind": "work.update", "work_id": foreign_id, "notes": "Taken over", "rank": null}),
+        serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": foreign_id},
+            "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
+    ];
+    let (head, rest) = page_html.split_once(r#"id="lf-page">"#).unwrap();
+    let (stamp, tail) = rest.split_once("</script>").unwrap();
+    let mut stamp: serde_json::Value = serde_json::from_str(stamp).unwrap();
+    stamp["steer"] = serde_json::json!({"kind": "work", "work_id": foreign_id});
+    stamp["operations"] = serde_json::json!(foreign_actions);
+    fs::write(
+        scratch.join("edited.html"),
+        format!(r#"{head}id="lf-page">{stamp}</script>{tail}"#),
+    )
+    .unwrap();
+    let edited = lf_cmd(repo.path(), home.path())
+        .args(["page", "show", "scratch/edited.html", "--print"])
+        .output()
+        .unwrap();
+    let edited = reqwest::Url::parse(String::from_utf8(edited.stdout).unwrap().trim()).unwrap();
+
     // Parse port and token from `http://127.0.0.1:<port>/<token>/f/...`.
     let parsed_url = reqwest::Url::parse(&url).unwrap();
     let port = parsed_url.port().unwrap();
@@ -316,6 +351,35 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
                     id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
                 } if id == "page-action" && message.contains("page grant")
             ), "{reply:?}");
+        }
+
+        let origin = format!("http://127.0.0.1:{port}");
+        let edited_token = edited.path_segments().unwrap().next().unwrap();
+        let mut req = format!("ws://127.0.0.1:{port}/{edited_token}/machine")
+            .into_client_request()
+            .unwrap();
+        req.headers_mut().insert("origin", origin.parse().unwrap());
+        let (mut other_page, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+        other_page
+            .send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
+            .await
+            .unwrap();
+        other_page.next().await.unwrap().unwrap();
+        for action in foreign_actions {
+            other_page
+                .send(Message::Text(request(action).to_string().into()))
+                .await
+                .unwrap();
+            let reply = tokio::time::timeout(Duration::from_secs(5), other_page.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+            assert!(
+                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")),
+                "{reply:?}"
+            );
         }
 
         let create = request(declared("Declared follow-up", &repository_work, false));

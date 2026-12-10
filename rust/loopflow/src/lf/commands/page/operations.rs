@@ -9,7 +9,7 @@ use loopflow_model::contract::SteerTarget;
 use loopflow_model::id::WorkId;
 use serde_json::Value;
 
-use crate::server::page_grant::{declared, CREATION_ID_SENTINEL};
+use crate::server::page_grant::{declared, in_repository, CREATION_ID_SENTINEL};
 use crate::server::schema;
 use crate::server::wire::Operation;
 
@@ -50,35 +50,13 @@ pub(super) fn expand(checkout: &Checkout<'_>, body: &str) -> Result<(String, Vec
         out.push('\'');
         cursor = range.end;
         if let Some(value) = declared(checkout.root, checkout.steer, &operation) {
-            if in_repository(checkout, &value) {
+            if in_repository(checkout.repository.as_ref(), &value) {
                 operations.push(value);
             }
         }
     }
     out.push_str(&body[cursor..]);
     Ok((out, operations))
-}
-
-/// A page grants Work operations only for Work in its own repository.
-fn in_repository(checkout: &Checkout<'_>, operation: &Value) -> bool {
-    let named = match operation["kind"].as_str() {
-        Some("work.create") => "parent_id",
-        Some("work.update") => "work_id",
-        _ => return true,
-    };
-    let repository = checkout
-        .repository
-        .as_ref()
-        .and_then(WorkId::to_repository_id);
-    let work = operation[named]
-        .as_str()
-        .and_then(|id| WorkId::parse(id).ok());
-    match (repository, work) {
-        (Some(repository), Some(work)) => {
-            crate::lf::commands::work_route::require_peer_work(&repository, &work).is_ok()
-        }
-        _ => false,
-    }
 }
 
 fn operation_schemas() -> HashMap<String, Value> {

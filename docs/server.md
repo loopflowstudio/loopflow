@@ -14,15 +14,15 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 29 adds required-nullable `disk` to `MachineState`, so
-Desktop and `lf machine state` can show a low-disk or stalled-cleaner sentence
-for each Machine. Revision 28 added `session.turn_diffs`, `work.proof`, and
-required-nullable `provenance` on `TranscriptTurn` (replacing `continuation`).
-Transcript tool items carry a nullable `exit_code` when the harness records the
-shell process's status. Revision 27 introduced `session.image.save` for uploading
-Chat images to a Session's checkout. Update the Desktop app, iPhone app, CLI,
-and servers on the Machines you connect to together so they can negotiate the
-same revision.
+Server protocol revision 30 adds `checkpoint.get` for exact-generation
+readback, required-nullable `machine` pinning on `run.admit`, `creation.get`,
+and `checkpoint.reply`, atomic `draft` and `expected_draft_revision` fields on
+`session.reading.handoff` (with `machine_id` on `SessionContinuity`),
+local-socket-only authority on `server.diagnostics`, and per-page Loopback
+capability grants. Revision 29 added required-nullable `disk` to `MachineState`,
+so Desktop and `lf machine state` can show a low-disk or stalled-cleaner
+sentence for each Machine. Update the Desktop app, iPhone app, CLI, and servers
+on the Machines you connect to together so they can negotiate the same revision.
 
 ## Pick the right command
 
@@ -51,11 +51,14 @@ disk or on GitHub.
 
 ## Keep working through a connection loss
 
-- **Lists and edits.** When Desktop reconnects, live Work subscriptions resume
-  automatically from the last reading (or refresh cleanly if the server
-  restarted). Task edits (Complete, Claim, Move) show immediately and retry
-  under the same request ID so each runs at most once. After ~10 seconds
-  without the server, edit controls disable until it returns
+- **Lists and edits.** When Desktop or iPhone loses the server—or starts while
+  the server is unreachable or stalls before delivering a first reading—live
+  Work and Machine subscriptions keep retrying with bounded backoff, keep the
+  last cached view visible, and confirm unchanged baselines on reconnect without
+  dropping the watch (incompatible protocol revisions and typed refusals stop
+  and surface the error). Task edits (Complete, Claim, Move) show immediately
+  and retry under the same request ID so each runs at most once. After ~10
+  seconds without the server, edit controls disable until it returns
   ([Changes show at once](surfaces.md#changes-show-at-once)).
 - **Conversations.** Agents run in a **holder** process beside the server, not
   inside it. When `lf install` restarts the server or a connection drops,
@@ -76,7 +79,14 @@ Desktop saves Task creations, **Create Task from this conversation**, and
 new-thread requests locally before sending them. If Desktop quits before seeing
 the reply, reopening checks the server's receipt on the original Machine and
 offers **Show result** once confirmed (never duplicating the Task or sending it
-to a different repo).
+to a different repo). Forwarded `run.admit` requests likewise record their
+destination Machine on the gateway before dispatch: retrying `run.admit` or
+checking `creation.get` after a dropped reply stays pinned to that original
+Machine (reporting an unknown outcome if it is unreachable rather than
+admitting a duplicate Run on a Machine the Work moved to later).
+Use `lf server receipt <request-id> --json` on the gateway to look up that
+receipt without retrying. If you already know its execution Machine ID,
+`--origin-machine <id>` reads only that Machine.
 
 - **Task created; start unconfirmed:** the Task exists, but launch confirmation
   was lost. Inspect its status and Graph history before starting anything.
@@ -95,10 +105,12 @@ forward the reply.
 
 On iPhone, **Ready** subscribes to `machines.state` with `status: ["ready"]`
 over the paired Machine's existing connection. It keeps the last report from
-each offline Machine and enables answers when that Machine reports live again.
-The phone sends `checkpoint.reply` with the Work ID, the displayed step and
-generation, and `session: null`. Opening a reported Session's transcript pins
-the read to the reporting Machine.
+each offline Machine and enables answers only when that Machine reports live.
+The phone sends `checkpoint.reply` with the Work ID, the reporting `machine`,
+the displayed step and generation, and `session: null`. If a reply drops in
+flight, iPhone checks `checkpoint.get` on the origin Machine instead of
+auto-resending. Opening a reported Session's transcript pins the read to the
+reporting Machine.
 
 ```text
 $ lf machine ready
@@ -170,7 +182,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. |
 | `run.get` | Takes `run` and optional `machine`. Returns a Run with `status` (`RunStatus`), its named or frozen ephemeral Flow, and steps whose `stop` is a typed `checkpoint` or `external_wait` (or `null`). |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
-| `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
+| `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. A subscription follows this Session, including viewer changes from its held terminal. If the Session is absent, it reads `null` and ends. |
 | `session.image.save` | Saves a PNG or JPEG of up to 20 MiB decoded in the Session’s checkout. An explicit `machine` takes precedence over the `work` owner. With both selectors null, the server uses the local Session. Requests over 1 MiB use an upload ticket. Completed or moved Sessions return `conflict`, and symlinked scratch directories return `invalid`. |
 | `session.live_tail` | Reads or subscribes to new screen rows from a held interactive Session. Takes `session`, nullable `work`, and nullable `machine`. With both selectors null, the operation reads locally. |
 | `session.turn_diffs` | Lists up to 64 checkout-snapshot intervals (`before_oid`, `after_oid`, `recorded_at`, file counts, `missed_reason`, and joined transcript `turn` key) for a Session, bounded under 32 KiB. Patch hunks for an interval come from `task.diff` with `base` and `head` set to those OIDs. |
@@ -181,21 +193,29 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `work.link` | Resolves a `loopflow://` address through the same Rust resolver as `lf open --link --json`. The target carries nullable `path` and `line` fields. The URL accepts a checkout-relative `?path=<file>` and an optional one-based `&line=<n>`. |
 | `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow `work` to its Machine (or route to an explicit `machine`). A repository steer has a null target until its repository has a Work. |
 | `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine (or an explicit `machine`). A Work preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
-| `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale step or generation returns `conflict`. |
+| `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` on its owning or pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
+| `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. Accepts required-nullable `machine` to pin the reporting Machine (`conflict` if the Work moved or is owned elsewhere). The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale step or generation returns `conflict`. |
 | `steer.retract` | Atomically retracts a steer before any Session claims it (accepts an optional `machine`). |
 | `work.open` | Sets `watching` (`true` or `false`) on the owning Machine and returns the updated `WorkExecution`. When the bit changes, the Machine advances its planning revision. |
 
 An explicit `machine` pins an operation to that Machine. With `machine: null`,
-operations that accept `work` can follow the Work to its owner.
+operations that accept `work` can follow the Work to its owner. A gateway
+Machine does not need a local checkout of the repository to forward pathless
+Work-routed reads (such as transcripts, files, or steer previews): it routes
+from its planning store while the owning Machine still verifies repository
+membership.
 
-`machines.state` returns this Machine first, followed by registered peers in
-Machine ID order. Ended rentals and peers without a route are excluded. Each
-peer receives unfiltered `machine.state` (`status: null`); the local server
-verifies the peer's `MachineId` at the connection handshake (refusing a missing
-or mismatched identity as `unreachable`) and applies any `status` filter before
-delivery. These reads watch the `planning`, `sessions`, `graphs`, and
-`processes` revisions. Asking a peer for `machines.state` over SSH returns
-`invalid`.
+Every SSH peer connection verifies the peer's saved `MachineId` at the
+connection handshake before forwarding any read, write, Run admission, or
+terminal bridge, refusing a missing or mismatched identity without dispatching
+work. `machines.state` returns this Machine first, followed by registered peers
+in Machine ID order. Ended rentals and peers without a route are excluded. Each
+peer receives unfiltered `machine.state` (`status: null`); a peer identity
+mismatch reports `unreachable` (never `cached`), and the local server applies
+any `status` filter before delivery. A local read failure reports this Machine
+as `cached` or `unreachable` without hiding healthy peer rows. These reads
+watch the `planning`, `sessions`, `graphs`, and `processes` revisions. Asking a
+peer for `machines.state` over SSH returns `invalid`.
 
 - Each entry is a `MachineReading<MachineState>` with top-level `machine`,
   `label`, and `reading` (`MachineState` carries no duplicate `machine` field).
@@ -206,13 +226,26 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
   `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. Active provider waits expire on a live
-  feed at their retry time. Disk notices (`disk`) travel on each Machine's
-  `MachineState` alongside `provider_limits`, pass through `status` filters,
-  and print under the Machine label in `lf machine state` and
-  `lf machine ready`. Cached checkpoints stay visible with an
-  “as of” time. Answering while their owner is offline returns `unavailable`
-  and names the Machine.
+  streams retry every five seconds. Under steady writes, the Machine feed groups
+  changes into one snapshot with a cooldown of up to one second. An explicit
+  subscription checkpoint requests a fresh snapshot immediately. A newer
+  `observed_at` alone does not emit a reading. A subscription freshness check
+  (`mark`) reuses peer readings confirmed in the past five seconds. It gives
+  older live peers two seconds to confirm in parallel, then marks unconfirmed
+  readings `cached` without closing their streams. Idle streams aren't demoted
+  between checks. Active provider waits expire on a live feed. Disk notices
+  (`disk`) travel on each Machine's `MachineState` alongside `provider_limits`,
+  pass through `status` filters, and print under the Machine label in
+  `lf machine state` and `lf machine ready`. Cached checkpoints stay visible
+  with an “as of” time. Answering while their owner is offline returns
+  `unavailable` and names the Machine.
+
+Forwarded terminal attach tickets expire no later than the owning Machine's
+ticket or 60 seconds, whichever is earlier. An attachment to a different
+terminal is refused. For up to five minutes after expiry, the requesting admission
+can receive `conflict` with `reason: "ticket_expired"` and request a fresh attach.
+An unknown ticket and a ticket issued to another admission both return
+`not_found`.
 
 Rust derives `WorkExecution.status` in order of precedence. A local pause gives
 `held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked
@@ -222,21 +255,54 @@ you are watching that Work; `WorkExecution.sentence` states the cause
 or both joined with `"; "`). A running or waiting primary Run gives `running` or
 `waiting`. Everything else is `idle`.
 
-Send `work` with every `checkpoint.reply`. A Work ID routes to its owner.
-A null Work answers locally. A step missing from the local store in that case
-returns `not_found` with the `--work` hint. Send `continue` to take the step's proposal. A checkpoint
-that closes a loop also accepts `advance`, `iterate`, or `blocked`. Other
-values return `invalid`.
+Send `work` with every `checkpoint.reply`, and set `machine` to the reporting
+Machine when pinning the reply to a specific owner (or `null` to follow `work`
+without pinning). A pinned `machine` that no longer owns the Work returns
+`conflict` rather than executing on a different Machine. A null Work answers
+locally; a step missing from the local store in that case returns `not_found`
+with the `--work` hint. Send `continue` to take the step's proposal. A
+checkpoint that closes a loop also accepts `advance`, `iterate`, or `blocked`.
+Other values return `invalid`.
 
 ```json
 {
   "kind": "checkpoint.reply",
   "directory": "/repo",
   "work": "task_00000000000040008000000000000015",
+  "machine": "home_00000000000000000000000000000002",
   "run_step_id": "step_00000000000000000000000000000009",
   "generation": 1,
   "value": "continue",
   "session": null
+}
+```
+
+When a reply loses its connection before a response arrives, check the exact
+step and generation on the origin Machine with `checkpoint.get` instead of
+resending blindly. The pinned read still goes to that Machine after the Work
+moves and reports what it recorded, regardless of who submitted the answer.
+
+```json
+{
+  "kind": "checkpoint.get",
+  "run_step_id": "step_00000000000000000000000000000009",
+  "generation": 1,
+  "work": "task_00000000000040008000000000000015",
+  "machine": "home_00000000000000000000000000000002"
+}
+```
+
+```json
+{
+  "kind": "answered",
+  "answer": {
+    "run_step_id": "step_00000000000000000000000000000009",
+    "generation": 1,
+    "answered_at": 1796507000,
+    "answered_value": "continue",
+    "answered_from": "home_00000000000000000000000000000002",
+    "answered_by": { "kind": "person" }
+  }
 }
 ```
 
@@ -353,20 +419,29 @@ lf server diagnostics --json
 - `spawns`: cumulative subprocesses spawned by the server (such as `git` or `gh` checks for held observations).
 - `held_facts`: external facts (checkout Git state, files, processes, transcripts) currently held by open subscriptions.
 
+`server.diagnostics` is served only over the local Unix socket; Tailscale and
+loopback browser connections receive `invalid`.
+
 ## Browser review pages
 
 Beside the private Unix socket, `lf server` listens on a loopback-only TCP port
-(`127.0.0.1`, the same port each start when it is free) with a 32-byte random
-token held only in memory. Running
+(`127.0.0.1`, the same port each start when it is free). Running
 `lf page open .lf/scratch/ship-review.html` outside Desktop asks the server over
-the local Unix socket for a capability URL
-(`http://127.0.0.1:<port>/<token>/f/<path>`) and opens it in your browser so
-`⌘↩` and action buttons speak directly to `lf server` over WebSocket.
+the local Unix socket to mint a per-page 32-byte random capability URL
+(`http://127.0.0.1:<port>/<token>/f/<path>`, held only in memory, up to 256
+active grants per server lifetime) and opens it in your browser so `⌘↩` and
+declared action buttons speak directly to `lf server` over WebSocket.
 
-- `lf server status` never prints the token, and the token is never written to
-  disk.
-- Restarting or stopping `lf server` (including during `lf install`) rotates
-  the token. Any open browser tab shows a banner
+- Each page token serves only its minted HTML build over HTTP (`404` for any
+  other path or changed file). Run `lf page open` again after rebuilding. The
+  token restricts its WebSocket to the page's stamped dock steer
+  target and the `data-lf` operations compiled into `#lf-page` (only
+  `task.create`, `task.update`, `task.steer`, `task.report`, `session.steer`,
+  and `memory.*` are ever granted)
+  (pages without `#lf-page` receive zero WebSocket operations).
+- `lf server status` never prints tokens, and tokens are never written to disk.
+- Restarting or stopping `lf server` (including during `lf install`) invalidates
+  all page tokens. Any open browser tab shows a banner
   (`Loopflow server disconnected — run lf page open <path>`) and falls back to
   copying replies to the clipboard until reopened. The port stays the same, so
   the reopened page keeps your unsent notes and the receipts of actions it ran.

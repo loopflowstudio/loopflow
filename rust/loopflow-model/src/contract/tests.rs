@@ -121,6 +121,10 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
     assert_contract::<RunAdmitResult>(&fixture["result"]);
     let request: RunAdmitRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
     let result: RunAdmitResult = serde_json::from_value(fixture["result"].clone()).unwrap();
+    assert_eq!(
+        request.machine.as_ref().unwrap().as_str(),
+        "home_00000000000000000000000000000002"
+    );
     assert_eq!(result.request_id, request.request_id);
     assert_eq!(result.workspace.work_id, Some(result.work_id));
     assert_eq!(result.workspace.primary_run_id, Some(result.run_id));
@@ -193,6 +197,7 @@ fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
 fn continuity_timestamps_round_trip_as_unix_milliseconds() {
     assert_contract::<SessionContinuity>(&json!({
         "session_id": "session_00000000000000000000000000000001",
+        "machine_id": null,
         "draft": {
             "holder": {"id": "desktop", "device": "Mac"},
             "char_count": 4,
@@ -206,6 +211,15 @@ fn continuity_timestamps_round_trip_as_unix_milliseconds() {
         },
         "claimed_draft_revision": null
     }));
+}
+
+#[test]
+fn checkpoint_outcomes_round_trip_all_four_states() {
+    let fixture = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/dto/checkpoint_outcomes.json"
+    ))
+    .unwrap();
+    assert_contract::<Vec<CheckpointOutcome>>(&fixture);
 }
 
 #[test]

@@ -14,7 +14,8 @@ public struct MachineReport: Codable, Equatable, Sendable {
             case .live: "live"
             case .cached(let at): (at ?? observedAt).map(MachineReport.asOf) ?? "awaiting report"
             case .unreachable(let lastSeenAt, let reason):
-                [(observedAt ?? lastSeenAt).map(MachineReport.asOf), "unreachable: \(reason)"]
+                [[observedAt, lastSeenAt].compactMap { $0 }.max { $0.rawValue < $1.rawValue }
+                    .map(MachineReport.asOf), "unreachable: \(reason)"]
                     .compactMap { $0 }.joined(separator: " · ")
             }
         }

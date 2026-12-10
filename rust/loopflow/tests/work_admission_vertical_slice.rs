@@ -43,6 +43,7 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
         directory: repo.to_owned(),
         request_id: id.to_owned(),
         work: work.to_owned(),
+        machine: None,
         flow: Some(FlowSelector::Named {
             name: "proof".into(),
         }),
@@ -447,6 +448,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         .request(Operation::Read(Read::CreationGet {
             request_id: "req-1".into(),
             work: None,
+            machine: None,
         }))
         .unwrap()
         .result;

@@ -528,6 +528,7 @@ pub fn reply_checkpoint(
             super::write::Write::CheckpointReply {
                 directory: directory.to_path_buf(),
                 work,
+                machine: None,
                 reply: request,
                 session,
             }

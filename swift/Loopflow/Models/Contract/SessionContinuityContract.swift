@@ -70,17 +70,19 @@ public struct SessionReadingHandoff: Codable, Equatable, Sendable {
 
 public struct SessionContinuity: Codable, Equatable, Sendable {
     public let sessionId: String
+    public let machineId: String?
     public let draft: SessionDraft?
     public let handoff: SessionReadingHandoff?
     public let claimedDraftRevision: String?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case sessionId = "session_id", draft, handoff, claimedDraftRevision = "claimed_draft_revision"
+        case sessionId = "session_id", machineId = "machine_id", draft, handoff, claimedDraftRevision = "claimed_draft_revision"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         sessionId = try fields.decode(String.self, forKey: .sessionId)
+        machineId = try fields.decode(String?.self, forKey: .machineId)
         draft = try fields.decode(SessionDraft?.self, forKey: .draft)
         handoff = try fields.decode(SessionReadingHandoff?.self, forKey: .handoff)
         claimedDraftRevision = try fields.decode(String?.self, forKey: .claimedDraftRevision)
@@ -89,6 +91,7 @@ public struct SessionContinuity: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(sessionId, forKey: .sessionId)
+        try fields.encode(machineId, forKey: .machineId)
         try fields.encode(draft, forKey: .draft)
         try fields.encode(handoff, forKey: .handoff)
         try fields.encode(claimedDraftRevision, forKey: .claimedDraftRevision)

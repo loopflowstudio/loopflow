@@ -173,6 +173,33 @@ struct SessionTranscriptStreamTests {
         }
     }
 
+    @Test func sessionLiveTailResubscribesWithoutReopeningTheTranscript() async throws {
+        let peer = TranscriptPeer(liveTail: true)
+        let fixture = try Fixture(peers: [peer])
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        let tail = try page(items: [item(1, "Committed")])
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(tail)
+        try await peer.waitForMessages("subscribe", kind: "session.live_tail")
+        let first = try #require(await peer.liveTailSubscription)
+        try await peer.preview(["Old preview"], after: tail)
+        try await eventually("preview before tail failure", timeout: .seconds(2)) { stream.model.liveTail != nil }
+        try await peer.failLiveTail()
+        try await peer.waitForMessages("subscribe", kind: "session.live_tail", count: 2)
+        #expect(await peer.liveTailSubscription != first)
+        #expect(stream.isLive && stream.model.liveTail == nil && rows(stream) == ["Committed"])
+        try await peer.preview(["New preview"], after: tail)
+        try await eventually("preview after tail-only failure", timeout: .seconds(2)) {
+            stream.model.liveTail == ["New preview"]
+        }
+        let transcriptWatches = await peer.messages.filter {
+            $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript")
+        }
+        #expect(transcriptWatches.count == 1)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func phoneCatchesUpFromTheLastReceivedTailAndClaimsWithoutTerminal(relaunch: Bool, interactive: Bool) async throws {
         let peer = TranscriptPeer(continuity: true)
@@ -948,7 +975,7 @@ private actor TranscriptPeer: ServerCarrier {
             #expect(op["session"] == .string(sessionID) && op["work"] == .string(taskID))
             let holder = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op["seat"]))
             try response(id, ["text": "Pick up here", "continuity": ["session_id": sessionID, "handoff": NSNull(),
-                "claimed_draft_revision": "mac-draft",
+                "machine_id": NSNull(), "claimed_draft_revision": "mac-draft",
                 "draft": ["holder": holder, "char_count": 12, "updated_at": 0, "revision": "phone-draft"]]])
         case (.string("subscribe"), .string("session.transcript")):
             #expect(op["work"] == (transcriptMachine == nil ? .string(taskID) : .null))
@@ -1025,11 +1052,15 @@ private actor TranscriptPeer: ServerCarrier {
         ])
     }
 
+    func failLiveTail() throws {
+        try refusal(#require(liveTailSubscription), "unavailable", "Preview holder disconnected")
+    }
+
     func handoffFromMac(_ cursor: ChatItemKey, after receipt: Date) throws {
         let mac = ["id": "other-install", "device": "Mac"]
         let stamp = Int64((receipt.timeIntervalSince1970 * 1000).rounded(.down)) + 1
         let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(cursor))
-        try reading(id: #require(continuitySubscription), body: ["session_id": sessionID, "claimed_draft_revision": NSNull(),
+        try reading(id: #require(continuitySubscription), body: ["session_id": sessionID, "machine_id": NSNull(), "claimed_draft_revision": NSNull(),
             "draft": ["holder": mac, "char_count": 12, "updated_at": stamp, "revision": "mac-draft"],
             "handoff": ["from": mac, "last_read_key": key, "handed_off_at": stamp]])
     }

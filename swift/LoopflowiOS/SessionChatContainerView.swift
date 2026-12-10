@@ -19,8 +19,8 @@ struct SessionChatContainerView: View {
     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
-    var checkpoint: Checkpoint?
-    var checkpointReply: SessionChatActions.CheckpointReply?
+    var readyCheckpoint: ReadyCheckpointTarget?
+    var checkpoint: (submit: MobileCheckpointReply.Submit, read: MobileCheckpointReply.Read)?
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
@@ -37,7 +37,7 @@ struct SessionChatContainerView: View {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
                 SessionChatView(model: stream.model, actions: actions, session: session, link: link,
-                                showsComposer: stream.showsComposer, checkpoint: checkpoint)
+                                showsComposer: stream.showsComposer, readyCheckpoint: readyCheckpoint)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
@@ -56,7 +56,7 @@ struct SessionChatContainerView: View {
             reviewComments: reviewComments, readPage: readPage, openPage: openPage,
             readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
-        }, checkpointReply: checkpointReply,
+        }, mobileCheckpoint: checkpoint,
             forkTurn: { try await stream.forkTurn(afterOID: $0) })
     }
 

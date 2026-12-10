@@ -142,6 +142,13 @@ mod tests {
         let decoded: ClientMessage = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(serde_json::to_value(decoded).unwrap(), value);
 
+        let mut missing_pin = value.clone();
+        missing_pin["operation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("machine");
+        assert!(serde_json::from_value::<ClientMessage>(missing_pin).is_err());
+
         value["operation"].as_object_mut().unwrap().remove("work");
         assert!(serde_json::from_value::<ClientMessage>(value.clone()).is_err());
         value["operation"]["work"] = serde_json::Value::Null;

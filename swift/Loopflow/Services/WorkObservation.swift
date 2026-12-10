@@ -325,6 +325,13 @@ public struct SubscriptionFrame<Body: Decodable>: Decodable {
 
     enum CodingKeys: String, CodingKey { case answers, unavailable, body, readAt = "read_at" }
 
+    init(unavailable reason: String) {
+        answers = nil
+        unavailable = reason
+        body = nil
+        readAt = nil
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         answers = try container.decode(Int?.self, forKey: .answers)

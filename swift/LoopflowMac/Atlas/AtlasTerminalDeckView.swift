@@ -228,7 +228,7 @@ struct AtlasPage: View {
                 let stagedDetail = detail
                     .paneStage(focused: detailFocused)
                     .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
-                let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint?.value,
+                let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint,
                                            checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
                 VStack(alignment: .leading, spacing: 0) {
                     if layout == .session {
@@ -346,7 +346,7 @@ struct AtlasPageLayoutPicker: View {
 }
 
 private extension AtlasPage {
-    func sessionDeck(_ workspace: SessionsWorkspace, panes: [AtlasSessionPresentation], checkpoint: Checkpoint?,
+    func sessionDeck(_ workspace: SessionsWorkspace, panes: [AtlasSessionPresentation], checkpoint: AtlasTreeProjection.Report<Checkpoint>?,
                      checkpointPane: Address?, dropPane: Address?, composerFocus: Address?) -> some View {
         let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
         return VStack(spacing: 0) {
@@ -395,7 +395,7 @@ private struct AtlasSessionPane: View {
     let deck: AtlasTerminalDeckStore
     let workspace: SessionsWorkspace
     let presentation: AtlasSessionPresentation
-    let checkpoint: Checkpoint?
+    let checkpoint: AtlasTreeProjection.Report<Checkpoint>?
     let work: WorkId?
     let dropComposer: AtlasComposer?
     @Binding var layout: AtlasPageLayout
@@ -459,7 +459,7 @@ private struct AtlasSessionPane: View {
             } else if let transcript {
                 chat(transcript)
                     .task(id: dropComposer?.busy == false ? dropComposer?.pendingDrop : nil) {
-                        await dropComposer?.consumePendingDrop(into: transcript.model, at: address, beside: checkpoint)
+                        await dropComposer?.consumePendingDrop(into: transcript.model, at: address, beside: checkpoint?.value)
                     }
                     .onChange(of: composerFocus, initial: true) { _, request in
                         if request != nil { transcript.model.focusComposer() }
@@ -520,7 +520,7 @@ private struct AtlasSessionPane: View {
             }
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
-                showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
+                showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint?.value,
                 checkpointShortcuts: focused,
                 commandBarHeader: focused ? AnyView(AtlasCommandSlipView(store: store)) : nil,
                 stageFocused: focused)
@@ -617,8 +617,10 @@ private struct AtlasSessionPane: View {
                 ? "Shell commands run locally. This Session is on \(store.machineName(address.machine))."
                 : "Shell commands need this Session’s local checkout.",
             modelSwitcher: switcher,
-            checkpointReply: work.map { work -> SessionChatActions.CheckpointReply in
-                { request, id in try await store.reply(request, work: work, requestID: id) }
+            checkpointReply: work.flatMap { work in
+                checkpoint.map { report -> SessionChatActions.CheckpointReply in
+                    { request, id in try await store.reply(request, work: work, machine: report.machine, requestID: id) }
+                }
             },
             forkTurn: remote ? nil : forkTurn
         )

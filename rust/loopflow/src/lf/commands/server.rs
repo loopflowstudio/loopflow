@@ -59,11 +59,15 @@ pub(super) fn print_subscription(
 pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
     match command {
         ServerCommand::Receipt {
-            request_id, task, ..
+            request_id,
+            task,
+            origin_machine,
+            ..
         } => {
             let read = super::read::Read::CreationGet {
                 request_id: request_id.clone(),
                 work: task.clone(),
+                machine: origin_machine.clone(),
             };
             println!("{}", serde_json::to_string_pretty(&read.read()?)?);
             Ok(())

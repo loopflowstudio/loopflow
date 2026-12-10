@@ -1798,9 +1798,12 @@ pub enum ServerCommand {
     #[command(hide = true)]
     Receipt {
         request_id: String,
-        /// The Task the creation was for, read where that Task runs
+        /// The Task the creation was for, when its origin is unknown
         #[arg(long)]
         task: Option<String>,
+        /// Read only this Machine's receipt, without following Work moves
+        #[arg(long)]
+        origin_machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Serve the private socket in the foreground (for the OS supervisor).
     #[command(hide = true)]

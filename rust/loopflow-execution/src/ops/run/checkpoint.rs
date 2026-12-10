@@ -53,18 +53,20 @@ pub(in crate::ops) async fn reply(
         start: None,
     };
     let read = || {
-        sqlite.checkpoint(request, work).map_err(|error| {
-            if work.is_none() && matches!(error, crate::store::StoreError::NotFound) {
-                return Error::new(
-                    ErrorCode::NotFound,
-                    format!(
-                        "Checkpoint {} was not found on this Machine. Pass --work to route it.",
-                        request.run_step_id
-                    ),
-                );
-            }
-            written(error)
-        })
+        sqlite
+            .checkpoint(&request.run_step_id, request.generation, work)
+            .map_err(|error| {
+                if work.is_none() && matches!(error, crate::store::StoreError::NotFound) {
+                    return Error::new(
+                        ErrorCode::NotFound,
+                        format!(
+                            "Checkpoint {} was not found on this Machine. Pass --work to route it.",
+                            request.run_step_id
+                        ),
+                    );
+                }
+                written(error)
+            })
     };
     let (task, arrival) = match read()? {
         CheckpointReading::Answered(answer) => return Ok(answered(answer)),

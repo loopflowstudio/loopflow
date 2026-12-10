@@ -95,22 +95,27 @@ pub(super) const LANDING_WORKSPACE_LIVE: &str = "
         AND w.path=pr_landings.worktree AND w.branch=pr_landings.branch AND w.work_id IS pr_landings.task_id
     ))";
 
-pub(super) fn workspace_landing_in(
+pub(super) fn workspace_landings_in(
     conn: &rusqlite::Connection,
-    workspace: &WorkspaceId,
-    number: u32,
-) -> StoreResult<Option<PrLanding>> {
-    Ok(conn
-        .query_row(
-            &format!(
-                "SELECT {LANDING_COLUMNS} FROM pr_landings
-                  WHERE workspace_id=?1 AND pr_number=?2 AND superseded_at IS NULL
-                  ORDER BY updated_at DESC, id DESC LIMIT 1"
-            ),
-            params![workspace.as_str(), number],
-            map_landing,
-        )
-        .optional()?)
+    prs: &[(WorkspaceId, u32)],
+) -> StoreResult<std::collections::HashMap<WorkspaceId, PrLanding>> {
+    let prs = serde_json::to_string(prs)?;
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {LANDING_COLUMNS} FROM pr_landings WHERE id IN (
+             SELECT (SELECT id FROM pr_landings
+                     WHERE workspace_id=json_extract(value,'$[0]')
+                       AND pr_number=json_extract(value,'$[1]') AND superseded_at IS NULL
+                     ORDER BY updated_at DESC, id DESC LIMIT 1)
+             FROM json_each(?1)
+         )",
+    ))?;
+    let rows = query.query_map([prs], |row| {
+        Ok((
+            WorkspaceId::from_raw(row.get::<_, String>("workspace_id")?),
+            map_landing(row)?,
+        ))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn rearm(

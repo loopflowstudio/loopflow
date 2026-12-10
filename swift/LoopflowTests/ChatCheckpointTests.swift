@@ -111,6 +111,57 @@ struct ChatCheckpointTests {
         #expect(model.openCheckpoint(checkpoint) == nil)
     }
 
+    @Test(arguments: ["waiting", "answered", "stale", "not_found"])
+    func phoneUsesOnlyTheLiveTargetAndReadsBackAnExactDroppedReply(_ state: String) async throws {
+        let model = SessionChatModel()
+        let checkpoint = try stop()
+        let target = ReadyCheckpointTarget(machine: "Mini", work: WorkId("task_fixture"), checkpoint: checkpoint)
+        let winner = try winner(for: checkpoint)
+        let option = try #require(checkpoint.options.first)
+        model.apply(.available(ChatTranscript(source: .read, session: try page().session)))
+        model.draft = "Unsent"
+        var sends = 0
+        let submit: MobileCheckpointReply.Submit = { value, pinned, _ in
+            sends += 1
+            #expect(pinned.matches(target))
+            #expect(value == option.value)
+            return try await ReplySend.checkpoint { throw URLError(.networkConnectionLost) }
+        }
+        await model.answerReadyCheckpoint(target, option: option, connected: false, using: submit)
+        #expect(model.heldCheckpoint == nil && model.mobileCheckpointReply == nil && sends == 0)
+        await model.answerReadyCheckpoint(target, option: option, connected: true, using: submit)
+        let reply = try #require(model.mobileCheckpointReply)
+        #expect(reply.needsReadback && sends == 1)
+        #expect(model.openReadyCheckpoint(nil) == nil)
+        await reply.checkStatus(notices: model.checkpointNotices) { pinned in
+            // The live feed removed the checkpoint. Readback still addresses its
+            // original Machine and exact generation, never the next live target.
+            #expect(pinned.matches(target))
+            return switch state {
+            case "waiting": .waiting
+            case "answered": .answered(answer: winner)
+            case "stale": .stale
+            default: .notFound
+            }
+        }
+        #expect(!reply.needsReadback && sends == 1 && model.draft == "Unsent")
+        if state == "waiting" {
+            #expect(reply.receipt == nil && model.openReadyCheckpoint(target) == checkpoint)
+        } else if state == "answered" {
+            guard case .recorded(let recorded) = reply.receipt else {
+                Issue.record("The phone didn't show the recorded answer")
+                return
+            }
+            #expect(recorded == winner && model.openReadyCheckpoint(target) == nil)
+        } else {
+            guard case .noLongerWaiting = reply.receipt else {
+                Issue.record("The phone didn't clear the waiting checkpoint")
+                return
+            }
+            #expect(model.openReadyCheckpoint(target) == nil)
+        }
+    }
+
     private func actions() -> SessionChatActions {
         SessionChatActions(steer: { _, _, _ in throw CancellationError() },
                            loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },

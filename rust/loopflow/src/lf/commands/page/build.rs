@@ -17,6 +17,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::lf::Cli;
+use crate::server::page_grant::{PageActions, WorkStamp};
 
 use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
@@ -69,7 +70,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let body = operations::expand(&repo_root, &body)?;
+    let (body, operations) = operations::expand(&repo_root, &body)?;
     check_data_paths(&repo_root, &body)?;
     check_code_shas(&repo_root, &body)?;
     let mut diffs = diff::DiffExpander::new(&repo_root, &base);
@@ -81,8 +82,11 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let path = rel_output.to_string_lossy().replace('\\', "/");
     let controls = controls::extract(&body_html, &path);
     let stamp = PageStamp {
-        work,
-        directory: repo_root.to_string_lossy().into_owned(),
+        actions: PageActions {
+            work,
+            directory: repo_root,
+            operations,
+        },
         base,
         head,
         path,
@@ -103,7 +107,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
             .to_owned()
     });
 
-    let mut css = load_theme_css(&repo_root);
+    let mut css = load_theme_css(&stamp.actions.directory);
     css.push('\n');
     css.push_str(PAGE_BASE_CSS);
     for extra in component_styles.values() {
@@ -138,8 +142,8 @@ fn write_page(path: &Path, document: &str) -> Result<()> {
 
 #[derive(Debug, Serialize)]
 struct PageStamp {
-    work: WorkStamp,
-    directory: String,
+    #[serde(flatten)]
+    actions: PageActions,
     base: String,
     head: String,
     path: String,
@@ -152,15 +156,6 @@ struct PageStamp {
 struct ProtocolStamp {
     revision: u32,
     min_revision: u32,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum WorkStamp {
-    Task { issue: String },
-    Wave { wave: String },
-    Session { session: String },
-    Repository,
 }
 
 fn output_path_for(source: &Path) -> Result<PathBuf> {

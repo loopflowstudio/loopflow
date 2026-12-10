@@ -81,6 +81,7 @@ public final class SessionChatModel {
     let checkpointNotices = NoticeCenter()
     private(set) var checkpointSending = false
     private var checkpointAttempt: CheckpointReplyRequest?
+    private(set) var mobileCheckpointReply: MobileCheckpointReply?
     private var steerInsteadOf: Checkpoint?
     private var pendingCheckpoint: (answer: HeldCheckpointAnswer, reply: SessionChatActions.CheckpointReply)?
     var heldCheckpoint: HeldCheckpointAnswer? { pendingCheckpoint?.answer }
@@ -224,6 +225,24 @@ public final class SessionChatModel {
 
     func isSteeringInstead(of checkpoint: Checkpoint) -> Bool {
         steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
+    }
+
+    func openReadyCheckpoint(_ target: ReadyCheckpointTarget?) -> Checkpoint? {
+        guard let target else { return nil }
+        if let reply = mobileCheckpointReply {
+            if reply.needsReadback || target.matches(reply.target) && reply.receipt != nil { return nil }
+            if case .sending = reply.receipt { return nil }
+        }
+        return openCheckpoint(target.checkpoint)
+    }
+
+    func answerReadyCheckpoint(_ target: ReadyCheckpointTarget, option: CheckpointOption, connected: Bool,
+                               using submit: MobileCheckpointReply.Submit) async {
+        guard connected, lastReadSucceeded, awaitingFirstLive == nil, openReadyCheckpoint(target) != nil else { return }
+        let reply = MobileCheckpointReply(target: target)
+        mobileCheckpointReply = reply
+        checkpointNotices.dismiss()
+        await reply.submit(option.value, notices: checkpointNotices, reply: submit)
     }
 
     func steerInstead(of checkpoint: Checkpoint?) {

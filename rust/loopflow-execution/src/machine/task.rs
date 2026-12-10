@@ -2,7 +2,7 @@
 use crate::durable::TaskExecutionRoute;
 use crate::ops::task::remote::TaskSource;
 use crate::store::ownership::{task_execution_route, task_pause_route, TaskRoute};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use loopflow_model::durable::TaskId;
 use loopflow_storage::sqlite::SqliteStore;
 use std::path::Path;
@@ -71,6 +71,28 @@ impl crate::machine::wire::Selection {
         })
     }
 
+    /// A repository-scoped read needs neither a checkout nor launch settings.
+    pub fn resident_read() -> Result<Self> {
+        let store = read_registry()?.context("Machine registry is absent")?;
+        let origin = store.saved_local_machine()?;
+        Ok(Self {
+            profile: crate::config::remote::Profile {
+                origin: origin.id.to_string(),
+                revision: 0,
+                repository: None,
+                global_path: Default::default(),
+                global: Default::default(),
+                repository_path: None,
+                repository_values: Default::default(),
+                definitions: Vec::new(),
+            },
+            participant: None,
+            agent: None,
+            settings: None,
+            source: None,
+        })
+    }
+
     /// The environment a launch it starts here runs with, `secrets` included.
     pub fn environment(
         &self,
@@ -135,6 +157,18 @@ fn remote_task_in(
     directory: Option<&Path>,
     resolve: TaskRoute,
 ) -> Result<Option<TaskExecutionRoute>> {
+    let Some(task) = addressed_task(store, selector, directory)? else {
+        return Ok(None);
+    };
+    let route = resolve(store, &task)?;
+    Ok((route.machine_id != crate::store::machines::local_machine(store)?.id).then_some(route))
+}
+
+pub fn addressed_task(
+    store: &SqliteStore,
+    selector: &str,
+    directory: Option<&Path>,
+) -> Result<Option<TaskId>> {
     // Short IDs and tracker labels can name different Tasks in different
     // repositories. A client outside a repository can still address a Task.
     let scoped = match directory {
@@ -143,15 +177,10 @@ fn remote_task_in(
         }
         None => None,
     };
-    let task = match scoped {
-        Some(task) => task,
-        None => match resolve_task_id(store, selector, None)? {
-            Some(task) => task,
-            None => return Ok(None),
-        },
-    };
-    let route = resolve(store, &task)?;
-    Ok((route.machine_id != crate::store::machines::local_machine(store)?.id).then_some(route))
+    match scoped {
+        Some(task) => Ok(Some(task)),
+        None => resolve_task_id(store, selector, None),
+    }
 }
 
 /// The Task's route to `machine`, wherever the Task runs now; `None` when
@@ -159,6 +188,7 @@ fn remote_task_in(
 /// Machine that started it.
 pub fn task_on(
     selector: &str,
+    directory: Option<&Path>,
     machine: &loopflow_model::durable::MachineId,
 ) -> Result<Option<TaskExecutionRoute>> {
     let Some(store) = read_registry()? else {
@@ -167,7 +197,7 @@ pub fn task_on(
     if *machine == crate::store::machines::local_machine(&store)?.id {
         return Ok(None);
     }
-    let Some(task) = resolve_task_id(&store, selector, None)? else {
+    let Some(task) = addressed_task(&store, selector, directory)? else {
         return Ok(None);
     };
     let mut route = crate::store::ownership::task_execution_route(&store, &task)?;

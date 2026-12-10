@@ -98,6 +98,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_get.json"),
@@ -348,6 +349,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "checkpoint_replied",
         "checkpoint.reply",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_replied.json"),
+    ),
+    (
+        "checkpoint_got",
+        "checkpoint.get",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_got.json"),
     ),
     (
         "work_tree_result",
@@ -688,6 +694,32 @@ mod tests {
                 _ => true,
             };
             assert!(embedded, "{name} is not embedded in server::schema");
+        }
+    }
+
+    #[test]
+    fn protocol_p1_pins_and_handoff_fields_round_trip_and_require_keys() {
+        use crate::server::wire::ClientMessage;
+
+        let mut fixtures = fixtures();
+        for (name, fields) in [
+            ("checkpoint_get", &["work", "machine"][..]),
+            (
+                "session_reading_handoff",
+                &["machine", "draft", "expected_draft_revision"][..],
+            ),
+        ] {
+            let fixture = fixtures.remove(name).unwrap();
+            let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), fixture);
+            for field in fields {
+                let mut missing = fixture.clone();
+                missing["operation"].as_object_mut().unwrap().remove(*field);
+                assert!(
+                    serde_json::from_value::<ClientMessage>(missing).is_err(),
+                    "{name} requires {field}"
+                );
+            }
         }
     }
 

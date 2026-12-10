@@ -360,6 +360,21 @@ mod tests {
     }
 
     #[test]
+    fn ship_review_fixes_or_iterates_instead_of_asking_to_fix() {
+        let skill = get_builtin_skill("ship-review").expect("ship-review skill");
+
+        for contract in ["lf publish", "tour.yaml", "## Review targets", "`iterate`"] {
+            assert!(skill.contains(contract), "ship-review omits {contract:?}");
+        }
+        let offered = skill
+            .lines()
+            .find(|line| line.contains("recommendation=\""))
+            .expect("decision card guidance");
+        assert!(offered.contains("File Task") && offered.contains("Drop"));
+        assert!(!offered.contains("Fix here"));
+    }
+
+    #[test]
     fn release_notes_names_its_standalone_contract() {
         let skill = get_builtin_skill("release-notes").expect("release-notes skill");
 

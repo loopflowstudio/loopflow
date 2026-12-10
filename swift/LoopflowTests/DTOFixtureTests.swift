@@ -29,7 +29,7 @@ struct DTOFixtureTests {
     @Test func sessionContinuityRoundTripsAndRequiresNullableKeys() throws {
         let held = try loadFixture("session_continuity.json")
         let empty: [String: Any] = ["session_id": try #require(held["session_id"]), "draft": NSNull(),
-                                    "handoff": NSNull(), "claimed_draft_revision": NSNull()]
+                                    "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
         try check(SessionContinuity.self, [held, empty], name: "continuity")
 
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

@@ -10,14 +10,20 @@ actor AtlasSnapshotCache {
     }
 
     static let maxBytes = 8 * 1024 * 1024
-    nonisolated let url: URL
-    private var saved: Snapshot?
+    private let url: URL
+    private var saved: Snapshot
 
-    init(directory: URL) {
-        url = directory.appendingPathComponent("atlas-snapshot.json")
+    init(directory: URL, snapshot: Snapshot?) {
+        url = Self.url(in: directory)
+        saved = snapshot ?? Snapshot()
     }
 
-    nonisolated func load() -> Snapshot? {
+    static func url(in directory: URL) -> URL {
+        directory.appendingPathComponent("atlas-snapshot.json")
+    }
+
+    static func load(from directory: URL) -> Snapshot? {
+        let url = url(in: directory)
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         guard let data = try? file.read(upToCount: Self.maxBytes + 1),
@@ -43,10 +49,9 @@ actor AtlasSnapshotCache {
     }
 
     private func update(_ change: (inout Snapshot) -> Void) throws {
-        let previous = saved ?? load() ?? Snapshot()
-        var snapshot = previous
+        var snapshot = saved
         change(&snapshot)
-        guard snapshot != previous else { return }
+        guard snapshot != saved else { return }
         let data = try JSONEncoder().encode(snapshot)
         // Keep the last usable snapshot rather than replacing it with one
         // that would exceed the cold-start read limit.

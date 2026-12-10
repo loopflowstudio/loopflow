@@ -1,6 +1,7 @@
+import Foundation
 import Loopflow
 
-enum AtlasFilter {
+enum AtlasFilter: Hashable {
     case all, ready, active, notStarted
 }
 
@@ -67,6 +68,11 @@ struct AtlasTreeProjection: Sendable {
         let id: String
     }
 
+    struct RunPosition: Hashable, Sendable {
+        let machine: String
+        let status: RunStatus
+    }
+
     struct Entry: Identifiable {
         let work: Work
         let depth: Int
@@ -104,6 +110,57 @@ struct AtlasTreeProjection: Sendable {
         let unconfirmedMachines: [MachineRef]
     }
 
+    private struct EntryKey: Hashable {
+        let filter: AtlasFilter
+        let open: Set<WorkId>
+        let search: String
+    }
+
+    private struct SidebarKey: Equatable {
+        let open: Set<WorkId>
+        let filter: AtlasSidebarFilter
+        let collapsed: Set<WorkId>
+        let active: WorkId?
+    }
+
+    private final class EntryMemo: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lists: [EntryKey: [Entry]] = [:]
+        private var sidebar: (key: SidebarKey, entries: [SidebarEntry])?
+        private var walkCount = 0
+
+        var walks: Int { lock.withLock { walkCount } }
+
+        init(carrying lists: [EntryKey: [Entry]] = [:]) { self.lists = lists }
+
+        /// Lists that read only the Work tree, so a Machine frame leaves them valid.
+        var machineIndependent: [EntryKey: [Entry]] {
+            lock.withLock { lists.filter { $0.key.filter == .all } }
+        }
+
+        func entries(_ key: EntryKey, compute: () -> [Entry]) -> [Entry] {
+            lock.withLock {
+                if let list = lists[key] { return list }
+                let list = compute()
+                walkCount += 1
+                lists[key] = list
+                return list
+            }
+        }
+
+        func sidebarEntries(_ key: SidebarKey, compute: () -> [SidebarEntry]) -> [SidebarEntry] {
+            lock.withLock {
+                if let sidebar, sidebar.key == key { return sidebar.entries }
+                let entries = compute()
+                walkCount += 1
+                sidebar = (key, entries)
+                return entries
+            }
+        }
+    }
+
+    private let memo: EntryMemo
+    private let sourceWorks: [Work]
     let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
     var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
@@ -112,6 +169,7 @@ struct AtlasTreeProjection: Sendable {
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var liveRunPositions: Set<RunPosition> = []
     private(set) var openOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var attentionOrder: [WorkId] = []
@@ -124,9 +182,17 @@ struct AtlasTreeProjection: Sendable {
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
+    /// Carry only Work-tree lists when the source Works have not changed.
     init(works: [Work], machines: [String: MachineReport],
-         programStatuses: [SessionAddress: ProgramStatusState] = [:]) {
+         programStatuses: [SessionAddress: ProgramStatusState] = [:],
+         carrying previous: AtlasTreeProjection? = nil) {
         self.machines = machines
+        self.sourceWorks = works
+        if let previous, previous.sourceWorks == works {
+            memo = EntryMemo(carrying: previous.memo.machineIndependent)
+        } else {
+            memo = EntryMemo()
+        }
         self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]
@@ -151,6 +217,9 @@ struct AtlasTreeProjection: Sendable {
             for work in state.value.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
+                if report.cachedAt == nil, let status = work.primaryRun {
+                    liveRunPositions.insert(RunPosition(machine: id, status: status))
+                }
                 if work.watching { openOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
                 let countsForStoppedAttention = countsForAttention && work.status != .held
@@ -265,7 +334,18 @@ struct AtlasTreeProjection: Sendable {
         return result
     }
 
+    /// One walk per filter and search in this projection, with the open set
+    /// also part of the query for the Active filter.
     func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
+        memo.entries(EntryKey(filter: filter, open: filter == .active ? open : [], search: search)) {
+            computeEntries(filter, open: open, search: search)
+        }
+    }
+
+    /// Entry-list walks since this projection was built; tests read it.
+    var entryWalks: Int { memo.walks }
+
+    private func computeEntries(_ filter: AtlasFilter, open: Set<WorkId>, search: String) -> [Entry] {
         let matches: [WorkId]
         switch filter {
         case .notStarted: return []
@@ -306,6 +386,14 @@ struct AtlasTreeProjection: Sendable {
     }
 
     func sidebarTree(
+        open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
+    ) -> [SidebarEntry] {
+        memo.sidebarEntries(SidebarKey(open: open, filter: filter, collapsed: collapsed, active: active)) {
+            computeSidebarTree(open: open, filter: filter, collapsed: collapsed, active: active)
+        }
+    }
+
+    private func computeSidebarTree(
         open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
     ) -> [SidebarEntry] {
         var result: [SidebarEntry] = []

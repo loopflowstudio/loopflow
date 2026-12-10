@@ -40,10 +40,10 @@ struct AtlasCommandSlipView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer(minLength: 0)
-                if tab == .waiting, let checkpoint = projection.checkpoint(for: id)?.value {
-                    ForEach(Array(checkpoint.options.prefix(9).enumerated()), id: \.offset) { number, option in
+                if tab == .waiting, let report = projection.checkpoint(for: id) {
+                    ForEach(Array(report.value.options.prefix(9).enumerated()), id: \.offset) { number, option in
                         KeycapButton("\(number + 1)", option.label) {
-                            answer(checkpoint, option, for: id)
+                            answer(report, option, for: id)
                         }
                     }
                 }
@@ -73,11 +73,11 @@ struct AtlasCommandSlipView: View {
         return projection.title(for: .work(id))
     }
 
-    private func answer(_ checkpoint: Checkpoint, _ option: CheckpointOption, for id: WorkId) {
-        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation,
+    private func answer(_ report: AtlasTreeProjection.Report<Checkpoint>, _ option: CheckpointOption, for id: WorkId) {
+        let request = CheckpointReplyRequest(runStepId: report.value.runStepId, generation: report.value.generation,
                                              value: option.value)
         Task {
-            do { _ = try await store.reply(request, work: id, requestID: UUID().uuidString) }
+            do { _ = try await store.reply(request, work: id, machine: report.machine, requestID: UUID().uuidString) }
             catch { store.notices.post(Notice(error.localizedDescription)) }
         }
     }

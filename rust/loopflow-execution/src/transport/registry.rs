@@ -25,6 +25,7 @@ use crate::os_process::MachineEnvironment;
 use crate::terminal_holder::client::Client;
 use crate::terminal_holder::wire::{self, Held};
 use crate::terminal_holder::Place;
+use loopflow_model::contract::Viewers;
 use loopflow_model::id::{LfSessionId, TerminalId};
 use loopflow_model::program_status::Records;
 use loopflow_storage::sqlite::ViewerHold;
@@ -358,9 +359,10 @@ enum Command {
         idle_before: Option<i64>,
         reply: mpsc::Sender<Option<Entry>>,
     },
-    Viewers(
-        TerminalId,
-        mpsc::Sender<Option<loopflow_model::contract::Viewers>>,
+    Viewers(TerminalId, mpsc::Sender<Option<Viewers>>),
+    ObserveViewers(
+        LfSessionId,
+        oneshot::Sender<watch::Receiver<Option<Viewers>>>,
     ),
     ObserveSession(LfSessionId, UnixStream, oneshot::Sender<ScreenWatch>),
     /// Worker finished a settlement attempt; `retry` is `Some` when SQLite was
@@ -557,6 +559,7 @@ impl std::fmt::Debug for Command {
             Self::CycleTarget(terminal, _, _) => write!(f, "CycleTarget({terminal})"),
             Self::ClaimIdle { .. } => f.write_str("ClaimIdle"),
             Self::Viewers(terminal, _) => write!(f, "Viewers({terminal})"),
+            Self::ObserveViewers(session, _) => write!(f, "ObserveViewers({session})"),
             Self::ObserveSession(session, _, _) => write!(f, "ObserveSession({session})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
             #[cfg(any(test, feature = "test-support"))]
@@ -664,10 +667,7 @@ impl Registry {
     }
 
     /// Who is watching `session`'s running terminal; none when it has none here.
-    pub fn viewers(
-        &self,
-        session: &LfSessionId,
-    ) -> Result<Option<loopflow_model::contract::Viewers>> {
+    pub fn viewers(&self, session: &LfSessionId) -> Result<Option<Viewers>> {
         let Some(terminal) = self.session_terminal(session) else {
             return Ok(None);
         };
@@ -676,6 +676,18 @@ impl Registry {
         viewers
             .recv_timeout(REGISTRY_REPLY_TIMEOUT)
             .context("held terminal did not answer the viewer check")
+    }
+
+    /// Wake Session reads when views attach, detach, or take the terminal size.
+    pub async fn observe_viewers(
+        &self,
+        session: &LfSessionId,
+    ) -> Result<watch::Receiver<Option<Viewers>>> {
+        let (reply, observed) = oneshot::channel();
+        self.send(Command::ObserveViewers(session.clone(), reply))?;
+        Ok(tokio::time::timeout(REGISTRY_REPLY_TIMEOUT, observed)
+            .await
+            .context("held terminal did not answer the viewer observation")??)
     }
 
     /// Read the Session's hosted screen without a terminal viewer.
@@ -1543,6 +1555,7 @@ fn run(
     }
     let mut terminals: HashMap<TerminalId, Entry> = adopted.into_iter().collect();
     let mut observations: HashMap<LfSessionId, SessionObservation> = HashMap::new();
+    let mut viewer_observations = HashMap::<LfSessionId, watch::Sender<Option<Viewers>>>::new();
     let mut settling: HashSet<TerminalId> = HashSet::new();
     let mut arriving: Vec<Arriving> = Vec::new();
     loop {
@@ -1626,6 +1639,12 @@ fn run(
                 Command::Viewers(terminal, reply) => {
                     let _ =
                         reply.send(terminals.get(&terminal).map(|entry| entry.hosted.viewers()));
+                }
+                Command::ObserveViewers(session, reply) => {
+                    let sender = viewer_observations
+                        .entry(session)
+                        .or_insert_with(|| watch::channel(None).0);
+                    let _ = reply.send(sender.subscribe());
                 }
                 Command::ObserveSession(session, waker, reply) => {
                     let observer = observations.entry(session.clone()).or_insert_with(|| {
@@ -1834,6 +1853,29 @@ fn run(
                     observer.bind(None, &mut terminals);
                 }
             }
+        }
+        if !viewer_observations.is_empty() {
+            let live = live.lock().expect("registry lock poisoned");
+            viewer_observations.retain(|session, sender| {
+                if sender.is_closed() {
+                    return false;
+                }
+                let current = live.iter().find_map(|(terminal, held)| {
+                    if held.as_ref() == Some(session) {
+                        terminals.get(terminal).map(|entry| entry.hosted.viewers())
+                    } else {
+                        None
+                    }
+                });
+                sender.send_if_modified(|previous| {
+                    if *previous == current {
+                        return false;
+                    }
+                    *previous = current;
+                    true
+                });
+                true
+            });
         }
         let mut fds = vec![
             libc::pollfd {

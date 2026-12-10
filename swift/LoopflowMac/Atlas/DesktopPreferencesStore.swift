@@ -35,14 +35,19 @@ struct DesktopPreferences: Codable, Equatable {
     private enum LegacyKeys: String, CodingKey { case selection }
 }
 
-struct DesktopPreferencesStore {
-    let url: URL
+actor DesktopPreferencesStore {
+    private let url: URL
 
     init(directory: URL) {
-        url = directory.appendingPathComponent("desktop-preferences.json")
+        url = Self.url(in: directory)
     }
 
-    func load() -> DesktopPreferences {
+    static func url(in directory: URL) -> URL {
+        directory.appendingPathComponent("desktop-preferences.json")
+    }
+
+    static func load(from directory: URL) -> DesktopPreferences {
+        let url = url(in: directory)
         guard let data = try? Data(contentsOf: url) else { return DesktopPreferences() }
         guard let value = try? JSONDecoder().decode(DesktopPreferences.self, from: data) else {
             try? FileManager.default.removeItem(at: url)

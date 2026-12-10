@@ -71,9 +71,12 @@ lf --machine mini -a codex implement
   or Codex token or refresh one. A Machine with no login is refused before
   launch with what fixes it. Only variables and home files named in personal
   `forward` settings are sent. Existing destination files are retained.
-- **Service transfer:** OpenSSH verifies the host key and Loopflow checks the
-  saved Machine identity before transfer. Credential bytes travel through SSH
-  stdin, never in command arguments or logs, and land with owner-only
+- **Service transfer and peer identity:** OpenSSH verifies the host key and
+  Loopflow checks the saved Machine identity before transfer. The same check
+  runs at the handshake of every SSH peer connection (reads, writes, Run
+  admissions, terminal bridges), refusing missing or mismatched identities
+  without dispatching work. Credential bytes travel through SSH stdin, never in
+  command arguments or logs, and land with owner-only
   permissions (`0600`). Loopflow encrypts SQLite service tokens with AES-256-GCM.
   On macOS and Linux the key lives in `~/.lf/provider-token.key` (mode `0600`).
   `LF_HOME` changes the directory and `LF_PROVIDER_TOKEN_KEY_PATH` selects an
@@ -90,28 +93,41 @@ lf --machine mini -a codex implement
 
 The local Loopflow server listens on a private Unix socket accessible only to
 your OS user, plus a loopback-only HTTP/WebSocket listener (`127.0.0.1`) for
-[browser review pages](surfaces.md#review-pages). Anyone admitted to a held
-terminal or a loopback page connection acts with your OS user's local Machine
-authority.
+[browser review pages](surfaces.md#review-pages). Anyone admitted to the Unix
+socket or a held terminal acts with your OS user's local Machine authority;
+loopback browser pages receive a per-page scoped capability instead.
 
-- **Loopback admission:** each server start generates a fresh 32-byte random
-  token in memory (never written to disk or printed by `lf server status`).
-  Every request checks `Host: 127.0.0.1:<port>` (preventing DNS rebinding) and
-  the token in constant time; WebSocket upgrades also require a same-origin
-  `Origin: http://127.0.0.1:<port>` header. Everything else returns `404` with
-  no body and no CORS headers.
-- **Page isolation.** Browser review pages connect only to their own origin.
-  The server blocks framing and form submissions and sends
+- **Loopback admission:** each `lf page open` mints a per-page 32-byte random
+  token in memory (capped at 256 active grants per server lifetime, never
+  written to disk or printed by `lf server status`, and cleared on server
+  restart). Every request checks `Host: 127.0.0.1:<port>` (preventing DNS
+  rebinding) and looks up the token in constant time; WebSocket upgrades also
+  require a same-origin `Origin: http://127.0.0.1:<port>` header. Everything
+  else returns `404` with no body and no CORS headers.
+- **Page isolation and scoping.** Browser review pages connect only to their
+  own origin. The server blocks framing and form submissions and sends
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Open trusted
-  content using `lf page open`. Scripts on a served page have its Machine
-  capability. Inline `lf page` cards in Chat render only the `#lf-page` stamp's
-  `controls` JSON as plain text without executing or interpreting HTML, while
-  full pages in Desktop and iPhone stay offline and ask for approval in a native
-  sheet before a page's `data-lf` operation reaches the Machine server.
-- **URL minting:** asking the server for a page URL (`page.url`) is permitted
-  only over the local Unix socket and refused on Tailscale or loopback
-  connections. Treat a printed loopback URL like a local session credential
-  until the server restarts.
+  content using `lf page open`. Each per-page grant restricts HTTP file reads
+  (`/<token>/f/<path>`) strictly to the canonical minted HTML file (`404` for
+  any other path or changed file) and restricts WebSocket requests (`/<token>/machine`)
+  to the page's stamped dock steer target and the exact `data-lf` operations
+  compiled into its `#lf-page` stamp by `lf page build`, limited to filing and
+  steering Work and editing memory (`task.create`, `task.update`, `task.steer`,
+  `task.report`, `session.steer`, `memory.*`); reads, configuration, Run
+  launches, and everything else are refused.
+  Subscriptions, local-socket operations, terminal or shell operations,
+  uploads, and undeclared requests return `invalid`; HTML files without
+  `#lf-page` receive zero WebSocket operations. Inline `lf page` cards in Chat
+  render only the `#lf-page` stamp's `controls` JSON as plain text without
+  executing or interpreting HTML, while full pages in Desktop and iPhone stay
+  offline and ask for approval in a native sheet before a page's `data-lf`
+  operation reaches the Machine server.
+- **Local-socket-only operations:** minting a page URL (`page.url`), reading
+  runtime counters (`server.diagnostics`), and managing phone access
+  (`mobile.*`) are permitted only over the local Unix socket and refused on
+  Tailscale or loopback connections. Treat a printed loopback URL like a
+  capability for that page's declared actions until it is evicted or the
+  server restarts.
 - **Checkpoint reply boundaries:** `checkpoint.reply` accepts `session` only
   over the local Unix socket (for a live Session addressed by that checkpoint).
   Tailscale mobile, loopback review pages, and forwarded SSH peer connections

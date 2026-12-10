@@ -1,12 +1,12 @@
 import Loopflow
 import SwiftUI
 
-struct AtlasWorkspaceActions: View {
-    let store: AtlasStore
-    let selection: AtlasSelection
+struct WorkspaceActionsView: View {
+    let store: WorkStore
+    let selection: WorkPageSelection
     @Environment(\.palette) private var palette
-    @State private var pending: AtlasWorkspaceAction?
-    @State private var confirmation: AtlasWorkspaceConfirmation?
+    @State private var pending: WorkWorkspaceAction?
+    @State private var confirmation: WorkspaceActionConfirmation?
     @State private var receipt: String?
     @State private var error: String?
 
@@ -32,13 +32,13 @@ struct AtlasWorkspaceActions: View {
         }
         Color.clear.frame(width: 0, height: 0).sheet(item: $confirmation) { choice in
             if let report = store.projection.workspace(selection) {
-                AtlasWorkspaceActionSheet(store: store, selection: selection, workspace: report.value,
+                WorkspaceActionSheet(store: store, selection: selection, workspace: report.value,
                     confirmation: choice, perform: perform)
             }
         }
     }
 
-    private func perform(_ action: AtlasWorkspaceAction) {
+    private func perform(_ action: WorkWorkspaceAction) {
         pending = action
         error = nil
         receipt = nil
@@ -59,7 +59,7 @@ struct AtlasWorkspaceActions: View {
     }
 }
 
-private enum AtlasWorkspaceConfirmation: Identifiable {
+private enum WorkspaceActionConfirmation: Identifiable {
     case land(String), move
 
     var id: String {
@@ -70,17 +70,17 @@ private enum AtlasWorkspaceConfirmation: Identifiable {
     }
 }
 
-private struct AtlasWorkspaceActionSheet: View {
-    let store: AtlasStore
-    let selection: AtlasSelection
+private struct WorkspaceActionSheet: View {
+    let store: WorkStore
+    let selection: WorkPageSelection
     let workspace: Workspace
-    let confirmation: AtlasWorkspaceConfirmation
-    let perform: (AtlasWorkspaceAction) -> Void
+    let confirmation: WorkspaceActionConfirmation
+    let perform: (WorkWorkspaceAction) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var destination: String?
 
-    private var action: AtlasWorkspaceAction? {
+    private var action: WorkWorkspaceAction? {
         switch confirmation {
         case .land(let head): .land(expectedHead: head)
         case .move:

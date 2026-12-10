@@ -4,7 +4,7 @@ import Loopflow
 
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
-actor AtlasFixtureTransport: AtlasTransport {
+actor WorkFixtureTransport: WorkTransport {
     private let list: WorkList
     private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
@@ -29,7 +29,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var attachmentFailures: [ServerError] = []
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
-    private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
+    private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
     private(set) var callCount = 0
     private(set) var runReadCount = 0
     private(set) var workTreeScopes: [Bool] = []
@@ -65,7 +65,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         ])
         workProofs = [fixtureDetail.work.id: try Self.decode([
             "receipts": [[
-                "command": "swift test --filter AtlasDesktopTests", "outcome": "passed", "duration_ms": 420,
+                "command": "swift test --filter WorkDesktopTests", "outcome": "passed", "duration_ms": 420,
                 "at": "2026-12-08T06:15:00Z", "session_id": "session_00000000000000000000000000000001",
                 "stale_after_edits": false,
             ]],
@@ -106,19 +106,19 @@ actor AtlasFixtureTransport: AtlasTransport {
         var running = first
         running["work_id"] = nodes[4]["id"]
         running["primary_run"] = [
-            "id": "run_atlas_fixture",
+            "id": "run_work_fixture",
             "state": "running",
-            "current_step_id": "step_atlas_fixture",
+            "current_step_id": "step_work_fixture",
         ]
         running["status"] = "running"
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
-            "id": "session_atlas_fixture", "title": "Fixture Work 4", "state": "active", "availability": NSNull(),
+            "id": "session_work_fixture", "title": "Fixture Work 4", "state": "active", "availability": NSNull(),
         ]
         running["sessions"] = [studioPresence]
         running["sentence"] = "Implement is running."
-        let companionId = "session_atlas_companion"
+        let companionId = "session_work_companion"
         let companionPresence: [String: Any] = [
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
@@ -131,14 +131,14 @@ actor AtlasFixtureTransport: AtlasTransport {
         var landing = try Self.fields(Self.cast(seedWork.workspaces.first?.landing) as Landing)
         let unbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
         var workspace: [String: Any] = try Self.cast(unbound.first)
-        let workspaceId = "ws_atlas_fixture"
-        let landingId = "landing_atlas_fixture"
+        let workspaceId = "ws_work_fixture"
+        let landingId = "landing_work_fixture"
         landing["id"] = landingId
         workspace["id"] = workspaceId
         workspace["landing"] = landing
         let head: String = try Self.cast(landing["requested_head_sha"])
         workspace["pull_request"] = [
-            "id": "pr_atlas_fixture", "phase": "open", "number": 43,
+            "id": "pr_work_fixture", "phase": "open", "number": 43,
             "url": "https://example.com/studio/pull/43", "head_sha": head,
         ]
         second["unbound_workspaces"] = [workspace]
@@ -151,8 +151,8 @@ actor AtlasFixtureTransport: AtlasTransport {
         studioRunObject["workspace_id"] = NSNull()
         studioRunObject["flow"] = ["kind": "named", "name": "build"]
         studioRunObject["steps"] = [[
-            "id": "step_atlas_fixture", "execution_ordinal": 1, "name": "implement",
-            "state": "running", "session_id": "session_atlas_fixture", "stop": NSNull(),
+            "id": "step_work_fixture", "execution_ordinal": 1, "name": "implement",
+            "state": "running", "session_id": "session_work_fixture", "stop": NSNull(),
             "exit_code": NSNull(), "error": NSNull(),
         ]]
         studioRunObject["sentence"] = running["sentence"]
@@ -176,7 +176,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         companion["run_step_id"] = NSNull()
         sessions = [
             laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.status.id, $0) }),
-            secondId: ["session_atlas_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
+            secondId: ["session_work_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
         ]
         localMachineId = laptopId
         readings = [
@@ -186,7 +186,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     }
 
     /// Bare fixtures for preparing a demo cache without first opening feeds.
-    func snapshot() -> AtlasSnapshotCache.Snapshot {
+    func snapshot() -> DesktopSnapshotCache.Snapshot {
         .init(work: list, machines: readings)
     }
 
@@ -401,8 +401,8 @@ actor AtlasFixtureTransport: AtlasTransport {
         case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent, noOpenPullRequest, landingHeadChanged
         var errorDescription: String? {
             switch self {
-            case .missingWork: "Work is absent from the Atlas fixture."
-            case .invalidFixture: "Atlas fixture does not match the scenario."
+            case .missingWork: "Work is absent from the Work fixture."
+            case .invalidFixture: "Work fixture does not match the scenario."
             case .offline: "Fixture Machine is offline."
             case .notUnbound: "This resource is no longer unbound."
             case .checkpointChanged: "This Checkpoint generation is no longer available."
@@ -418,7 +418,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     }
 }
 
-extension AtlasFixtureTransport {
+extension WorkFixtureTransport {
     func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) throws -> CheckpointReplyResult {
         callCount += 1
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
@@ -487,7 +487,7 @@ extension AtlasFixtureTransport {
             machine.stateReach = .live
             return machine
         }
-        let projection = AtlasTreeProjection(works: list.works,
+        let projection = WorkTreeProjection(works: list.works,
             machines: reachable)
         let ids: [String]
         switch target {
@@ -589,19 +589,19 @@ extension AtlasFixtureTransport {
         for continuation in sessionFeeds[machine]?[id]?.values ?? [:].values { continuation.yield(session) }
     }
 
-    func attachment(for session: String, on machine: String) throws -> AtlasTerminalAttachment? {
+    func attachment(for session: String, on machine: String) throws -> WorkTerminalAttachment? {
         attachmentCalls += 1
         callCount += 1
         if !attachmentFailures.isEmpty { throw attachmentFailures.removeFirst() }
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard sessions[machine]?[session] != nil else { return nil }
-        return AtlasTerminalAttachment(workingDirectory: FileManager.default.temporaryDirectory.path,
-            executable: "/bin/sh", arguments: ["-c", "printf 'Atlas fixture terminal\\r\\n'; exec /bin/cat"])
+        return WorkTerminalAttachment(workingDirectory: FileManager.default.temporaryDirectory.path,
+            executable: "/bin/sh", arguments: ["-c", "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"])
     }
 
     func failAttachments(_ failures: [ServerError]) { attachmentFailures = failures }
 
-    func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) throws {
+    func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) throws {
         callCount += 1
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let reading = sessions[machine]?[session] else { throw FixtureError.invalidFixture }
@@ -621,7 +621,7 @@ extension AtlasFixtureTransport {
     }
 }
 
-extension AtlasFixtureTransport {
+extension WorkFixtureTransport {
     func routing(for work: WorkId) throws -> [ConfigExplain] {
         callCount += 1
         return try fixtureUsage.skills.map { try explainAgent("agents.\($0.skill)", in: work) }
@@ -683,8 +683,8 @@ extension AtlasFixtureTransport {
     }
 }
 
-extension AtlasFixtureTransport {
-    func perform(_ action: AtlasWorkspaceAction, workspace id: WorkspaceId, on machine: String) throws -> Workspace {
+extension WorkFixtureTransport {
+    func perform(_ action: WorkWorkspaceAction, workspace id: WorkspaceId, on machine: String) throws -> Workspace {
         callCount += 1
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let workspace = workspace(id, in: state), workspace.endedAt == nil else {

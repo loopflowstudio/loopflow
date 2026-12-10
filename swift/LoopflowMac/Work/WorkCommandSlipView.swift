@@ -3,17 +3,17 @@ import SwiftUI
 
 /// One line at the top of the Command Bar: the Work that waits on the person,
 /// or the Work that is moving, with a step control to walk the list.
-struct AtlasCommandSlipView: View {
+struct WorkCommandSlipView: View {
     enum Tab: Hashable { case waiting, working }
 
-    let store: AtlasStore
+    let store: WorkStore
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @State private var tab = Tab.waiting
     @State private var index = 0
 
-    private var projection: AtlasTreeProjection { store.projection }
+    private var projection: WorkTreeProjection { store.projection }
     private func ids(_ tab: Tab) -> [WorkId] { tab == .waiting ? projection.attentionOrder : projection.movingOrder }
 
     @State private var listOpen = false
@@ -73,7 +73,7 @@ struct AtlasCommandSlipView: View {
         return projection.title(for: .work(id))
     }
 
-    private func answer(_ report: AtlasTreeProjection.Report<Checkpoint>, _ option: CheckpointOption, for id: WorkId) {
+    private func answer(_ report: WorkTreeProjection.Report<Checkpoint>, _ option: CheckpointOption, for id: WorkId) {
         let request = CheckpointReplyRequest(runStepId: report.value.runStepId, generation: report.value.generation,
                                              value: option.value)
         Task {

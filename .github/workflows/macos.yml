@@ -30,7 +30,7 @@ jobs:
       SWIFT_TRANSPORT_TESTS: 'AppAppearanceTests|ThemeTests|ThemeWorkflowTests|LocalWaveAgentLauncherTests|ServerClientTests|TaskFileBrowserJourneyTests|WorkCLISubscriptionTests|WorkOpeningCLITests|PortfolioServiceTests|WorkObservationTransportTests'
       # Live-server and built-CLI workflows run in their own bounded step so
       # headless model and view tests stay under the six-minute PR limit.
-      SWIFT_WORKFLOW_TESTS: 'LoopflowTests\.(ContextSettingsWorkflowTests|SettingsWorkflowTests|LiveAtlasTransportTests|WorkAdmissionVerticalSliceTests|MobileReadyTests)/'
+      SWIFT_WORKFLOW_TESTS: 'LoopflowTests\.(ContextSettingsWorkflowTests|SettingsWorkflowTests|LiveWorkTransportTests|WorkAdmissionVerticalSliceTests|MobileReadyTests)/'
       # Desktop and phone use two real servers joined by a stand-in ssh.
       SWIFT_MACHINE_TESTS: 'LoopflowTests\.(RemoteTaskWorkspaceTests|MobileRemoteTaskWorkspaceTests)/'
     steps:

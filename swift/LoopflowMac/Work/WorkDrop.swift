@@ -2,7 +2,7 @@ import AppKit
 import Loopflow
 import UniformTypeIdentifiers
 
-enum AtlasDrop: Sendable {
+enum WorkDrop: Sendable {
     case url(URL)
     case text(String)
     case image(Data)

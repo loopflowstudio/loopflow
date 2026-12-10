@@ -1,13 +1,13 @@
 import Loopflow
 import SwiftUI
 
-struct AtlasRoutingMatrixView: View {
-    let store: AtlasStore
+struct WorkRoutingMatrixView: View {
+    let store: WorkStore
     @State private var scope: WorkId
     @State private var selectScope = false
     @State private var expanded = false
 
-    init(store: AtlasStore, work: WorkId) {
+    init(store: WorkStore, work: WorkId) {
         self.store = store
         _scope = State(initialValue: work)
     }
@@ -17,18 +17,18 @@ struct AtlasRoutingMatrixView: View {
             if expanded {
                 Button("Scope · \(store.projection.work(scope)?.title ?? scope.rawValue)") { selectScope = true }
                     .buttonStyle(LoopflowButtonStyle())
-                AtlasRoutingScopeView(store: store, scope: scope)
+                WorkRoutingScopeView(store: store, scope: scope)
                     .id(scope)
             }
         }
         .sheet(isPresented: $selectScope) {
-            AtlasRoutingScopeSheet(store: store, scope: $scope)
+            WorkRoutingScopeSheet(store: store, scope: $scope)
         }
     }
 }
 
-private struct AtlasRoutingScopeView: View {
-    let store: AtlasStore
+private struct WorkRoutingScopeView: View {
+    let store: WorkStore
     let scope: WorkId
     @State private var routes: [ConfigExplain] = []
     @State private var usage: UsageReport?
@@ -38,7 +38,7 @@ private struct AtlasRoutingScopeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            AtlasRoutingTable(store: store, routes: routes, usage: usage) { editing = $0 }
+            WorkRoutingTable(store: store, routes: routes, usage: usage) { editing = $0 }
             if let routingError { Text("Routing unavailable · \(routingError)") }
             if let usageError { Text("Spend unavailable · \(usageError)") }
         }
@@ -52,7 +52,7 @@ private struct AtlasRoutingScopeView: View {
         }
         .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             if let route = routes.first(where: { $0.key == editing }) {
-                AtlasRoutingEditSheet(store: store, scope: scope, route: route) { updated in
+                WorkRoutingEditSheet(store: store, scope: scope, route: route) { updated in
                     if let index = routes.firstIndex(where: { $0.key == updated.key }) {
                         routes[index] = updated
                     }
@@ -62,8 +62,8 @@ private struct AtlasRoutingScopeView: View {
     }
 }
 
-struct AtlasRoutingTable: View {
-    let store: AtlasStore
+struct WorkRoutingTable: View {
+    let store: WorkStore
     let routes: [ConfigExplain]
     let usage: UsageReport?
     let edit: (String) -> Void
@@ -90,18 +90,18 @@ struct AtlasRoutingTable: View {
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
                     ForEach(keys, id: \.self) { key in
-                        let skill = atlasSkillName(key)
+                        let skill = workSkillName(key)
                         let route = byKey[key]
                         let stats = bySkill[skill]
                         let tokens = stats.flatMap { stats -> UInt64? in
                             guard let input = stats.usage.inputTokens, let output = stats.usage.outputTokens else { return nil }
                             return input + output
                         }
-                        let spend = atlasCost(stats?.usage.costUsd)
+                        let spend = workCost(stats?.usage.costUsd)
                         let share = stats?.costShare.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—"
                         GridRow {
                             Text(skill).font(Typography.textStrong)
-                            Text(atlasAgent(route?.value)).font(Typography.mono)
+                            Text(workAgent(route?.value)).font(Typography.mono)
                             Text(route?.layers.first(where: { if case .set = $0.value { true } else { false } })
                                 .map { "Set by \(store.routingSource($0.source))" } ?? "—")
                             Text(stats?.turns.formatted() ?? "—")
@@ -125,9 +125,9 @@ struct AtlasRoutingTable: View {
         }
 
         Group {
-            Text("Total spend · \(atlasCost(usage?.totalCostUsd))")
+            Text("Total spend · \(workCost(usage?.totalCostUsd))")
             if let usage {
-                Text("Average per Work · \(atlasCost(usage.averageWorkCostUsd)) · \(usage.pricedWorkCount) of \(usage.workCount) priced")
+                Text("Average per Work · \(workCost(usage.averageWorkCostUsd)) · \(usage.pricedWorkCount) of \(usage.workCount) priced")
                 if !usage.topWorks.isEmpty {
                     Text("Top 10 Work items by spend").font(Typography.textStrong)
                     ForEach(usage.topWorks, id: \.workId) { task in
@@ -137,7 +137,7 @@ struct AtlasRoutingTable: View {
                             } else {
                                 Text(task.workId.rawValue)
                             }
-                            Text(atlasCost(task.usage.costUsd))
+                            Text(workCost(task.usage.costUsd))
                         }
                     }
                 }
@@ -148,8 +148,8 @@ struct AtlasRoutingTable: View {
     }
 }
 
-struct AtlasRoutingLayers: View {
-    let store: AtlasStore
+struct WorkRoutingLayers: View {
+    let store: WorkStore
     let route: ConfigExplain
     @Environment(\.palette) private var palette
 
@@ -162,7 +162,7 @@ struct AtlasRoutingLayers: View {
                     switch layer.value {
                     case .inherited: Text("Inherited")
                     case .cleared: Text("Cleared · inherits")
-                    case .set(let token): Text(atlasAgent(token))
+                    case .set(let token): Text(workAgent(token))
                     }
                     if case .repoFile = layer.source {
                         Text("Read-only").foregroundStyle(palette.textSecondary)
@@ -174,8 +174,8 @@ struct AtlasRoutingLayers: View {
     }
 }
 
-private struct AtlasRoutingEditSheet: View {
-    let store: AtlasStore
+private struct WorkRoutingEditSheet: View {
+    let store: WorkStore
     let scope: WorkId
     let route: ConfigExplain
     let updated: (ConfigExplain) -> Void
@@ -190,10 +190,10 @@ private struct AtlasRoutingEditSheet: View {
     var body: some View {
         let title = store.projection.work(scope)?.title ?? scope.rawValue
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Route \(atlasSkillName(route.key))").serif(.title)
+            Text("Route \(workSkillName(route.key))").serif(.title)
             Text("Change the personal setting at \(title). It applies to future launches.")
                 .foregroundStyle(palette.textSecondary)
-            AtlasRoutingLayers(store: store, route: route)
+            WorkRoutingLayers(store: store, route: route)
             InputField("Agent (for example codex:sol)", text: $draft)
                 .disabled(saving)
             if let error { Text(error).foregroundStyle(palette.failure) }
@@ -229,8 +229,8 @@ private struct AtlasRoutingEditSheet: View {
     }
 }
 
-private struct AtlasRoutingScopeSheet: View {
-    let store: AtlasStore
+private struct WorkRoutingScopeSheet: View {
+    let store: WorkStore
     @Binding var scope: WorkId
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -262,7 +262,7 @@ private struct AtlasRoutingScopeSheet: View {
     }
 }
 
-private extension AtlasStore {
+private extension WorkStore {
     func routingSource(_ source: ConfigLayerSource) -> String {
         switch source {
         case .invocation: "Invocation"
@@ -275,18 +275,18 @@ private extension AtlasStore {
     }
 }
 
-private func atlasSkillName(_ key: String) -> String {
+private func workSkillName(_ key: String) -> String {
     String(key.dropFirst("agents.".count))
 }
 
-private func atlasAgent(_ value: JSONValue?) -> String {
+private func workAgent(_ value: JSONValue?) -> String {
     switch value {
     case .string(let text): return text
-    case .array(let agents): return agents.map(atlasAgent).joined(separator: " → ")
+    case .array(let agents): return agents.map(workAgent).joined(separator: " → ")
     default: return "—"
     }
 }
 
-func atlasCost(_ cost: Double?) -> String {
+func workCost(_ cost: Double?) -> String {
     cost.map { $0.formatted(.currency(code: "USD")) } ?? "—"
 }

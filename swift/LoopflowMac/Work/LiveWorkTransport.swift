@@ -2,7 +2,7 @@ import Foundation
 import Loopflow
 
 /// Shared reads and idempotent writes on Desktop's local server link.
-actor LiveAtlasTransport: AtlasTransport {
+actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
     private var repositoryPaths: [String: String] = [:]
@@ -123,7 +123,7 @@ actor LiveAtlasTransport: AtlasTransport {
         case .work(let id):
             let detail = try await workDetail(id)
             guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else {
-                throw AtlasTransportUnavailable(action: "Steering", target: detail.work.title)
+                throw WorkTransportUnavailable(action: "Steering", target: detail.work.title)
             }
             let directory = try await repositoryPath(repository)
             if detail.work.isRepository {
@@ -135,7 +135,7 @@ actor LiveAtlasTransport: AtlasTransport {
                                            message: body, delivery: delivery, machine: machine)
                 } else {
                     guard delivery == .immediate else {
-                        throw AtlasTransportUnavailable(action: "After-turn Work steering", target: detail.work.title)
+                        throw WorkTransportUnavailable(action: "After-turn Work steering", target: detail.work.title)
                     }
                     change = .taskSteer(directory: directory, issue: id.rawValue, message: body)
                 }
@@ -184,10 +184,10 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws {
-        throw AtlasTransportUnavailable(action: "Binding the Workspace", target: machine)
+        throw WorkTransportUnavailable(action: "Binding the Workspace", target: machine)
     }
 
-    func perform(_ action: AtlasWorkspaceAction, workspace id: WorkspaceId, on machine: String) async throws -> Workspace {
+    func perform(_ action: WorkWorkspaceAction, workspace id: WorkspaceId, on machine: String) async throws -> Workspace {
         try await requireLocal(machine, action: "Workspace actions")
         let checkout = try await workspace(id)
         switch action {
@@ -200,10 +200,10 @@ actor LiveAtlasTransport: AtlasTransport {
         case .land:
             // The CLI can publish a new head before arming landing. The Page
             // confirms an exact PR head, so it needs an operation with that precondition.
-            throw AtlasTransportUnavailable(action: "Landing the selected PR head", target: machine)
+            throw WorkTransportUnavailable(action: "Landing the selected PR head", target: machine)
         case .move(let destination):
             guard let work = checkout.workId else {
-                throw AtlasTransportUnavailable(action: "Moving an unbound Workspace", target: machine)
+                throw WorkTransportUnavailable(action: "Moving an unbound Workspace", target: machine)
             }
             _ = try await write(.taskMove(directory: checkout.path, issue: work.rawValue, wave: nil, machine: destination),
                                 requestID: UUID().uuidString)
@@ -217,14 +217,14 @@ actor LiveAtlasTransport: AtlasTransport {
         }
     }
 
-    func attachment(for session: String, on machine: String) async throws -> AtlasTerminalAttachment? {
+    func attachment(for session: String, on machine: String) async throws -> WorkTerminalAttachment? {
         let lf = try LocalWaveAgentLauncher.machineLf().path
         let args = try await terminalArguments(session: session, machine: machine)
-        return AtlasTerminalAttachment(workingDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
+        return WorkTerminalAttachment(workingDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
                                        executable: lf, arguments: args)
     }
 
-    func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) async throws {
+    func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) async throws {
         switch viewer {
         case .ghostty:
             let lf = try LocalWaveAgentLauncher.machineLf().path
@@ -262,7 +262,7 @@ actor LiveAtlasTransport: AtlasTransport {
 
     private func requireLocal(_ machine: String, action: String) async throws {
         guard try await localMachine() == machine else {
-            throw AtlasTransportUnavailable(action: action, target: machine)
+            throw WorkTransportUnavailable(action: action, target: machine)
         }
     }
 
@@ -357,7 +357,7 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 }
 
-struct AtlasTransportUnavailable: LocalizedError {
+struct WorkTransportUnavailable: LocalizedError {
     let action: String
     let target: String
 

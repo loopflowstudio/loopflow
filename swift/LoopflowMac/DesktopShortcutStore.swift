@@ -3,7 +3,7 @@ import Loopflow
 import Observation
 
 struct DesktopShortcut: Identifiable {
-    enum Table: String, Codable { case atlas, repository }
+    enum Table: String, Codable { case work, repository }
 
     struct ID: Codable, Hashable {
         let table: Table

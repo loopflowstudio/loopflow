@@ -127,7 +127,7 @@ struct WorkCLISubscriptionTests {
         #expect(recorded.filter { $0.primaryScope == "repository" }.count == 1)
         #expect(recorded.count == 2)
         // Loading the sidebar still starts no Graph and mounts no terminal.
-        let runs = try await fixture.json(["task", "runs", id, "--json"])
+        let runs = try await fixture.json(["run", "ls", "--work", id, "--json"])
         #expect((runs["entries"] as? [[String: Any]])?.isEmpty == true)
         for record in recorded {
             let identity = TerminalIdentity.session(record.id, machineId: location.machineId)

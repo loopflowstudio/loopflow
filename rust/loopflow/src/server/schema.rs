@@ -128,6 +128,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_complete.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_move.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_reopen.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_unassign.json"),
@@ -910,7 +911,11 @@ mod tests {
                     continue;
                 }
                 // `plan.sync` is the one operation about a path itself.
-                for name in arm["properties"].as_object().unwrap().keys() {
+                for (name, field) in arm["properties"].as_object().unwrap() {
+                    // A flag such as `run` names no Work or Run.
+                    if field["type"] == "boolean" {
+                        continue;
+                    }
                     let banned = [
                         "work",
                         "session",

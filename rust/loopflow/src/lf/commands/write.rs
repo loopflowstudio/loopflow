@@ -97,7 +97,8 @@ macro_rules! writes {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
                     Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
-                    | Self::SteerSend { work_id: Some(work), .. } => {
+                    | Self::SteerSend { work_id: Some(work), .. }
+                    | Self::WorkCreate { parent_id: work, .. } => {
                         super::work_route::require_peer_work(&sender.repository, work)?;
                     }
                     _ => {}
@@ -182,6 +183,44 @@ writes! {
         },
     )?;
     super::task_create::answer(request_id, created.receipt, created.session)?
+    },
+
+    /// `lf work create`: file Work under `parent_id`, a repository's Work for
+    /// top-level, with a durable creation identity; `run` also starts it.
+    #[serde(rename = "work.create")]
+    WorkCreate {
+        creation_id: String,
+        parent_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        title: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        request: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        flow: Option<String>,
+        /// A Session the new Work adopts.
+        #[serde(deserialize_with = "Option::deserialize")]
+        session_id: Option<LfSessionId>,
+        run: bool,
+    } => super::task_create::TaskCreated;
+    { creation_id, parent_id, title, request, flow, session_id, run } => {
+        let ParentScope { directory, wave, parent } = parent_scope(parent_id)?;
+        let created = loopflow_execution::engine::creation::create(
+            creation_id,
+            loopflow_execution::engine::creation::TaskCreation {
+                directory,
+                title: title.clone(),
+                request: request.clone(),
+                wave,
+                parent,
+                graph: flow.clone(),
+                session: session_id.as_ref().map(ToString::to_string),
+                worktree: None,
+                run: *run,
+                agent: None,
+                approve: false,
+            },
+        )?;
+        super::task_create::answer(creation_id, created.receipt, created.session)?
     },
 
     /// `lf memory add`: save a note on this Work for its descendants.
@@ -1122,7 +1161,8 @@ macro_rules! directory_of {
             | Write::DesktopDashboardShow { directory, .. }
             | Write::DesktopDashboardSlots { directory, .. }
             | Write::DesktopDashboardMove { directory, .. } => Some(directory),
-            Write::WorkAttend { .. }
+            Write::WorkCreate { .. }
+            | Write::WorkAttend { .. }
             | Write::WorkComplete { .. }
             | Write::WorkReopen { .. }
             | Write::WorkAbandon { .. }
@@ -1627,6 +1667,45 @@ impl Write {
     pub(crate) fn directory_mut(&mut self) -> Option<&mut PathBuf> {
         directory_of!(self)
     }
+}
+
+/// Where Work filed under a parent goes: the checkout here, and the Wave or
+/// Task it hangs from. A repository's Work as parent files top-level.
+struct ParentScope {
+    directory: PathBuf,
+    wave: Option<String>,
+    parent: Option<String>,
+}
+
+fn parent_scope(parent: &WorkId) -> anyhow::Result<ParentScope> {
+    use loopflow_storage::steer::SteerOwner;
+    let missing = || {
+        Error::new(
+            ErrorCode::NotFound,
+            format!("Work {parent} was not found on this Machine"),
+        )
+    };
+    let store = loopflow_execution::machine::task::read_registry()?.ok_or_else(missing)?;
+    Ok(match store.steer_owner(parent)?.ok_or_else(missing)? {
+        SteerOwner::Repository(path) => ParentScope {
+            directory: path.into(),
+            wave: None,
+            parent: None,
+        },
+        SteerOwner::Wave(id) => {
+            let wave = store.get_wave(&id)?.ok_or_else(missing)?;
+            ParentScope {
+                directory: wave.repo().to_string().into(),
+                wave: Some(wave.slug().to_string()),
+                parent: None,
+            }
+        }
+        SteerOwner::Task(_) => ParentScope {
+            directory: work_repository(parent)?,
+            wave: None,
+            parent: Some(parent.to_string()),
+        },
+    })
 }
 
 /// The repository checkout here of the Work an ID names.

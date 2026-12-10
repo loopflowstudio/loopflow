@@ -72,7 +72,15 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let (body, operations) = operations::expand(&repo_root, &body)?;
+    let steer = resolve_steer_target(&work, &repo_root);
+    let (body, operations) = operations::expand(
+        &operations::Checkout {
+            root: &repo_root,
+            repository: repository_work(&repo_root),
+            steer: steer.as_ref(),
+        },
+        &body,
+    )?;
     check_data_paths(&repo_root, &body)?;
     check_code_shas(&repo_root, &body)?;
     let mut diffs = diff::DiffExpander::new(&repo_root, &base);
@@ -83,7 +91,6 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
     let path = rel_output.to_string_lossy().replace('\\', "/");
     let controls = controls::extract(&body_html, &path);
-    let steer = resolve_steer_target(&work, &repo_root);
     let stamp = PageStamp {
         actions: PageActions {
             steer,
@@ -278,22 +285,25 @@ fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarge
                 .flatten()?
                 .id
         }
-        WorkStamp::Repository => {
-            let repo = loopflow_execution::repository::containing(repo_root)
-                .ok()
-                .flatten()?;
-            let store = loopflow_execution::store::read_existing_registry()
-                .ok()
-                .flatten()?;
-            let identity = store
-                .sqlite
-                .repository_identity(&repo.to_string())
-                .ok()
-                .flatten()?;
-            WorkId::parse(identity.id.as_str()).ok()?
-        }
+        WorkStamp::Repository => repository_work(repo_root)?,
     };
     Some(SteerTarget::Work { work_id })
+}
+
+/// The Work this Machine's plan holds for the checkout's repository.
+fn repository_work(repo_root: &Path) -> Option<WorkId> {
+    let repo = loopflow_execution::repository::containing(repo_root)
+        .ok()
+        .flatten()?;
+    let store = loopflow_execution::store::read_existing_registry()
+        .ok()
+        .flatten()?;
+    let identity = store
+        .sqlite
+        .repository_identity(&repo.to_string())
+        .ok()
+        .flatten()?;
+    WorkId::parse(identity.id.as_str()).ok()
 }
 
 fn readable_task_identifier(raw: &str) -> Option<String> {

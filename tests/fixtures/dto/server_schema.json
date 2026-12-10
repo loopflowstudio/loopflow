@@ -25009,6 +25009,87 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf work create`: file Work under `parent_id`, a repository's Work for\ntop-level, with a durable creation identity; `run` also starts it.",
+          "examples": [
+            {
+              "creation_id": "00000000-0000-4000-8000-000000000002",
+              "flow": null,
+              "kind": "work.create",
+              "parent_id": "repo_00000000000040008000000000000003",
+              "request": "Fix the retry test",
+              "run": false,
+              "session_id": null,
+              "title": null
+            }
+          ],
+          "properties": {
+            "creation_id": {
+              "type": "string"
+            },
+            "flow": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "work.create",
+              "type": "string"
+            },
+            "parent_id": {
+              "$ref": "#/$defs/WorkId"
+            },
+            "request": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "run": {
+              "type": "boolean"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LfSessionId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A Session the new Work adopts."
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "creation_id",
+            "parent_id",
+            "title",
+            "request",
+            "flow",
+            "session_id",
+            "run"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskCreated"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf memory add`: save a note on this Work for its descendants.",
           "examples": [
             {

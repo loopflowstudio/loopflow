@@ -10,7 +10,7 @@ use loopflow_model::contract::SteerTarget;
 
 use super::wire::Operation;
 
-pub(crate) const REQUEST_ID_SENTINEL: &str = "__LF_REQUEST_ID__";
+pub(crate) const CREATION_ID_SENTINEL: &str = "__LF_CREATION_ID__";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct PageActions {
@@ -58,7 +58,7 @@ impl PageActions {
             .into_iter()
             .filter_map(|value| {
                 let operation = serde_json::from_value(value).ok()?;
-                declared(&actions.directory, &operation)
+                declared(&actions.directory, actions.steer.as_ref(), &operation)
             })
             .collect();
         Some(actions)
@@ -68,7 +68,7 @@ impl PageActions {
         if self.allows_dock(operation) {
             return true;
         }
-        let Some(requested) = declared(&self.directory, operation) else {
+        let Some(requested) = declared(&self.directory, self.steer.as_ref(), operation) else {
             return false;
         };
         self.operations.iter().any(|entry| {
@@ -79,8 +79,8 @@ impl PageActions {
                 && entry.iter().all(|(key, value)| {
                     requested.get(key).is_some_and(|field| {
                         field == value
-                            || (key == "request_id"
-                                && value == REQUEST_ID_SENTINEL
+                            || (key == "creation_id"
+                                && value == CREATION_ID_SENTINEL
                                 && field.as_str().is_some_and(|id| !id.is_empty()))
                     })
                 })
@@ -102,31 +102,40 @@ impl PageActions {
 }
 
 /// A review page may file and steer Work and edit memory, nothing else; the
-/// browser carrier never grants Session operations. Recheck even a hand-written stamp, and refuse one whose
-/// directory is missing or names another repository.
-pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value> {
+/// browser carrier never grants Session operations. Recheck even a hand-written
+/// stamp: a steer goes to the page's own target, and an operation that names a
+/// directory names the page's. `lf page build` records Work operations only for
+/// Work in its repository.
+pub(crate) fn declared(
+    directory: &Path,
+    steer: Option<&SteerTarget>,
+    operation: &Operation,
+) -> Option<Value> {
     let Operation::Write(change) = operation else {
         return None;
     };
-    if !reviewable(change) {
-        return None;
-    }
     let value = serde_json::to_value(operation).ok()?;
-    if value["directory"].as_str().map(Path::new) != Some(directory) {
-        return None;
-    }
-    Some(value)
-}
-
-fn reviewable(change: &Write) -> bool {
-    matches!(
-        change,
-        Write::TaskCreate { run: false, .. }
-            | Write::TaskUpdate { .. }
-            | Write::TaskReport { .. }
-            | Write::MemoryAdd { .. }
-            | Write::MemoryEdit { .. }
-            | Write::MemoryPromote { .. }
-            | Write::MemoryRetire { .. }
-    )
+    let allowed = match change {
+        Write::WorkCreate {
+            run: false,
+            session_id: None,
+            ..
+        }
+        | Write::WorkUpdate { .. } => true,
+        Write::SteerSend {
+            target,
+            work_id: None,
+            machine: None,
+            ..
+        } => steer == Some(target),
+        Write::TaskReport { .. }
+        | Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryPromote { .. }
+        | Write::MemoryRetire { .. } => {
+            value["directory"].as_str().map(Path::new) == Some(directory)
+        }
+        _ => false,
+    };
+    allowed.then_some(value)
 }

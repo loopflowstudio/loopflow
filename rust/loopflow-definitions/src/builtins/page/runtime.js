@@ -689,7 +689,7 @@
 
   function sendOperation(operation, key) {
     // A creation names itself in its body; the server takes no key for it.
-    const idempotencyKey = operation.request_id ? null : key || null;
+    const idempotencyKey = operation.creation_id ? null : key || null;
     if (desktopHandler) {
       try {
         return Promise.resolve(
@@ -882,7 +882,7 @@
   function summarizeOperation(op) {
     const parts = [op.kind || "operation"];
     for (const [k, v] of Object.entries(op)) {
-      if (k === "kind" || k === "directory" || k === "request_id" || v === null || v === false || v === "") {
+      if (k === "kind" || k === "directory" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
         continue;
       }
       if (Array.isArray(v) && v.length === 0) continue;
@@ -893,14 +893,14 @@
 
   function materializeOperation(template, requestId) {
     const copy = JSON.parse(JSON.stringify(template));
-    if (copy.request_id === "__LF_REQUEST_ID__") copy.request_id = requestId;
+    if (copy.creation_id === "__LF_CREATION_ID__") copy.creation_id = requestId;
     return copy;
   }
 
   function formatReceipt(kind, result) {
     if (result && typeof result === "object") {
       const taskId = resultTaskId(result);
-      if (kind === "task.create" && taskId) return "Filed " + taskId;
+      if (kind === "work.create" && taskId) return "Filed " + taskId;
       if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
       if (taskId) return kind + " → " + taskId;
       if (result.sentence) return result.sentence;

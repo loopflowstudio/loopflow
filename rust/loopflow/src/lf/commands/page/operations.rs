@@ -5,9 +5,11 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{bail, Context, Result};
+use loopflow_model::contract::SteerTarget;
+use loopflow_model::id::WorkId;
 use serde_json::Value;
 
-use crate::server::page_grant::{declared, REQUEST_ID_SENTINEL};
+use crate::server::page_grant::{declared, CREATION_ID_SENTINEL};
 use crate::server::schema;
 use crate::server::wire::Operation;
 
@@ -15,9 +17,18 @@ use super::html::{escape_single_quoted_attr, tags, unescape_html_attr, Source};
 
 static OPERATION_SCHEMAS: LazyLock<HashMap<String, Value>> = LazyLock::new(operation_schemas);
 
+/// What the build checkout supplies to an authored operation.
+pub(super) struct Checkout<'a> {
+    pub(super) root: &'a Path,
+    /// The repository's Work: the parent of top-level Work and the scope of
+    /// Work operations. `None` before this Machine plans the repository.
+    pub(super) repository: Option<WorkId>,
+    pub(super) steer: Option<&'a SteerTarget>,
+}
+
 /// Expand every `data-lf='…'` attribute in `input` into complete, strict wire
 /// `Operation` JSON validated against `crate::server::wire::Operation`.
-pub(super) fn expand(repo_root: &Path, body: &str) -> Result<(String, Vec<Value>)> {
+pub(super) fn expand(checkout: &Checkout<'_>, body: &str) -> Result<(String, Vec<Value>)> {
     let source = Source::authored(body);
     let mut out = String::with_capacity(body.len());
     let mut operations = Vec::new();
@@ -27,7 +38,7 @@ pub(super) fn expand(repo_root: &Path, body: &str) -> Result<(String, Vec<Value>
             continue;
         };
         let operation = compile_operation(
-            repo_root,
+            checkout,
             &unescape_html_attr(raw),
             tag.site.name,
             tag.site.line,
@@ -38,12 +49,36 @@ pub(super) fn expand(repo_root: &Path, body: &str) -> Result<(String, Vec<Value>
         out.push_str(&escape_single_quoted_attr(&strict_json));
         out.push('\'');
         cursor = range.end;
-        if let Some(value) = declared(repo_root, &operation) {
-            operations.push(value);
+        if let Some(value) = declared(checkout.root, checkout.steer, &operation) {
+            if in_repository(checkout, &value) {
+                operations.push(value);
+            }
         }
     }
     out.push_str(&body[cursor..]);
     Ok((out, operations))
+}
+
+/// A page grants Work operations only for Work in its own repository.
+fn in_repository(checkout: &Checkout<'_>, operation: &Value) -> bool {
+    let named = match operation["kind"].as_str() {
+        Some("work.create") => "parent_id",
+        Some("work.update") => "work_id",
+        _ => return true,
+    };
+    let repository = checkout
+        .repository
+        .as_ref()
+        .and_then(WorkId::to_repository_id);
+    let work = operation[named]
+        .as_str()
+        .and_then(|id| WorkId::parse(id).ok());
+    match (repository, work) {
+        (Some(repository), Some(work)) => {
+            crate::lf::commands::work_route::require_peer_work(&repository, &work).is_ok()
+        }
+        _ => false,
+    }
 }
 
 fn operation_schemas() -> HashMap<String, Value> {
@@ -61,7 +96,12 @@ fn operation_schemas() -> HashMap<String, Value> {
     ops
 }
 
-fn compile_operation(repo_root: &Path, raw: &str, elem: &str, line: usize) -> Result<Operation> {
+fn compile_operation(
+    checkout: &Checkout<'_>,
+    raw: &str,
+    elem: &str,
+    line: usize,
+) -> Result<Operation> {
     let mut value: Value = serde_json::from_str(raw).map_err(|err| {
         anyhow::anyhow!("line {line}: <{elem} data-lf=…> is not valid JSON: {err}")
     })?;
@@ -101,6 +141,20 @@ fn compile_operation(repo_root: &Path, raw: &str, elem: &str, line: usize) -> Re
         }
     }
 
+    // Authors may name Work as people do; the wire takes its ID.
+    for field in ["work_id", "parent_id"] {
+        let Some(named) = object.get(field).and_then(Value::as_str) else {
+            continue;
+        };
+        if WorkId::parse(named).is_ok() {
+            continue;
+        }
+        let work = crate::lf::commands::work::lookup(checkout.root, named)?.with_context(|| {
+            format!("line {line}: <{elem} data-lf=…> `{named}` names no Work here")
+        })?;
+        object.insert(field.to_owned(), serde_json::to_value(work.id)?);
+    }
+
     for &field in &required {
         if object.contains_key(field) {
             continue;
@@ -108,15 +162,27 @@ fn compile_operation(repo_root: &Path, raw: &str, elem: &str, line: usize) -> Re
         if field == "directory" {
             object.insert(
                 field.to_owned(),
-                Value::String(repo_root.to_string_lossy().into_owned()),
+                Value::String(checkout.root.to_string_lossy().into_owned()),
             );
             continue;
         }
-        if field == "request_id" {
+        if field == "creation_id" {
             object.insert(
                 field.to_owned(),
-                Value::String(REQUEST_ID_SENTINEL.to_owned()),
+                Value::String(CREATION_ID_SENTINEL.to_owned()),
             );
+            continue;
+        }
+        if field == "parent_id" {
+            if let Some(repository) = &checkout.repository {
+                object.insert(field.to_owned(), serde_json::to_value(repository)?);
+            }
+            continue;
+        }
+        if field == "target" {
+            if let Some(steer) = checkout.steer {
+                object.insert(field.to_owned(), serde_json::to_value(steer)?);
+            }
             continue;
         }
         if let Some(default_value) = properties
@@ -183,29 +249,36 @@ fn schema_allows_null(schema: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{compile_operation, REQUEST_ID_SENTINEL};
+    use super::{compile_operation, Checkout, CREATION_ID_SENTINEL};
+    use loopflow_model::id::WorkId;
     use std::path::Path;
 
     #[test]
-    fn data_lf_expands_partial_task_create_into_strict_operation_and_rejects_unknown_fields() {
+    fn data_lf_expands_partial_work_create_into_strict_operation_and_rejects_unknown_fields() {
+        let repository = WorkId::parse("repo_33333333333333333333333333333333").unwrap();
+        let checkout = Checkout {
+            root: Path::new("/tmp/repo"),
+            repository: Some(repository.clone()),
+            steer: None,
+        };
         let strict = compile_operation(
-            Path::new("/tmp/repo"),
-            r#"{"kind":"task.create","title":"Prune retry log rows"}"#,
+            &checkout,
+            r#"{"kind":"work.create","title":"Prune retry log rows"}"#,
             "button",
             12,
         )
         .unwrap();
         let parsed: serde_json::Value = serde_json::to_value(&strict).unwrap();
-        assert_eq!(parsed["kind"], "task.create");
-        assert_eq!(parsed["directory"], "/tmp/repo");
-        assert_eq!(parsed["request_id"], REQUEST_ID_SENTINEL);
+        assert_eq!(parsed["kind"], "work.create");
+        assert_eq!(parsed["parent_id"], repository.as_str());
+        assert_eq!(parsed["creation_id"], CREATION_ID_SENTINEL);
         assert_eq!(parsed["title"], "Prune retry log rows");
         assert_eq!(parsed["run"], false);
-        assert!(parsed["wave"].is_null());
+        assert!(parsed["flow"].is_null());
 
         let unknown_field = compile_operation(
-            Path::new("/tmp/repo"),
-            r#"{"kind":"task.create","title":"Ok","bogus":1}"#,
+            &checkout,
+            r#"{"kind":"work.create","title":"Ok","bogus":1}"#,
             "button",
             14,
         )
@@ -219,8 +292,8 @@ mod tests {
         );
 
         let misspelled = compile_operation(
-            Path::new("/tmp/repo"),
-            r#"{"kind":"task.create","titel":"Ok"}"#,
+            &checkout,
+            r#"{"kind":"work.create","titel":"Ok"}"#,
             "button",
             15,
         )
@@ -228,14 +301,9 @@ mod tests {
         .to_string();
         assert!(misspelled.contains("no field `titel`"), "{misspelled}");
 
-        let unknown_kind = compile_operation(
-            Path::new("/tmp/repo"),
-            r#"{"kind":"task.fly"}"#,
-            "button",
-            19,
-        )
-        .unwrap_err()
-        .to_string();
+        let unknown_kind = compile_operation(&checkout, r#"{"kind":"task.fly"}"#, "button", 19)
+            .unwrap_err()
+            .to_string();
         assert!(unknown_kind.contains("line 19"), "{unknown_kind}");
         assert!(unknown_kind.contains("task.fly"), "{unknown_kind}");
     }

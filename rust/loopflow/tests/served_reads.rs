@@ -3161,6 +3161,7 @@ fn server_operations_match_their_lf_commands() {
         | Write::TaskAutoOff { .. }
         | Write::TaskMove { .. }
         // Each shares its task twin's function; protocol_v2_gateway_runs_work_by_id runs them.
+        | Write::WorkCreate { .. }
         | Write::WorkComplete { .. }
         | Write::WorkReopen { .. }
         | Write::WorkAbandon { .. }
@@ -4185,7 +4186,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             ]),
         ),
         Write::SteerSend { .. } => unreachable!("names no checkout; compared in place"),
-        Write::WorkComplete { .. }
+        Write::WorkCreate { .. }
+        | Write::WorkComplete { .. }
         | Write::WorkReopen { .. }
         | Write::WorkAbandon { .. }
         | Write::WorkUpdate { .. }

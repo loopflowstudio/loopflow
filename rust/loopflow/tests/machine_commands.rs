@@ -7521,6 +7521,34 @@ fn protocol_v2_gateway_runs_work_by_id() {
     }));
     assert_eq!(shown["work"]["id"], work.as_str(), "{shown}");
 
+    // Work files under the Work it names: the repository's, a Wave's or a Task's.
+    let wave = WorkId::parse(shown["work"]["parent_id"].as_str().unwrap()).unwrap();
+    let wave_row = phone.request(Operation::Read(Read::WorkShow {
+        work_id: wave.clone(),
+    }));
+    let repository = WorkId::parse(wave_row["work"]["parent_id"].as_str().unwrap()).unwrap();
+    for (creation, parent) in [
+        ("phone-top", &repository),
+        ("phone-wave", &wave),
+        ("phone-child", &work),
+    ] {
+        let created = phone.request(Operation::Write(Write::WorkCreate {
+            creation_id: creation.into(),
+            parent_id: parent.clone(),
+            title: Some(creation.into()),
+            request: None,
+            flow: None,
+            session_id: None,
+            run: false,
+        }));
+        assert_eq!(created["task"]["title"], creation, "{created}");
+        assert_eq!(
+            created["row"]["task"]["parent_id"],
+            parent.as_str(),
+            "{created}"
+        );
+    }
+
     let attended = phone.request(Operation::Write(Write::WorkAttend {
         work_id: work.clone(),
         attended: true,
@@ -7570,7 +7598,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
     assert_eq!(claimed["log"][0]["task_id"], work.as_str(), "{claimed}");
     phone.request(Operation::Write(Write::WorkComplete {
         work_id: work.clone(),
-        children: None,
+        children: Some(loopflow_storage::sqlite::children::ChildPolicy::Rehome),
     }));
     let reopened = phone.request(Operation::Write(Write::WorkReopen {
         work_id: work.clone(),

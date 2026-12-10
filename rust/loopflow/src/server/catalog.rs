@@ -245,6 +245,8 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("run.admit").replay(Replay::Body),
     // The checkpoint itself holds its winning answer and sender.
     write("run.answer").replay(Replay::Body),
+    // The body's `creation_id` is its identity.
+    write("work.create").replay(Replay::Body),
     write("work.attend"),
     write("work.complete"),
     write("work.reopen"),

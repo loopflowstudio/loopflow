@@ -189,8 +189,11 @@ against real use, writes `.lf/scratch/concept-review.html`, and updates
 case is a note, not a fix. A finding goes under `## Review targets` only when it
 blocks the intended outcome, contradicts recorded direction, or shows the model
 wrong in the area; everything else goes under `## Deferred findings`, where
-`ship-review` puts it in front of a person. The outer loop advances once the
-intended outcome and all `## Review targets` hold.
+`review-and-publish` and `ship-review` fix clear small items in place (typos,
+missed callsites, formatting). `ship-review` surfaces larger follow-ups as
+decision cards.
+The outer loop advances once the intended outcome and all `## Review targets`
+hold.
 
 Aim for one diff a person can review in a sitting. Around 2,000 lines of
 non-test change is a soft ceiling.
@@ -332,12 +335,18 @@ closes any waiting stop (`Interrupted` in `lf run status`); reopening opens a
 fresh waiting step with a new `run_step_id`, so a delayed reply from before
 completion returns `conflict`.
 
-After `ship-review`, the conversation links to `.lf/scratch/ship-review.html`
-and explains what ships and what was left out. If the worker recommends
-delivery, you can still reply “Fix keyboard focus first.” The build loop
-runs again with that feedback. Open the review with
-`lf page open .lf/scratch/ship-review.html` or in Desktop Files, then use
-`⌘↩` to send your choices to the Task. If a worker reports that it is
+Before building `.lf/scratch/ship-review.html`, `ship-review` fixes small,
+clear improvements on the branch (such as a release-note typo or missed
+callsite that ships without another `concept-review` or `qa`) and refreshes the
+PR; if the PR should not ship without a larger fix, it writes
+`## Review targets` into `.lf/scratch/plan.md` and recommends `iterate`. After
+`ship-review`, the conversation links to `.lf/scratch/ship-review.html`,
+summarizing what ships, any in-place fixes, and decision cards (`File Task` or
+`Drop`) for real scope or trade-off calls (click `Fix here` on a card to pull
+one into the PR). If the worker recommends delivery, you can still reply “Fix
+keyboard focus first.” The build loop runs again with that feedback. Open the
+review with `lf page open .lf/scratch/ship-review.html` or in Desktop Files,
+then use `⌘↩` to send your choices to the Task. If a worker reports that it is
 blocked, the reason stays visible until you resolve it. Delivery merges the
 PR and completes the Task.
 

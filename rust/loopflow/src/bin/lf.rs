@@ -1191,120 +1191,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 *difftool,
             )
         }
-        TaskCommand::Symbols { issue, name, path } => {
-            let result =
-                loopflow_execution::ops::task::task_symbols(issue, name, path.as_deref(), &|| {
-                    false
-                })?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
-            } else {
-                for hit in result.hits {
-                    let enclosing = hit
-                        .container
-                        .map(|name| format!(" ({name})"))
-                        .unwrap_or_default();
-                    println!(
-                        "{}:{}:{} {}{}",
-                        hit.path, hit.line, hit.kind, hit.name, enclosing
-                    );
-                }
-                if result.truncated {
-                    eprintln!("Search results truncated.");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::Grep {
-            issue,
-            query,
-            whole_word,
-        } => {
-            let result =
-                loopflow_execution::ops::task::task_grep(issue, query, *whole_word, &|| false)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
-            } else {
-                for hit in result.hits {
-                    println!("{}:{}:{}", hit.path, hit.line, hit.excerpt);
-                }
-                if result.truncated {
-                    eprintln!("Search results truncated.");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::Find {
-            issue,
-            query,
-            limit,
-        } => {
-            let result = loopflow_execution::ops::task::task_find(issue, query.as_deref(), *limit)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
-            } else {
-                for path in result.paths {
-                    println!("{path}");
-                }
-                if result.truncated {
-                    eprintln!("File list truncated.");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::Files {
-            issue,
-            directory,
-            cursor,
-            show_ignored,
-        } => {
-            let snapshot: loopflow_execution::ops::task::TaskDirectory =
-                task_read(Read::TaskFiles {
-                    issue: issue.clone(),
-                    path: directory.clone(),
-                    cursor: cursor.clone(),
-                    show_ignored: *show_ignored,
-                })?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&snapshot)?);
-            } else {
-                for entry in snapshot.entries {
-                    println!("{}", entry.path);
-                }
-                if let Some(cursor) = snapshot.next_cursor {
-                    eprintln!("Next page: --cursor {cursor}");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::File {
-            issue,
-            path,
-            at,
-            max_bytes,
-            recoveries,
-        } => {
-            // Recovery copies are files beside this Machine's checkout.
-            let snapshot: loopflow_execution::ops::task::TaskFileSnapshot = if *recoveries {
-                loopflow_execution::ops::task::task_file(issue, path, at.as_deref(), None, true)?
-            } else {
-                task_read(Read::TaskFile {
-                    issue: issue.clone(),
-                    path: path.clone(),
-                    at: at.clone(),
-                    max_bytes: *max_bytes,
-                })?
-            };
-            if json {
-                println!("{}", serde_json::to_string_pretty(&snapshot)?);
-            } else if snapshot.state != loopflow_execution::ops::task::TaskFileState::Text {
-                anyhow::bail!("{}: {:?}", snapshot.path, snapshot.state);
-            } else {
-                print!("{}", snapshot.content.as_deref().unwrap_or_default());
-            }
-            Ok(())
-        }
-        TaskCommand::Save { .. } | TaskCommand::Abandon { .. } => {
+        TaskCommand::Abandon { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
         TaskCommand::Update { .. } | TaskCommand::Move { .. } => {
@@ -1458,13 +1345,6 @@ fn reads_task_checkout(cli: &Cli) -> bool {
         cli.command,
         Some(Commands::Task {
             cmd: TaskCommand::Location { .. }
-                | TaskCommand::Find { .. }
-                | TaskCommand::Grep { .. }
-                | TaskCommand::Symbols { .. }
-                | TaskCommand::File {
-                    recoveries: false,
-                    ..
-                }
         })
     )
 }
@@ -2199,7 +2079,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
         return Ok(());
     }
     let piped_notes;
-    let file_draft;
     let planning = match &cli.command {
         Some(Commands::Task {
             cmd:
@@ -2259,19 +2138,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
                 steer: true,
             },
         )),
-        Some(Commands::Task {
-            cmd: TaskCommand::Save { path, revision, .. },
-        }) => {
-            file_draft = read_task_draft()?;
-            Some((
-                cli.wave.as_deref(),
-                loopflow_execution::ops::task::TaskPlanningRequest::Save {
-                    path,
-                    revision,
-                    content: &file_draft,
-                },
-            ))
-        }
         _ => None,
     };
     if let Some((wave, request)) = planning {
@@ -3156,13 +3022,7 @@ fn execute_command(
                 cmd @ (TaskCommand::Diff { .. }
                 | TaskCommand::Show { .. }
                 | TaskCommand::Pane { .. }
-                | TaskCommand::Detail { .. }
-                | TaskCommand::File { .. }
-                | TaskCommand::Find { .. }
-                | TaskCommand::Grep { .. }
-                | TaskCommand::Symbols { .. }
-                | TaskCommand::Files { .. }
-                | TaskCommand::Save { .. }),
+                | TaskCommand::Detail { .. }),
         }) => run_task_command(cli, &std::env::current_dir()?, cmd),
         // The reply's Work and checkpoint route it before the continuation
         // opens the owning checkout, including for clients calling from /.

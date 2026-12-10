@@ -1597,10 +1597,6 @@ fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
         ("server", &["run", "connect", "describe", "receipt"]),
         ("session", &["observe-status", "send", "receive"]),
         ("machine", &["credentials"]),
-        (
-            "work",
-            &["symbols", "grep", "find", "files", "file", "save"],
-        ),
     ] {
         let mut parent = vec!["lf"];
         let children = if owner.is_empty() {

@@ -1,12 +1,13 @@
 //! Set up each area of work once: a Wave's imported or stored settings and your
 //! own `lf set` values choose how its work runs, with no flags.
-use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::process::{Command, Stdio};
 
-use loopflow_test_support::TestRepo;
+use loopflow::lf::commands::read::Read;
+use loopflow::server::wire::Operation;
+use loopflow_execution::engine::config::ScopeTarget;
+use loopflow_execution::machine::client::Connection;
+use loopflow_test_support::{MachineServer, TestRepo};
 use serde_json::Value;
 
 fn lf(repo: &Path, home: &Path, args: &[&str]) -> std::process::Output {
@@ -41,15 +42,6 @@ fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
     command
 }
 
-struct Subscription(Child);
-
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 #[test]
 fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
     let repo = TestRepo::new();
@@ -63,37 +55,21 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
         let created = command(repo.path(), home.path(), args).output().unwrap();
         assert!(created.status.success(), "{created:?}");
     }
-    let mut subscription = Subscription(
-        command(
-            repo.path(),
-            home.path(),
-            &[
-                "--work",
-                "frontend/design",
-                "config",
-                "scope",
-                "--json",
-                "--subscribe",
-            ],
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let socket = loopflow_execution::machine::socket_path_at(home.path()).unwrap();
+    let mut connection = Connection::open_at(&socket).unwrap();
+    let watch = connection
+        .subscribe(
+            Operation::Read(Read::ConfigScope {
+                target: ScopeTarget::General,
+                directory: Some(repo.path().to_path_buf()),
+                wave: Some("frontend/design".into()),
+            }),
+            None,
         )
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .unwrap(),
-    );
-    let stdout = subscription.0.stdout.take().unwrap();
-    let (sender, frames) = mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let frame: Value = serde_json::from_str(&line.unwrap()).unwrap();
-            if sender.send(frame).is_err() {
-                break;
-            }
-        }
-    });
-    let agent = |value: &str, source: &str| {
-        let frame = frames.recv_timeout(Duration::from_secs(5)).unwrap();
+        .unwrap();
+    let mut agent = |value: &str, source: &str| {
+        let frame = connection.reading(&watch).unwrap().expect("watch ended");
         assert!(frame["unavailable"].is_null(), "{frame}");
         assert_eq!(
             frame["body"]["settings"]["agent"]["value"], value,
@@ -138,8 +114,6 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
         String::from_utf8_lossy(&written.stderr)
     );
     agent("codex", "personal");
-    drop(subscription);
-    reader.join().unwrap();
 }
 
 fn json(output: std::process::Output) -> Value {

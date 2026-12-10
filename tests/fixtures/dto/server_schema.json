@@ -9566,7 +9566,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task file <issue> <path> [--at <rev>]`: one file of a Task's\ncheckout, or its version at a commit.",
+          "description": "One file of a Task's checkout, or its version at a commit.",
           "examples": [
             {
               "at": null,
@@ -9677,7 +9677,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task find <issue> [query]`: matching paths across the Task checkout.",
+          "description": "Matching paths across the Task checkout.",
           "properties": {
             "issue": {
               "type": "string"
@@ -9714,7 +9714,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task files <issue> <path> [--cursor <cursor>] [--show-ignored]`:\none page of a Task checkout directory's immediate entries.",
+          "description": "One page of a Task checkout directory's immediate entries.",
           "properties": {
             "cursor": {
               "type": [
@@ -25245,7 +25245,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task save <issue> <path> --revision <revision> --json`, with\n`content` on stdin.",
+          "description": "Publish `content` over a Task checkout file read at `revision`.",
           "properties": {
             "content": {
               "type": "string"

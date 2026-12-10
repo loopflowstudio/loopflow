@@ -13,7 +13,7 @@ use loopflow_execution::machine::ssh::{
 use loopflow_execution::machine::ssh::{run_ssh, ssh_argv};
 use loopflow_execution::machine::task::resolve_task_source;
 use loopflow_execution::ops::session::SessionRecord;
-use loopflow_model::durable::{Machine, RepositoryId, TaskId};
+use loopflow_model::durable::{Machine, RepositoryId};
 use std::io::IsTerminal;
 
 /// Resolve explicitly addressing this Machine without passing the command to SSH.
@@ -101,16 +101,10 @@ pub(super) fn run_with_io(
             cmd: crate::lf::TaskCommand::Location { .. }
                 | crate::lf::TaskCommand::Claim { .. }
                 | crate::lf::TaskCommand::Unassign { .. }
-                | crate::lf::TaskCommand::Find { .. }
-                | crate::lf::TaskCommand::Grep { .. }
-                | crate::lf::TaskCommand::Symbols { .. }
-                | crate::lf::TaskCommand::Files { .. }
-                | crate::lf::TaskCommand::File { .. }
                 | crate::lf::TaskCommand::Diff { .. }
                 | crate::lf::TaskCommand::Show { .. }
                 | crate::lf::TaskCommand::Pane { .. }
                 | crate::lf::TaskCommand::Detail { .. }
-                | crate::lf::TaskCommand::Save { .. }
                 | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs { run: false, .. })
         }) | Some(crate::lf::Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Shell { .. }
@@ -130,14 +124,10 @@ pub(super) fn run_with_io(
     // Automatic routing already chose both Machine and plan. Keep that reading
     // together rather than combining its Machine with a second plan reading.
     let routed = task_route.is_some();
-    let search = match &cli.command {
-        Some(crate::lf::Commands::Task { cmd }) => checkout_search(cmd, task_route.as_ref()),
-        _ => None,
-    };
     let work_route = match task_route {
         Some(route) => Some(route),
         // A path/name addresses the destination's filesystem, not the caller's.
-        None if cli.remote_repo.is_some() || search.is_some() => None,
+        None if cli.remote_repo.is_some() => None,
         None => super::work_route::resolve(cli)?,
     };
     let mut source_task = work_route
@@ -217,35 +207,6 @@ pub(super) fn run_with_io(
             if let Err(error) = sync_for_hub_launch(repository, &target) {
                 tracing::debug!(%error, "hub launch uses its retained plan");
             }
-        }
-    }
-    // The checkout's server shares one inventory across a peer picker's keystrokes.
-    if let (Some(mut read), Some(repository), true, false) =
-        (search, &repository, cli.json, preview)
-    {
-        // Only a resolved selector can use the peer protocol. A CLI selector
-        // for a Task we do not hold is resolved by the destination CLI.
-        let exact = read.workspace_task_mut().is_some_and(|selector| {
-            TaskId::parse(selector).is_ok_and(|id| {
-                work_route.as_ref().is_some_and(|route| route.task_id == id)
-                    || id.as_str().starts_with("task_")
-                    || TaskId::from_issue(selector) == id
-            })
-        });
-        if exact {
-            use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-            let sender = Sender {
-                repository: repository.clone(),
-                selection: Selection::capture(directory, None)?,
-                secrets: Secrets::default(),
-            };
-            let mut connection =
-                loopflow_execution::machine::client::Connection::open_on(&target, sender, None)?;
-            let answer = connection.request(crate::server::wire::Operation::Read(read))?;
-            return output(
-                &mut io,
-                &format!("{}\n", serde_json::to_string_pretty(&answer.result)?),
-            );
         }
     }
     // A plain command reads what it runs with from its environment.
@@ -394,8 +355,7 @@ pub(super) fn run_with_io(
             let reads_input = matches!(
                 &cli.command,
                 Some(crate::lf::Commands::Task {
-                    cmd: crate::lf::TaskCommand::Save { .. }
-                        | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
+                    cmd: crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
                             request: None,
                             notes: None,
                             ..
@@ -552,43 +512,6 @@ fn sync_for_hub_launch(
         }
     }
     Ok(())
-}
-
-fn checkout_search(
-    cmd: &crate::lf::TaskCommand,
-    route: Option<&TaskExecutionRoute>,
-) -> Option<super::read::Read> {
-    use super::read::Read;
-    use crate::lf::TaskCommand;
-
-    let owner_issue =
-        |issue: &str| route.map_or_else(|| issue.to_owned(), |route| route.task_id.to_string());
-    match cmd {
-        TaskCommand::Find {
-            issue,
-            query,
-            limit,
-        } => Some(Read::TaskFind {
-            issue: owner_issue(issue),
-            query: query.clone(),
-            limit: *limit,
-        }),
-        TaskCommand::Symbols { issue, name, path } => Some(Read::TaskSymbols {
-            issue: owner_issue(issue),
-            name: name.clone(),
-            path: path.clone(),
-        }),
-        TaskCommand::Grep {
-            issue,
-            query,
-            whole_word,
-        } => Some(Read::TaskGrep {
-            issue: owner_issue(issue),
-            query: query.clone(),
-            whole_word: *whole_word,
-        }),
-        _ => None,
-    }
 }
 
 fn output(

@@ -222,7 +222,7 @@ fn mechanical_failure_retains_earlier_step_success() {
     assert_eq!(graphs[0]["entry"]["state"], "stopped");
     assert_eq!(
         step_fields(&graphs[0], "label"),
-        ["sync --plan", "graph show no-such-graph"]
+        ["sync --plan", "flow show no-such-graph"]
     );
     assert_eq!(step_fields(&graphs[0], "outcome"), ["succeeded", "failed"]);
     let count: i64 = rusqlite::Connection::open(home.path().join("loopflow.db"))

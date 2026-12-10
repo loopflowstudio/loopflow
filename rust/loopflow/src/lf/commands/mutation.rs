@@ -18,7 +18,6 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Unassign { .. }
                 | TaskCommand::Reopen { .. }
                 | TaskCommand::Complete { .. }
-                | TaskCommand::Save { .. }
                 | TaskCommand::Abandon { .. }
                 | TaskCommand::Update { .. }
                 | TaskCommand::Attend { .. }
@@ -218,31 +217,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                     destination.as_deref(),
                     1,
                 )?;
-            }
-            Ok(())
-        }
-        TaskCommand::Save {
-            issue,
-            path,
-            revision,
-        } => {
-            // Saved on the Machine that runs the Task.
-            let saved = match (super::write::Write::TaskSave {
-                directory: repo.to_owned(),
-                issue: issue.clone(),
-                path: path.clone(),
-                revision: revision.clone(),
-                content: read_task_draft(io.input)?,
-            })
-            .run()?
-            {
-                super::write::WriteResult::TaskSave(saved) => *saved,
-                _ => unreachable!("task.save answers a save"),
-            };
-            if json {
-                writeln!(io.output, "{}", serde_json::to_string_pretty(&saved)?)?;
-            } else {
-                writeln!(io.output, "{}", saved.message)?;
             }
             Ok(())
         }

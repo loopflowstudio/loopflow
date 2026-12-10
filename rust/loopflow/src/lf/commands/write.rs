@@ -392,8 +392,7 @@ writes! {
         )?)),
     },
 
-    /// `lf task save <issue> <path> --revision <revision> --json`, with
-    /// `content` on stdin.
+    /// Publish `content` over a Task checkout file read at `revision`.
     #[serde(rename = "task.save")]
     TaskSave {
         directory: PathBuf,

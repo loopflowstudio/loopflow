@@ -296,8 +296,7 @@ pub enum Read {
         draft: Option<String>,
         head: Option<String>,
     },
-    /// `lf task file <issue> <path> [--at <rev>]`: one file of a Task's
-    /// checkout, or its version at a commit.
+    /// One file of a Task's checkout, or its version at a commit.
     #[serde(rename = "task.file")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileSnapshot>()))]
     TaskFile {
@@ -325,7 +324,7 @@ pub enum Read {
         query: String,
         whole_word: bool,
     },
-    /// `lf task find <issue> [query]`: matching paths across the Task checkout.
+    /// Matching paths across the Task checkout.
     #[serde(rename = "task.files.find")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileInventory>()))]
     TaskFind {
@@ -335,8 +334,7 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         limit: Option<usize>,
     },
-    /// `lf task files <issue> <path> [--cursor <cursor>] [--show-ignored]`:
-    /// one page of a Task checkout directory's immediate entries.
+    /// One page of a Task checkout directory's immediate entries.
     #[serde(rename = "task.files")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDirectory>()))]
     TaskFiles {
@@ -693,64 +691,12 @@ impl Read {
                 }
                 argv
             }
-            Self::TaskFile {
-                issue,
-                path,
-                at,
-                max_bytes,
-            } => {
-                let mut argv = words(&["task", "file", issue, path, "--json"]);
-                argv.extend(optional("--at", at.as_ref()));
-                argv.extend(optional("--max-bytes", *max_bytes));
-                argv
-            }
-            Self::TaskSymbols { issue, name, path } => {
-                let mut argv = words(&["task", "symbols", issue, "--json"]);
-                argv.extend(optional("--path", path.as_ref()));
-                argv.extend(words(&["--", name]));
-                argv
-            }
-            Self::TaskGrep {
-                issue,
-                query,
-                whole_word,
-            } => {
-                let mut argv = words(&["task", "grep", issue, "--json"]);
-                if *whole_word {
-                    argv.push("--whole-word".into());
-                }
-                argv.extend(["--".into(), query.clone()]);
-                argv
-            }
-            Self::TaskFind {
-                issue,
-                query,
-                limit,
-            } => {
-                let mut argv = words(&["task", "find", issue, "--json"]);
-                if let Some(limit) = limit {
-                    argv.extend(["--limit".into(), limit.to_string()]);
-                }
-                if let Some(query) = query {
-                    argv.extend(["--".into(), query.clone()]);
-                }
-                argv
-            }
-            Self::TaskFiles {
-                issue,
-                path,
-                cursor,
-                show_ignored,
-            } => {
-                let mut argv = words(&["task", "files", issue, path, "--json"]);
-                argv.extend(optional("--cursor", cursor.as_ref()));
-                if *show_ignored {
-                    argv.push("--show-ignored".into());
-                }
-                argv
-            }
-            // No command streams it; this is the read each revision repeats.
-            Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
+            Self::TaskFile { .. }
+            | Self::TaskSymbols { .. }
+            | Self::TaskGrep { .. }
+            | Self::TaskFind { .. }
+            | Self::TaskFiles { .. }
+            | Self::TaskFilesWatch { .. } => return None,
             Self::MachineSelf => words(&["machine", "id", "--json"]),
             Self::MachinesState { status }
                 if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
@@ -2060,20 +2006,6 @@ mod tests {
     #[test]
     fn desktop_encodings_name_their_reads() {
         let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
-        assert_eq!(
-            read(
-                r#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#
-            ),
-            [
-                "task",
-                "file",
-                "FIX-1",
-                ".lf/scratch/explore.html",
-                "--json",
-                "--max-bytes",
-                "262144"
-            ]
-        );
         assert_eq!(
             read(
                 r#"{"kind":"session.history","since":"7d","limit":50,"wave":null,"project":"p","task":null}"#

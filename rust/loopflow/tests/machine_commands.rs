@@ -535,12 +535,9 @@ fn remote_file_input_reaches_the_command_without_replacing_the_transport_script(
         .command(&[
             "--machine",
             "mini",
-            "task",
-            "save",
-            "task_00000000000000000000000000000001",
-            "draft.txt",
-            "--revision",
-            "observed",
+            "work",
+            "create",
+            "Draft",
             "--json",
         ])
         .stdin(Stdio::piped())
@@ -3654,87 +3651,6 @@ fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
             .unwrap()
             .log
             .is_empty()
-    );
-}
-
-#[test]
-fn search_reads_a_checkout_known_only_to_the_addressed_machine() {
-    let machines = preview_machines();
-    let repo = loopflow_test_support::TestRepo::new();
-    let remote = machines.root.path().join("remote/store");
-    let registered =
-        support::register_task_without_pr(&remote, repo.path(), "main", &repo.head_sha());
-    repo.create_file(
-        "nested/remote-only.swift",
-        "// peerReader\r\n😀 Reader\nstruct A {\n func read() {}\n}\n",
-    );
-    repo.create_file("src/B.swift", "struct B {\n func read() {}\n}");
-    let _server = loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), &remote);
-    let result = machines.json(&[
-        "--machine",
-        "mini",
-        "--cwd",
-        repo.path().to_str().unwrap(),
-        "task",
-        "find",
-        registered.task.id.as_str(),
-        "--json",
-        "--",
-        "rmt",
-    ]);
-    assert_eq!(
-        result["paths"],
-        serde_json::json!(["nested/remote-only.swift"])
-    );
-    assert_eq!(result["latest_scratch_page"], Value::Null);
-    let matches = machines.json(&[
-        "--machine",
-        "mini",
-        "--cwd",
-        repo.path().to_str().unwrap(),
-        "task",
-        "grep",
-        registered.task.id.as_str(),
-        "--json",
-        "--whole-word",
-        "--",
-        "Reader",
-    ]);
-    let hits = matches["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["path"], "nested/remote-only.swift");
-    assert_eq!(hits[0]["line"], 2);
-    assert_eq!(hits[0]["start"], 5);
-    assert_eq!(hits[0]["end"], 11);
-    assert_eq!(matches["truncated"], false);
-    let symbols = |path: Option<&str>| {
-        let mut args = vec![
-            "--machine",
-            "mini",
-            "--cwd",
-            repo.path().to_str().unwrap(),
-            "task",
-            "symbols",
-            registered.task.id.as_str(),
-            "read",
-            "--json",
-        ];
-        if let Some(path) = path {
-            args.extend(["--path", path]);
-        }
-        machines.json(&args)
-    };
-    let all = symbols(None);
-    let definitions = all["hits"].as_array().unwrap();
-    assert_eq!(definitions.len(), 2);
-    assert_eq!(definitions[0]["container"], "A");
-    assert_eq!(definitions[0]["line"], 4);
-    assert_eq!(definitions[1]["container"], "B");
-    assert_eq!(definitions[1]["line"], 2);
-    assert_eq!(all["truncated"], false);
-    assert_eq!(
-        symbols(Some("src/B.swift"))["hits"],
-        serde_json::json!([definitions[1]])
     );
 }
 
@@ -10020,10 +9936,13 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
     );
 }
 
-/// `lf task file`, `files` and `save` on the laptop reach mini's checkout,
+/// File reads and saves asked of the laptop's server reach mini's checkout,
 /// never the one left on the laptop.
 #[test]
 fn task_file_commands_read_and_save_on_the_owning_machine() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow_execution::machine::client::Connection;
+
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
     let local = fixture.root.path().join("local");
@@ -10049,38 +9968,41 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
     let _peer = served_mini(&fixture);
     let _ended = EndRecorded(vec![fixture.root.path().join("remote/store")]);
 
-    let listed = fixture.run(&["task", "files", task.as_str()]);
-    assert!(listed.status.success(), "{listed:?}");
-    assert!(String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .any(|path| path == "notes.txt"));
-    let read = fixture.run(&["task", "file", task.as_str(), "notes.txt", "--json"]);
-    assert!(read.status.success(), "{read:?}");
-    let read: Value = serde_json::from_slice(&read.stdout).unwrap();
-    assert_eq!(read["content"], "written on mini\n");
-
-    let mut save = fixture.command(&[
-        "task",
-        "save",
-        task.as_str(),
-        "notes.txt",
-        "--revision",
-        read["revision"].as_str().unwrap(),
-    ]);
-    let mut child = save
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let listed = client
+        .request(Read::TaskFiles {
+            issue: task.to_string(),
+            path: String::new(),
+            cursor: None,
+            show_ignored: false,
+        })
         .unwrap()
-        .write_all(b"saved from the laptop\n")
+        .result;
+    assert!(listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["path"] == "notes.txt"));
+    let read = client
+        .request(Read::TaskFile {
+            issue: task.to_string(),
+            path: "notes.txt".into(),
+            at: None,
+            max_bytes: None,
+        })
+        .unwrap()
+        .result;
+    assert_eq!(read["content"], "written on mini\n");
+    client
+        .request(Write::TaskSave {
+            directory: plan.local_path.clone(),
+            issue: task.to_string(),
+            path: "notes.txt".into(),
+            revision: read["revision"].as_str().unwrap().into(),
+            content: "saved from the laptop\n".into(),
+        })
         .unwrap();
-    let saved = child.wait_with_output().unwrap();
-    assert!(saved.status.success(), "{saved:?}");
     assert_eq!(
         fs::read_to_string(plan.remote_path.join("notes.txt")).unwrap(),
         "saved from the laptop\n"

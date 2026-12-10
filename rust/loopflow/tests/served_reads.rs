@@ -2505,12 +2505,15 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     symlink(home.path().join("outside.txt"), repo.path().join("outside")).unwrap();
     symlink("z/nested/Reader.swift", repo.path().join("linked")).unwrap();
 
-    let cli = |query: &[&str]| -> Value {
-        let mut args = vec!["task", "find", "INF-123", "--json"];
-        args.extend_from_slice(query);
-        serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap()
+    let _server = Server::start(repo.path(), home.path());
+    let find = |query: Option<&str>, limit: Option<usize>| {
+        server_read(Read::TaskFind {
+            issue: "INF-123".into(),
+            query: query.map(Into::into),
+            limit,
+        })
     };
-    let inventory = cli(&[]);
+    let inventory = find(None, None);
     assert_eq!(inventory["truncated"], false);
     assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/notes.md");
     assert_eq!(
@@ -2536,20 +2539,14 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     for i in 0..2_100 {
         repo.create_file(&format!("src/file-{i:04}"), "");
     }
-    let page = cli(&[]);
+    let page = find(None, None);
     assert_eq!(page["paths"].as_array().unwrap().len(), 2_000);
     assert_eq!(page["truncated"], true);
     assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
-    let _server = Server::start(repo.path(), home.path());
-    let found = server_read(Read::TaskFind {
-        issue: "INF-123".into(),
-        query: Some("nstrdr".into()),
-        limit: None,
-    });
-    assert_eq!(found, cli(&["--", "nstrdr"]));
+    let found = find(Some("nstrdr"), None);
     assert_eq!(found["paths"], serde_json::json!(["z/nested/Reader.swift"]));
     assert_eq!(found["truncated"], false);
-    let limited = cli(&["--limit", "3", "file"]);
+    let limited = find(Some("file"), Some(3));
     assert_eq!(limited["paths"].as_array().unwrap().len(), 3);
     assert_eq!(limited["truncated"], true);
 }
@@ -4061,24 +4058,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
                 ]),
             },
         ),
-        Write::TaskSave {
-            directory,
-            issue,
-            path: file,
-            revision,
-            ..
-        } => (
-            path(directory),
-            words(&[
-                "task",
-                "save",
-                issue,
-                file,
-                "--revision",
-                revision,
-                "--json",
-            ]),
-        ),
         Write::SessionSteer {
             directory,
             session,
@@ -4214,6 +4193,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WavePlanReteam { .. }
         | Write::SteerRetract { .. }
         | Write::CheckpointReply { .. }
+        | Write::TaskSave { .. }
         | Write::SessionTurnFork { .. }
         | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (

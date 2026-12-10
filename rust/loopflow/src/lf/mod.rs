@@ -457,9 +457,6 @@ impl Cli {
                         }
                         | Commands::Task {
                             cmd: TaskCommand::Status { .. }
-                                | TaskCommand::Find { .. }
-                                | TaskCommand::Grep { .. }
-                                | TaskCommand::Symbols { .. }
                                 | TaskCommand::Pause { .. }
                                 | TaskCommand::Checkout { .. }
                                 | TaskCommand::Auto { .. }
@@ -994,12 +991,6 @@ impl Commands {
                     | TaskCommand::Location { .. }
                     | TaskCommand::Status { .. }
                     | TaskCommand::Diff { .. }
-                    | TaskCommand::Symbols { .. }
-                    | TaskCommand::Grep { .. }
-                    | TaskCommand::Find { .. }
-                    | TaskCommand::Files { .. }
-                    | TaskCommand::File { .. }
-                    | TaskCommand::Save { .. }
                     | TaskCommand::Abandon { .. }
                     | TaskCommand::Update { .. }
                     | TaskCommand::Link { .. }
@@ -1232,11 +1223,6 @@ impl TaskCommand {
             | Self::Location { .. }
             | Self::Status { .. }
             | Self::Diff { .. }
-            | Self::Find { .. }
-            | Self::Grep { .. }
-            | Self::Symbols { .. }
-            | Self::Files { .. }
-            | Self::File { .. }
             | Self::Wait { .. }
             | Self::Link {
                 cmd: LinkCommand::Ls { .. },
@@ -1248,7 +1234,6 @@ impl TaskCommand {
             | Self::Create(_)
             | Self::Claim { .. }
             | Self::Unassign { .. }
-            | Self::Save { .. }
             | Self::Abandon { .. }
             | Self::Update { .. }
             | Self::Attend { .. }
@@ -2375,73 +2360,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, visible_alias = "stat", conflicts_with_all = ["path", "draft", "difftool"])]
         files: bool,
     },
-    /// Find declarations of a name in this Work's checkout
-    #[command(hide = true)]
-    Symbols {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        name: String,
-        /// Limit the search to this checkout-relative file
-        #[arg(long)]
-        path: Option<String>,
-    },
-    /// Search for literal text in this Work's checkout
-    #[command(hide = true)]
-    Grep {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        query: String,
-        /// Match only at word boundaries
-        #[arg(long)]
-        whole_word: bool,
-    },
-    /// Find files anywhere in this Work's checkout, including scratch
-    #[command(hide = true)]
-    Find {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        query: Option<String>,
-        /// Maximum paths to return
-        #[arg(long)]
-        limit: Option<usize>,
-    },
-    /// List one directory in this Work's worktree
-    #[command(hide = true)]
-    Files {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(default_value = ".")]
-        directory: String,
-        #[arg(long)]
-        cursor: Option<String>,
-        #[arg(long)]
-        show_ignored: bool,
-    },
-    /// Read one file from the Work checkout
-    #[command(hide = true)]
-    File {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        path: String,
-        /// Read the file at this commit (parent, head or a resolved SHA) instead of the working tree
-        #[arg(long, conflicts_with = "recoveries")]
-        at: Option<String>,
-        /// Return metadata only when the file exceeds this many bytes
-        #[arg(long, conflicts_with = "recoveries")]
-        max_bytes: Option<usize>,
-        /// Inspect retained versions, including late writes; omitted for fast content reads
-        #[arg(long)]
-        recoveries: bool,
-    },
-    /// Save UTF-8 stdin with an expected revision and retained recovery files
-    #[command(hide = true)]
-    Save {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        path: String,
-        #[arg(long)]
-        revision: String,
-    },
     /// Cancel Work, close its PRs, and remove its branches and checkout
     #[command(
         after_help = "Work with open children refuses, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level), or --children abandon to mark merged descendants done and abandon the rest. The repository root cannot be abandoned."
@@ -2570,12 +2488,6 @@ impl TaskCommand {
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
-            | Self::Find { issue, .. }
-            | Self::Grep { issue, .. }
-            | Self::Symbols { issue, .. }
-            | Self::Files { issue, .. }
-            | Self::File { issue, .. }
-            | Self::Save { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
             | Self::Pause { issue, .. }
@@ -2610,12 +2522,6 @@ impl TaskCommand {
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
-            | Self::Find { issue, .. }
-            | Self::Grep { issue, .. }
-            | Self::Symbols { issue, .. }
-            | Self::Files { issue, .. }
-            | Self::File { issue, .. }
-            | Self::Save { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
             | Self::Pause { issue, .. }

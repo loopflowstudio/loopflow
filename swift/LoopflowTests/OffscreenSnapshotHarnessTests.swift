@@ -23,6 +23,7 @@ struct OffscreenSnapshotHarnessTests {
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
+        case shortcuts = "LoopflowMac.KeyboardShortcutsView"
     }
 
     private struct Surface: Sendable {
@@ -55,6 +56,7 @@ struct OffscreenSnapshotHarnessTests {
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "pane", scene: .pane,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
+            Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
             Surface(group: "desktop", name: "tui", scene: .tui, viewports: [("split", 1120, 720)]),
             Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
@@ -439,6 +441,7 @@ struct OffscreenSnapshotHarnessTests {
             case .picker: try picker()
             case .pane: pane
             case .tui: tui
+            case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
             case .checkpoint, .pageCard, .pinnedDiff, .provenance: EmptyView()
             }

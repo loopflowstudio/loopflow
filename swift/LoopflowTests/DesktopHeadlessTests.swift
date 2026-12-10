@@ -104,7 +104,7 @@ struct DesktopHeadlessTests {
         entries[0]["source"] = NSNull()
         let catalog = String(decoding: try JSONSerialization.data(withJSONObject: entries), as: UTF8.self)
         let model = WorkModel(query: RegistryQuery { args, _ in
-            if args.prefix(2) == ["graph", "list"] { return catalog }
+            if args.prefix(2) == ["flow", "ls"] { return catalog }
             throw RegistryQueryError("Unexpected command: \(args)")
         }, repoPath: "/tmp/repo")
         await model.loadGraphCatalog()

@@ -11054,6 +11054,26 @@
               {
                 "error": null,
                 "execution_ordinal": 2,
+                "exit_code": 2,
+                "id": "step_00000000000000000000000000000003",
+                "name": "check",
+                "session_id": null,
+                "state": "failed",
+                "stop": null
+              },
+              {
+                "error": "The harness did not start.",
+                "execution_ordinal": 3,
+                "exit_code": null,
+                "id": "step_00000000000000000000000000000004",
+                "name": "publish",
+                "session_id": null,
+                "state": "failed",
+                "stop": null
+              },
+              {
+                "error": null,
+                "execution_ordinal": 4,
                 "exit_code": null,
                 "id": "step_00000000000000000000000000000001",
                 "name": "review",

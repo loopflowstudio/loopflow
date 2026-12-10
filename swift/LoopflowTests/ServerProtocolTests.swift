@@ -757,6 +757,16 @@ struct ServerProtocolTests {
         #expect(state.observedAt.rawValue == 1796507000)
     }
 
+    @Test func runStepsKeepEachKindOfEvidenceApart() throws {
+        guard case .response("run-1", _, let answer, _) = try message("run_got") else {
+            Issue.record("Missing Run answer")
+            return
+        }
+        let steps = try answer.decode(Run.self).steps
+        #expect(steps.map(\.exitCode) == [0, 2, nil, nil])
+        #expect(steps.map(\.error) == [nil, nil, "The harness did not start.", nil])
+    }
+
     @Test func workOperationsMatchTheWire() throws {
         let work = WorkId("task_00000000000040008000000000000001")
         let machine = "home_00000000000000000000000000000002"

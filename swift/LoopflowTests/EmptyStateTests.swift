@@ -88,7 +88,7 @@ struct EmptyStateTests {
         let catalog = String(decoding: try fixture("graph_catalog.json"), as: UTF8.self)
         let runs = OSAllocatedUnfairLock<[[String]]>(initialState: [])
         let model = WorkModel(query: RegistryQuery { args, _ in
-            if args.starts(with: ["graph", "list"]) { return catalog }
+            if args.starts(with: ["flow", "ls"]) { return catalog }
             if args.starts(with: ["task", "run"]) { runs.withLock { $0.append(args) } }
             return "{}"
         }, repoPath: "/src/loopflow")

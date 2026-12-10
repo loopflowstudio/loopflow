@@ -8655,7 +8655,8 @@
           "examples": [
             {
               "kind": "work.proof",
-              "work_id": "LOO-12"
+              "machine": null,
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -8663,13 +8664,20 @@
               "const": "work.proof",
               "type": "string"
             },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "work_id": {
-              "type": "string"
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "work_id"
+            "work_id",
+            "machine"
           ],
           "type": "object",
           "x-audience": "public",
@@ -9749,6 +9757,97 @@
           "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskDiffSnapshot"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work diff <work> [path] --base <base>`, read where the Work runs.",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "draft": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "head": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "work.diff",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "path",
+            "base",
+            "draft",
+            "head",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskDiffSnapshot"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link ls`: tracker links on this Work and its ancestors.",
+          "properties": {
+            "kind": {
+              "const": "work.link.ls",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/WorkLink"
+            },
+            "type": "array"
           },
           "x-subscribable": true
         },
@@ -11309,7 +11408,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "work.link",
+              "const": "work.link.resolve",
               "type": "string"
             },
             "url": {
@@ -11322,7 +11421,7 @@
             "url"
           ],
           "type": "object",
-          "x-audience": "legacy",
+          "x-audience": "public",
           "x-callers": [
             "client"
           ],
@@ -25977,6 +26076,112 @@
           "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskOwnership"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link add`: link a tracker Project; `null` creates one.",
+          "properties": {
+            "kind": {
+              "const": "work.link.add",
+              "type": "string"
+            },
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target": {
+              "description": "`linear:project` or `asana:project`.",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "target",
+            "project"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/WorkLink"
+            },
+            "type": "array"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link rm`: remove the Project link directly on this Work.",
+          "properties": {
+            "kind": {
+              "const": "work.link.rm",
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "target"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/WorkLink"
+            },
+            "type": "array"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link sync`: exchange this Work with its tracker.",
+          "properties": {
+            "kind": {
+              "const": "work.link.sync",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "type": "string"
           },
           "x-subscribable": false
         },

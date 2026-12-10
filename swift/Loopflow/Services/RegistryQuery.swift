@@ -231,7 +231,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session_id": id, "work_id": task, "machine": machine, "more": more])
         case .sessionTurnDiffs(let session, let task, let machine):
             TaggedFields("session.turn_diffs", ["session_id": session, "work_id": task, "machine": machine])
-        case .workProof(let work): TaggedFields("work.proof", ["work_id": work])
+        case .workProof(let work): TaggedFields("work.proof", ["work_id": work, "machine": nil as String?])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session_id": session, "work_id": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
@@ -304,7 +304,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .memoryLs(let directory, let args):
             TaggedFields("memory.ls", ["directory": directory, "args": args])
         case .workLink(let directory, let url):
-            TaggedFields("work.link", ["directory": directory, "url": url])
+            TaggedFields("work.link.resolve", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
         case .waveGraph(let directory, let wave):
             TaggedFields("wave.graph", ["directory": directory, "wave": wave])

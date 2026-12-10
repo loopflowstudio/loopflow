@@ -12,7 +12,7 @@ use loopflow_model::contract::{Work, WorkDetail, WorkExecution};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use serde_json::json;
 
 /// `directory` scopes a selector; an ID needs none.
@@ -663,16 +663,27 @@ pub(crate) fn update(
     })
 }
 
-pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
+fn links_in(directory: &Path, address: &str) -> Result<(WorkId, Vec<WorkLink>)> {
     let repo = discover(directory)?;
     let store = read_existing_registry()?.context("no saved Work")?;
     let work = require_work(&store, &repo.to_string(), address)?;
     let links = store.sqlite.work_links(&work.id)?;
+    Ok((work.id, links))
+}
+
+/// The tracker links on Work and its ancestors.
+pub(crate) fn work_links(work: &WorkId) -> Result<Vec<WorkLink>> {
+    let store = read_existing_registry()?.context("no saved Work")?;
+    Ok(store.sqlite.work_links(work)?)
+}
+
+pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
+    let (id, links) = links_in(directory, address)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {
         for link in links {
-            let inherited = if link.work_id == work.id {
+            let inherited = if link.work_id == id {
                 ""
             } else {
                 " (inherited)"
@@ -696,9 +707,10 @@ pub(crate) fn change_project_link(
     unlink: bool,
 ) -> Result<WorkRow> {
     let repo = discover(directory)?;
-    let (provider, _) = target
+    let (provider, kind) = target
         .split_once(':')
         .context("expected provider:project")?;
+    ensure!(kind == "project", "expected provider:project");
     let provider = TrackerKind::parse(provider)?;
     block_on(async {
         let store = planning_sync::planning_store().await?;

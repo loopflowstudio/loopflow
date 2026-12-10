@@ -24,6 +24,7 @@ use loopflow_model::contract::{
 };
 use loopflow_model::durable::{Machine, MachineId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId};
+use loopflow_storage::sqlite::work_tree::WorkLink;
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -98,7 +99,10 @@ macro_rules! writes {
                     }
                     Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
                     | Self::SteerSend { work_id: Some(work), .. }
-                    | Self::WorkCreate { parent_id: work, .. } => {
+                    | Self::WorkCreate { parent_id: work, .. }
+                    | Self::WorkLinkAdd { work_id: work, .. }
+                    | Self::WorkLinkRm { work_id: work, .. }
+                    | Self::WorkLinkSync { work_id: work } => {
                         super::work_route::require_peer_work(&sender.repository, work)?;
                     }
                     _ => {}
@@ -404,6 +408,38 @@ writes! {
         machine: MachineId,
     } => loopflow_model::durable::TaskOwnership;
     { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id.as_str(), machine.as_str(), None, run_task)?,
+
+    /// `lf work link add`: link a tracker Project; `null` creates one.
+    #[serde(rename = "work.link.add")]
+    WorkLinkAdd {
+        work_id: WorkId,
+        /// `linear:project` or `asana:project`.
+        target: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        project: Option<String>,
+    } => Vec<WorkLink>;
+    { work_id, target, project } => {
+        let directory = parent_scope(work_id)?.directory;
+        super::work::change_project_link(&directory, work_id.as_str(), target, project.as_deref(), false)?;
+        super::work::work_links(work_id)?
+    },
+
+    /// `lf work link rm`: remove the Project link directly on this Work.
+    #[serde(rename = "work.link.rm")]
+    WorkLinkRm {
+        work_id: WorkId,
+        target: String,
+    } => Vec<WorkLink>;
+    { work_id, target } => {
+        let directory = parent_scope(work_id)?.directory;
+        super::work::change_project_link(&directory, work_id.as_str(), target, None, true)?;
+        super::work::work_links(work_id)?
+    },
+
+    /// `lf work link sync`: exchange this Work with its tracker.
+    #[serde(rename = "work.link.sync")]
+    WorkLinkSync { work_id: WorkId } => String;
+    { work_id } => super::tracker::sync_task(&parent_scope(work_id)?.directory, work_id.as_str())?,
 
     /// Attend Work, or stop, on the Machine that runs it, or on `machine`.
     #[serde(rename = "work.attend")]
@@ -1159,6 +1195,9 @@ macro_rules! directory_of {
             | Write::WorkClaim { .. }
             | Write::WorkUnassign { .. }
             | Write::WorkMove { .. }
+            | Write::WorkLinkAdd { .. }
+            | Write::WorkLinkRm { .. }
+            | Write::WorkLinkSync { .. }
             | Write::RunAdmit(_)
             | Write::RunAnswer { .. }
             | Write::SteerSend { .. }
@@ -1735,11 +1774,7 @@ fn update(
 
 fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
     Ok(loopflow_execution::ops::task::task_abandon(
-        repository,
-        issue,
-        false,
-        None,
-        None,
+        repository, issue, false, None, None,
     )?)
 }
 

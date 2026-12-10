@@ -7606,6 +7606,28 @@ fn protocol_v2_gateway_runs_work_by_id() {
     }));
     assert_eq!(answered["kind"], "accepted", "{answered} {run}");
 
+    // Checkout reads follow the Work to the Machine that runs it.
+    for machine in [None, Some(mini_id.clone())] {
+        let diff = phone.request(Operation::Read(Read::WorkDiff {
+            work_id: work.clone(),
+            path: None,
+            base: "parent".into(),
+            draft: None,
+            head: None,
+            machine: machine.clone(),
+        }));
+        assert!(diff.get("patch").is_some(), "{diff}");
+        let proof = phone.request(Operation::Read(Read::WorkProof {
+            work_id: work.clone(),
+            machine,
+        }));
+        assert!(proof.get("receipts").is_some(), "{proof}");
+    }
+    let links = phone.request(Operation::Read(Read::WorkLinkList {
+        work_id: work.clone(),
+    }));
+    assert!(links.is_array(), "{links}");
+
     // Planning writes name the Work alone, and ownership goes to its writer.
     phone.request(Operation::Write(Write::WorkUpdate {
         work_id: work.clone(),

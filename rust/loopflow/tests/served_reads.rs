@@ -2765,7 +2765,9 @@ fn server_operations_match_their_lf_commands() {
         | Read::PlanList { .. }
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
-        | Read::WorkLink { .. }
+        | Read::WorkLinkResolve { .. }
+        | Read::WorkDiff { .. }
+        | Read::WorkLinkList { .. }
         | Read::RepoPath { .. }
         | Read::SessionRetention
         | Read::MachineDoctor
@@ -2926,7 +2928,7 @@ fn server_operations_match_their_lf_commands() {
                 Read::RepoTracker {
                     directory: repo.path().to_owned(),
                 },
-                Read::WorkLink {
+                Read::WorkLinkResolve {
                     directory: "/".into(),
                     url: format!("loopflow://{folder}/task/INF-123?path=edit.txt&line=1"),
                 },
@@ -3169,6 +3171,9 @@ fn server_operations_match_their_lf_commands() {
         | Write::WorkClaim { .. }
         | Write::WorkUnassign { .. }
         | Write::WorkMove { .. }
+        | Write::WorkLinkAdd { .. }
+        | Write::WorkLinkRm { .. }
+        | Write::WorkLinkSync { .. }
         // Starting a run or a ship starts Processes; the Task Graph launch tests
         // cover parking at a breakpoint, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
@@ -4154,7 +4159,10 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WorkUpdate { .. }
         | Write::WorkClaim { .. }
         | Write::WorkUnassign { .. }
-        | Write::WorkMove { .. } => unreachable!("names no checkout; shares its task twin"),
+        | Write::WorkMove { .. }
+        | Write::WorkLinkAdd { .. }
+        | Write::WorkLinkRm { .. }
+        | Write::WorkLinkSync { .. } => unreachable!("names no checkout; shares its task twin"),
         Write::SessionRename {
             session_id: id,
             name,

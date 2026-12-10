@@ -43,6 +43,23 @@ use loopflow_model::contract::{
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId};
 
+fn diff_argv(
+    work: &str,
+    path: &Option<String>,
+    base: &str,
+    head: &Option<String>,
+    draft: &Option<String>,
+) -> Vec<String> {
+    let mut argv: Vec<String> = words(&["work", "diff", work]);
+    argv.extend(path.clone());
+    argv.extend(["--base".into(), base.into(), "--json".into()]);
+    argv.extend(optional("--head", head.as_ref()));
+    if draft.is_some() {
+        argv.push("--draft".into());
+    }
+    argv
+}
+
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
 }
@@ -146,7 +163,11 @@ pub enum Read {
     /// Recent verification receipts recorded on the Work's Machine.
     #[serde(rename = "work.proof")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkProof>()))]
-    WorkProof { work_id: String },
+    WorkProof {
+        work_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
     /// The held draft's metadata and last reading handoff. Never draft text.
     #[serde(rename = "session.continuity")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
@@ -299,6 +320,25 @@ pub enum Read {
         draft: Option<String>,
         head: Option<String>,
     },
+    /// `lf work diff <work> [path] --base <base>`, read where the Work runs.
+    #[serde(rename = "work.diff")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDiffSnapshot>()))]
+    WorkDiff {
+        work_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        path: Option<String>,
+        base: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        draft: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        head: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// `lf work link ls`: tracker links on this Work and its ancestors.
+    #[serde(rename = "work.link.ls")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::sqlite::work_tree::WorkLink>>()))]
+    WorkLinkList { work_id: WorkId },
     /// `lf task file <issue> <path> [--at <rev>]`: one file of a Task's
     /// checkout, or its version at a commit.
     #[serde(rename = "task.file")]
@@ -534,9 +574,9 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<memory::MemoryReading>()))]
     MemoryList { directory: PathBuf, args: ListArgs },
     /// `lf --cwd <directory> open <url> --link`: what a Work address opens.
-    #[serde(rename = "work.link")]
+    #[serde(rename = "work.link.resolve")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
-    WorkLink { directory: PathBuf, url: String },
+    WorkLinkResolve { directory: PathBuf, url: String },
     /// `lf repo path <id>`: a repository plan's
     /// checkout on this Machine.
     #[serde(rename = "repo.path")]
@@ -609,6 +649,7 @@ impl Read {
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
+            | Self::WorkLinkList { .. }
             | Self::SkillList { .. }
             | Self::SessionLiveTail { .. }
             | Self::SessionShow { .. }
@@ -703,16 +744,15 @@ impl Read {
                 base,
                 head,
                 draft,
-            } => {
-                let mut argv: Vec<String> = words(&["work", "diff", issue]);
-                argv.extend(path.clone());
-                argv.extend(["--base".into(), base.clone(), "--json".into()]);
-                argv.extend(optional("--head", head.as_ref()));
-                if draft.is_some() {
-                    argv.push("--draft".into());
-                }
-                argv
-            }
+            } => diff_argv(issue, path, base, head, draft),
+            Self::WorkDiff {
+                work_id,
+                path,
+                base,
+                head,
+                draft,
+                ..
+            } => diff_argv(work_id.as_str(), path, base, head, draft),
             Self::TaskFile {
                 issue,
                 path,
@@ -908,7 +948,9 @@ impl Read {
                 }
                 argv
             }
-            Self::WorkLink { directory, url } => at(directory, &["open", url, "--link", "--json"]),
+            Self::WorkLinkResolve { directory, url } => {
+                at(directory, &["open", url, "--link", "--json"])
+            }
             Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
             Self::SessionRetention => words(&["machine", "doctor", "--retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
@@ -946,7 +988,7 @@ impl Read {
     /// What the command reads from stdin.
     pub fn input(&self) -> Option<&str> {
         match self {
-            Self::TaskDiff { draft, .. } => draft.as_deref(),
+            Self::TaskDiff { draft, .. } | Self::WorkDiff { draft, .. } => draft.as_deref(),
             _ => None,
         }
     }
@@ -1111,8 +1153,7 @@ impl Read {
 
     pub(crate) fn workspace_task_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::WorkProof { work_id: issue }
-            | Self::TaskGet { issue, .. }
+            Self::TaskGet { issue, .. }
             | Self::TaskDetail { issue, .. }
             | Self::TaskRuns { task: issue, .. }
             | Self::SessionList {
@@ -1163,10 +1204,34 @@ impl Read {
         }
     }
 
+    /// The Work whose checkout answers this read, on the Machine that runs it
+    /// or the one named.
+    pub(crate) fn checkout_work(&self) -> Option<(&WorkId, Option<&MachineId>)> {
+        match self {
+            Self::WorkProof { work_id, machine }
+            | Self::WorkDiff {
+                work_id, machine, ..
+            } => Some((work_id, machine.as_ref())),
+            _ => None,
+        }
+    }
+
     pub(crate) fn peer_route(
         &mut self,
     ) -> anyhow::Result<Option<loopflow_execution::durable::TaskExecutionRoute>> {
         use loopflow_execution::machine::task;
+        if let Some((work, machine)) = self.checkout_work() {
+            return Ok(match machine {
+                Some(id) if super::work_route::explicit_peer(id)?.is_none() => None,
+                Some(id) => Some(task::task_on(work.as_str(), None, id)?.ok_or_else(|| {
+                    not_found(
+                        format!("Work {work} was not found"),
+                        serde_json::json!({ "id": work }),
+                    )
+                })?),
+                None => task::remote_task(work.as_str(), None)?,
+            });
+        }
         let status = matches!(self, Self::TaskStatus { .. });
         let directory = self.directory_mut().cloned();
         let Some(issue) = self.workspace_task_mut() else {
@@ -1186,9 +1251,10 @@ impl Read {
         route: loopflow_execution::durable::TaskExecutionRoute,
     ) -> anyhow::Result<(Machine, Sender)> {
         let (machine, sender) = peer_of(&route)?;
-        *self
-            .workspace_task_mut()
-            .expect("only Task reads have peer routes") = route.task_id.to_string();
+        // A read by Work ID already names exactly what the owner holds.
+        if let Some(selector) = self.workspace_task_mut() {
+            *selector = route.task_id.to_string();
+        }
         Ok((machine, sender))
     }
 
@@ -1249,7 +1315,7 @@ impl Read {
                     .ok_or_else(missing)?;
                 value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?)
             }
-            Self::WorkProof { work_id: work } => {
+            Self::WorkProof { work_id: work, .. } => {
                 use loopflow_execution::{store, transcript::proof};
                 let missing = || {
                     not_found(
@@ -1261,10 +1327,25 @@ impl Read {
                 let _snapshot = store.sqlite.read_snapshot()?;
                 let work = store
                     .sqlite
-                    .resolve_task_id(work, None)?
+                    .resolve_task_id(work.as_str(), None)?
                     .ok_or_else(missing)?;
                 value(&proof::work_proof(&store.sqlite, &work)?)
             }
+            Self::WorkDiff {
+                work_id,
+                path,
+                base,
+                head,
+                draft,
+                ..
+            } => value(&task_diff(
+                work_id.as_str(),
+                path.as_deref(),
+                base,
+                head.as_deref(),
+                draft.as_deref(),
+            )?),
+            Self::WorkLinkList { work_id } => value(&super::work::work_links(work_id)?),
             Self::SessionContinuity {
                 session_id: session,
                 ..
@@ -1585,7 +1666,9 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 value(&memory::read_list(directory, args.clone())?)
             }
-            Self::WorkLink { directory, url } => value(&super::open::url_links(directory, url)?),
+            Self::WorkLinkResolve { directory, url } => {
+                value(&super::open::url_links(directory, url)?)
+            }
             // The command prints the path alone.
             Self::RepoPath { id } => {
                 let checkout = super::work_route::repository_path(id)?;
@@ -1656,7 +1739,7 @@ impl Read {
             | Self::PlanList { directory, .. }
             | Self::RepoTracker { directory }
             | Self::MemoryList { directory, .. }
-            | Self::WorkLink { directory, .. }
+            | Self::WorkLinkResolve { directory, .. }
             | Self::WaveGraph { directory, .. }
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
@@ -1667,6 +1750,8 @@ impl Read {
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
+            | Self::WorkDiff { .. }
+            | Self::WorkLinkList { .. }
             | Self::SessionLiveTail { .. }
             | Self::SessionShow { .. }
             | Self::SteerGet { .. }

@@ -161,7 +161,7 @@ struct ServerProtocolTests {
     }
 
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
-        let read = ServedRead.workProof(work: "LOO-12")
+        let read = ServedRead.workProof(work: "task_00000000000040008000000000000001")
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), select: nil, idempotencyKey: nil))
                 == value("work_proof"))
         guard case .response("proof-1", _, let result, _) = try message("work_proof_answer") else {

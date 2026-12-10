@@ -944,6 +944,17 @@ pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Resu
         crate::lf::commands::work_route::require_peer_task(repository, issue)
             .map_err(unavailable)?;
     }
+    if let Some((work, machine)) = read.checkout_work() {
+        crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
+            .map_err(unavailable)?;
+        if let Some(machine) = machine {
+            crate::lf::commands::work_route::require_local_machine(machine).map_err(unavailable)?;
+        }
+    }
+    if let Read::WorkLinkList { work_id } = &read {
+        crate::lf::commands::work_route::require_peer_work(repository, work_id)
+            .map_err(unavailable)?;
+    }
     if let Some(directory) = read.directory_mut() {
         *directory = crate::lf::commands::work_route::repository_path(repository)
             .map_err(|error| Error::new(ErrorCode::NotFound, format!("{error:#}")))?;

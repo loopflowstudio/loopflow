@@ -888,7 +888,7 @@ mod tests {
     #[test]
     fn current_operations_name_each_id_one_way() {
         // A path or a Wave name still stands for the Work these name.
-        const NOT_YET_BY_ID: [(&str, &str); 10] = [
+        const NOT_YET_BY_ID: [(&str, &str); 11] = [
             ("memory.add", "directory"),
             ("memory.edit", "directory"),
             ("memory.ls", "directory"),
@@ -900,6 +900,8 @@ mod tests {
             ("session.bind", "task"),
             ("skill.ls", "directory"),
             ("skill.run", "directory"),
+            // A `loopflow://` address resolves against a checkout.
+            ("work.link.resolve", "directory"),
         ];
         let schema = super::describe();
         let mut paths = Vec::new();

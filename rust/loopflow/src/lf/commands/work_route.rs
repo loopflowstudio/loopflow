@@ -113,6 +113,27 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
     Ok(store.saved_local_machine()?.id == *id)
 }
 
+/// The route to `work`: on `machine` when named, else wherever it runs.
+/// `None` is here.
+pub(crate) fn route_to(
+    work: &str,
+    machine: Option<&MachineId>,
+) -> Result<Option<TaskExecutionRoute>> {
+    use loopflow_execution::machine::task::{remote_task, task_on};
+    let Some(id) = machine else {
+        return Ok(remote_task(work, None)?);
+    };
+    if explicit_peer(id)?.is_none() {
+        return Ok(None);
+    }
+    let route = task_on(work, None, id)?.ok_or_else(|| {
+        use loopflow_execution::engine::{Error, ErrorCode};
+        Error::new(ErrorCode::NotFound, format!("Work {work} was not found"))
+            .with(serde_json::json!({ "id": work }))
+    })?;
+    Ok(Some(route))
+}
+
 /// A mutation based on an observed Work owner must not follow a newer route.
 pub(crate) fn pinned_work_route(
     work: &str,

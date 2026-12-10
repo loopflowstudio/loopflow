@@ -1,6 +1,6 @@
 //! The `checkout` namespace: the Git checkout of a repository on this
-//! Machine. `checkout.commit` commits it, `checkout.create` makes a sibling
-//! worktree, and `checkout.sync` brings its branch up to date with the one
+//! Machine. `workspace.commit` commits it, `checkout.create` makes a sibling
+//! worktree, and `workspace.sync` brings its branch up to date with the one
 //! it follows. A sync that may launch an agent to resolve conflicts runs
 //! detached ([`super::launch`]); its plan, and a `continue` or `abort` of a
 //! sync in progress, answer in place.
@@ -14,7 +14,7 @@ use crate::git::worktrees::PlacementStrategy;
 use crate::ops::{commit_workflow, CommitOptions, CommitPush, OpsError, Progress, SyncPlan};
 use loopflow_model::id::LfProcessId;
 
-/// What `checkout.commit` left.
+/// What `workspace.commit` left.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Committed {
@@ -39,7 +39,7 @@ pub struct Checkout {
     pub created: bool,
 }
 
-/// What `checkout.sync` did.
+/// What `workspace.sync` did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Sync {
@@ -126,7 +126,7 @@ impl SyncInput<'_> {
     }
 }
 
-/// `checkout.commit`: commit the checkout containing `directory`, as `lf
+/// `workspace.commit`: commit the checkout containing `directory`, as `lf
 /// commit [-m <message>] [--no-push] [--no-add] [<path>…]` does. With `paths`, only
 /// those, through an index of their own; `message` is required then. Without
 /// a message the configured agent writes one.
@@ -188,7 +188,7 @@ pub fn create(
         .map_err(|error| Error::refused(&error.into(), ErrorCode::OutcomeUnknown))
 }
 
-/// `checkout.sync`: the plan, continue or abort answers in place; a sync that
+/// `workspace.sync`: the plan, continue or abort answers in place; a sync that
 /// moves the branch starts `lf sync [<onto>] [--manual] --json` detached and
 /// returns the Process that carries it, since resolving a conflict may launch
 /// an agent.

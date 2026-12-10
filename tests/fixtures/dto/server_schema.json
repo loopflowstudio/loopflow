@@ -1884,7 +1884,7 @@
     },
     "Committed": {
       "additionalProperties": false,
-      "description": "What `checkout.commit` left.",
+      "description": "What `workspace.commit` left.",
       "properties": {
         "branch": {
           "type": [
@@ -4746,7 +4746,7 @@
           "type": "string"
         },
         "operation": {
-          "description": "The operation that `lf` carries: `checkout.sync`, `pr.land`,\n`graph.run`, `skill.run`.",
+          "description": "The operation that `lf` carries: `workspace.sync`, `pr.land`,\n`flow.run`, `skill.run`.",
           "type": "string"
         },
         "run": {
@@ -19703,7 +19703,7 @@
       "type": "object"
     },
     "Sync": {
-      "description": "What `checkout.sync` did.",
+      "description": "What `workspace.sync` did.",
       "oneOf": [
         {
           "additionalProperties": false,

@@ -29,8 +29,8 @@ static CREATION: Mutex<Option<String>> = Mutex::new(None);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Launched {
-    /// The operation that `lf` carries: `checkout.sync`, `pr.land`,
-    /// `graph.run`, `skill.run`.
+    /// The operation that `lf` carries: `workspace.sync`, `pr.land`,
+    /// `flow.run`, `skill.run`.
     pub operation: String,
     #[serde(rename = "lf_process_id")]
     pub process: LfProcessId,

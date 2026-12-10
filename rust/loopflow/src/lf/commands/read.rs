@@ -1502,16 +1502,7 @@ impl Read {
     ) -> anyhow::Result<Option<loopflow_execution::durable::TaskExecutionRoute>> {
         use loopflow_execution::machine::task;
         if let Some((work, machine)) = self.checkout_work() {
-            return Ok(match machine {
-                Some(id) if super::work_route::explicit_peer(id)?.is_none() => None,
-                Some(id) => Some(task::task_on(work.as_str(), None, id)?.ok_or_else(|| {
-                    not_found(
-                        format!("Work {work} was not found"),
-                        serde_json::json!({ "id": work }),
-                    )
-                })?),
-                None => task::remote_task(work.as_str(), None)?,
-            });
+            return super::work_route::route_to(work.as_str(), machine);
         }
         let status = matches!(self, Self::TaskStatus { .. });
         let directory = self.directory_mut().cloned();

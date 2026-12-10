@@ -108,7 +108,7 @@ macro_rules! writes {
                     }
                     _ => {}
                 }
-                if let Some((workspace, _)) = self.workspace() {
+                if let Some(workspace) = self.workspace_id() {
                     super::work_route::require_peer_workspace(&sender.repository, workspace)?;
                 }
                 if let Self::RunAnswer { work_id: Some(work), machine: Some(expected), .. } = &self {
@@ -1342,39 +1342,26 @@ impl Write {
             }
             | Self::WorkspaceFileSave {
                 machine: Some(id), ..
-            } => {
-                let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, None, steering, key);
-                };
-                let mut change = self.clone();
-                if let Some((_, machine)) = change.workspace_mut() {
-                    *machine = None;
-                }
-                let answer = save(&peer, None, &change)?;
-                return Ok(match self {
-                    Self::WorkspaceCommit { .. } => {
-                        WriteResult::WorkspaceCommit(serde_json::from_value(answer.result)?)
-                    }
-                    Self::WorkspaceSync { .. } => {
-                        WriteResult::WorkspaceSync(serde_json::from_value(answer.result)?)
-                    }
-                    _ => WriteResult::WorkspaceFileSave(serde_json::from_value(answer.result)?),
-                });
             }
-            Self::SteerRetract {
+            | Self::SteerRetract {
                 machine: Some(id), ..
             } => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
                     return self.execute(None, None, steering, key);
                 };
-                let mut change = self.clone();
-                if let Self::SteerRetract { machine, .. } = &mut change {
-                    *machine = None;
-                }
-                let answer = save(&peer, None, &change)?;
-                return Ok(WriteResult::SteerRetract(serde_json::from_value(
-                    answer.result,
-                )?));
+                let answer = save(&peer, None, &self.unpinned())?.result;
+                return Ok(match self {
+                    Self::WorkspaceCommit { .. } => {
+                        WriteResult::WorkspaceCommit(serde_json::from_value(answer)?)
+                    }
+                    Self::WorkspaceSync { .. } => {
+                        WriteResult::WorkspaceSync(serde_json::from_value(answer)?)
+                    }
+                    Self::WorkspaceFileSave { .. } => {
+                        WriteResult::WorkspaceFileSave(serde_json::from_value(answer)?)
+                    }
+                    _ => WriteResult::SteerRetract(serde_json::from_value(answer)?),
+                });
             }
             Self::SteerSend {
                 target,
@@ -1389,12 +1376,8 @@ impl Write {
                     SteerTarget::Work { work_id } => Some(work_id.clone()),
                     _ => work_id.clone(),
                 };
-                let mut change = self.clone();
-                if let Self::SteerSend { machine, .. } = &mut change {
-                    *machine = None;
-                }
                 let repository = steer_repository(target, work.as_ref())?;
-                let remote = Remote::new(peer, repository, change, false, None)?;
+                let remote = Remote::new(peer, repository, self.unpinned(), false, None)?;
                 return Ok(WriteResult::SteerSend(remote.call_with(
                     |peer, sender, change| save(peer, Some(sender), change),
                 )?));
@@ -1431,7 +1414,6 @@ impl Write {
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         use loopflow_execution::engine::creation;
-        use loopflow_execution::machine::task::{remote_task, task_on};
         use loopflow_execution::store;
         use loopflow_storage::sqlite::{creation::CreationDispatch, run_admission::KIND};
 
@@ -1480,20 +1462,8 @@ impl Write {
             }
             saved
         } else {
-            let route = match &request.machine {
-                Some(id) => {
-                    if super::work_route::explicit_peer(id)?.is_none() {
-                        return self.execute(None, None, steering, key);
-                    }
-                    Some(task_on(request.work_id.as_str(), None, id)?.ok_or_else(|| {
-                        Error::new(
-                            ErrorCode::NotFound,
-                            format!("Work {} was not found", request.work_id),
-                        )
-                    })?)
-                }
-                None => remote_task(request.work_id.as_str(), None)?,
-            };
+            let route =
+                super::work_route::route_to(request.work_id.as_str(), request.machine.as_ref())?;
             let Some(route) = route else {
                 return self.execute(None, None, steering, key);
             };
@@ -1553,47 +1523,27 @@ impl Write {
         }
     }
 
-    /// The Workspace a write names, and the Machine that holds it.
-    fn workspace(&self) -> Option<(&WorkspaceId, Option<&MachineId>)> {
+    fn workspace_id(&self) -> Option<&WorkspaceId> {
         match self {
-            Self::WorkspaceCommit {
-                workspace_id,
-                machine,
-                ..
-            }
-            | Self::WorkspaceSync {
-                workspace_id,
-                machine,
-                ..
-            }
-            | Self::WorkspaceFileSave {
-                workspace_id,
-                machine,
-                ..
-            } => Some((workspace_id, machine.as_ref())),
+            Self::WorkspaceCommit { workspace_id, .. }
+            | Self::WorkspaceSync { workspace_id, .. }
+            | Self::WorkspaceFileSave { workspace_id, .. } => Some(workspace_id),
             _ => None,
         }
     }
 
-    fn workspace_mut(&mut self) -> Option<(&mut WorkspaceId, &mut Option<MachineId>)> {
-        match self {
-            Self::WorkspaceCommit {
-                workspace_id,
-                machine,
-                ..
-            }
-            | Self::WorkspaceSync {
-                workspace_id,
-                machine,
-                ..
-            }
-            | Self::WorkspaceFileSave {
-                workspace_id,
-                machine,
-                ..
-            } => Some((workspace_id, machine)),
-            _ => None,
+    /// This write as sent to the Machine it named: nothing left to forward.
+    fn unpinned(&self) -> Self {
+        let mut write = self.clone();
+        if let Self::WorkspaceCommit { machine, .. }
+        | Self::WorkspaceSync { machine, .. }
+        | Self::WorkspaceFileSave { machine, .. }
+        | Self::SteerRetract { machine, .. }
+        | Self::SteerSend { machine, .. } = &mut write
+        {
+            *machine = None;
         }
+        write
     }
 
     /// The Machine a Task or Session write goes to when its Work runs
@@ -1614,17 +1564,10 @@ impl Write {
             }
             | Self::RunPause {
                 work_id, machine, ..
-            } => {
-                use loopflow_execution::machine::task::task_on;
-                let route = match machine {
-                    Some(id) if super::work_route::explicit_peer(id)?.is_none() => None,
-                    Some(id) => Some(task_on(work_id.as_str(), None, id)?.ok_or_else(|| {
-                        Error::new(ErrorCode::NotFound, format!("Work {work_id} was not found"))
-                    })?),
-                    None => remote_task(work_id.as_str(), None)?,
-                };
-                (route, false)
-            }
+            } => (
+                super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
+                false,
+            ),
             Self::RunAnswer {
                 work_id: Some(work),
                 ..

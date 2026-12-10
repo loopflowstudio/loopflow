@@ -1748,18 +1748,8 @@ async fn task_shell(
     };
     *shell_issue(&mut shell) = task;
     if let Some((machine, sender)) = there {
-        let Origin::Local { peers, .. } = origin else {
-            unreachable!("only a local client's request is sent on")
-        };
-        if matches!(shell, ServerOperation::TaskShellAttach { .. }) {
-            return attach_there(id, peers, machine, Some(sender), shell, tickets, admission).await;
-        }
-        // A start repeats by its `shell_id`, so a lost pipe retries once.
-        let repeats = matches!(shell, ServerOperation::TaskShellStart { .. });
-        return answered(
-            id,
-            ask_there(peers, machine, Some(sender), shell, repeats).await,
-        );
+        let sender = Some(sender);
+        return shell_there(id, origin, machine, sender, shell, tickets, admission).await;
     }
     shell_here(id, shell, terminals, tickets, admission).await
 }
@@ -1820,14 +1810,7 @@ async fn workspace_shell(
         Err(refusal) => return ServerMessage::error(Some(id), refusal),
     };
     if let Some(machine) = peer {
-        let Origin::Local { peers, .. } = origin else {
-            unreachable!("only a local client's request is sent on")
-        };
-        if matches!(shell, ServerOperation::WorkspaceShellAttach { .. }) {
-            return attach_there(id, peers, machine, None, shell, tickets, admission).await;
-        }
-        let repeats = matches!(shell, ServerOperation::WorkspaceShellStart { .. });
-        return answered(id, ask_there(peers, machine, None, shell, repeats).await);
+        return shell_there(id, origin, machine, None, shell, tickets, admission).await;
     }
     let issue = task.expect("a shell here resolves its Task");
     let held = |shell_id| format!("{workspace}.{shell_id}");
@@ -1861,6 +1844,33 @@ async fn workspace_shell(
         _ => unreachable!("only Workspace shell requests reach here"),
     };
     shell_here(id, shell, terminals, tickets, admission).await
+}
+
+/// A local client's shell request, answered by the Machine holding the shell.
+async fn shell_there(
+    id: String,
+    origin: Origin,
+    machine: loopflow_model::durable::Machine,
+    sender: Option<Sender>,
+    shell: ServerOperation,
+    tickets: &Tickets,
+    admission: &Admission,
+) -> ServerMessage {
+    let Origin::Local { peers, .. } = origin else {
+        unreachable!("only a local client's request is sent on")
+    };
+    if matches!(
+        shell,
+        ServerOperation::TaskShellAttach { .. } | ServerOperation::WorkspaceShellAttach { .. }
+    ) {
+        return attach_there(id, peers, machine, sender, shell, tickets, admission).await;
+    }
+    // A start repeats by its `shell_id`, so a lost pipe retries once.
+    let repeats = matches!(
+        shell,
+        ServerOperation::TaskShellStart { .. } | ServerOperation::WorkspaceShellStart { .. }
+    );
+    answered(id, ask_there(peers, machine, sender, shell, repeats).await)
 }
 
 /// A Task shell this Machine holds.

@@ -51,18 +51,14 @@ struct WorkDetailView: View {
                 Spacer(minLength: Spacing.sm)
                 HStack(spacing: Spacing.xs) {
                     if let work {
-                        if store.isAttended(work.id) {
-                            let parent = store.attendedAncestor(of: work.id)
-                            Button("Unattend") { store.unattend(work.id) }
-                                .buttonStyle(LoopflowButtonStyle(.quiet))
-                                .fixedSize()
-                                .disabled(!store.canSetAttended(work.id))
-                        } else {
-                            Button("Attend") { store.attend(work.id) }
-                                .buttonStyle(LoopflowButtonStyle(.quiet))
-                                .fixedSize()
-                                .disabled(!store.canSetAttended(work.id))
+                        let attended = store.isAttended(work.id)
+                        Button(attended ? "Unattend" : "Attend") {
+                            if attended { store.unattend(work.id) } else { store.attend(work.id) }
                         }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                        .fixedSize()
+                        .disabled(!store.canSetAttended(work.id))
+                        .help(attended ? store.unattendHelp(work.id) : "Attend")
                     }
                     if let layout {
                         Menu {

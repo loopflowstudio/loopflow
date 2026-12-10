@@ -161,7 +161,6 @@ private struct WorkSidebarRow: View {
     @State private var hover = HoverFlag()
     @State private var dropTargeted = false
 
-    private var parent: Work? { store.attendedAncestor(of: entry.id) }
     private var selected: Bool { store.canvas == .page(.work(entry.id)) }
     private var marked: Bool { store.isSelectedForTriage(entry.id) }
     private var effectiveDepth: Int { max(0, entry.depth - depthOffset) }
@@ -223,7 +222,7 @@ private struct WorkSidebarRow: View {
                     .buttonStyle(.plain)
                     .disabled(store.triaging || !store.canSetAttended(entry.id))
                     .accessibilityLabel("Unattend \(entry.work.title)")
-                    .help(parent.map { "Unattend · \($0.title) answers its checkpoints" } ?? "Unattend")
+                    .help(store.unattendHelp(entry.id))
                 }
             } else {
                 Color.clear.frame(width: HitTarget.minimum, height: 0)

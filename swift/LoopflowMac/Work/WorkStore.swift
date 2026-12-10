@@ -449,6 +449,10 @@ final class WorkStore {
         projection.ancestors(of: id).first { isAttended($0.id) }
     }
 
+    func unattendHelp(_ id: WorkId) -> String {
+        attendedAncestor(of: id).map { "Unattend · \($0.title) answers its checkpoints" } ?? "Unattend"
+    }
+
     var attendedWork: Set<WorkId> {
         pendingAttendance.reduce(into: Set(projection.attendedOwners.keys)) { attended, entry in
             if entry.value.attended { attended.insert(entry.key) }

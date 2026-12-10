@@ -311,7 +311,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 
         let request = |operation| serde_json::json!({
             "type": "request", "id": "page-action", "operation": operation,
-            "select": null, "sender": null, "idempotency_key": null,
+            "idempotency_key": null,
         });
         let (_, stamp) = page_html.split_once(r#"id="lf-page">"#).unwrap();
         let stamp: serde_json::Value =
@@ -339,7 +339,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(serde_json::json!({"kind": "performance.write", "change": declared("Declared follow-up", &repository_work, false)})),
             serde_json::json!({
                 "type": "subscribe", "id": "page-action", "operation": {"kind": "machine.self"},
-                "select": null, "sender": null, "resume": null,
+                "resume": null,
             }),
         ] {
             ws.send(Message::Text(denied.to_string().into())).await.unwrap();
@@ -401,8 +401,6 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
                 "machine": null,
                 "body": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
             },
-            "select": null,
-            "sender": null,
             "idempotency_key": "req-page-steer-1"
         });
         ws.send(Message::Text(steer_msg.to_string().into()))

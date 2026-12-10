@@ -1,1 +1,1 @@
-{"type":"request","id":"memory_edit","operation":{"kind":"memory.edit","directory":"/repo","id":"mem_11111111111111111111111111111111","body":"Keep the immutable receipt."},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"memory_edit","operation":{"kind":"memory.edit","directory":"/repo","id":"mem_11111111111111111111111111111111","body":"Keep the immutable receipt."},"idempotency_key":null}

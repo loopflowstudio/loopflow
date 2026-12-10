@@ -1,1 +1,1 @@
-{"type":"request","id":"work_link_add","operation":{"kind":"work.link.add","project":null,"target":"target","work_id":"task_00000000000040008000000000000001"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"work_link_add","operation":{"kind":"work.link.add","project":null,"target":"target","work_id":"task_00000000000040008000000000000001"},"idempotency_key":null}

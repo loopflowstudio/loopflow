@@ -1110,14 +1110,11 @@ fn work_tree_subscription_reads_work_created_after_admission() {
     let service = Service::start(&fixture);
     let mut client = service.connect();
     let id = client
-        .subscribe(
-            Operation::Read(Read::WorkList {
-                root: None,
-                depth: None,
-                include_ended: false,
-            }),
-            None,
-        )
+        .subscribe(Operation::Read(Read::WorkList {
+            root: None,
+            depth: None,
+            include_ended: false,
+        }))
         .unwrap();
     let initial = client.reading(&id).unwrap().unwrap();
     assert_eq!(initial["body"]["works"][0]["title"], "My Work");

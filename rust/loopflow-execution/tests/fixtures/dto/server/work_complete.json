@@ -1,1 +1,1 @@
-{"type":"request","id":"work_complete","operation":{"kind":"work.complete","work_id":"task_00000000000040008000000000000001","children":null},"select":null,"sender":null,"idempotency_key":"work_complete"}
+{"type":"request","id":"work_complete","operation":{"kind":"work.complete","work_id":"task_00000000000040008000000000000001","children":null},"idempotency_key":"work_complete"}

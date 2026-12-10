@@ -1,1 +1,1 @@
-{"type":"request","id":"turn-fork-1","operation":{"kind":"session.turn_fork","session_id":"session_00000000000000000000000000000001","after_oid":"9876543210987654321098765432109876543210"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"turn-fork-1","operation":{"kind":"session.turn_fork","session_id":"session_00000000000000000000000000000001","after_oid":"9876543210987654321098765432109876543210"},"idempotency_key":null}

@@ -3,7 +3,9 @@
 use crate::lf::ServerCommand;
 
 use anyhow::Result;
+use loopflow_execution::engine::select::select;
 use loopflow_execution::machine::client::{service_is_stopped, Connection};
+use loopflow_execution::read_stream::ReadingClock;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -18,6 +20,38 @@ pub(super) fn connect_or_start() -> Result<Connection> {
     }
 }
 
+/// `--select` on a subscription: the server sends whole readings, and one
+/// prints only when its selected output changed or it answers a request.
+struct Selected {
+    paths: Vec<String>,
+    clock: ReadingClock,
+    printed: Option<[u8; 32]>,
+}
+
+impl Selected {
+    fn new(read: &super::read::Read, mut paths: Vec<String>) -> Self {
+        // What ends a subscription stays in its frames whatever is selected.
+        paths.extend(read.ending_paths().iter().map(|path| path.to_string()));
+        Self {
+            paths,
+            clock: read.reading_clock(),
+            printed: None,
+        }
+    }
+
+    /// Keep the selected paths of `frame`'s body; false when nothing to print.
+    fn narrow(&mut self, frame: &mut serde_json::Value) -> Result<bool> {
+        if let Some(body) = frame.get_mut("body").filter(|body| !body.is_null()) {
+            *body = select(body, &self.paths);
+        }
+        let identity = self
+            .clock
+            .identity(frame["unavailable"].as_str(), frame.get("body"))?;
+        let repeated = self.printed.replace(identity) == Some(identity);
+        Ok(!repeated || !frame["answers"].is_null())
+    }
+}
+
 /// Print one JSON line per reading. Closing stdin ends the CLI after its first frame.
 pub(super) fn print_subscription(
     mut connection: Connection,
@@ -25,7 +59,8 @@ pub(super) fn print_subscription(
     select: Option<Vec<String>>,
     project: impl Fn(&mut serde_json::Value),
 ) -> Result<()> {
-    let id = connection.subscribe(read, select)?;
+    let mut selected = select.map(|paths| Selected::new(&read, paths));
+    let id = connection.subscribe(read)?;
     let printed = Arc::new(AtomicBool::new(false));
     let closed = Arc::new(AtomicBool::new(false));
     {
@@ -40,6 +75,11 @@ pub(super) fn print_subscription(
     }
     let mut out = io::stdout().lock();
     while let Some(mut frame) = connection.reading(&id)? {
+        if let Some(selected) = &mut selected {
+            if !selected.narrow(&mut frame)? {
+                continue;
+            }
+        }
         project(&mut frame);
         serde_json::to_writer(&mut out, &frame)?;
         if let Err(error) = writeln!(out).and_then(|()| out.flush()) {
@@ -129,5 +169,30 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
             println!("{}", crate::server::schema::summary());
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Selected;
+    use crate::lf::commands::read::Read;
+    use serde_json::json;
+
+    #[test]
+    fn a_selected_subscription_is_quiet_for_changes_outside_the_selection() {
+        let mut selected = Selected::new(&Read::MachineDoctor {}, vec!["task.title".into()]);
+        let mut shows = |title: &str, state: &str, answers: serde_json::Value| {
+            let mut frame = json!({"answers": answers, "unavailable": null,
+                "body": {"task": {"title": title}, "state": state}});
+            selected
+                .narrow(&mut frame)
+                .unwrap()
+                .then_some(frame["body"].take())
+        };
+        let first = json!({"task": {"title": "One"}});
+        assert_eq!(shows("One", "waiting", json!(null)), Some(first.clone()));
+        assert_eq!(shows("One", "working", json!(null)), None);
+        assert_eq!(shows("One", "working", json!(1)), Some(first));
+        assert!(shows("Two", "working", json!(null)).is_some());
     }
 }

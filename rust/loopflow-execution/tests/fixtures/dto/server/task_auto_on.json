@@ -1,1 +1,1 @@
-{"type":"request","id":"auto-on-1","operation":{"kind":"task.auto.on","directory":"/repo","issue":"LOO-1"},"select":null,"sender":null,"idempotency_key":"5d0f7f5e-1c1a-4a53-9d39-2f7c7a1b0e01"}
+{"type":"request","id":"auto-on-1","operation":{"kind":"task.auto.on","directory":"/repo","issue":"LOO-1"},"idempotency_key":"5d0f7f5e-1c1a-4a53-9d39-2f7c7a1b0e01"}

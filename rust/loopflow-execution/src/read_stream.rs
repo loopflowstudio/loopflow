@@ -66,13 +66,13 @@ thread_local! {
 }
 
 /// Keep only `paths` of this invocation's JSON answers and subscription
-/// frames: `lf <read> --json --select a.b,c`. Served requests carry their
-/// own `select` and never read this.
+/// frames: `lf <read> --json --select a.b,c`. The server always answers whole;
+/// selecting happens here, where the CLI prints.
 pub fn select_output(paths: Option<Vec<String>>) {
     SELECTED.with(|selected| *selected.borrow_mut() = paths);
 }
 
-/// This invocation's `--select`, which a subscription on another Machine sends.
+/// This invocation's `--select`, which narrows what a served subscription prints.
 pub fn selected() -> Option<Vec<String>> {
     SELECTED.with(|selected| selected.borrow().clone())
 }
@@ -238,12 +238,9 @@ pub enum Transport {
     Stdio,
     /// Requests and pulls through the returned [`Subscription`]; `wake` says,
     /// from any thread and carrying nothing, that a pull may find a frame.
-    /// `select` keeps only those dotted paths of each body; a change outside
-    /// them sends no frame.
     Pull {
         wake: Box<dyn Fn() + Send + Sync>,
-        select: Option<Vec<String>>,
-        /// Collect Task occurrences before selection, alongside the same snapshot.
+        /// Collect Task occurrences alongside the same snapshot.
         events: bool,
         clock: ReadingClock,
     },
@@ -276,10 +273,9 @@ where
         Transport::Stdio => run(watch, args, read).map(|()| None),
         Transport::Pull {
             wake,
-            select,
             events,
             clock,
-        } => start_pull(watch, args, read, wake, select, events, clock).map(Some),
+        } => start_pull(watch, args, read, wake, events, clock).map(Some),
     }
 }
 
@@ -530,7 +526,6 @@ fn start_pull<A, T, F, Fut>(
     args: A,
     read: F,
     wake: Box<dyn Fn() + Send + Sync>,
-    select: Option<Vec<String>>,
     events: bool,
     clock: ReadingClock,
 ) -> Result<Subscription>
@@ -542,7 +537,7 @@ where
 {
     let shared = mailbox();
     let inbox: Arc<dyn Inbox> = shared.clone();
-    let mut reader = Reader::new(shared.clone(), None, watch, args, read, select)?;
+    let mut reader = Reader::new(shared.clone(), None, watch, args, read, None)?;
     reader.clock = clock;
     reader.observer = events.then(crate::read_stream::events::Observer::default);
     lock(&shared).pull_at = Some(Instant::now());

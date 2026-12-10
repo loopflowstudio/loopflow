@@ -1,1 +1,1 @@
-{"type":"request","id":"memory-budget-1","operation":{"kind":"memory.budget","directory":"/repo","work_id":null},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"memory-budget-1","operation":{"kind":"memory.budget","directory":"/repo","work_id":null},"idempotency_key":null}

@@ -18,10 +18,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 31 takes `idempotency_key` only on writes the server remembers;
-/// creations name themselves with `creation_id` in their body.
-pub const REVISION: u32 = 31;
-pub const MIN_REVISION: u32 = 31;
+/// Revision 32 sends `sender` only on `peer_request` and `peer_subscribe`, and
+/// no frame selects paths of an answer.
+pub const REVISION: u32 = 32;
+pub const MIN_REVISION: u32 = 32;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -53,17 +53,9 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
     /// user who requested it; otherwise the answer is `error` and the connection closes.
     Attach { ticket: String },
     /// `id` is 1–128 bytes and unique among this connection's unanswered requests.
-    /// `select` keeps only those dotted paths of a read's answer (`task.title`;
-    /// a path through an array applies to each element, a missing path is
-    /// absent); null keeps it whole, and a write refuses one.
     Request {
         id: String,
         operation: O,
-        select: Option<Vec<String>>,
-        /// What the Machine that sent the request runs with; null from a
-        /// client on this Machine.
-        #[serde(deserialize_with = "Option::deserialize")]
-        sender: Option<Sender>,
         /// Names one write across connections and restarts: for a day, a
         /// repeat under the same key gets the first answer and runs nothing; a
         /// different operation under it is `invalid`. Only writes whose
@@ -73,23 +65,77 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         idempotency_key: Option<String>,
     },
     /// A read with a subscription; answers a null `response`, then `reading` messages
-    /// until cancelled. The id follows the same rules as a request's. `select`
-    /// is as for a request; a change outside it sends no reading.
+    /// until cancelled. The id follows the same rules as a request's.
     Subscribe {
         id: String,
         operation: R,
-        select: Option<Vec<String>>,
         /// The last applied reading's opaque checkpoint; null starts fresh.
         resume: Option<String>,
+    },
+    /// A request another Machine's `lf` makes for `sender`; only a `machine`
+    /// client over SSH sends one.
+    PeerRequest {
+        id: String,
+        operation: O,
+        sender: Sender,
         /// As for a request.
         #[serde(deserialize_with = "Option::deserialize")]
-        sender: Option<Sender>,
+        idempotency_key: Option<String>,
+    },
+    /// A subscription another Machine's `lf` holds for `sender`, admitted as
+    /// `peer_request` is.
+    PeerSubscribe {
+        id: String,
+        operation: R,
+        resume: Option<String>,
+        sender: Sender,
     },
     /// Ask the live subscription `id` for a reading now; the next reading's
     /// `answers` carries `mark` even when the reading is unchanged.
     Mark { id: String, mark: u64 },
     /// Forget a request's answer, or end a subscription.
     Cancel { id: String },
+}
+
+impl<O, R> ClientMessage<O, R> {
+    /// One operation to answer: `peer_request` when it acts for `sender`.
+    pub fn call(
+        id: String,
+        operation: O,
+        sender: Option<Sender>,
+        idempotency_key: Option<String>,
+    ) -> Self {
+        match sender {
+            Some(sender) => Self::PeerRequest {
+                id,
+                operation,
+                sender,
+                idempotency_key,
+            },
+            None => Self::Request {
+                id,
+                operation,
+                idempotency_key,
+            },
+        }
+    }
+
+    /// One subscription: `peer_subscribe` when it acts for `sender`.
+    pub fn watch(id: String, operation: R, sender: Option<Sender>, resume: Option<String>) -> Self {
+        match sender {
+            Some(sender) => Self::PeerSubscribe {
+                id,
+                operation,
+                resume,
+                sender,
+            },
+            None => Self::Subscribe {
+                id,
+                operation,
+                resume,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

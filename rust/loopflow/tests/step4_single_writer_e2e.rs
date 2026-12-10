@@ -934,8 +934,8 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let second = waiting("second");
     // Subscribers learn of the opening without asking again.
     let mut watcher = Connection::open().unwrap();
-    let ready_feed = watcher.subscribe(ready_state(), None).unwrap();
-    let state_feed = watcher.subscribe(machine_state(), None).unwrap();
+    let ready_feed = watcher.subscribe(ready_state()).unwrap();
+    let state_feed = watcher.subscribe(machine_state()).unwrap();
     let mut next =
         |feed: &str| watcher.reading(feed).unwrap().expect("a live feed")["body"].clone();
     assert_eq!(next(&ready_feed)["works"], serde_json::json!([]));
@@ -1269,7 +1269,7 @@ exec {lf} server connect
     for read in [machines_ready(), machines_state()] {
         for failure in [
             direct.query(&read).unwrap_err(),
-            direct.subscribe(&read, None).unwrap_err(),
+            direct.subscribe(&read).unwrap_err(),
         ] {
             assert_eq!(
                 failure.downcast_ref::<Error>().unwrap().code,
@@ -1322,16 +1322,8 @@ exec {lf} server connect
         entry["reading"]["value"]["works"][0]["checkpoints"][0]["question"] == "review"
     };
 
-    let ready_feed = viewer.subscribe(machines_ready(), None).unwrap();
-    let state_feed = viewer.subscribe(machines_state(), None).unwrap();
-    let mut selected = Connection::open().unwrap();
-    let selection = selected
-        .subscribe(machines_ready(), Some(vec!["reading.kind".into()]))
-        .unwrap();
-    assert_eq!(
-        selected.reading(&selection).unwrap().unwrap()["body"][0],
-        serde_json::json!({"reading":{"kind":"live"}})
-    );
+    let ready_feed = viewer.subscribe(machines_ready()).unwrap();
+    let state_feed = viewer.subscribe(machines_state()).unwrap();
     let next = |connection: &mut Connection, feed: &str, kind: &str| loop {
         let frame = connection.reading(feed).unwrap().unwrap();
         if frame["body"][1]["reading"]["kind"] == kind {
@@ -1363,7 +1355,6 @@ exec {lf} server connect
     let unavailable = refusal(viewer.query(preview()).unwrap_err(), ErrorCode::Unavailable);
     assert!(unavailable.contains(&peer.route), "{unavailable}");
     drop(viewer);
-    drop(selected);
 
     let mut fresh = Connection::open().unwrap();
     let gone = wait_for(|| {
@@ -1375,7 +1366,7 @@ exec {lf} server connect
     fresh
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
-    let feed = fresh.subscribe(machines_ready(), None).unwrap();
+    let feed = fresh.subscribe(machines_ready()).unwrap();
     next(&mut fresh, &feed, "unreachable");
     let _mini_server = MachineServer::start(lf, &mini);
     fs::remove_file(homes.join("down")).unwrap();
@@ -1398,7 +1389,7 @@ exec {lf} server connect
         }
     }
     let began = Instant::now();
-    let state_feed = fresh.subscribe(machines_state(), None).unwrap();
+    let state_feed = fresh.subscribe(machines_state()).unwrap();
     let first = fresh.reading(&state_feed).unwrap().unwrap();
     assert!(began.elapsed() < Duration::from_secs(2), "{first}");
     assert_eq!(first["body"][0]["reading"]["kind"], "live");
@@ -1617,8 +1608,8 @@ fn a_provider_wait_expires_on_the_shared_machine_feed_without_a_write() {
         [step],
     ).unwrap();
 
-    let ready = viewer.subscribe(machines_ready(), None).unwrap();
-    let state = viewer.subscribe(machines_state(), None).unwrap();
+    let ready = viewer.subscribe(machines_ready()).unwrap();
+    let state = viewer.subscribe(machines_state()).unwrap();
     let limit = |frame: &Value| frame["body"][0]["reading"]["value"]["provider_limits"].clone();
     for feed in [&ready, &state] {
         let before = viewer.reading(feed).unwrap().unwrap();

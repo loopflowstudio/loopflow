@@ -1,1 +1,1 @@
-{"type":"request","id":"route-1","operation":{"kind":"rental.route","hub":"home_11111111111111111111111111111111","machine":"home_22222222222222222222222222222222","public_key":"ssh-ed25519 fixture-laptop-key"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"route-1","operation":{"kind":"rental.route","hub":"home_11111111111111111111111111111111","machine":"home_22222222222222222222222222222222","public_key":"ssh-ed25519 fixture-laptop-key"},"idempotency_key":null}

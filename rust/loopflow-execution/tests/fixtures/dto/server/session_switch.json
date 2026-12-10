@@ -1,1 +1,1 @@
-{"type":"request","id":"session-switch-1","operation":{"kind":"session.switch","session":"session_00000000000000000000000000000001","work":null,"machine":null,"agent":"claude:sonnet","confirm_restart":true},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"session-switch-1","operation":{"kind":"session.switch","session":"session_00000000000000000000000000000001","work":null,"machine":null,"agent":"claude:sonnet","confirm_restart":true},"idempotency_key":null}

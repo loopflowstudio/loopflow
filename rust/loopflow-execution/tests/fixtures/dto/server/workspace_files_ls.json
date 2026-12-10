@@ -1,1 +1,1 @@
-{"type":"request","id":"workspace_files_ls","operation":{"cursor":null,"kind":"workspace.files.ls","machine":null,"path":"src/lib.rs","show_ignored":false,"workspace_id":"ws_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"workspace_files_ls","operation":{"cursor":null,"kind":"workspace.files.ls","machine":null,"path":"src/lib.rs","show_ignored":false,"workspace_id":"ws_00000000000000000000000000000001"},"idempotency_key":null}

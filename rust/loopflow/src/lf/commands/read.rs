@@ -2174,20 +2174,14 @@ impl Read {
     }
 
     /// Serve this read's subscription inside this process, as `lf <argv> --subscribe`
-    /// prints it, keeping only `select`'s dotted paths of each body. `wake` is called from any thread when a
+    /// prints it. `wake` is called from any thread when a
     /// [`Subscription::pull`] may find a reading or occurrences; dropping the subscription ends
     /// it. A read whose command takes no `--subscribe` is an error.
     pub(crate) fn subscribe(
         self,
         terminals: Option<Arc<Registry>>,
-        select: Option<Vec<String>>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> anyhow::Result<Subscription> {
-        // What ends a subscription stays in its frames whatever is selected.
-        let select = select.map(|mut paths| {
-            paths.extend(self.ending_paths().iter().map(|path| path.to_string()));
-            paths
-        });
         let events = matches!(
             self,
             Self::TaskGet { .. }
@@ -2198,7 +2192,6 @@ impl Read {
         );
         let transport = Transport::Pull {
             wake: Box::new(wake),
-            select,
             events,
             clock: self.reading_clock(),
         };
@@ -2347,7 +2340,7 @@ impl Read {
     }
 
     /// The body paths [`Self::ends_after`] reads.
-    fn ending_paths(&self) -> &'static [&'static str] {
+    pub(super) fn ending_paths(&self) -> &'static [&'static str] {
         match self {
             Self::TaskWait { .. } => &["reached"],
             _ => &[],
@@ -2780,9 +2773,7 @@ mod tests {
 
     #[test]
     fn a_read_without_a_subscription_cannot_be_subscribed() {
-        let error = Read::MachineDoctor {}
-            .subscribe(None, None, || {})
-            .unwrap_err();
+        let error = Read::MachineDoctor {}.subscribe(None, || {}).unwrap_err();
         assert!(error.to_string().contains("--subscribe"), "{error}");
     }
 

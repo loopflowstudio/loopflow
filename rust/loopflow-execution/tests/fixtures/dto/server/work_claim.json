@@ -1,1 +1,1 @@
-{"type":"request","id":"work_claim","operation":{"kind":"work.claim","work_id":"task_00000000000040008000000000000001"},"select":null,"sender":null,"idempotency_key":"work_claim"}
+{"type":"request","id":"work_claim","operation":{"kind":"work.claim","work_id":"task_00000000000040008000000000000001"},"idempotency_key":"work_claim"}

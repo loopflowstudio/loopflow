@@ -1,1 +1,1 @@
-{"type":"request","id":"config_get","operation":{"destination":{"kind":"personal_global"},"key":"key","kind":"config.get"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"config_get","operation":{"destination":{"kind":"personal_global"},"key":"key","kind":"config.get"},"idempotency_key":null}

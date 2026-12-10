@@ -752,7 +752,7 @@ mod tests {
             ] {
                 let request = serde_json::json!({
                     "type": "request", "id": operation["kind"], "operation": operation,
-                    "select": null, "sender": null, "idempotency_key": null,
+                    "idempotency_key": null,
                 });
                 ws.send(Message::Text(request.to_string().into()))
                     .await

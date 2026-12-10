@@ -6407,8 +6407,6 @@ fn session_image_save_uploads_from_phone_to_the_work_owner() {
     let request = serde_json::to_string(&ClientMessage::Request {
         id: "image".into(),
         operation: Operation::Server(operation(None)),
-        sender: None,
-        select: None,
         idempotency_key: None,
     })
     .unwrap();
@@ -6942,8 +6940,6 @@ impl PairedPhone {
             loopflow::server::wire::ClientMessage::Request {
                 id: "phone".into(),
                 operation,
-                sender: None,
-                select: None,
                 idempotency_key: request_id.map(str::to_owned),
             },
         );
@@ -7291,14 +7287,14 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
         machine: None,
     };
     let routed = || query(Some(task.to_string()));
-    let local = mini.subscribe(query(None), None).unwrap();
-    let followed = laptop.subscribe(routed(), None).unwrap();
+    let local = mini.subscribe(query(None)).unwrap();
+    let followed = laptop.subscribe(routed()).unwrap();
     let pinned_query = Read::SessionContinuity {
         session_id: session.clone(),
         work_id: None,
         machine: Some(mini_id.clone()),
     };
-    let pinned = laptop.subscribe(&pinned_query, None).unwrap();
+    let pinned = laptop.subscribe(&pinned_query).unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
     let initial = reading(&mut mini, &local);
@@ -7312,7 +7308,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     };
     let found = laptop.query(&detail).unwrap().result;
     assert_eq!(found["status"]["id"], session.as_str());
-    let details = laptop.subscribe(&detail, None).unwrap();
+    let details = laptop.subscribe(&detail).unwrap();
     assert_eq!(reading(&mut laptop, &details), found);
     rusqlite::Connection::open(plan.remote.path().unwrap())
         .unwrap()
@@ -7326,13 +7322,10 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
         "Renamed on the holder"
     );
     let missing = laptop
-        .subscribe(
-            Read::SessionShow {
-                session_id: session.clone(),
-                machine: None,
-            },
-            Some(vec!["status".to_string()]),
-        )
+        .subscribe(Read::SessionShow {
+            session_id: session.clone(),
+            machine: None,
+        })
         .unwrap();
     let absent = laptop.reading(&missing).unwrap().unwrap();
     assert!(absent["body"].is_null() && absent["unavailable"].is_null());
@@ -7507,8 +7500,8 @@ fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
             .unwrap();
         assert_eq!(error.code, ErrorCode::NotFound);
     }
-    let followed = laptop.subscribe(routed, None).unwrap();
-    let pinned = laptop.subscribe(pinned, None).unwrap();
+    let followed = laptop.subscribe(routed).unwrap();
+    let pinned = laptop.subscribe(pinned).unwrap();
     for id in [&followed, &pinned] {
         assert_eq!(laptop.reading(id).unwrap().unwrap()["body"], expected);
     }
@@ -7986,7 +7979,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     deliveries
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
         .unwrap();
-    let delivery_id = deliveries.subscribe(delivery_there(), None).unwrap();
+    let delivery_id = deliveries.subscribe(delivery_there()).unwrap();
     let saved = deliveries.reading(&delivery_id).unwrap().unwrap()["body"].clone();
     assert_eq!(saved["id"], receipt.steer_id.to_string());
     assert_eq!(saved["body"], message);
@@ -8025,9 +8018,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
             ClientMessage::Subscribe {
                 id: stream.into(),
                 operation: query,
-                select: None,
                 resume: None,
-                sender: None,
             },
         );
         tailscale::text(&mut phone.control)
@@ -8214,12 +8205,9 @@ fn server_routed_task_workspace() {
         .set_read_timeout(Some(std::time::Duration::from_secs(20)))
         .unwrap();
     let unstarted_id = unstarted
-        .subscribe(
-            Read::TaskFilesWatch {
-                issue: task.to_string(),
-            },
-            None,
-        )
+        .subscribe(Read::TaskFilesWatch {
+            issue: task.to_string(),
+        })
         .unwrap();
     let waiting = available_reading(&mut unstarted, &unstarted_id);
     assert_eq!(
@@ -8513,13 +8501,10 @@ fn server_routed_task_workspace() {
             .set_read_timeout(Some(std::time::Duration::from_secs(20)))
             .unwrap();
         let pane_id = watches
-            .subscribe(
-                Read::TaskGet {
-                    directory: other.local_path.clone(),
-                    issue: other_task.to_string(),
-                },
-                Some(vec!["row.reference.workspace.machine_id".into()]),
-            )
+            .subscribe(Read::TaskGet {
+                directory: other.local_path.clone(),
+                issue: other_task.to_string(),
+            })
             .unwrap();
         let workspace_machine =
             |frame: Value| frame["body"]["row"]["reference"]["workspace"]["machine_id"].clone();
@@ -8528,12 +8513,9 @@ fn server_routed_task_workspace() {
             mini.id.as_str()
         );
         let files_id = watches
-            .subscribe(
-                Read::TaskFilesWatch {
-                    issue: other_task.to_string(),
-                },
-                None,
-            )
+            .subscribe(Read::TaskFilesWatch {
+                issue: other_task.to_string(),
+            })
             .unwrap();
         let initial = available_reading(&mut watches, &files_id);
         assert_eq!(
@@ -8545,13 +8527,10 @@ fn server_routed_task_workspace() {
         assert_ne!(modified["body"]["revision"], initial["body"]["revision"]);
 
         let status_id = watches
-            .subscribe(
-                Read::TaskStatus {
-                    directory: other.local_path.clone(),
-                    issue: other_task.to_string(),
-                },
-                Some(vec!["task.title".into()]),
-            )
+            .subscribe(Read::TaskStatus {
+                directory: other.local_path.clone(),
+                issue: other_task.to_string(),
+            })
             .unwrap();
         let _ = available_reading(&mut watches, &status_id);
         peer.execute(
@@ -8827,12 +8806,9 @@ exit 1
         .set_read_timeout(Some(std::time::Duration::from_secs(20)))
         .unwrap();
     let files = watches
-        .subscribe(
-            Read::TaskFilesWatch {
-                issue: task.to_string(),
-            },
-            None,
-        )
+        .subscribe(Read::TaskFilesWatch {
+            issue: task.to_string(),
+        })
         .unwrap();
     let initial = available_reading(&mut watches, &files);
     watches.checkpoint(&files, 41).unwrap();
@@ -9232,7 +9208,7 @@ cat <<'WELCOME'
 WELCOME
 read -r hello; read -r request
 printf '%s\n%s\n' "$hello" "$request" > '{input}'
-id=$(printf '%s' "$request" | sed 's/^{{"type":"request","id":"\([^"]*\)".*/\1/')
+id=$(printf '%s' "$request" | sed 's/^{{"type":"[a-z_]*","id":"\([^"]*\)".*/\1/')
 sed "s/@ID@/$id/" <<'ANSWER'
 {response}
 ANSWER

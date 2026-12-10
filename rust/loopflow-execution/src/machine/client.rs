@@ -361,13 +361,12 @@ impl Connection {
     ) -> Result<String, RequestError> {
         let sender = sender.or_else(|| self.sender.clone());
         let id = uuid::Uuid::new_v4().to_string();
-        let line = Socket::line(&ClientMessage::Request {
-            id: id.clone(),
-            operation: serde_json::to_value(operation).map_err(anyhow::Error::from)?,
-            select: None,
-            sender: sender.clone(),
+        let line = Socket::line(&ClientMessage::call(
+            id.clone(),
+            serde_json::to_value(operation).map_err(anyhow::Error::from)?,
+            sender.clone(),
             idempotency_key,
-        })?;
+        ))?;
         if line.len() <= MAX_MESSAGE {
             self.socket.write(&line, until)?;
         } else {
@@ -646,21 +645,15 @@ impl Connection {
         }
     }
 
-    /// Start a subscription keeping only `select` of each reading, and return
-    /// its id once the server confirms it.
-    pub fn subscribe(
-        &mut self,
-        operation: impl serde::Serialize,
-        select: Option<Vec<String>>,
-    ) -> Result<String> {
+    /// Start a subscription and return its id once the server confirms it.
+    pub fn subscribe(&mut self, operation: impl serde::Serialize) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
-        self.socket.send(&ClientMessage::Subscribe {
-            id: id.clone(),
-            operation: serde_json::to_value(operation)?,
-            select,
-            resume: None,
-            sender: self.sender.clone(),
-        })?;
+        self.socket.send(&ClientMessage::watch(
+            id.clone(),
+            serde_json::to_value(operation)?,
+            self.sender.clone(),
+            None,
+        ))?;
         match self
             .wait(ErrorCode::Unavailable, None, |message| {
                 answers(message, &id)

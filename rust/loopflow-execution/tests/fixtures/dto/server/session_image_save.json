@@ -9,7 +9,5 @@
     "name": "Screenshot",
     "content_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNg+A8AAQIBAEK+vGgAAAAASUVORK5CYII="
   },
-  "select": null,
-  "sender": null,
   "idempotency_key": null
 }

@@ -1,1 +1,1 @@
-{"type":"request","id":"config-explain-1","operation":{"kind":"config.explain","destination":{"kind":"work","work_id":"task_00000000000040008000000000000001"},"key":"skill.debug.agent"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"config-explain-1","operation":{"kind":"config.explain","destination":{"kind":"work","work_id":"task_00000000000040008000000000000001"},"key":"skill.debug.agent"},"idempotency_key":null}

@@ -116,7 +116,7 @@ public actor CreationSubmissions {
         var receipt = try await receipt(record)
         if receipt == nil || receipt?.disposition == .continue {
             // Task and conversation creations have kept their shape since revision 15.
-            guard [15, 18, 30, ServerProtocol.revision].contains(record.version) else {
+            guard [15, 18, 30, 31, ServerProtocol.revision].contains(record.version) else {
                 throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
             }
             _ = try await send(record.payload)

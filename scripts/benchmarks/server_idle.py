@@ -84,8 +84,6 @@ class ServerPeer:
                 "type": "request",
                 "id": req_id,
                 "operation": operation,
-                "select": None,
-                "sender": None,
                 "idempotency_key": idempotency_key,
             }
         )
@@ -567,9 +565,7 @@ def main() -> int:
                             "task": None,
                             "all": True,
                         },
-                        "select": None,
                         "resume": None,
-                        "sender": None,
                     }
                 )
                 peer.send(
@@ -581,9 +577,7 @@ def main() -> int:
                             "directory": str(repo0),
                             "issue": task_id,
                         },
-                        "select": None,
                         "resume": None,
-                        "sender": None,
                     }
                 )
                 needed = {("board-1", "reading"), ("task-1", "reading")}

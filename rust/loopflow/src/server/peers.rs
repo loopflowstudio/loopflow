@@ -247,12 +247,7 @@ pub(super) struct PeerSubscription {
 }
 
 impl PeerSubscription {
-    pub async fn open(
-        machine: &Machine,
-        sender: Option<Sender>,
-        read: Read,
-        select: Option<Vec<String>>,
-    ) -> Result<Self> {
+    pub async fn open(machine: &Machine, sender: Option<Sender>, read: Read) -> Result<Self> {
         let connect = async {
             let mut child = tokio::process::Command::from(Pipe::command(machine)?)
                 .kill_on_drop(true)
@@ -284,14 +279,8 @@ impl PeerSubscription {
                         client::HANDSHAKE.as_secs()
                     )
                 })??;
-            peer.send(ClientMessage::Subscribe {
-                id: "task".into(),
-                operation: read,
-                select,
-                resume: None,
-                sender,
-            })
-            .await?;
+            peer.send(ClientMessage::watch("task".into(), read, sender, None))
+                .await?;
             anyhow::ensure!(
                 matches!(peer.receive().await?, ServerMessage::Response { .. }),
                 "expected subscription acknowledgement"
@@ -503,7 +492,6 @@ printf '%s\n' '{}'
                 &machine,
                 None,
                 read.clone(),
-                None,
             ))
             .err()
             .expect("an unverified welcome must be rejected");
@@ -582,7 +570,7 @@ while IFS= read -r ignored; do :; done"#,
         let error = loopflow_execution::runtime::block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(60),
-                PeerSubscription::open(&machine, Some(sender(bin.path())), read(), None),
+                PeerSubscription::open(&machine, Some(sender(bin.path())), read()),
             )
             .await
             .expect("the server diagnoses the missing acknowledgement before the client gives up")
@@ -618,7 +606,6 @@ while IFS= read -r ignored; do :; done"#,
                 &machine,
                 Some(sender(bin.path())),
                 read(),
-                None,
             ))
             .err()
             .expect("the peer never sent a welcome");

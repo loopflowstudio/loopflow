@@ -367,7 +367,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     )
     .contains("--before"));
 
-    let subscription = connection.subscribe(tail.clone(), None).unwrap();
+    let subscription = connection.subscribe(tail.clone()).unwrap();
     assert_eq!(
         connection.reading(&subscription).unwrap().unwrap()["body"],
         initial
@@ -504,7 +504,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         assert!(!cli.status.success());
         assert!(String::from_utf8_lossy(&cli.stderr).contains("cannot be used with"));
         let error = connection
-            .subscribe(query, None)
+            .subscribe(query)
             .unwrap_err()
             .downcast::<Error>()
             .unwrap();
@@ -524,7 +524,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     assert_eq!(error.code, ErrorCode::NotFound);
     assert_eq!(error.data, Some(json!({"id":"missing"})));
     let error = connection
-        .subscribe(missing, None)
+        .subscribe(missing)
         .unwrap_err()
         .downcast::<Error>()
         .unwrap();
@@ -572,7 +572,7 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
         before: None,
         machine: None,
     };
-    let subscription = client.subscribe(query, None).unwrap();
+    let subscription = client.subscribe(query).unwrap();
     let read_session = |client: &mut Connection, stage: &str| {
         let frame = client
             .reading(&subscription)
@@ -680,15 +680,12 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let transcript = connection
-        .subscribe(
-            Read::SessionTranscript {
-                session_id: session.into(),
-                work_id: None,
-                before: None,
-                machine: None,
-            },
-            None,
-        )
+        .subscribe(Read::SessionTranscript {
+            session_id: session.into(),
+            work_id: None,
+            before: None,
+            machine: None,
+        })
         .unwrap();
     let running = connection.reading(&transcript).unwrap().unwrap()["body"].clone();
     assert_eq!(
@@ -750,7 +747,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
             preview["summary"].as_str().unwrap()
         )
     );
-    let id = connection.subscribe(query.clone(), None).unwrap();
+    let id = connection.subscribe(query.clone()).unwrap();
     let initial = connection.reading(&id).unwrap().unwrap();
     assert_eq!(initial["body"], saved);
     let revisions = store.revisions().unwrap();
@@ -780,14 +777,11 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
         )
         .unwrap();
     let retraction = connection
-        .subscribe(
-            Read::SteerGet {
-                steer_id: repository_steer.id.clone(),
-                work_id: None,
-                machine: None,
-            },
-            None,
-        )
+        .subscribe(Read::SteerGet {
+            steer_id: repository_steer.id.clone(),
+            work_id: None,
+            machine: None,
+        })
         .unwrap();
     let saved = connection.reading(&retraction).unwrap().unwrap();
     assert_eq!(saved["body"]["body"], "Hold the release");
@@ -1020,8 +1014,8 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         work_id: None,
         machine: None,
     };
-    let mac_id = mac.subscribe(&query, None).unwrap();
-    let phone_id = phone.subscribe(&query, None).unwrap();
+    let mac_id = mac.subscribe(&query).unwrap();
+    let phone_id = phone.subscribe(&query).unwrap();
     let reading = |client: &mut Connection, id: &str, expected: &Value| {
         let frame = client
             .reading(id)
@@ -1149,7 +1143,7 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         .unwrap();
     assert_eq!(both(json!([])), after_second);
     let mut witness = connect();
-    let witness_id = witness.subscribe(&query, None).unwrap();
+    let witness_id = witness.subscribe(&query).unwrap();
     assert_eq!(
         reading(&mut witness, &witness_id, &json!([]))["lines"],
         json!([])
@@ -1253,7 +1247,7 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         std::thread::sleep(Duration::from_millis(20));
     }
     let mut rejoined = connect();
-    let id = rejoined.subscribe(&query, None).unwrap();
+    let id = rejoined.subscribe(&query).unwrap();
     assert_eq!(reading(&mut rejoined, &id, &json!([]))["lines"], json!([]));
     let write_rows = |path: &Path, rows: &[Value]| {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1384,15 +1378,13 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         work_id: None,
         machine: None,
     };
-    let stream = phone.subscribe(query.clone(), None).unwrap();
-    let mac_stream = mac
-        .subscribe(query.clone(), Some(vec!["draft.holder".into()]))
-        .unwrap();
+    let stream = phone.subscribe(query.clone()).unwrap();
+    let mac_stream = mac.subscribe(query.clone()).unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
     let empty = json!({"session_id": session, "machine_id": store.saved_local_machine().unwrap().id, "draft": null, "handoff": null, "claimed_draft_revision": null});
     assert_eq!(reading(&mut phone, &stream), empty);
-    assert_eq!(reading(&mut mac, &mac_stream), json!({"draft": {}}));
+    assert_eq!(reading(&mut mac, &mac_stream), empty);
     assert_eq!(mac.query(&query).unwrap().result, empty);
     let revisions = store.revisions().unwrap();
 
@@ -1458,6 +1450,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     };
     let stamped = mac.request(handoff(session.clone())).unwrap().result;
     assert_eq!(reading(&mut phone, &stream), stamped);
+    assert_eq!(reading(&mut mac, &mac_stream), stamped);
     assert_eq!(stamped["handoff"]["last_read_key"], json!(anchor));
     assert_eq!(stamped["draft"], saved["draft"]);
 
@@ -1484,7 +1477,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         cleared["claimed_draft_revision"],
         saved["draft"]["revision"]
     );
-    let reopened = mac.subscribe(&query, None).unwrap();
+    let reopened = mac.subscribe(&query).unwrap();
     assert_eq!(reading(&mut mac, &reopened), cleared);
     assert_eq!(
         error(phone.request(claim(&phone_seat))),
@@ -1499,7 +1492,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     };
     assert_eq!(error(mac.query(&missing)), ErrorCode::NotFound);
     assert_eq!(
-        mac.subscribe(missing, None)
+        mac.subscribe(missing)
             .unwrap_err()
             .downcast::<Error>()
             .unwrap()
@@ -1754,14 +1747,11 @@ fn configuration_edits_use_the_server_without_work_processes() {
     assert!(!repo.path().join(".lf/config.yaml").exists());
     let theme = request(Operation::Write(Write::ConfigTheme { value: None })).unwrap();
     let id = connection
-        .subscribe(
-            Read::ConfigScope {
-                target: loopflow_execution::engine::config::ScopeTarget::General,
-                directory: None,
-                wave: None,
-            },
-            None,
-        )
+        .subscribe(Read::ConfigScope {
+            target: loopflow_execution::engine::config::ScopeTarget::General,
+            directory: None,
+            wave: None,
+        })
         .unwrap();
     let frame = connection.reading(&id).unwrap().unwrap();
     assert_eq!(
@@ -2195,7 +2185,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
     assert_eq!(receive().unwrap()["type"], "welcome");
 
     write(
-        serde_json::json!({"type": "request", "id": "catalog", "operation": {"kind": "config.catalog"}, "select": null, "sender": null, "idempotency_key": null}),
+        serde_json::json!({"type": "request", "id": "catalog", "operation": {"kind": "config.catalog"}, "idempotency_key": null}),
         true,
     );
     let answer = receive().unwrap();
@@ -2206,7 +2196,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
     conforms(&declared("config.catalog"), &answer["result"]);
 
     write(
-        serde_json::json!({"type": "subscribe", "id": "history", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "resume": null, "sender": null}),
+        serde_json::json!({"type": "subscribe", "id": "history", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "resume": null}),
         true,
     );
     let mut subscribed = false;
@@ -2250,7 +2240,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
             .flat_map(|group| schema["$defs"][*group]["oneOf"].as_array().unwrap())
             .all(|arm| arm["properties"]["kind"]["const"] != kind));
         write(
-            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "select": null, "sender": null, "idempotency_key": null}),
+            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "idempotency_key": null}),
             false,
         );
         let refused = loop {
@@ -2265,7 +2255,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
         assert_eq!(refused["data"]["kind"], kind);
     }
     write(
-        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "sender": null, "idempotency_key": null}),
+        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "idempotency_key": null}),
         true,
     );
     let after = loop {
@@ -2297,7 +2287,7 @@ fn observed_git_changes_reach_subscriptions_and_requests_on_the_same_connection(
         directory: repo.path().to_owned(),
         issue: "INF-123".into(),
     };
-    let id = connection.subscribe(pane(), None).unwrap();
+    let id = connection.subscribe(pane()).unwrap();
     let frame = connection.reading(&id).unwrap().unwrap();
     assert!(frame["unavailable"].is_null(), "{frame}");
     assert_eq!(
@@ -3137,7 +3127,7 @@ fn server_operations_match_their_lf_commands() {
     let saved = server_read(tree.clone());
     assert_eq!(saved["works"][0]["id"], repository["id"]);
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
-    let subscription = connection.subscribe(tree, None).unwrap();
+    let subscription = connection.subscribe(tree).unwrap();
     let frame = connection
         .reading(&subscription)
         .unwrap()
@@ -3192,7 +3182,7 @@ fn server_operations_match_their_lf_commands() {
         let words: Vec<&str> = argv.iter().map(String::as_str).collect();
         unchanged(&words, &mut || {
             let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
-            let id = connection.subscribe(served.clone(), None).unwrap();
+            let id = connection.subscribe(served.clone()).unwrap();
             frame = connection.reading(&id).unwrap().expect("a reading");
         });
         let mut served = frame;
@@ -4736,7 +4726,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     writeln!(
         socket,
         "{}",
-        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"idempotency_key":null,"operation":change})
+        serde_json::json!({"type":"request","id":"first","idempotency_key":null,"operation":change})
     )
     .unwrap();
     // Wait for the server to finish, then lose the answer before any client
@@ -4973,7 +4963,7 @@ fn served_session_new_recovers_its_input_after_a_lost_reply_and_restart() {
     writeln!(
         socket,
         "{}",
-        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"idempotency_key":null,"operation":change})
+        serde_json::json!({"type":"request","id":"first","idempotency_key":null,"operation":change})
     )
     .unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(15);

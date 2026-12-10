@@ -1621,7 +1621,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`id` is 1–128 bytes and unique among this connection's unanswered requests.\n`select` keeps only those dotted paths of a read's answer (`task.title`;\na path through an array applies to each element, a missing path is\nabsent); null keeps it whole, and a write refuses one.",
+          "description": "`id` is 1–128 bytes and unique among this connection's unanswered requests.",
           "properties": {
             "id": {
               "type": "string"
@@ -1636,26 +1636,6 @@
             "operation": {
               "$ref": "#/$defs/Operation"
             },
-            "select": {
-              "items": {
-                "type": "string"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "sender": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Sender"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "What the Machine that sent the request runs with; null from a\nclient on this Machine."
-            },
             "type": {
               "const": "request",
               "type": "string"
@@ -1665,15 +1645,13 @@
             "type",
             "id",
             "operation",
-            "select",
-            "sender",
             "idempotency_key"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "A read with a subscription; answers a null `response`, then `reading` messages\nuntil cancelled. The id follows the same rules as a request's. `select`\nis as for a request; a change outside it sends no reading.",
+          "description": "A read with a subscription; answers a null `response`, then `reading` messages\nuntil cancelled. The id follows the same rules as a request's.",
           "properties": {
             "id": {
               "type": "string"
@@ -1688,26 +1666,6 @@
                 "null"
               ]
             },
-            "select": {
-              "items": {
-                "type": "string"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "sender": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Sender"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "As for a request."
-            },
             "type": {
               "const": "subscribe",
               "type": "string"
@@ -1717,7 +1675,72 @@
             "type",
             "id",
             "operation",
-            "select",
+            "resume"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A request another Machine's `lf` makes for `sender`; only a `machine`\nclient over SSH sends one.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "idempotency_key": {
+              "description": "As for a request.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "operation": {
+              "$ref": "#/$defs/Operation"
+            },
+            "sender": {
+              "$ref": "#/$defs/Sender"
+            },
+            "type": {
+              "const": "peer_request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "operation",
+            "sender",
+            "idempotency_key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A subscription another Machine's `lf` holds for `sender`, admitted as\n`peer_request` is.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "operation": {
+              "$ref": "#/$defs/Read"
+            },
+            "resume": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sender": {
+              "$ref": "#/$defs/Sender"
+            },
+            "type": {
+              "const": "peer_subscribe",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "operation",
             "resume",
             "sender"
           ],
@@ -30193,8 +30216,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 31,
-  "x-revision": 31,
+  "x-min-revision": 32,
+  "x-revision": 32,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

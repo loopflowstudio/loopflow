@@ -1,1 +1,1 @@
-{"type":"request","id":"work_update","operation":{"kind":"work.update","work_id":"task_00000000000040008000000000000001","notes":null,"rank":2},"select":null,"sender":null,"idempotency_key":"work_update"}
+{"type":"request","id":"work_update","operation":{"kind":"work.update","work_id":"task_00000000000040008000000000000001","notes":null,"rank":2},"idempotency_key":"work_update"}

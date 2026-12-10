@@ -718,8 +718,6 @@
           type: "request",
           id,
           operation,
-          select: null,
-          sender: null,
           idempotency_key: idempotencyKey,
         }));
       } catch (error) {

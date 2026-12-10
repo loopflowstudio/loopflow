@@ -1,1 +1,1 @@
-{"type":"request","id":"changes-1","operation":{"kind":"plan.changes","protocol_version":4,"scope":{"kind":"repository","work_id":"repo_11111111111111111111111111111111"},"since":null},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"changes-1","operation":{"kind":"plan.changes","protocol_version":4,"scope":{"kind":"repository","work_id":"repo_11111111111111111111111111111111"},"since":null},"idempotency_key":null}

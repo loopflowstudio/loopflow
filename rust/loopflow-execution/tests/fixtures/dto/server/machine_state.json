@@ -1,1 +1,1 @@
-{"type":"request","id":"machine-state-1","operation":{"kind":"machine.state","status":null},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"machine-state-1","operation":{"kind":"machine.state","status":null},"idempotency_key":null}

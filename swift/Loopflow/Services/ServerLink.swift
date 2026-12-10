@@ -258,7 +258,7 @@ public actor ServerLink {
         let requestID: String?
 
         private enum Keys: String, CodingKey {
-            case type, id, operation, select, sender, idempotencyKey = "idempotency_key"
+            case type, id, operation, idempotencyKey = "idempotency_key"
         }
 
         func encode(to encoder: Encoder) throws {
@@ -266,15 +266,13 @@ public actor ServerLink {
             try box.encode("request", forKey: .type)
             try box.encode(id, forKey: .id)
             try box.encode(operation, forKey: .operation)
-            try box.encodeNil(forKey: .select)
-            try box.encodeNil(forKey: .sender)
             try box.encode(requestID, forKey: .idempotencyKey)
         }
     }
 
     private func requestOnce(_ operation: ServerOperation, requestID: String?, progress: Progress? = nil) async throws -> ServerAnswer {
         let id = UUID().uuidString
-        let message = try Self.line(.request(id: id, operation: operation, select: nil, idempotencyKey: requestID))
+        let message = try Self.line(.request(id: id, operation: operation, idempotencyKey: requestID))
         progressByRequest[id] = progress
         defer { progressByRequest.removeValue(forKey: id) }
         return try await sendRequest(id: id, message: message)
@@ -382,7 +380,7 @@ public actor ServerLink {
         if let failure { throw failure }
         guard subscription.attach(to: self, attempt: attempt) else { throw CancellationError() }
         subscriptions[subscription.id] = subscription
-        do { try await send(Self.line(.subscribe(id: subscription.id, operation: query, select: nil, resume: resume))) } catch {
+        do { try await send(Self.line(.subscribe(id: subscription.id, operation: query, resume: resume))) } catch {
             subscriptions.removeValue(forKey: subscription.id)
             throw error
         }

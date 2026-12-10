@@ -16,7 +16,7 @@ public protocol WorkTransport: Sendable {
     func usage(for work: WorkId) async throws -> UsageReport?
     /// A nil Agent clears the declaration at this Work, so it inherits again.
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
-    func perform(_ action: WorkWorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
+    func perform(_ action: WorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
     func run(_ id: RunId, on machine: String) async throws -> Run
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
     func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws
@@ -58,7 +58,7 @@ public enum WorkTerminalViewer: String, CaseIterable, Sendable {
 
 /// A command against the Workspace on its reporting Machine. Move names the
 /// destination, while the resource address always names the source.
-public enum WorkWorkspaceAction: Equatable, Sendable {
+public enum WorkspaceAction: Equatable, Sendable {
     case sync, publish
     case land(expectedHead: String)
     case move(to: String)

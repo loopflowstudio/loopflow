@@ -187,7 +187,7 @@ actor LiveWorkTransport: WorkTransport {
         throw WorkTransportUnavailable(action: "Binding the Workspace", target: machine)
     }
 
-    func perform(_ action: WorkWorkspaceAction, workspace id: WorkspaceId, on machine: String) async throws -> Workspace {
+    func perform(_ action: WorkspaceAction, workspace id: WorkspaceId, on machine: String) async throws -> Workspace {
         try await requireLocal(machine, action: "Workspace actions")
         let checkout = try await workspace(id)
         switch action {

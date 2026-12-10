@@ -412,9 +412,9 @@ the pane's mode, restores your draft, syncs your reading place, and detaches
 Desktop's terminal viewer (cancelling any attach still in progress), with
 keyboard input going to Chat.
 
-Leaving a Work or closing its Session pane in the primary window detaches its viewers. Returning to a
-repository Work in **TUI** mode reattaches automatically. Chat can still read
-the saved transcript after the provider goes idle.
+Leaving a Work or closing its Session pane in the primary window detaches its
+viewers. Returning to a repository Work in **TUI** mode reattaches automatically.
+Chat can still read the saved transcript after the provider goes idle.
 [Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
 
 In repository windows, the strip shows the Work title and the Chat/TUI switch. Hover to reveal

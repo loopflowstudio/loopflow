@@ -684,7 +684,7 @@ extension WorkFixtureTransport {
 }
 
 extension WorkFixtureTransport {
-    func perform(_ action: WorkWorkspaceAction, workspace id: WorkspaceId, on machine: String) throws -> Workspace {
+    func perform(_ action: WorkspaceAction, workspace id: WorkspaceId, on machine: String) throws -> Workspace {
         callCount += 1
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let workspace = workspace(id, in: state), workspace.endedAt == nil else {

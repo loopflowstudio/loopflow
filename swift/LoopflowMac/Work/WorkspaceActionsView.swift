@@ -5,7 +5,7 @@ struct WorkspaceActionsView: View {
     let store: WorkStore
     let selection: WorkPageSelection
     @Environment(\.palette) private var palette
-    @State private var pending: WorkWorkspaceAction?
+    @State private var pending: WorkspaceAction?
     @State private var confirmation: WorkspaceActionConfirmation?
     @State private var receipt: String?
     @State private var error: String?
@@ -38,7 +38,7 @@ struct WorkspaceActionsView: View {
         }
     }
 
-    private func perform(_ action: WorkWorkspaceAction) {
+    private func perform(_ action: WorkspaceAction) {
         pending = action
         error = nil
         receipt = nil
@@ -75,12 +75,12 @@ private struct WorkspaceActionSheet: View {
     let selection: WorkPageSelection
     let workspace: Workspace
     let confirmation: WorkspaceActionConfirmation
-    let perform: (WorkWorkspaceAction) -> Void
+    let perform: (WorkspaceAction) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var destination: String?
 
-    private var action: WorkWorkspaceAction? {
+    private var action: WorkspaceAction? {
         switch confirmation {
         case .land(let head): .land(expectedHead: head)
         case .move:

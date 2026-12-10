@@ -619,9 +619,9 @@ final class WorkStore {
         return machines.keys.filter { $0 != source && isLive($0) }.sorted { (machineName($0), $0) < (machineName($1), $1) }
     }
 
-    func perform(_ action: WorkWorkspaceAction, on selection: WorkPageSelection) async throws -> Workspace {
+    func perform(_ action: WorkspaceAction, on selection: WorkPageSelection) async throws -> Workspace {
         guard case .workspace(let source, let id) = selection,
-              canOperateWorkspace(selection) else { throw WorkWorkspaceUnavailable() }
+              canOperateWorkspace(selection) else { throw WorkspaceUnavailable() }
         if case .move(let destination) = action {
             guard workspaceDestinations(from: selection).contains(destination) else { throw WorkMachineUnavailable() }
         }
@@ -846,6 +846,6 @@ private struct WorkMachineUnavailable: LocalizedError {
 }
 
 
-private struct WorkWorkspaceUnavailable: LocalizedError {
+private struct WorkspaceUnavailable: LocalizedError {
     var errorDescription: String? { "Workspace actions require a live checkout." }
 }

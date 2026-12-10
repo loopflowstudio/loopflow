@@ -3,7 +3,7 @@ produces: a working Loopflow path and one next command
 ---
 Set up the part of Loopflow that is wanted here, check it works, and hand back one next command.
 
-The launcher, Skills, Graphs, worktrees, and PR tools need no saved Work or tracker. Set up only what the request needs (default: make a plain agent launch work). Ask one question at a time, only when the answer changes setup. Headless, make only repo-scoped reversible edits; report the command for logins, personal config, Machines, or external services.
+The launcher, Skills, Flows, worktrees, and PR tools need no saved Work or tracker. Set up only what the request needs (default: make a plain agent launch work). Ask one question at a time, only when the answer changes setup. Headless, make only repo-scoped reversible edits; report the command for logins, personal config, Machines, or external services.
 
 Never show credential values or read tokens from dotfiles or the environment; `lf machine auth login <provider>` runs each provider's own sign-in.
 
@@ -20,7 +20,7 @@ lf work list --named --json
 command -v claude codex opencode pi agy
 ```
 
-Summarize what's present (repo, Machine, installed agents, connected accounts, Work/planning). For plain launcher, Skills, Graphs, worktrees, or PRs, check the needed accounts, offer one next command (`lf : "fix the failing test"` or `lf pursue`), and stop — don't run a coding job as a test.
+Summarize what's present (repo, Machine, installed agents, connected accounts, Work/planning). For plain launcher, Skills, Flows, worktrees, or PRs, check the needed accounts, offer one next command (`lf : "fix the failing test"` or `lf pursue`), and stop — don't run a coding job as a test.
 
 ## 2. Name and agent
 
@@ -34,7 +34,7 @@ Offer only missing accounts (`lf machine auth login github`, `linear`, `claude`,
 - **Existing area:** read its brief with `lf work show <area> --json` and links with `lf work link ls <area> --json`. Link a tracker Project on request with `lf work link add <area> linear:project <project>`.
 - **New area:** establish its outcome and short name. Run `lf work create --name <area> --description -` with its brief on stdin.
 - **Existing deliverable:** use `lf work show <id> --json` and `lf run <id>`.
-- **Skills & Graphs only:** offer (don't run) `lf debug -c`, `lf design`, `lf skill ls`.
+- **Skills & Flows only:** offer (don't run) `lf debug -c`, `lf design`, `lf skill ls`.
 - **Remote Machine (optional, personal, never committed):**
   ```bash
   lf machine add <ssh-target> --label <label>

@@ -555,7 +555,7 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
                     .trim_end()
             ));
         }
-        output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf --machine <machine> <cmd…> (forward.agent in config forwards the SSH agent)\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
+        output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf --machine <machine> <cmd…> (forward.agent in config forwards the SSH agent)\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Flow steps; unrelated child work keeps its own preferences\n");
         output.push_str("\nOmit owners when a command is unique: lf land → lf ws land.\nCommands take precedence over bare Skill and Flow names.\n");
         return Ok(output);
     }

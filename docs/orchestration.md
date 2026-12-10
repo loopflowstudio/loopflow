@@ -766,7 +766,7 @@ lf work update LOO-12 --auto off --reason "hold PR"   # LOO-12: auto off
 - Turn auto on while `build` runs and the Run takes the recommendation
   when it reaches the checkpoint after `ship-review`.
 - `lf work update <WORK> --auto off` kills nothing. The Run waits at its next
-  checkpoint, or before a merging step (`lf land`, `lf pr arm`, `pr-land`):
+  checkpoint, or before a merging step (`lf land` or `pr-land`):
   "Waiting at pr land: auto is off (Maya). `lf work update INF-1 --auto on`
   lands it." Auto-merge that Loopflow armed on GitHub is disarmed.
   `lf run pause <RUN_ID>` also disarms an armed merge on the Run's checkout

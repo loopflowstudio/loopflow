@@ -446,11 +446,11 @@ fn named_work_and_repository_catalog_use_real_checkout_scope() {
         .unwrap(),
     ))
     .unwrap();
-    let mut names: Vec<_> = all
+    let mut names: Vec<_> = all["works"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|row| row["task"]["short_name"].as_str().unwrap())
+        .filter_map(|row| row["short_name"].as_str())
         .collect();
     names.sort_unstable();
     assert_eq!(names, ["first", "second"]);
@@ -1947,13 +1947,9 @@ fn repository_recovery_refuses_copies_and_reuses_verified_legacy_identity() {
     .unwrap();
     assert_eq!(recovered["id"], id.as_str());
     let repeated = success(
-        command(
-            home.path(),
-            &moved,
-            &["repo", "--relocate", id.as_str()],
-        )
-        .output()
-        .unwrap(),
+        command(home.path(), &moved, &["repo", "--relocate", id.as_str()])
+            .output()
+            .unwrap(),
     );
     assert_eq!(repeated.trim(), id.as_str());
 }
@@ -1970,13 +1966,9 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         loopflow_execution::store::open_sqlite(&home.join(".lf/loopflow.db")).unwrap();
     }
     let identity: loopflow_execution::durable::RepositoryIdentity = serde_json::from_str(&success(
-        command(
-            source_home.path(),
-            source.path(),
-            &["repo", "--json"],
-        )
-        .output()
-        .unwrap(),
+        command(source_home.path(), source.path(), &["repo", "--json"])
+            .output()
+            .unwrap(),
     ))
     .unwrap();
     let id = identity.id.to_string();
@@ -2849,12 +2841,7 @@ fn repository_upgrade_enrolls_retained_linked_work_without_manual_binding() {
                 "keep me"
             );
             assert_eq!(
-                success(
-                    command(home.path(), &checkout, &["repo"])
-                        .output()
-                        .unwrap()
-                )
-                .trim(),
+                success(command(home.path(), &checkout, &["repo"]).output().unwrap()).trim(),
                 id.as_str()
             );
         }
@@ -2867,11 +2854,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let old = original.path().canonicalize().unwrap();
-    let before = success(
-        command(home.path(), &old, &["repo"])
-            .output()
-            .unwrap(),
-    );
+    let before = success(command(home.path(), &old, &["repo"]).output().unwrap());
     let root = tempfile::tempdir().unwrap();
     let moved = root.path().join("moved");
     fs::rename(&old, &moved).unwrap();
@@ -2883,9 +2866,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
             .output()
             .unwrap(),
     );
-    let rejected = command(home.path(), &old, &["repo"])
-        .output()
-        .unwrap();
+    let rejected = command(home.path(), &old, &["repo"]).output().unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("--relocate"));
     let read = command(home.path(), &old, &["session", "list", "--json"])
@@ -2896,22 +2877,14 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
     // Explicit recovery resolves the ambiguous reuse without enrolling it.
     assert_eq!(
         success(
-            command(
-                home.path(),
-                &moved,
-                &["repo", "--relocate", before.trim()]
-            )
-            .output()
-            .unwrap()
+            command(home.path(), &moved, &["repo", "--relocate", before.trim()])
+                .output()
+                .unwrap()
         ),
         before
     );
     assert_ne!(
-        success(
-            command(home.path(), &old, &["repo"])
-                .output()
-                .unwrap()
-        ),
+        success(command(home.path(), &old, &["repo"]).output().unwrap()),
         before
     );
 }
@@ -2922,13 +2895,8 @@ fn repository_locators_isolate_machines_and_collapse_symlink_aliases() {
     let production = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(production.path()));
     let experiment = tempfile::tempdir().unwrap();
-    let identify = |home: &Path, cwd: &Path| {
-        success(
-            command(home, cwd, &["repo"])
-                .output()
-                .unwrap(),
-        )
-    };
+    let identify =
+        |home: &Path, cwd: &Path| success(command(home, cwd, &["repo"]).output().unwrap());
     let original = identify(production.path(), repo.path());
     let experimental = identify(experiment.path(), repo.path());
     assert_ne!(original, experimental);
@@ -2984,11 +2952,7 @@ fn repository_move_with_a_separate_git_directory_keeps_work_readable() {
     );
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let identity = success(
-        command(home.path(), &before, &["repo"])
-            .output()
-            .unwrap(),
-    );
+    let identity = success(command(home.path(), &before, &["repo"]).output().unwrap());
     let after = root.path().join("after");
     fs::rename(&before, &after).unwrap();
     success(
@@ -2997,11 +2961,7 @@ fn repository_move_with_a_separate_git_directory_keeps_work_readable() {
             .unwrap(),
     );
     assert_eq!(
-        success(
-            command(home.path(), &after, &["repo"])
-                .output()
-                .unwrap()
-        ),
+        success(command(home.path(), &after, &["repo"]).output().unwrap()),
         identity
     );
 }

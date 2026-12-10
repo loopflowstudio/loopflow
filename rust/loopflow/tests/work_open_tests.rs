@@ -2242,9 +2242,8 @@ fn desktop_workspace_names_a_tasks_wave_overview() {
     let _env = EnvGuard::with_lf_home(&[], home.path());
     register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let opened = host(bin.path(), "open", "", 0);
-    for command in [
-        vec!["open", "--workspace", "--host", "desktop"],
-            ] {
+    {
+        let command: [&str; 4] = ["open", "--workspace", "--host", "desktop"];
         let args = [command.as_slice(), &["--work", "INF-123"]].concat();
         let output = lf_with(
             home.path(),

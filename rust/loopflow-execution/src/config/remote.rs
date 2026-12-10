@@ -297,13 +297,6 @@ fn parse(text: &str) -> Result<Profile> {
     Ok(profile)
 }
 
-fn read_projection(path: &Path, kind: Option<DefinitionKind>) -> Result<Value> {
-    match kind {
-        Some(kind) => super::definitions::read(path, kind),
-        None => Ok(project(&super::files::read(path)?)),
-    }
-}
-
 fn update_projection<T>(
     path: &Path,
     kind: Option<DefinitionKind>,
@@ -446,14 +439,7 @@ fn retain(
     let mut applied_origin = previous
         .as_ref()
         .and_then(|previous| previous.applied_origin.clone());
-    let mut status = if previous
-        .as_ref()
-        .is_some_and(|previous| previous.status == "kept")
-    {
-        "kept"
-    } else {
-        "conflict"
-    };
+    let mut status = "conflict";
     let applicable = kind
         .map(|kind| super::definitions::can_retain(path, kind, incoming))
         .transpose()?
@@ -461,8 +447,7 @@ fn retain(
     update_projection(path, kind, |document| {
         if kind.is_none()
             && previous.as_ref().is_none_or(|record| {
-                record.status != "kept"
-                    && record.applied_origin.as_ref().unwrap_or(&record.origin) == &profile.origin
+                record.applied_origin.as_ref().unwrap_or(&record.origin) == &profile.origin
             })
         {
             let saved = applied.get_or_insert_with(|| Value::Mapping(Default::default()));
@@ -655,33 +640,6 @@ fn retain_definitions(home: &Path, profile: &Profile) -> Result<()> {
     Ok(())
 }
 
-pub fn inspect(replace: bool, keep: bool) -> Result<serde_json::Value> {
-    anyhow::ensure!(!(replace && keep), "choose keep or replace");
-    let metadata = receipts(&crate::store::lf_home_dir());
-    let _lock = super::files::lock(&metadata)?;
-    let mut records = read_receipts(&metadata)?;
-    let mut output = Vec::new();
-    for (path, record) in &mut records {
-        let mut current = read_projection(path, record.definition_kind)?;
-        if record.status == "conflict" && replace {
-            current = update_projection(path, record.definition_kind, |document| {
-                *document = record.incoming.clone();
-                Ok(document.clone())
-            })?;
-            record.applied = Some(record.incoming.clone());
-            record.applied_origin = Some(record.origin.clone());
-            record.status = "retained".into();
-        } else if record.status == "conflict" && keep {
-            record.status = "kept".into();
-        }
-        output.push(serde_json::json!({"path":path,"receipt":record,"saved":current}));
-    }
-    if replace || keep {
-        super::files::atomic_write(&metadata, &serde_json::to_string_pretty(&records)?)?;
-    }
-    Ok(output.into())
-}
-
 /// Apply origin authority to a domain reader without consulting retention metadata.
 pub(crate) fn apply_document(
     profile: Option<&str>,
@@ -841,13 +799,6 @@ mod tests {
             assert_eq!(selected(), "claude:shared");
         }
         assert_eq!(selected(), "claude:shared");
-        // Explicit adoption saves authored fallback strength, not an effective CLI choice.
-        let adopted = super::inspect(true, false).unwrap();
-        assert_eq!(adopted[0]["saved"]["default_agent"], "codex:origin");
-        assert!(adopted[0]["saved"].get("agent").is_none());
-        assert_eq!(selected(), "claude:shared");
-        repo.create_file(".lf/skills/probe.md", "Probe.");
-        assert_eq!(selected(), "codex:origin");
     }
 
     #[test]

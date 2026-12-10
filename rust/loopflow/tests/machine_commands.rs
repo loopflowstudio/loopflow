@@ -10405,7 +10405,6 @@ read -r answer < /dev/tty
 fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listings() {
     use loopflow_execution::rental::{RentalId, RentalState};
     use loopflow_execution::store::{machines, open_sqlite};
-    use serde_json::json;
 
     let fixture = preview_machines();
     let root = fixture.root.path();

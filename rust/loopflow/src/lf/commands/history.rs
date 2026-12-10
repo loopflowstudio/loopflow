@@ -22,7 +22,7 @@ pub struct UsageArgs {
     /// Report context cost and turn time by week since 2026-09-30
     #[arg(long, conflicts_with_all = ["days", "parent"])]
     pub weekly: bool,
-    /// Compare Task and Wave usage under prospective and post-hoc bind attribution
+    /// Compare Work and named-area usage under prospective and post-hoc bind attribution
     #[arg(long, conflicts_with_all = ["days", "parent", "weekly", "context", "project"])]
     pub binds: bool,
     /// Inputs issued by this Session or retained capture

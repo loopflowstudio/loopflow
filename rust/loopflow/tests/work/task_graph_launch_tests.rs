@@ -257,7 +257,8 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
             registered.pr.id
         );
         // The worker's entry points are gone; nothing restarts a Graph.
-        for removed in [vec!["task", "__worker", registered.task.id.as_str()]] {
+        {
+            let removed = ["task", "__worker", registered.task.id.as_str()];
             assert!(
                 !command(repo.path(), home.path(), &removed)
                     .output()

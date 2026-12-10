@@ -40,7 +40,7 @@ fn global_agent_help_and_no_agent_diagnostic() {
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
     assert_eq!(help.matches("--agent").count(), 1);
-    assert!(help.contains("selects this invocation and its Graph steps; unrelated child work keeps its own preferences"));
+    assert!(help.contains("selects this invocation and its Flow steps; unrelated child work keeps its own preferences"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("does not start an agent"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -1694,4 +1694,86 @@ fn work_diff_files_parses_through_the_task_alias_and_worktree_create_drops_hando
             "{flag}"
         );
     }
+}
+
+#[test]
+fn public_help_says_work_flow_and_run_and_unique_verbs_stand_alone() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let spec: serde_json::Value = serde_json::from_slice(&success(run(
+        repo.path(),
+        home.path(),
+        &["help", "--all", "--json"],
+    )))
+    .unwrap();
+    let retired = regex::Regex::new(r"\b(Tasks?|Graphs?|Waves?|Dashboards?)\b").unwrap();
+    let mut pending = vec![&spec["definition"]];
+    let mut leaves = Vec::new();
+    let mut verbs = std::collections::HashMap::<String, usize>::new();
+    while let Some(command) = pending.pop() {
+        let path: Vec<String> = command["command"]
+            .as_str()
+            .unwrap()
+            .split_whitespace()
+            .skip(1)
+            .map(String::from)
+            .collect();
+        let arguments = command["arguments"].as_array().into_iter().flatten();
+        for described in std::iter::once(command).chain(arguments) {
+            let text = described["description"].as_str().unwrap_or_default();
+            assert!(!retired.is_match(text), "lf {}: {text}", path.join(" "));
+        }
+        let children: Vec<_> = command["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(verb) = path.last() {
+            *verbs.entry(verb.clone()).or_default() += 1;
+            if children.is_empty() {
+                leaves.push(path);
+            }
+        }
+        pending.extend(children);
+    }
+    let resolved = |verb: &str| {
+        normalize_args(vec!["lf".into(), verb.into()])
+            .unwrap_or_else(|error| panic!("lf {verb}: {error}"))[1..]
+            .join(" ")
+    };
+    for path in &leaves {
+        let verb = path.last().unwrap();
+        if verbs[verb] == 1 {
+            assert_eq!(resolved(verb), path.join(" "));
+        }
+    }
+    for (verb, owner) in [
+        ("ready", "ready"),
+        ("attend", "work attend"),
+        ("answer", "run answer"),
+        ("resume", "session resume"),
+        ("restart", "session restart"),
+        ("prune", "worktree prune"),
+        ("login", "machine auth login"),
+        ("logout", "machine auth logout"),
+        ("doctor", "machine doctor"),
+        ("land", "ws land"),
+    ] {
+        assert_eq!(resolved(verb), owner);
+    }
+    let top: Vec<&str> = spec["definition"]["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| command["command"].as_str().unwrap())
+        .map(|command| command.trim_start_matches("lf "))
+        .collect();
+    assert_eq!(
+        top,
+        [
+            "work", "run", "usage", "memory", "steer", "session", "open", "page", ":", "flow",
+            "skill", "desktop", "ws", "worktree", "server", "ready", "machine", "repo", "config",
+            "self", "help",
+        ]
+    );
 }

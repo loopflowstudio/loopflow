@@ -1549,7 +1549,8 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
             flow: None,
             step: None,
         };
-        for query in [settings] {
+        {
+            let query = settings;
             let argv = query.argv().unwrap();
             let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
             let printed: Value =

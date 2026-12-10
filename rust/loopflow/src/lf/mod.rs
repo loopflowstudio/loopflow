@@ -56,7 +56,7 @@ pub struct Cli {
     #[arg(short = 'c', long = "clipboard")]
     pub clipboard: bool,
 
-    /// Select this conversation or all agent steps of this Graph (harness[:model])
+    /// Select this conversation or all agent steps of this Flow (harness[:model])
     #[arg(short = 'a', long = "agent", global = true)]
     pub agent: Option<String>,
 
@@ -772,7 +772,7 @@ Writing rules:
     },
     /// Select Work and control Loopflow Desktop panes
     #[command(
-        after_help = "Targets: root --work sets the base view; -p names a part of it (shell:2, a tile 3 or LOO-519, LOO-519/shell:2); --window picks the window. Each part resolves by full ID, case-insensitive label, 1-based position, then ID suffix. Without them a command acts on the terminal it runs in. Scripts should pass the IDs receipts return; positions are for people.\n\nExit status: 0 success, 1 failure, 2 bad arguments, expression or verb arguments, 3 missing or ambiguous Task, window, pane or tab (nothing changed), 4 Desktop unreachable (not running, not macOS, or not answering its socket), 130 interrupted."
+        after_help = "Targets: root --work sets the base view; -p names a part of it (shell:2, a tile 3 or LOO-519, LOO-519/shell:2); --window picks the window. Each part resolves by full ID, case-insensitive label, 1-based position, then ID suffix. Without them a command acts on the terminal it runs in. Scripts should pass the IDs receipts return; positions are for people.\n\nExit status: 0 success, 1 failure, 2 bad arguments, expression or verb arguments, 3 missing or ambiguous Work, window, pane or tab (nothing changed), 4 Desktop unreachable (not running, not macOS, or not answering its socket), 130 interrupted."
     )]
     Desktop {
         #[command(subcommand)]
@@ -1037,7 +1037,7 @@ pub enum RepoCommand {
         /// Relative window (7d, 24h, 30m) or RFC3339 start
         #[arg(long, default_value = "7d")]
         since: String,
-        /// Scope to one Wave
+        /// Scope to one named area
         #[arg(long)]
         wave: Option<String>,
         /// Scope to one GitHub owner/repo
@@ -1055,7 +1055,7 @@ pub enum DesktopCommand {
         args: ShellArgs,
     },
 
-    /// List the window's Tasks by position (as ⌘1–9 select them) and each Task's panes
+    /// List the window's Work by position (as ⌘1–9 select it) and each one's panes
     Ls {
         /// Desktop window: ID, position or ID suffix (default: this terminal's window)
         #[arg(long, value_name = "WINDOW")]
@@ -1081,7 +1081,7 @@ pub enum DesktopCommand {
     /// Perform any registry action by name, as `lf desktop actions` lists them
     #[command(
         after_help = "Arguments are KEY=VALUE pairs. `-p` may name a view part \
-(`backlog`, `session`, `tiles` on a Wave view), which must accept the action:\n  \
+(`backlog`, `session`, `tiles` on an area view), which must accept the action:\n  \
 lf desktop do page -p tiles page=2\n  lf desktop do zoom -p backlog on=true"
     )]
     Do {
@@ -1118,14 +1118,14 @@ lf desktop do page -p tiles page=2\n  lf desktop do zoom -p backlog on=true"
         #[command(flatten)]
         target: DesktopTargetArgs,
     },
-    /// Add a shell tab at the Task's location and type LINE into it, as if typed; focus stays put
+    /// Add a shell tab at the Work's location and type LINE into it, as if typed; focus stays put
     Run {
         /// One shell line, e.g. 'cargo test -p loopflow'; omitted opens an empty shell
         line: Option<String>,
         #[command(flatten)]
         target: DesktopTargetArgs,
     },
-    /// Show the Task's Files, optionally presenting a checkout-relative path
+    /// Show the Work's Files, optionally presenting a checkout-relative path
     Files {
         #[arg(value_name = "PATH[:LINE[-END]]")]
         path: Option<String>,
@@ -1274,7 +1274,7 @@ pub enum PageCommand {
     Build {
         /// Path to the `.page.html` fragment to compile
         source: PathBuf,
-        /// Override the diff base revision (default: Task diff base or repository default branch)
+        /// Override the diff base revision (default: the Work diff base or repository default branch)
         #[arg(long, value_name = "REV")]
         base: Option<String>,
     },
@@ -1557,7 +1557,7 @@ pub struct SessionListArgs {
     /// Current primary conversations; omit the value to include all three scopes
     #[arg(long, value_enum, num_args = 0..=1, default_missing_value = "all", value_name = "task|wave|repository")]
     pub primary: Option<loopflow_execution::session::SessionPrimary>,
-    /// Outside the work model: no Task association and no Wave
+    /// Outside the work model: associated with no Work or named area
     #[arg(long, conflicts_with = "work")]
     pub orphan: bool,
     #[arg(long)]
@@ -1615,7 +1615,7 @@ pub enum SessionCommand {
     Records(commands::history::HistoryCommand),
     /// Read a tracked Session's recent conversation without attaching
     Transcript {
-        /// Loopflow Session ID, read on the Task's Machine when --work is given
+        /// Loopflow Session ID, read on the Work's Machine when --work is given
         id: String,
         /// Read the preceding page using its older token
         #[arg(long, conflicts_with = "more")]
@@ -1639,13 +1639,13 @@ pub enum SessionCommand {
     /// List unfinished Sessions; `--finished` lists what ended, newest first
     #[command(name = "ls", alias = "list")]
     List(SessionListArgs),
-    /// Get back to a conversation: this scope's, a Task's, or an exact one
+    /// Get back to a conversation: this scope's, a Work's, or an exact one
     #[command(
         name = "resume",
         after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session restart --on claude -a codex     continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf work move <work> --to <machine>  move Work with its Workflow and Session"
     )]
     Resume {
-        /// Session ID, Task identifier, or provider conversation ID; beside
+        /// Session ID, Work identifier, or provider conversation ID; beside
         /// `--work` the Session ID takes precedence
         #[arg(value_name = "TARGET")]
         id: Option<String>,
@@ -1654,7 +1654,7 @@ pub enum SessionCommand {
         /// Leave the other client running; continue in a new conversation forked from it
         #[arg(long)]
         fork: bool,
-        /// The request this start answers: a new Task's setup steps are timed
+        /// The request this start answers: a new Work's setup steps are timed
         /// under it, and the server's recovery pass names its own starts
         #[arg(long)]
         request_id: Option<String>,
@@ -1669,7 +1669,7 @@ pub enum SessionCommand {
         /// Retry a submitted new thread with the same identity and content
         #[arg(long)]
         request_id: Option<String>,
-        /// Session ID, Task identifier, or provider conversation ID
+        /// Session ID, Work identifier, or provider conversation ID
         #[arg(value_name = "TARGET", conflicts_with_all = ["work", "on", "all"])]
         id: Option<String>,
         #[command(flatten)]
@@ -1690,9 +1690,9 @@ pub enum SessionCommand {
         #[arg(long)]
         suggest: bool,
     },
-    /// Bind a Session as the Task's primary conversation without starting work
+    /// Bind a Session as the Work's primary conversation without starting work
     #[command(
-        after_help = "Select an unfinished interactive Session by its Loopflow ID or recorded provider ID. Binding is permanent; repeating it selects the same conversation again. The conversation and its files stay in their current directory. If the Task owns a different checkout, binding reports both paths. An open Task without a worktree adopts the Session's unowned linked checkout; main and Wave checkouts stay shared. Done Tasks remain done without adopting a checkout. Closed Sessions and headless Sessions cannot become primary. Remote calls use the target Machine's Sessions and paths."
+        after_help = "Select an unfinished interactive Session by its Loopflow ID or recorded provider ID. Binding is permanent; repeating it selects the same conversation again. The conversation and its files stay in their current directory. If the Work owns a different checkout, binding reports both paths. Open Work without a worktree adopts the Session's unowned linked checkout; main and named-area checkouts stay shared. Done Work stays done without adopting a checkout. Closed Sessions and headless Sessions cannot become primary. Remote calls use the target Machine's Sessions and paths."
     )]
     Bind {
         /// Session ID or provider conversation ID
@@ -1797,7 +1797,7 @@ pub struct SyncArgs {
     /// Explicitly claim a raw sync that has no Loopflow owner
     #[arg(long, conflicts_with_all = ["plan", "manual"])]
     pub adopt: bool,
-    /// Branch or Task to sync onto; another open Task stacks this one on it, the default branch detaches
+    /// Branch or Work to sync onto; other open Work stacks this one on it, the default branch detaches
     pub onto: Option<String>,
 }
 
@@ -2201,9 +2201,9 @@ no auto on: a run carried again after it dies stops at its next breakpoint. Add 
 using lf open's ordinary host selection. Preview and --quote open nothing."
     )]
     Run(TaskRunArgs),
-    /// Complete a Work without moving its Graph; open children need --children
+    /// Complete a Work without moving its Flow; open children need --children
     #[command(
-        after_help = "A Task with open children refuses to complete, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level) where they stay open, or --children abandon to mark merged descendants done and abandon the rest, closing their PRs and deleting their branches. --children abandon refuses while a descendant it would abandon has a running Graph, headless run or active turn; a conversation idle at a breakpoint is closed. `lf task reopen` reopens a done or abandoned Task."
+        after_help = "Work with open children refuses to complete, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level) where they stay open, or --children abandon to mark merged descendants done and abandon the rest, closing their PRs and deleting their branches. --children abandon refuses while a descendant it would abandon has a running Flow, headless run or active turn; a conversation idle at a breakpoint is closed. `lf work reopen` reopens done or abandoned Work."
     )]
     Complete {
         #[arg(value_name = "WORK")]
@@ -2215,16 +2215,16 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         reason: Option<String>,
     },
-    /// Reopen a done or abandoned Work at its current Graph position
+    /// Reopen a done or abandoned Work at its current Flow position
     Reopen {
         #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         reason: Option<String>,
     },
-    /// Create Work; with --run, also start its Graph
+    /// Create Work; with --run, also start its Run
     #[command(
-        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent WORK to file under any Work. --run starts the new Work. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session ls --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Work. Shared checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Graph and turns no auto on. Remote calls use sources on the selected Machine."
+        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent WORK to file under any Work. --run starts the new Work. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session ls --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Work. Shared checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Run and turns no auto on. Remote calls use sources on the selected Machine."
     )]
     Create(TaskCreateArgs),
     /// Claim the Work for you on this Machine
@@ -2337,7 +2337,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Move Work to another Machine, preserving its checkout and recorded work
     #[command(
-        after_help = "`--to` stops the Graph, commits and pushes the checkout, transfers Work and its Session, and continues the Graph at its saved step. A checkout mid-merge or mid-rebase refuses to move. If a transfer fails to arrive, rerun the command to deliver it. Use `lf work update --parent` to change tree placement.
+        after_help = "`--to` stops the Run, commits and pushes the checkout, transfers Work and its Session, and continues its Flow at the saved step. A checkout mid-merge or mid-rebase refuses to move. If a transfer fails to arrive, rerun the command to deliver it. Use `lf work update --parent` to change tree placement.
   lf work move LOO-12 --to mini"
     )]
     Move {
@@ -2370,7 +2370,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     Wait {
         #[arg(value_name = "WORK")]
         issue: String,
-        /// `breakpoint`: it waits at a breakpoint, its Graph reached `end`, or
+        /// `breakpoint`: it waits at a breakpoint, its Flow reached `end`, or
         /// it is done. `submitted`: its PR is open, or it is done. `terminal`:
         /// it is done or abandoned.
         #[arg(
@@ -2549,7 +2549,7 @@ A stream whose build cannot open this Machine's store keeps the installed lf unt
         #[command(subcommand)]
         cmd: Option<InstallCommand>,
     },
-    /// Export skills and Graphs into native vendor Skills directories
+    /// Export skills and Flows into native vendor Skills directories
     #[command(name = "sync-skills")]
     SyncSkills {
         /// Confirm writes under ~/ without prompting
@@ -2784,7 +2784,7 @@ pub enum PoolCommand {
     /// Each pool's machines, cost, expiry and what they hold
     #[command(name = "ls", alias = "list")]
     List {},
-    /// Change how many unfinished Tasks a machine holds at once, without connecting
+    /// Change how many unfinished Works a machine holds at once, without connecting
     Slots {
         machine: String,
         #[arg(value_parser = clap::value_parser!(u32).range(1..))]
@@ -2935,23 +2935,23 @@ pub enum WorktreeCommand {
     },
     /// Prune worktrees, completed build output, or finished branches
     #[command(
-        after_help = "Removes checkouts whose PR merged or closed, whose Task finished, or that \
-                      have no Task or PR and sat untouched for a week, and names why each other \
+        after_help = "Removes checkouts whose PR merged or closed, whose Work finished, or that \
+                      have no Work or PR and sat untouched for a week, and names why each other \
                       checkout is kept. Recent working notes also keep a checkout. \
                       Unpushed commits and source changes are saved under \
                       refs/lf/pruned/<branch>/ before removal."
     )]
     Prune {
-        /// Remove every checkout no unfinished Task or running process holds
+        /// Remove every checkout no unfinished Work or running process holds
         #[arg(long, conflicts_with_all = ["builds", "branches"])]
         all: bool,
         /// Show what would be pruned without removing anything
         #[arg(long)]
         dry_run: bool,
-        /// Reclaim old generated output from completed Tasks; retain checkouts
+        /// Reclaim old generated output from completed Work; retain checkouts
         #[arg(long)]
         builds: bool,
-        /// Delete origin and local branches tied to merged PRs or finished Tasks
+        /// Delete origin and local branches tied to merged PRs or finished Work
         #[arg(long, conflicts_with = "builds")]
         branches: bool,
         /// Keep output modified within this many hours

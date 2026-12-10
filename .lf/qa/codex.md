@@ -25,7 +25,7 @@ establish authenticated replies or typed `/new`, `/fork` and `/fast` behavior.
 For headless recovery, put the debug `lf` first on `PATH`, unset inherited
 `LF_*`, and use a disposable `LF_HOME` and Git repo. Use the installed Codex
 login for live replies without copying credentials. Commit a one-step Graph
-and its differently named skill before running `lf graph <name> --batch`.
+and its differently named skill before running `lf flow run <name> --batch`.
 For a real disconnect, wait for a started turn in the private `history.db`
 and kill only that invocation's Codex app-server PID. Leave `RUST_LOG` unset
 to collect retry diagnostics in `$LF_HOME/logs/lf.log`. Use

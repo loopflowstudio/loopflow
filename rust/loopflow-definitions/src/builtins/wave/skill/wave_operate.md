@@ -4,7 +4,7 @@ action_style: procedural
 ---
 Operate one named area once: read, judge, act, check, and exit.
 
-A started Task you own with no live Graph is yours to advance. Work existing Tasks only — plans, new Tasks, and backlog are out of scope. Leave work driven by another active pass alone.
+A started Task you own with no live Flow is yours to advance. Work existing Tasks only — plans, new Tasks, and backlog are out of scope. Leave work driven by another active pass alone.
 
 ## Read & Classify
 
@@ -16,10 +16,10 @@ Match the recorded owner against `lf config user`:
 - **Unowned:** backlog (list due/overdue items separately; due dates never auto-run or auto-complete).
 
 For each remaining Task of yours:
-- Leave live Graphs (`running: true`) alone.
-- On a stopped Graph, read the failed step's log, fix the cause if you can, and relaunch remaining work with `lf run <issue> --reason '<what changed>'`. Report unchanged failures.
+- Leave live Flows (`running: true`) alone.
+- On a stopped Flow, read the failed step's log, fix the cause if you can, and relaunch remaining work with `lf run <issue> --reason '<what changed>'`. Report unchanged failures.
 - Never continue past an interactive step, approve a review, change direction, or arm a merge that wasn't asked for.
-- For merged PRs with no live Graph, verify the outcome holds, run `lf work complete <issue>`, and reread status.
+- For merged PRs with no live Flow, verify the outcome holds, run `lf work complete <issue>`, and reread status.
 
 ## Judge the area (VSM S1–S5)
 

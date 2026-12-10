@@ -15,7 +15,7 @@ Every line is paid on every run, and future runs will be at least as capable as 
 | Code, types, lints, tests | Anything mechanically checkable | Judgment calls |
 | `SOUL.md` | Cross-repo principles and voice (human-curated) | Repo commands or task rules |
 | Skill (`.lf/skills/*.md`) | One repeatable job (replaces builtin unless `extends: builtin`) | Repo conventions, Wave policy |
-| Graph | Step order and `interactive:` gates | How to do a step |
+| Flow | Step order and `interactive:` gates | How to do a step |
 | Work brief | Identity by contrast, readable signals, moves, honest check, stop rule | Task lists, checklists |
 | Wave memory (`lf memory`) | Fixed-budget decisions and traps that change future work | Plans, shipped history, logs |
 | `AGENTS.md` | Repo-wide invariants checks can't catch | One feature's design |
@@ -26,7 +26,7 @@ Every line is paid on every run, and future runs will be at least as capable as 
 - **Don't anthropomorphize the agent.** No personas or identity framing ("You are a code reviewer…") — state the job in one imperative sentence with concrete commands, paths, and what a person sees.
 - **Avoid formulae.** Let each run respond to what is actually there instead of scripting fixed openers, sign-offs, tables, or multiple-choice quizzes. People go blind to canned output.
 - **Real use over ceremony.** Ask to run the real thing and show what happened, not to produce "proof." Cut governance filler (*evidence, preserve, explicit, boundary, durable, consequential, ensure, appropriate*).
-- **Keep Skills composable.** Frontmatter (`requires:`, `produces:`), works alone, mid-stream, and twice without manufacturing edits. Prefer `interactive:` in Graphs over branching interactive/headless modes inside a Skill; leave publishing and routing to Graphs or people.
+- **Keep Skills composable.** Frontmatter (`requires:`, `produces:`), works alone, mid-stream, and twice without manufacturing edits. Prefer `interactive:` in Flows over branching interactive/headless modes inside a Skill; leave publishing and routing to Flows or people.
 - **Describe the work, not who asked.** Keep names and exact quotes in `.lf/scratch/`; quote direction plainly without ruling on casual nods.
 
 ## Write & audit

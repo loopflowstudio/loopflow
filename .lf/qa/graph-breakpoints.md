@@ -1,4 +1,4 @@
-Read when the change touches Graph breakpoints: the review a Task conversation receives, `--at-arrival`/`--decision` continuation, worker verdicts or `lf graph list --runs` states.
+Read when the change touches Graph breakpoints: the review a Task conversation receives, `--at-arrival`/`--decision` continuation, worker verdicts or `lf run ls` / `lf run show` states.
 
 # Graph breakpoints on a private Machine
 
@@ -14,8 +14,8 @@ Read the review a Task conversation gets with `lf session steers <session> --jso
 That command finds its Task from the checkout cwd, like the conversation it is
 written for; from anywhere else name it: `lf task run <id> --at-arrival <arrival>`.
 `lf task status <id> --json` shows `.graph.control` (`continue`/`pause`/`done`
-and its label), which the Mac and iPhone workflow bars render as-is. `lf graph list --runs [--state breakpoint]` and `lf graph show <run>` show
-`Breakpoint` (waiting now), `Completed · continued by <id>` and `Stopped`.
+and its label), which the Mac and iPhone workflow bars render as-is. `lf run ls` and `lf run show <run>` show each
+Run and the steps it took or stopped at.
 
 To drive a worker verdict, give the stand-in `claude` a `-p` branch that reads the
 stream-json input line, echoes it with a `session_id`, prints a `system/init` line

@@ -66,10 +66,7 @@ fn without_a_tracker_the_plan_is_on_this_machine() {
         assert_eq!(status["hub"]["machine"], "this Machine", "{config:?}");
         assert_eq!(status["hub"]["unsent"], 0, "{config:?}");
         assert!(status.get("plan").is_none());
-        assert_eq!(
-            run(repo.path(), home.path(), &[]),
-            "Hub this Machine."
-        );
+        assert_eq!(run(repo.path(), home.path(), &[]), "Hub this Machine.");
     }
 }
 
@@ -84,8 +81,7 @@ fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
         "planning:\n  provider: linear\n",
     )
     .unwrap();
-    let status: Value =
-        serde_json::from_str(&run(repo.path(), home.path(), &["--json"])).unwrap();
+    let status: Value = serde_json::from_str(&run(repo.path(), home.path(), &["--json"])).unwrap();
     assert_eq!(status["tracker"], "linear");
     assert_eq!(
         status["hub"]["line"],

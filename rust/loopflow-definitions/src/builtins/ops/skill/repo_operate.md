@@ -21,7 +21,7 @@ Never discard dirty files, unpushed commits, or live work; never use raw `git br
 
 ## Keep work moving & report
 
-Operate named areas with started work. Read their addresses with `lf work list --named --json` and use `lf --work <area> wave-operate '<direction>'`. Operate standalone work with `lf task-operate <issue>`, following the Graph and `auto` rules in `LOOPFLOW.md`. Interrupt misdirected Tasks with `lf work interrupt <issue>`.
+Operate named areas with started work. Read their addresses with `lf work list --named --json` and use `lf --work <area> wave-operate '<direction>'`. Operate standalone work with `lf task-operate <issue>`, following the Flow and `auto` rules in `LOOPFLOW.md`. Interrupt misdirected Tasks with `lf work interrupt <issue>`.
 
 Lead with what needs a person's eye, then what's moving, stuck, owned by others, finished, and backlog — linking every Task and PR plainly.
 

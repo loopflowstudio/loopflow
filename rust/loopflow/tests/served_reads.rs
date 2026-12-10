@@ -50,7 +50,7 @@ fn container_connects_share_one_server_and_restart_it_after_exit() {
     // A first server waits out first-open migrations before it answers, which
     // a debug build can take longer than the readiness deadline to finish.
     let migrated = lf()
-        .args(["desktop", "portfolio", "--json"])
+        .args(["work", "ls", "--all", "--json"])
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -1736,19 +1736,12 @@ fn working_task_drop_keeps_its_side_after_another_window_reorders() {
         (move_tile(&b, &a, Some(DropSide::Before)), [&c, &b, &a]),
         (move_tile(&a, &c, Some(DropSide::After)), [&c, &a, &b]),
     ] {
-        let args = spelled(&change);
         let expected = expected.map(String::as_str);
-        assert_eq!(server_write(change), serde_json::json!(expected));
+        assert_eq!(server_write(change.clone()), serde_json::json!(expected));
         assert_eq!(working(), expected);
 
-        // Repeating a relative move through the one-shot CLI leaves it on that side.
-        let cli = read(
-            repo.path(),
-            home.path(),
-            &args.iter().map(String::as_str).collect::<Vec<_>>(),
-            None,
-        );
-        assert_eq!(serde_json::from_str::<Vec<String>>(&cli).unwrap(), expected);
+        // Repeating a relative move leaves it on that side.
+        assert_eq!(server_write(change), serde_json::json!(expected));
         assert_eq!(working(), expected);
     }
 
@@ -3125,7 +3118,6 @@ fn server_operations_match_their_lf_commands() {
         .unwrap()
     };
     let revision = |work: &str| layout(work)["revision"].as_i64().unwrap();
-    let dashboard = || without_revision(layout("query:served"));
     // A new Write fails to compile here until it is compared too.
     let (writes, arrangement) = match (Write::TaskReopen {
         directory: directory.clone(),
@@ -3501,7 +3493,8 @@ fn server_operations_match_their_lf_commands() {
     let manual = Write::DesktopPortfolioSet {
         change: loopflow_execution::portfolio::PortfolioCommand::Manual,
     };
-    compare(manual.clone(), &|| manual.clone(), &portfolio);
+    server_write(manual);
+    assert_eq!(portfolio()["mode"], "manual", "{}", portfolio());
     // A customized Graph is the builtin's copy in the repository.
     let customized = || {
         Value::from(fs::read_to_string(repo.path().join(".lf/flows/code.yaml")).unwrap_or_default())
@@ -3526,7 +3519,7 @@ fn server_operations_match_their_lf_commands() {
     compare(bind_preview.clone(), &|| bind_preview.clone(), &|| {
         effect("INF-123")
     });
-    // Arrangement persists without a Process, in the app as through `lf`.
+    // Arrangement persists without a Process.
     let create = Write::DesktopDashboardQuery {
         directory: directory.clone(),
         id: "served".into(),
@@ -3536,7 +3529,9 @@ fn server_operations_match_their_lf_commands() {
     let created = server_write(create);
     assert_eq!(layout("query:served")["id"], "served", "{created}");
     for write in arrangement {
-        compare(write(), &*write, &dashboard);
+        let before = processes(&database);
+        server_write(write());
+        assert_eq!(processes(&database), before);
     }
     // A refused write names its code and changes nothing; the CLI refuses
     // the same spelling. The default diagnostic log includes the request
@@ -4319,155 +4314,16 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             spelled.push("--json".into());
             (path(directory), spelled)
         }
-        Write::DesktopPortfolioSet { change } => {
-            let mut spelled = words(&["desktop", "portfolio"]);
-            match change {
-                PortfolioCommand::Folder { path: folder } => {
-                    spelled.push("folder".into());
-                    spelled.extend(folder.as_deref().map(path));
-                }
-                PortfolioCommand::Manual => spelled.push("manual".into()),
-                PortfolioCommand::Add { paths } | PortfolioCommand::Import { paths } => {
-                    let verb = if matches!(change, PortfolioCommand::Add { .. }) {
-                        "add"
-                    } else {
-                        "import"
-                    };
-                    spelled.push(verb.into());
-                    spelled.extend(paths.iter().map(|each| path(each)));
-                }
-                PortfolioCommand::Remove { path: removed } => {
-                    spelled.extend(["remove".into(), path(removed)]);
-                }
-            }
-            spelled.push("--json".into());
-            ("/".into(), spelled)
-        }
-        Write::DesktopDashboardQuery {
-            directory,
-            id,
-            expression,
-            revision,
-        } => {
-            let mut spelled = words(&["desktop", "dashboard", "query"]);
-            spelled.extend(revision.map(|revision| format!("--revision={revision}")));
-            spelled.extend(words(&["--", id, expression]));
-            (path(directory), spelled)
-        }
-        Write::DesktopDashboardPin {
-            directory,
-            id,
-            revision,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "pin",
-                &format!("--revision={revision}"),
-                "--",
-                id,
-            ]),
-        ),
-        Write::DesktopDashboardUnpin {
-            directory,
-            id,
-            revision,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "unpin",
-                &format!("--revision={revision}"),
-                "--",
-                id,
-            ]),
-        ),
-        Write::DesktopDashboardRename {
-            directory,
-            id,
-            name,
-            revision,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "rename",
-                &format!("--revision={revision}"),
-                "--",
-                &format!("query:{id}"),
-                name,
-            ]),
-        ),
-        Write::DesktopDashboardHide {
-            directory,
-            id,
-            member,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "hide",
-                &format!("query:{id}/{member}"),
-            ]),
-        ),
-        Write::DesktopDashboardShow {
-            directory,
-            id,
-            member,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "show",
-                &format!("query:{id}/{member}"),
-            ]),
-        ),
-        Write::DesktopDashboardSlots {
-            directory,
-            id,
-            revision,
-            ..
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "slots",
-                &format!("query:{id}"),
-                &format!("--revision={revision}"),
-            ]),
-        ),
-        Write::DesktopDashboardMove {
-            directory,
-            board,
-            member,
-            destination,
-            side,
-        } => {
-            let mut args = words(&[
-                "desktop",
-                "dashboard",
-                "move",
-                &format!("{board}/{member}"),
-                "--destination",
-                destination,
-            ]);
-            if let Some(side) = side {
-                use loopflow_storage::work::selection::DropSide;
-                args.extend(words(&[
-                    "--side",
-                    match side {
-                        DropSide::Before => "before",
-                        DropSide::After => "after",
-                    },
-                ]));
-            }
-            (path(directory), args)
+        Write::DesktopPortfolioSet { .. }
+        | Write::DesktopDashboardQuery { .. }
+        | Write::DesktopDashboardPin { .. }
+        | Write::DesktopDashboardUnpin { .. }
+        | Write::DesktopDashboardRename { .. }
+        | Write::DesktopDashboardHide { .. }
+        | Write::DesktopDashboardShow { .. }
+        | Write::DesktopDashboardSlots { .. }
+        | Write::DesktopDashboardMove { .. } => {
+            unreachable!("arrangement writes are server-only")
         }
         Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }

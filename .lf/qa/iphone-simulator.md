@@ -15,8 +15,9 @@ job is registered; the listener takes another port on the same tailnet name,
 and `lf server mobile --status` in that home prints the endpoint to type.
 Machine settings for the phone to read (`theme:`) go in `$LF_HOME/config.yaml`;
 the default portfolio discovers repositories under `$HOME/src`. A private
-repository outside it appears in the feed after `lf desktop portfolio manual`
-and `lf desktop portfolio add <repo>` on the private Machine. "Forget Machine"
+repository outside it appears in the feed after
+`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global` on the
+private Machine. "Forget Machine"
 in the Machine menu unpairs; the pairing survives `simctl uninstall`.
 
 ```sh
@@ -52,7 +53,7 @@ software keyboard stays down.
 
 ## Disposable Tasks on the live Machine
 
-New Task lists the Machine's portfolio (`lf desktop portfolio --json`). In
+New Task lists the Machine's portfolio (`lf config get portfolio --json`). In
 `folder` mode a clone placed in that folder joins it and leaves when deleted;
 a repository under `/tmp` never appears. Give the clone a local bare origin, a
 local Git identity, `graph: qa` and a Graph whose agent steps cannot do

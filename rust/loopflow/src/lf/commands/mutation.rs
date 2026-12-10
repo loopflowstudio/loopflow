@@ -35,7 +35,6 @@ pub fn accepts(cli: &Cli) -> bool {
         Some(Commands::Flow {
             cmd: crate::lf::FlowCommand::Customize { .. },
         }) => true,
-        Some(Commands::Desktop { cmd }) => super::desktop::is_saved_mutation(cmd),
         _ => false,
     }
 }
@@ -64,7 +63,7 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
             return forward.run(cli, directory, io);
         }
     }
-    // Session, auto and arrangement select their own Work. Other
+    // Session and auto select their own Work. Other
     // commands retain the CLI's explicit Task placement without changing
     // process cwd.
     let binding = if !machine_local
@@ -72,7 +71,6 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
             cli.command,
             Some(
                 Commands::Session { .. }
-                    | Commands::Desktop { .. }
                     | Commands::Task {
                         cmd: TaskCommand::Auto { .. }
                     }
@@ -141,9 +139,6 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
             task(&repo, cmd, io, json)
         }
         Commands::Session { cmd } => super::session::mutate(cli, directory, cmd, io),
-        Commands::Desktop {
-            cmd: crate::lf::DesktopCommand::Portfolio { cmd },
-        } => super::desktop::write_portfolio(cmd.as_ref(), json, directory, io),
         Commands::Flow {
             cmd: crate::lf::FlowCommand::Customize { name },
         } => {
@@ -153,13 +148,6 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
             } else {
                 writeln!(io.output, "{}", customized.path.display())?;
             }
-            Ok(())
-        }
-        Commands::Desktop { cmd } => {
-            let saved =
-                super::desktop::save_arrangement(cli.repository.as_ref(), directory, cmd, io.input)
-                    .map_err(super::desktop::exit_status)?;
-            writeln!(io.output, "{}", serde_json::to_string(&saved)?)?;
             Ok(())
         }
         _ => anyhow::bail!("not a shared mutation"),

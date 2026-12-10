@@ -500,7 +500,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         }
     }
 
-    /// `lf desktop portfolio <change>`'s words as Rust's `PortfolioCommand`, tagged by
+    /// The `desktop.portfolio.set` change as Rust's `PortfolioCommand`, tagged by
     /// `action`: `folder [path]`, `manual`, `add|import <paths…>`, `remove <path>`.
     private static func portfolioChange(_ words: [String]) -> JSONValue {
         let action = words.first ?? ""

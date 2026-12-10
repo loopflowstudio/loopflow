@@ -7,7 +7,7 @@ use loopflow_storage::work::selection::DropSide;
 
 pub mod aliases;
 mod desktop_inputs;
-pub use desktop_inputs::{PortfolioArgs, ShellArgs};
+pub use desktop_inputs::ShellArgs;
 pub mod commands;
 pub mod navigation;
 
@@ -547,18 +547,9 @@ impl Cli {
             Some(Commands::Session {
                 cmd: SessionCommand::List(SessionListArgs { page: true, .. }),
             }) => (Some("--page requires --json"), None),
-            Some(
-                Commands::Desktop {
-                    cmd:
-                        DesktopCommand::View {
-                            cmd: Some(DesktopViewCommand::List { .. }),
-                            ..
-                        },
-                }
-                | Commands::Plan {
-                    cmd: PlanCommand::List { .. },
-                },
-            ) => (Some("this command requires --json"), None),
+            Some(Commands::Plan {
+                cmd: PlanCommand::List { .. },
+            }) => (Some("this command requires --json"), None),
             Some(Commands::Session {
                 cmd: SessionCommand::Receive { receipt: true, .. },
             }) => (None, Some("--receipt conflicts with --json")),
@@ -1148,30 +1139,6 @@ pub enum DesktopCommand {
         #[command(flatten)]
         args: ShellArgs,
     },
-    /// Show a Work selection; `list` and `show` read what views show without opening Desktop
-    #[command(args_conflicts_with_subcommands = true)]
-    View {
-        /// wave/task/query/kind/state expression; omitted uses the repository default
-        expression: Option<String>,
-        #[command(subcommand)]
-        cmd: Option<DesktopViewCommand>,
-    },
-    /// Saved Dashboards: their queries, pins, names, slots and tiles, with revision checking
-    Dashboard {
-        #[command(subcommand)]
-        cmd: DashboardCommand,
-    },
-    /// Select repositories for the Machine-local portfolio
-    Portfolio {
-        #[command(subcommand)]
-        cmd: Option<PortfolioArgs>,
-    },
-    /// Read a saved Dashboard (its arrangement and slots) as JSON; `lf desktop dashboard slots` replaces the slots
-    Layout {
-        /// query:ID
-        #[arg(value_name = "QUERY")]
-        work: String,
-    },
 
     /// List the window's Tasks by position (as ⌘1–9 select them) and each Task's panes
     Ls {
@@ -1195,44 +1162,6 @@ pub enum DesktopCommand {
         timeout: Option<std::time::Duration>,
         #[command(flatten)]
         target: DesktopTargetArgs,
-    },
-    /// Go back, as ⌘[ and the crumb chevron do
-    Back {
-        #[command(flatten)]
-        target: DesktopWindowArgs,
-    },
-    /// Go forward, as ⌘] does
-    Forward {
-        #[command(flatten)]
-        target: DesktopWindowArgs,
-    },
-    /// Show the window's Nth Working Task, as ⌘N does
-    Goto {
-        index: u32,
-        #[command(flatten)]
-        target: DesktopWindowArgs,
-    },
-    /// Show the next Working Task, as ⌃⇥ does
-    Next {
-        #[command(flatten)]
-        target: DesktopWindowArgs,
-    },
-    /// Show the previous Working Task, as ⌃⇧⇥ does
-    Previous {
-        #[command(flatten)]
-        target: DesktopWindowArgs,
-    },
-    /// Show the Working Tasks Dashboard
-    WorkingTasks {
-        #[command(flatten)]
-        target: DesktopWindowArgs,
-    },
-    /// Enter a member of the shown Dashboard as full Work, as a tile click does
-    Enter {
-        /// Tile on the shown Dashboard or Wave view, as `-p` names it: position, ID, label or ID suffix
-        tile: String,
-        #[command(flatten)]
-        target: DesktopWindowArgs,
     },
     /// Perform any registry action by name, as `lf desktop actions` lists them
     #[command(
@@ -1281,63 +1210,6 @@ lf desktop do page -p tiles page=2\n  lf desktop do zoom -p backlog on=true"
         #[command(flatten)]
         target: DesktopTargetArgs,
     },
-    /// Zoom a pane, or return it to the layout, without changing selection
-    Zoom {
-        #[arg(long, conflicts_with = "off", required_unless_present = "off")]
-        on: bool,
-        #[arg(long)]
-        off: bool,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Focus a pane, or the pane in a direction, opening its retained workspace when needed
-    Focus {
-        #[arg(long, value_enum)]
-        direction: Option<commands::desktop::DesktopDirection>,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Hide a pane without closing its Session or process; on a Dashboard, hide a tile from its shared record
-    Hide {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Show a hidden pane without selecting Work or acquiring a client; on a Dashboard, a hidden tile
-    Show {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Close a shell or browser tab, as ⌘W does; a session pane hides
-    Close {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Undo the Task's last close, as ⇧⌘T does
-    Reopen {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Move a pane beside another pane of the same Task; on a Dashboard or Wave view, a tile into another's place
-    Move {
-        /// Pane to place it beside, or tile whose place it takes, as for -p
-        #[arg(long)]
-        destination: String,
-        /// Split axis for a pane; tiles take the destination's place
-        #[arg(long, value_enum)]
-        axis: Option<commands::desktop::DesktopSplitAxis>,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Resize the divider between two panes or Dashboard tiles; ratio is the addressed one's share
-    Resize {
-        /// The other pane or tile, as for -p
-        #[arg(long)]
-        toward: String,
-        #[arg(long)]
-        ratio: f64,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
     /// Show the Task's Files, optionally presenting a checkout-relative path
     Files {
         #[arg(value_name = "PATH[:LINE[-END]]")]
@@ -1346,152 +1218,6 @@ lf desktop do page -p tiles page=2\n  lf desktop do zoom -p backlog on=true"
         mode: Option<String>,
         #[command(flatten)]
         target: DesktopTargetArgs,
-    },
-    /// Show the Task's Graph runs in the browser
-    GraphLog {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Open an http(s) page in a browser tab
-    Browse {
-        url: String,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Go back in a web page
-    PageBack {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Go forward in a web page
-    PageForward {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Reload a web page, as ⌘R does
-    Reload {
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Show another of the Task's conversations in its session pane
-    Switch {
-        /// Session ID
-        session: String,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-}
-
-impl DesktopCommand {
-    /// Reads of saved intent and Work that need no Desktop and change nothing.
-    pub fn is_read(&self) -> bool {
-        matches!(
-            self,
-            Self::View { .. } | Self::Portfolio { cmd: None, .. } | Self::Layout { .. }
-        )
-    }
-}
-
-#[derive(Subcommand, Debug)]
-pub enum DesktopViewCommand {
-    /// Print the repository's default and saved Dashboard plans as JSON
-    #[command(name = "ls", alias = "list")]
-    List {
-        /// Apply one selection across every portfolio repository
-        #[arg(long)]
-        all: bool,
-        /// Selection to apply with --all; omitted uses each repository's default
-        #[arg(long, requires = "all")]
-        expression: Option<String>,
-        /// Print a JSON line now and each time the plans change, until stdin closes
-        #[arg(short = 's', long)]
-        subscribe: bool,
-        #[command(flatten)]
-        selection: crate::lf::Selection,
-    },
-    /// Print what a view shows as JSON, without opening Desktop or starting a provider
-    Show {
-        /// wave/task/query/kind/state expression; omitted uses the repository default
-        expression: Option<String>,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum DashboardCommand {
-    /// Create or edit a Dashboard query with revision checking; prints the Dashboard as JSON
-    Query {
-        /// Dashboard name or query:ID
-        container: String,
-        /// Selection expression, as for `lf desktop view`
-        expression: String,
-        /// Last observed revision; omit only when creating a new Dashboard
-        #[arg(long)]
-        revision: Option<i64>,
-    },
-    /// Pin a Dashboard in repository discovery; prints the Dashboard as JSON
-    Pin {
-        /// Dashboard name or query:ID
-        query: String,
-        /// The Dashboard's last read revision; a stale one writes nothing
-        #[arg(long)]
-        revision: i64,
-    },
-    /// Unpin a Dashboard without changing its membership or arrangement; prints the Dashboard as JSON
-    Unpin {
-        /// Dashboard name or query:ID
-        query: String,
-        /// The Dashboard's last read revision; a stale one writes nothing
-        #[arg(long)]
-        revision: i64,
-    },
-    /// Rename a Dashboard, or a Task by task:<durable-id>, through its shared owner; prints the owner's record as JSON
-    Rename {
-        /// query:ID or task:<durable-id>
-        target: String,
-        /// The new name, written to the shared owner so labels and crumbs follow
-        name: String,
-        /// The target's last read revision; a stale one writes nothing
-        #[arg(long)]
-        revision: u64,
-    },
-    /// Replace a Dashboard's slots from JSON on stdin (null for the default); prints the Dashboard as JSON
-    Slots {
-        /// Dashboard name or query:ID
-        query: String,
-        /// The Dashboard's last read revision; a stale one writes nothing
-        #[arg(long)]
-        revision: i64,
-    },
-    /// Hide a tile from a saved board's record; prints the record
-    Hide {
-        /// query:ID/<tile> or working-tasks/<tile>
-        tile: String,
-    },
-    /// Show a hidden tile on a saved board's record; prints the record
-    Show {
-        /// query:ID/<tile> or working-tasks/<tile>
-        tile: String,
-    },
-    /// Move a tile into another's place on a saved board's record; prints the record
-    Move {
-        /// query:ID/<tile> or working-tasks/<tile>
-        tile: String,
-        /// Tile whose place it takes
-        #[arg(long)]
-        destination: String,
-        /// Place the tile before or after the destination in the current order
-        #[arg(long, value_enum)]
-        side: Option<DropSide>,
-    },
-    /// Resize the divider between two tiles on a saved Dashboard; ratio is the addressed one's share
-    Resize {
-        /// query:ID/<tile>
-        tile: String,
-        /// The other tile
-        #[arg(long)]
-        toward: String,
-        #[arg(long)]
-        ratio: f64,
     },
 }
 
@@ -1629,51 +1355,21 @@ impl SkillCommand {
 impl DesktopCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Shell { .. } => true,
-            Self::View { .. }
-            | Self::Ls { .. }
+            Self::Ls { .. }
             | Self::State { .. }
             | Self::Actions { .. }
             | Self::Events { .. }
             | Self::Wait { .. }
             | Self::Capture { .. }
-            // Navigation, panes and Dashboard arrangement are not Work; their
-            // saves still persist, without a Process.
-            | Self::Layout { .. }
-            | Self::Back { .. }
-            | Self::Forward { .. }
-            | Self::Goto { .. }
-            | Self::Next { .. }
-            | Self::Previous { .. }
-            | Self::WorkingTasks { .. }
-            | Self::Enter { .. }
-            | Self::Zoom { .. }
-            | Self::Focus { .. }
-            | Self::Hide { .. }
-            | Self::Show { .. }
-            | Self::Move { .. }
-            | Self::Resize { .. }
-            | Self::Files { .. }
-            | Self::GraphLog { .. }
-            | Self::Browse { .. }
-            | Self::PageBack { .. }
-            | Self::PageForward { .. }
-            | Self::Reload { .. }
-            | Self::Switch { .. } => false,
-            // Renaming a Task changes Work; renaming a Dashboard is arrangement.
-            Self::Dashboard {
-                cmd: DashboardCommand::Rename { target, .. },
-            } => target.starts_with("task:"),
-            Self::Dashboard { .. } => false,
-            Self::Portfolio { cmd, .. } => cmd.is_some(),
-            // Input reaches a Session or shell, closing ends one, and an
-            // action named at runtime may do either.
-            Self::Do { .. }
+            // Presenting a file moves a view, not Work.
+            | Self::Files { .. } => false,
+            // Input reaches a Session or shell, and an action named at
+            // runtime may do anything.
+            Self::Shell { .. }
+            | Self::Do { .. }
             | Self::Send { .. }
             | Self::SendKey { .. }
-            | Self::Run { .. }
-            | Self::Close { .. }
-            | Self::Reopen { .. } => true,
+            | Self::Run { .. } => true,
         }
     }
 }
@@ -1933,14 +1629,6 @@ pub struct DesktopTargetArgs {
     /// Pane path: a view part (backlog), session, shell:2, a tile (3, LOO-519) or TILE/PANE; each part resolves by ID, label, position, ID suffix
     #[arg(short = 'p', long = "pane", value_name = "PATH")]
     pub pane: Option<String>,
-    /// Desktop window: ID, position or ID suffix
-    #[arg(long, value_name = "WINDOW")]
-    pub window: Option<String>,
-}
-
-/// Window-level verbs name no pane.
-#[derive(Args, Debug, Clone, Default)]
-pub struct DesktopWindowArgs {
     /// Desktop window: ID, position or ID suffix
     #[arg(long, value_name = "WINDOW")]
     pub window: Option<String>,

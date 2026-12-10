@@ -3619,9 +3619,9 @@ mod tests {
     #[test]
     fn reorder_args_preserves_global_json_for_nested_commands() {
         for args in [
-            vec!["lf", "desktop", "portfolio", "--json"],
-            vec!["lf", "desktop", "portfolio", "manual", "--json"],
-            vec!["lf", "desktop", "portfolio", "--json", "manual"],
+            vec!["lf", "desktop", "do", "back", "--json"],
+            vec!["lf", "desktop", "do", "--json", "back"],
+            vec!["lf", "desktop", "--json", "do", "back"],
         ] {
             let cli =
                 Cli::try_parse_from(reorder_args(args.into_iter().map(String::from).collect()))
@@ -3631,7 +3631,7 @@ mod tests {
             assert!(matches!(
                 cli.command,
                 Some(Commands::Desktop {
-                    cmd: loopflow::lf::DesktopCommand::Portfolio { .. }
+                    cmd: loopflow::lf::DesktopCommand::Do { .. }
                 })
             ));
         }

@@ -64,7 +64,7 @@ struct ContextSettingsWorkflowTests {
         }
 
         // Desktop opens an installed Machine. Finish first-open migrations before connecting.
-        _ = try await lf.run(["desktop", "portfolio", "--json"])
+        _ = try await lf.run(["work", "ls", "--all", "--json"])
         let server = LocalServerFixture(lf)
         let model = ScopedSettingsModel(location: server.location())
         let notices = NoticeCenter()

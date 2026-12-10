@@ -45,7 +45,7 @@ func withThemeServer(_ run: @MainActor (ServerLocation, ThemePaths) async throws
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let lf = try BuiltLf(home: root)
-    _ = try await lf.run(["desktop", "portfolio", "--json"])
+    _ = try await lf.run(["work", "ls", "--all", "--json"])
     let server = LocalServerFixture(lf)
     do {
         try await run(server.location(), ThemePaths.temporary(root: root))

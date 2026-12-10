@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::desktop::TileEdit;
+use super::desktop::{DashboardEdit, TileEdit};
 use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -817,14 +817,9 @@ writes! {
         revision,
         ..
     } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Query {
-            container: id.clone(),
-            expression: expression.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Query { expression, revision: *revision },
     )?,
 
     /// `lf desktop dashboard pin <id> --revision <revision>`.
@@ -835,13 +830,9 @@ writes! {
         revision: i64,
     } => loopflow_storage::work::selection::Dashboard;
     { id, revision, .. } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Pin {
-            query: id.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Pinned { pinned: true, revision: *revision },
     )?,
 
     /// `lf desktop dashboard unpin <id> --revision <revision>`.
@@ -852,13 +843,9 @@ writes! {
         revision: i64,
     } => loopflow_storage::work::selection::Dashboard;
     { id, revision, .. } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Unpin {
-            query: id.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Pinned { pinned: false, revision: *revision },
     )?,
 
     /// `lf desktop dashboard rename --revision <revision> -- query:<id> <name>`.
@@ -872,14 +859,9 @@ writes! {
     {
         id, name, revision, ..
     } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Rename {
-            target: format!("query:{id}"),
-            name: name.clone(),
-            revision: u64::try_from(*revision)?,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Rename { name, revision: *revision },
     )?,
 
     /// `lf desktop dashboard hide query:<id>/<member>`.
@@ -927,13 +909,9 @@ writes! {
         slots,
         ..
     } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Slots {
-            query: format!("query:{id}"),
-            revision: *revision,
-        },
-        &mut slots.as_bytes(),
+        id,
+        DashboardEdit::Slots { slots, revision: *revision },
     )?,
 
     /// `lf desktop dashboard move <board>/<member> --destination <destination>`:

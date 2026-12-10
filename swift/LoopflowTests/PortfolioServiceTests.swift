@@ -10,9 +10,9 @@ struct PortfolioServiceTests {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         let lf = try BuiltLf(home: home)
-        // Installation prepares the Machine before Desktop connects. Reading
-        // Portfolio initializes the fixture without choosing a portfolio mode.
-        _ = try await lf.run(["desktop", "portfolio", "--json"])
+        // Installation prepares the Machine before Desktop connects. Listing
+        // Work initializes the fixture without choosing a portfolio mode.
+        _ = try await lf.run(["work", "ls", "--all", "--json"])
         let query = lf.query
         func observed(_ expected: Portfolio) async throws -> Portfolio {
             let deadline = ContinuousClock.now + .seconds(10)

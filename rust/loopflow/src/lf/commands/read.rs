@@ -605,7 +605,13 @@ impl Read {
             | Self::SkillList { .. }
             | Self::SessionLiveTail { .. }
             | Self::SessionGet { .. }
-            | Self::CheckpointGet { .. } => return None,
+            | Self::CheckpointGet { .. }
+            // Only Desktop reads these, over the server.
+            | Self::DesktopViewList { .. }
+            | Self::ViewSelect { .. }
+            | Self::DesktopViewGet { .. }
+            | Self::DesktopLayout { .. }
+            | Self::DesktopPortfolio => return None,
             Self::SessionHistoryGet { id } => words(&["session", "show", id, "--history"]),
             Self::SessionTranscript {
                 session: id,
@@ -644,14 +650,6 @@ impl Read {
                 argv.extend(optional("--task", task.as_ref()));
                 argv.extend(optional("--origin-machine", machine.as_ref()));
                 argv.push("--json".into());
-                argv
-            }
-            Self::DesktopViewList { directory } => {
-                at(directory, &["desktop", "view", "list", "--json"])
-            }
-            Self::ViewSelect { expression } => {
-                let mut argv = words(&["desktop", "view", "list", "--all", "--json"]);
-                argv.extend(optional("--expression", expression.as_ref()));
                 argv
             }
             Self::SessionList { directory, .. } => {
@@ -774,7 +772,6 @@ impl Read {
             Self::MachinesState { .. } => return None,
             Self::WorkspaceList => words(&["worktree", "ls", "--json"]),
             Self::RunGet { run: run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
-            Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope { .. } => return None,
             Self::ConfigGet { destination, key } => {
@@ -797,18 +794,7 @@ impl Read {
                 argv.extend(optional("--step", step.as_ref()));
                 argv
             }
-            // `desktop layout` always prints JSON.
-            Self::DesktopLayout { directory, work } => at(directory, &["desktop", "layout", work]),
             Self::GraphList { directory } => at(directory, &["graph", "list", "--json"]),
-            Self::DesktopViewGet {
-                directory,
-                expression,
-            } => {
-                let mut argv = at(directory, &["desktop", "view", "show"]);
-                argv.extend(expression.clone());
-                argv.push("--json".into());
-                argv
-            }
             Self::TaskRuns {
                 directory,
                 task,
@@ -2163,18 +2149,6 @@ mod tests {
                 r#"{"kind":"task.diff","issue":"FIX-1","path":null,"base":"parent","draft":null}"#
             ),
             ["work", "diff", "FIX-1", "--base", "parent", "--json"]
-        );
-        assert_eq!(
-            read(r#"{"kind":"desktop.view.get","directory":"/r","expression":"state:backlog"}"#),
-            [
-                "--cwd",
-                "/r",
-                "desktop",
-                "view",
-                "show",
-                "state:backlog",
-                "--json"
-            ]
         );
         assert_eq!(
             read(r#"{"kind":"creation.get","request_id":"reset","work":"LOO-1","machine":null}"#),

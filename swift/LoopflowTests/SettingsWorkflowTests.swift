@@ -189,7 +189,7 @@ struct SettingsWorkflowTests {
         let config = repo.appending(path: ".lf/config.yaml")
         try Data("chrome: true\n".utf8).write(to: config)
         let lf = try BuiltLf(home: home, cwd: repo)
-        _ = try await lf.run(["desktop", "portfolio", "--json"])
+        _ = try await lf.run(["work", "ls", "--all", "--json"])
         let server = LocalServerFixture(lf)
         // Only the test starts the server, so Settings can open while it is offline.
         let location = ServerLocation(startsServer: false) { try await lf.run($0) }

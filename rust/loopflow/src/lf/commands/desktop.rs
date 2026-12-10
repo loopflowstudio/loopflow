@@ -72,14 +72,14 @@ pub struct DesktopViewPart {
     pub pages: Option<u32>,
     /// A strip's tiles on the shown page; positions still count the whole list.
     pub visible: Vec<WorkWorkspaceKey>,
-    /// Hidden with `lf desktop hide` or the part's hover button; the view's
+    /// Hidden with `lf desktop do hide` or the part's hover button; the view's
     /// `Show…` menu lists it. A session part is hidden as its pane is.
     pub hidden: bool,
-    /// The part's share of its split, as its divider and `lf desktop resize` set it:
+    /// The part's share of its split, as its divider and `lf desktop do resize` set it:
     /// the conversation's and backlog's of the top band's width, the strip's of the
     /// view's height.
     pub ratio: f64,
-    /// Filling the whole view, as `lf desktop zoom` or its hover button set it.
+    /// Filling the whole view, as `lf desktop do zoom` or its hover button set it.
     pub zoomed: bool,
     pub actions: Vec<String>,
 }
@@ -493,23 +493,14 @@ pub(crate) fn result_schema(path: &[String]) -> Option<schemars::Schema> {
         // The private runtime carries terminal bytes and Close status, not GUI replies.
         ["desktop", "shell"] => None,
         ["desktop", "state"] => Some(schema::<DesktopInspection>()),
-        ["desktop", "view"] => Some(schema::<DesktopViewResult<'_>>()),
-        ["desktop", "query" | "pin" | "unpin"] => {
-            Some(schema::<loopflow_storage::work::selection::Dashboard>())
-        }
-        ["desktop", "layout"] => Some(schema::<loopflow_storage::work::selection::Dashboard>()),
-        ["desktop", "hide" | "show" | "move" | "resize"] => Some(schema::<DesktopTileOutput<'_>>()),
         ["open"] => Some(schema::<super::open::OpenReport>()),
         ["desktop", "ls"] => Some(schema::<DesktopWindowInspection>()),
         ["desktop", "actions"] => Some(schema::<Vec<DesktopActionDescriptor>>()),
         ["desktop", "capture"] => Some(schema::<DesktopTextReading>()),
         ["desktop", "events"] => Some(schema::<DesktopChange>()),
-        // Work reads print Desktop's presentation types, which carry no schema.
-        ["desktop", "wait" | "plan" | "done" | "wave" | "sessions" | "task"] => None,
-        // Saved-intent commands answered above; `rename` writes a shared owner's record.
-        ["desktop", verb] if !READING_VERBS.contains(verb) && *verb != "rename" => {
-            Some(schema::<DesktopVerbResult>())
-        }
+        // A tile verb on a Dashboard answers with the record it wrote.
+        ["desktop", "do"] => Some(schema::<DesktopTileOutput<'_>>()),
+        ["desktop", "send" | "send-key" | "run" | "files"] => Some(schema::<DesktopVerbResult>()),
         _ => None,
     }
 }
@@ -538,44 +529,6 @@ pub enum DesktopOpeningStatus {
     Opening,
     Usable,
     Failed,
-}
-
-/// A passive plan, or the acceptance receipt for opening its native destination.
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-#[serde(untagged)]
-enum DesktopViewResult<'a> {
-    Plan(&'a loopflow_storage::work::selection::ViewPlan),
-    Opening(&'a DesktopOpening),
-}
-
-fn open_url(mut url: reqwest::Url, json: bool) -> Result<()> {
-    // URLComponents treats '+' literally; retain spaces across the native link.
-    let query = url.query().map(|query| query.replace('+', "%20"));
-    url.set_query(query.as_deref());
-    let app = super::open::DesktopApp::current().context(super::open::NO_DESKTOP)?;
-    let status = std::process::Command::new("open")
-        .args(app.open_args())
-        .arg(url.as_str())
-        .status()
-        .context("launch Loopflow.app with the macOS `open` command")?;
-    if !status.success() {
-        bail!("cannot open Work in Loopflow.app: macOS open exited with {status}");
-    }
-    let opening = DesktopOpening {
-        revision: uuid::Uuid::new_v4().to_string(),
-        url: url.into(),
-        status: DesktopOpeningStatus::Opening,
-        reason: None,
-    };
-    if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&DesktopViewResult::Opening(&opening))?
-        );
-    } else {
-        println!("Opening {}\nInspect with `lf desktop state --json`; launch acceptance does not establish usability.", opening.url);
-    }
-    Ok(())
 }
 
 /// One exit status for every `lf desktop` command: 2 bad arguments, 3 missing or
@@ -616,13 +569,6 @@ fn work_registry() -> Result<loopflow_execution::store::Store> {
     loopflow_execution::store::read_existing_registry()?
         .ok_or(StoreError::NotFound)
         .context("Work registry is unavailable")
-}
-
-fn selection_repository(
-    cli: &crate::lf::Cli,
-    store: &loopflow_storage::sqlite::SqliteStore,
-) -> Result<loopflow_model::durable::RepositoryId> {
-    repository_in(cli.repository.as_ref(), &std::env::current_dir()?, store)
 }
 
 /// `--repository` when given, else the repository containing `directory`.
@@ -707,26 +653,7 @@ pub(crate) fn subscribe_task_pane(
     super::waves::subscribe_task_pane(&repo, task_id, transport)
 }
 
-/// `lf desktop view list`: every plan a repository window shows, the default
-/// and each saved Dashboard, as Desktop reads them.
-fn plans(cli: &crate::lf::Cli, subscribe: bool) -> Result<()> {
-    if !subscribe {
-        let plans = read_plans(cli.repository.as_ref(), &std::env::current_dir()?)?;
-        println!(
-            "{}",
-            serde_json::to_string(&loopflow_execution::read_stream::selected_answer(&plans)?)?
-        );
-        return Ok(());
-    }
-    subscribe_plans(
-        cli.repository.clone(),
-        std::env::current_dir()?,
-        Transport::Stdio,
-    )
-    .map(drop)
-}
-
-/// What `lf desktop view list --json` prints for `--repository`, else the
+/// The `desktop.view.list` reading for `selected`, else the
 /// repository containing `directory`.
 pub(crate) fn read_plans(
     selected: Option<&loopflow_model::durable::RepositoryId>,
@@ -741,7 +668,7 @@ pub(crate) fn read_plans(
     )?)
 }
 
-/// `lf desktop view list --subscribe` for `--repository`, else the repository
+/// `desktop.view.list` kept current for `selected`, else the repository
 /// containing `directory`.
 pub(crate) fn subscribe_plans(
     selected: Option<loopflow_model::durable::RepositoryId>,
@@ -855,7 +782,7 @@ pub(crate) fn subscribe_all_view_plans(
     )
 }
 
-/// `lf desktop view [expression] --plan`: what a view shows, in `selected`
+/// `desktop.view.get`: what a view shows, in `selected`
 /// or the repository containing `directory`.
 pub fn plan_view(
     selected: Option<&loopflow_model::durable::RepositoryId>,
@@ -873,78 +800,6 @@ pub fn plan_view(
         expression,
         crate::lf::navigation::command_merges,
     )?)
-}
-
-fn view_plan(cli: &crate::lf::Cli, expression: Option<&str>, passive: bool) -> Result<()> {
-    if !passive && expression.is_none() {
-        require_supported()?;
-        // Default Work displays its arrangement, like `lf open --workspace`.
-        let args = super::open::OpenArgs::overview(super::open::OpenSelection {
-            url: None,
-            host: super::open::OpenHost::Desktop,
-            machine: None,
-            session: None,
-            link: false,
-            format: None,
-            server: None,
-        });
-        return super::open::run_workspace(cli, &args);
-    }
-    // Explicit Work context selects the same default model without preparing a checkout.
-    let plan = if expression.is_none() && (cli.task.is_some() || cli.wave.is_some()) {
-        use loopflow_storage::work::selection::{Selection, SelectionExpression, SelectionId};
-        let store = work_registry()?;
-        let repository = selection_repository(cli, &store.sqlite)?;
-        let resolution = super::context::explain(cli.wave.as_deref(), cli.task.as_deref(), None)?;
-        let expression = if cli.task.is_some() {
-            SelectionExpression::Work {
-                work: WorkWorkspaceKey {
-                    repository: repository.to_string(),
-                    kind: WorkWorkspaceKind::Task,
-                    id: bound(&resolution.task, "Task")?.into(),
-                },
-            }
-        } else {
-            SelectionExpression::Wave {
-                wave: loopflow_model::id::WaveId::parse(bound(&resolution.wave, "Wave")?)?,
-            }
-        };
-        selections::plan_selection(
-            &store.sqlite,
-            &repository,
-            Selection {
-                id: SelectionId("work-default".into()),
-                expression,
-            },
-            crate::lf::navigation::command_merges,
-        )?
-    } else {
-        plan_view(
-            cli.repository.as_ref(),
-            &std::env::current_dir()?,
-            expression,
-        )?
-    };
-    if passive {
-        println!(
-            "{}",
-            serde_json::to_string(&DesktopViewResult::Plan(&plan))?
-        );
-    }
-    if plan.resolution.members.is_empty() && !plan.resolution.unavailable.is_empty() {
-        return Err(loopflow_execution::process::CommandExit(3).into());
-    }
-    if let Some(expression) = expression.filter(|_| !passive) {
-        require_supported()?;
-        let resolution = super::open::selected_context(cli, None)?;
-        let repo = bound(&resolution.repository_path, "repository path")?;
-        let mut url = reqwest::Url::parse("loopflow://open")?;
-        url.query_pairs_mut()
-            .append_pair("repo", repo)
-            .append_pair("view", expression);
-        return open_url(url, cli.json);
-    }
-    Ok(())
 }
 
 fn work_key(
@@ -970,7 +825,7 @@ fn work_key(
     })
 }
 
-/// `lf desktop layout query:<id>`: a Dashboard's slot layout (its `slots`; null
+/// `desktop.layout`: a Dashboard's slot layout (its `slots`; null
 /// is the default), in `selected` or the repository containing `directory`.
 /// Desktop keeps each Work's pane layout itself.
 pub fn saved_layout(
@@ -981,7 +836,7 @@ pub fn saved_layout(
     use loopflow_storage::work::selection::DashboardId;
     let Some(id) = work.strip_prefix("query:") else {
         bail!(
-            "`lf desktop layout` reads a Dashboard (query:<id>); Desktop keeps each Work's panes"
+            "`desktop.layout` reads a Dashboard (query:<id>); Desktop keeps each Work's panes"
         );
     };
     let reader = work_registry()?;
@@ -993,99 +848,7 @@ pub fn saved_layout(
     )?)
 }
 
-/// `lf desktop dashboard <verb>`: save the
-/// arrangement in `selected` or the repository containing `directory`,
-/// reading a layout or slots from `input`, and return what the command
-/// prints. Renaming a Task is a Work change; the rest are arrangement.
-pub fn save_arrangement(
-    selected: Option<&loopflow_model::durable::RepositoryId>,
-    directory: &std::path::Path,
-    command: &crate::lf::DesktopCommand,
-    input: &mut dyn std::io::Read,
-) -> Result<serde_json::Value> {
-    use crate::lf::{DashboardCommand, DesktopCommand};
-    let DesktopCommand::Dashboard { cmd } = command else {
-        bail!("not a saved arrangement");
-    };
-    let save = |tile: &str, edit: TileEdit<&str>| -> Result<serde_json::Value> {
-        let (board, member) = tile.split_once('/').ok_or_else(|| {
-            DesktopError::Argument(format!(
-                "`{tile}` names no saved board tile; use query:ID/<tile> or working-tasks/<tile>."
-            ))
-        })?;
-        Ok(serde_json::to_value(DesktopTileOutput::Record(
-            &save_tile(selected, directory, board, member, edit)?,
-        ))?)
-    };
-    match cmd {
-        DashboardCommand::Hide { tile } => save(tile, TileEdit::Hide),
-        DashboardCommand::Show { tile } => save(tile, TileEdit::Show),
-        DashboardCommand::Move {
-            tile,
-            destination,
-            side,
-        } => save(
-            tile,
-            TileEdit::Move {
-                to: destination,
-                side: *side,
-            },
-        ),
-        DashboardCommand::Resize {
-            tile,
-            toward,
-            ratio,
-        } => save(
-            tile,
-            TileEdit::Resize {
-                toward,
-                ratio: *ratio,
-            },
-        ),
-        DashboardCommand::Rename {
-            target,
-            name,
-            revision,
-        } if target.starts_with("task:") => {
-            let repository = repository_in(selected, directory, &work_registry()?.sqlite)?;
-            let store = loopflow_execution::store::open_sqlite(
-                &loopflow_execution::store::database_path_from_env()?,
-            )?;
-            let task = target.strip_prefix("task:").expect("matched Task target");
-            let key = work_key(&repository, target)?;
-            // The shared reader checks repository ownership before the Task writer runs.
-            let resolved = selections::resolve_selection(
-                &store,
-                &repository,
-                &loopflow_storage::work::selection::Selection {
-                    id: loopflow_storage::work::selection::SelectionId("rename-target".into()),
-                    expression: loopflow_storage::work::selection::SelectionExpression::Work {
-                        work: key,
-                    },
-                },
-            )?;
-            if resolved.members.is_empty() {
-                return Err(StoreError::NotFound.into());
-            }
-            Ok(serde_json::to_value(
-                loopflow_execution::ops::work::edit_task(
-                    &store,
-                    &loopflow_model::durable::TaskId::parse(task)?,
-                    *revision,
-                    &loopflow_storage::work::task::TaskUpdate {
-                        title: Some(name.clone()),
-                        ..Default::default()
-                    },
-                )?,
-            )?)
-        }
-        _ => Ok(serde_json::to_value(save_dashboard(
-            selected, directory, cmd, input,
-        )?)?),
-    }
-}
-
-/// `lf desktop dashboard <verb> <board>/<tile>` on a saved board, without
+/// `desktop.dashboard.<verb>` on a saved board, without
 /// Desktop: `hide`, `show`, `move` (with `destination`) or `resize`. Returns
 /// the record it wrote.
 pub(crate) fn save_tile(
@@ -1110,64 +873,59 @@ pub(crate) fn save_tile(
     edit_tiles(&repository, &request)
 }
 
+/// One revision-checked change to a saved Dashboard.
+#[derive(Debug)]
+pub(crate) enum DashboardEdit<'a> {
+    /// Create (no revision) or replace the query.
+    Query {
+        expression: &'a str,
+        revision: Option<i64>,
+    },
+    Pinned {
+        pinned: bool,
+        revision: i64,
+    },
+    /// Slot layout as JSON; null restores the default.
+    Slots {
+        slots: &'a str,
+        revision: i64,
+    },
+    Rename {
+        name: &'a str,
+        revision: i64,
+    },
+}
+
 pub(crate) fn save_dashboard(
-    selected: Option<&loopflow_model::durable::RepositoryId>,
     directory: &std::path::Path,
-    cmd: &crate::lf::DashboardCommand,
-    input: &mut dyn std::io::Read,
+    id: &str,
+    edit: DashboardEdit<'_>,
 ) -> Result<loopflow_storage::work::selection::Dashboard> {
-    use crate::lf::DashboardCommand;
     use loopflow_storage::work::selection::DashboardId;
-    if let DashboardCommand::Query { expression, .. } = cmd {
+    if let DashboardEdit::Query { expression, .. } = edit {
         loopflow_storage::work::selection::Selection::parse(expression, None)?;
     }
-    let repository = repository_in(selected, directory, &work_registry()?.sqlite)?;
+    let repository = repository_in(None, directory, &work_registry()?.sqlite)?;
     let store = loopflow_execution::store::open_sqlite(
         &loopflow_execution::store::database_path_from_env()?,
     )?;
-    let dashboard_id = |id: &str| DashboardId(id.strip_prefix("query:").unwrap_or(id).into());
-    Ok(match cmd {
-        DashboardCommand::Query {
-            container,
+    let id = DashboardId(id.into());
+    Ok(match edit {
+        DashboardEdit::Query {
             expression,
             revision,
-            ..
-        } => selections::edit_dashboard(
-            &store,
-            &repository,
-            &dashboard_id(container),
-            expression,
-            *revision,
-        ),
-        DashboardCommand::Pin {
-            query, revision, ..
+        } => selections::edit_dashboard(&store, &repository, &id, expression, revision),
+        DashboardEdit::Pinned { pinned, revision } => {
+            store.set_dashboard_metadata(&repository, &id, revision, None, Some(pinned))
         }
-        | DashboardCommand::Unpin {
-            query, revision, ..
-        } => store.set_dashboard_metadata(
-            &repository,
-            &dashboard_id(query),
-            *revision,
-            None,
-            Some(matches!(cmd, DashboardCommand::Pin { .. })),
-        ),
-        DashboardCommand::Slots { query, revision } => {
+        DashboardEdit::Slots { slots, revision } => {
             let slots: Option<loopflow_storage::work::selection::SlotLayout> =
-                serde_json::from_reader(&mut *input)?;
-            store.set_dashboard_slots(&repository, &dashboard_id(query), *revision, slots.as_ref())
+                serde_json::from_str(slots)?;
+            store.set_dashboard_slots(&repository, &id, revision, slots.as_ref())
         }
-        DashboardCommand::Rename {
-            target,
-            name,
-            revision,
-        } => store.set_dashboard_metadata(
-            &repository,
-            &dashboard_id(target),
-            i64::try_from(*revision)?,
-            Some(name),
-            None,
-        ),
-        _ => bail!("not a Dashboard edit"),
+        DashboardEdit::Rename { name, revision } => {
+            store.set_dashboard_metadata(&repository, &id, revision, Some(name), None)
+        }
     }?)
 }
 
@@ -1382,54 +1140,7 @@ pub fn shell(args: &crate::lf::desktop_inputs::ShellArgs) -> Result<()> {
 }
 
 fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result<()> {
-    use crate::lf::{DesktopCommand, DesktopViewCommand};
     let json = cli.json;
-    match command {
-        DesktopCommand::Shell { .. } => {
-            unreachable!("shell runtime dispatch precedes Desktop control")
-        }
-        DesktopCommand::Layout { work } => {
-            let record = saved_layout(cli.repository.as_ref(), &std::env::current_dir()?, work)?;
-            println!("{record}");
-            return Ok(());
-        }
-        DesktopCommand::View {
-            cmd:
-                Some(DesktopViewCommand::List {
-                    all,
-                    expression,
-                    subscribe,
-                    ..
-                }),
-            ..
-        } => {
-            if !all {
-                return plans(cli, *subscribe);
-            }
-            if *subscribe {
-                return subscribe_all_view_plans(expression.clone(), Transport::Stdio).map(drop);
-            }
-            println!(
-                "{}",
-                serde_json::to_string(&loopflow_execution::read_stream::selected_answer(
-                    &read_all_view_plans(expression.as_deref())?
-                )?)?
-            );
-            return Ok(());
-        }
-        DesktopCommand::View {
-            cmd: Some(DesktopViewCommand::Show { expression }),
-            ..
-        } => return view_plan(cli, expression.as_deref(), true),
-        DesktopCommand::View {
-            expression,
-            cmd: None,
-        } => return view_plan(cli, expression.as_deref(), false),
-        DesktopCommand::Dashboard { .. } | DesktopCommand::Portfolio { .. } => {
-            unreachable!("shared mutation dispatch precedes this command")
-        }
-        _ => {}
-    }
     // Arguments are checked before Desktop is contacted.
     let verb = Verb::parse(command)?;
     require_supported()?;
@@ -1620,7 +1331,7 @@ fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result
                     }
                     if name == "move" && !args.contains_key("axis") {
                         return Err(DesktopError::Argument(
-                            "Moving a pane needs --axis horizontal or vertical; nothing changed."
+                            "Moving a pane needs axis=horizontal or axis=vertical; nothing changed."
                                 .into(),
                         )
                         .into());
@@ -1688,7 +1399,7 @@ pub const READING_VERBS: &[&str] = &["ls", "state", "actions", "events", "wait",
 
 impl Verb {
     fn parse(command: &crate::lf::DesktopCommand) -> Result<Self> {
-        use crate::lf::{DesktopCommand, DesktopTargetArgs, DesktopWindowArgs};
+        use crate::lf::{DesktopCommand, DesktopTargetArgs};
         let argument =
             |message: String| -> anyhow::Error { DesktopError::Argument(message).into() };
         let action = |name: &str, args: Vec<(&str, String)>| VerbKind::Action {
@@ -1697,10 +1408,6 @@ impl Verb {
                 .into_iter()
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect(),
-        };
-        let window = |args: &DesktopWindowArgs| DesktopTargetArgs {
-            pane: None,
-            window: args.window.clone(),
         };
         let (kind, target) = match command {
             DesktopCommand::State {} => (VerbKind::State, DesktopTargetArgs::default()),
@@ -1716,21 +1423,6 @@ impl Verb {
             DesktopCommand::Wait { timeout, target } => {
                 (VerbKind::Wait { timeout: *timeout }, target.clone())
             }
-            DesktopCommand::Back { target } => (action("back", vec![]), window(target)),
-            DesktopCommand::Forward { target } => (action("forward", vec![]), window(target)),
-            DesktopCommand::Next { target } => (action("next", vec![]), window(target)),
-            DesktopCommand::Previous { target } => (action("previous", vec![]), window(target)),
-            DesktopCommand::WorkingTasks { target } => {
-                (action("working-tasks", vec![]), window(target))
-            }
-            DesktopCommand::Goto { index, target } => (
-                action("goto", vec![("index", index.to_string())]),
-                window(target),
-            ),
-            DesktopCommand::Enter { tile, target } => (
-                action("enter", vec![("tile", tile.clone())]),
-                window(target),
-            ),
             DesktopCommand::Do {
                 action: name,
                 args,
@@ -1795,23 +1487,6 @@ impl Verb {
                     target.clone(),
                 )
             }
-            DesktopCommand::Zoom { on, target, .. } => {
-                (action("zoom", vec![("on", on.to_string())]), target.clone())
-            }
-            DesktopCommand::Focus { direction, target } => (
-                action(
-                    "focus",
-                    direction
-                        .iter()
-                        .map(|direction| ("direction", direction.as_str().to_owned()))
-                        .collect(),
-                ),
-                target.clone(),
-            ),
-            DesktopCommand::Hide { target } => (action("hide", vec![]), target.clone()),
-            DesktopCommand::Show { target } => (action("show", vec![]), target.clone()),
-            DesktopCommand::Close { target } => (action("close", vec![]), target.clone()),
-            DesktopCommand::Reopen { target } => (action("reopen", vec![]), target.clone()),
             DesktopCommand::Files { path, mode, target } => {
                 let mut args = Vec::new();
                 if let Some(path) = path {
@@ -1826,53 +1501,7 @@ impl Verb {
                 }
                 (action("files", args), target.clone())
             }
-            DesktopCommand::GraphLog { target } => (action("graph-log", vec![]), target.clone()),
-            DesktopCommand::PageBack { target } => (action("page-back", vec![]), target.clone()),
-            DesktopCommand::PageForward { target } => {
-                (action("page-forward", vec![]), target.clone())
-            }
-            DesktopCommand::Reload { target } => (action("reload", vec![]), target.clone()),
-            DesktopCommand::Browse { url, target } => {
-                (action("browse", vec![("url", url.clone())]), target.clone())
-            }
-            DesktopCommand::Switch { session, target } => (
-                action("switch", vec![("session", session.clone())]),
-                target.clone(),
-            ),
-            DesktopCommand::Move {
-                destination,
-                axis,
-                target,
-            } => (
-                action(
-                    "move",
-                    std::iter::once(("destination", destination.clone()))
-                        .chain(axis.map(|axis| ("axis", axis.as_str().to_owned())))
-                        .collect(),
-                ),
-                target.clone(),
-            ),
-            DesktopCommand::Resize {
-                toward,
-                ratio,
-                target,
-            } => {
-                if !(ratio.is_finite() && (0.1..=0.9).contains(ratio)) {
-                    return Err(argument("Split ratio must be between 0.1 and 0.9".into()));
-                }
-                (
-                    action(
-                        "resize",
-                        vec![("toward", toward.clone()), ("ratio", ratio.to_string())],
-                    ),
-                    target.clone(),
-                )
-            }
-            DesktopCommand::Shell { .. }
-            | DesktopCommand::View { .. }
-            | DesktopCommand::Dashboard { .. }
-            | DesktopCommand::Portfolio { .. }
-            | DesktopCommand::Layout { .. } => unreachable!("saved intent is not a live verb"),
+            DesktopCommand::Shell { .. } => unreachable!("the shell viewer is not a verb"),
         };
         Ok(Self { kind, target })
     }
@@ -2012,7 +1641,7 @@ impl<'a> TileEdit<&'a str> {
     fn parse(name: &str, args: &'a std::collections::BTreeMap<String, String>) -> Result<Self> {
         let arg = |key: &str| {
             args.get(key).ok_or_else(|| {
-                DesktopError::Argument(format!("{name} needs --{key}; nothing changed."))
+                DesktopError::Argument(format!("{name} needs {key}=VALUE; nothing changed."))
             })
         };
         Ok(match name {
@@ -2058,18 +1687,9 @@ struct TileRequest {
     edit: TileEdit<WorkWorkspaceKey>,
 }
 
-/// Commands that never contact the app: saved intent, view plans, the
-/// portfolio and the Desktop shell runtime on its execution Machine.
+/// The shell viewer runs on the Task's Machine and never contacts the app.
 pub fn runs_without_desktop(command: &crate::lf::DesktopCommand) -> bool {
-    use crate::lf::DesktopCommand;
-    matches!(
-        command,
-        DesktopCommand::Shell { .. }
-            | DesktopCommand::View { .. }
-            | DesktopCommand::Dashboard { .. }
-            | DesktopCommand::Portfolio { .. }
-            | DesktopCommand::Layout { .. }
-    )
+    matches!(command, crate::lf::DesktopCommand::Shell { .. })
 }
 
 fn edit_shown_tile(
@@ -2999,20 +2619,6 @@ impl ResolvedPane<'_> {
     }
 }
 
-fn bound<'a>(
-    fact: &'a loopflow_execution::ops::context::ContextFact,
-    name: &str,
-) -> Result<&'a str> {
-    use loopflow_execution::ops::context::ContextFact;
-    match fact {
-        ContextFact::Bound { value, .. } => Ok(value),
-        ContextFact::Unbound => bail!(
-            "{name} is unbound; use --work to select Work or --cwd to choose a local checkout."
-        ),
-        ContextFact::Unavailable { reason } => bail!("{name} unavailable: {reason}."),
-    }
-}
-
 fn short(id: &str) -> &str {
     &id[..id.len().min(8)]
 }
@@ -3565,45 +3171,6 @@ impl DesktopTextUnavailable {
             Self::NotTerminal => "The addressed pane is not a terminal.",
         }
     }
-}
-
-pub(super) fn is_saved_mutation(command: &crate::lf::DesktopCommand) -> bool {
-    use crate::lf::DesktopCommand;
-    matches!(
-        command,
-        DesktopCommand::Dashboard { .. } | DesktopCommand::Portfolio { .. }
-    )
-}
-
-pub(crate) fn write_portfolio(
-    command: Option<&crate::lf::PortfolioArgs>,
-    json: bool,
-    directory: &Path,
-    io: &mut loopflow_execution::command::CommandIo<'_>,
-) -> Result<()> {
-    let portfolio = match command {
-        Some(command) => loopflow_execution::portfolio::change(&command.to_action(), directory)?,
-        None => loopflow_execution::portfolio::read_in(directory)?,
-    };
-    if json {
-        writeln!(io.output, "{}", serde_json::to_string(&portfolio)?)?;
-    } else {
-        writeln!(io.output, "{:?}: {}", portfolio.mode, portfolio.root)?;
-        if let Some(error) = portfolio.error {
-            writeln!(io.error, "{error}")?;
-        }
-        for repo in portfolio.repos {
-            writeln!(
-                io.output,
-                "{}{}",
-                repo.path,
-                repo.error
-                    .map(|error| format!(" — {error}"))
-                    .unwrap_or_default()
-            )?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

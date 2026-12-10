@@ -325,7 +325,7 @@ struct LoopflowApp: App {
         guard url.scheme == "loopflow" else { return }
         switch url.host {
         case "open" where url.path.isEmpty && viewItems(url) != nil:
-            // `lf desktop view` names a selection expression, not a Work address.
+            // A view link names a selection expression, not a Work address.
             guard let (repoPath, expression) = viewItems(url) else { return }
             requestRepository(repoPath, .view(expression: expression, address: url.absoluteString))
         case "portfolio" where url.path.isEmpty:

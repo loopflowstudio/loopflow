@@ -82,7 +82,7 @@ enum LinkedWork: Equatable, Sendable {
     case session(id: String, address: String)
     /// `address` is the public Work address when the Wave arrived as one.
     case wave(id: String, address: String?)
-    /// A selection expression from `lf desktop view`, shown in the repository window.
+    /// A selection expression from a Desktop view link, shown in the repository window.
     case view(expression: String, address: String)
 
     /// An external Work link resolved by Rust; an unqualified repository root delivers nothing.

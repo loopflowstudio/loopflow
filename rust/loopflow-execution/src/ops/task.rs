@@ -2279,7 +2279,7 @@ pub fn resolve_task_create_input(
                     .expect("non-empty report has a meaningful line");
                 truncate_task_title(first_line, 100)
             }
-            (None, None) => return Err(task_error(
+            (None, None) => return Err(invalid(
                 "Work needs a title or piped text. Use `lf work create --title <title>` or `pbpaste | lf work create`.",
             )),
         };
@@ -2725,6 +2725,14 @@ pub fn task_complete(
             rehomed_to: completion.rehomed_to,
         })
     })
+}
+
+/// Input refused before anything was written.
+fn invalid(message: &str) -> OpsError {
+    OpsError::Refused(crate::engine::Error::new(
+        crate::engine::ErrorCode::Invalid,
+        message,
+    ))
 }
 
 /// A completion refusal: nothing was written, so a served client may retry.
@@ -3238,8 +3246,8 @@ pub(crate) fn validate_task_edit_input(
     parent: Option<&str>,
 ) -> OpsResult<()> {
     if *update == loopflow_storage::work::task::TaskUpdate::default() && parent.is_none() {
-        return Err(task_error(
-            "task update requires --title, --notes, --rank, --assignee or --parent",
+        return Err(invalid(
+            "an update needs a title, notes, rank, assignee or parent",
         ));
     }
     if update

@@ -77,7 +77,7 @@ fn session_image_save_uses_nullable_selectors_and_redacts_bytes() {
     let payload = request["operation"]["content_base64"].as_str().unwrap();
     assert!(!format!("{decoded:?}").contains(payload));
     assert_eq!(to_value(decoded).unwrap(), request);
-    for field in ["machine", "work"] {
+    for field in ["machine", "work_id"] {
         let mut incomplete = request.clone();
         incomplete["operation"]
             .as_object_mut()

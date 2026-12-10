@@ -114,11 +114,11 @@ actor HeldServer: ServerCarrier {
                 let request = try JSONDecoder().decode(JSONValue.self, from: message)
                 transcriptSubscriptions.append(request["operation"])
                 let id = try XCTUnwrap(id)
-                transcriptReaders[try XCTUnwrap(operation?["session"] as? String)] = id
+                transcriptReaders[try XCTUnwrap(operation?["session_id"] as? String)] = id
                 answer(id, result: NSNull())
                 try readTranscript(id)
             case "steer.get":
-                deliveryReaders[try XCTUnwrap(operation?["steer"] as? String)] = try XCTUnwrap(id)
+                deliveryReaders[try XCTUnwrap(operation?["steer_id"] as? String)] = try XCTUnwrap(id)
                 answer(id, result: NSNull())
             case "session.continuity" where supportsContinuity:
                 let id = try XCTUnwrap(id)
@@ -154,7 +154,7 @@ actor HeldServer: ServerCarrier {
             }
         case "request" where kind == "session.attach" && terminalTicket:
             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
-        case "request" where kind == "work.link":
+        case "request" where kind == "work.link.resolve":
             let url = try XCTUnwrap(operation?["url"] as? String)
             guard let link = workLinks[url] else { notFound(id); return }
             answer(id, result: try JSONSerialization.jsonObject(with: JSONEncoder().encode([link])))
@@ -199,7 +199,7 @@ actor HeldServer: ServerCarrier {
     }
 
     private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
-        ["session_id": try XCTUnwrap(operation?["session"] as? String),
+        ["session_id": try XCTUnwrap(operation?["session_id"] as? String),
          "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
     }
 

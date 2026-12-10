@@ -3377,6 +3377,14 @@ fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
                     | loopflow_execution::error::LoadError::GraphNotFound(_)
             )
         ) {
+            // A server waiting on this launch gets the refusal, not the exit status.
+            loopflow_execution::engine::launch::report::<()>(Err(
+                &loopflow_execution::engine::Error::new(
+                    loopflow_execution::engine::ErrorCode::NotFound,
+                    error.to_string(),
+                )
+                .into(),
+            ));
             // Clap prints a raw message verbatim, so it carries its own newline.
             let error = clap::Error::raw(
                 clap::error::ErrorKind::InvalidSubcommand,

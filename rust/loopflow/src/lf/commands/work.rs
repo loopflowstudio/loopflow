@@ -707,10 +707,13 @@ pub(crate) fn change_project_link(
     unlink: bool,
 ) -> Result<WorkRow> {
     let repo = discover(directory)?;
-    let (provider, kind) = target
-        .split_once(':')
-        .context("expected provider:project")?;
-    ensure!(kind == "project", "expected provider:project");
+    let Some((provider, "project")) = target.split_once(':') else {
+        return Err(loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::Invalid,
+            "expected provider:project",
+        )
+        .into());
+    };
     let provider = TrackerKind::parse(provider)?;
     block_on(async {
         let store = planning_sync::planning_store().await?;

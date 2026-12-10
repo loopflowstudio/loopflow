@@ -21,8 +21,8 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(taskDiffs, standaloneDiffs)
         XCTAssertEqual(taskDiffs.first?.turn?.recordLocator, "line:18")
         let reads = await fixture.server.turnDiffReads
-        XCTAssertEqual(reads.map { $0["session"] }, [.string(fixture.sessionID), .string(fixture.sessionID)])
-        XCTAssertEqual(reads.map { $0["work"] }, [.string(fixture.task.id), .null])
+        XCTAssertEqual(reads.map { $0["session_id"] }, [.string(fixture.sessionID), .string(fixture.sessionID)])
+        XCTAssertEqual(reads.map { $0["work_id"] }, [.string(fixture.task.id), .null])
         XCTAssertEqual(reads.map { $0["machine"] }, [.null, .string("mini")])
     }
 
@@ -183,8 +183,8 @@ final class SessionChatTests: XCTestCase {
         let requests = await fixture.server.sessionImageSaves
         XCTAssertEqual(requests.count, 1)
         let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request["session"], .string(fixture.sessionID))
-        XCTAssertEqual(request["work"], .string(fixture.task.id))
+        XCTAssertEqual(request["session_id"], .string(fixture.sessionID))
+        XCTAssertEqual(request["work_id"], .string(fixture.task.id))
         XCTAssertEqual(request["machine"], .null)
         guard case .string(let encoded) = request["content_base64"] else {
             return XCTFail("Expected image content")
@@ -520,16 +520,16 @@ final class SessionChatTests: XCTestCase {
             let handoffs = await fixture.server.readingHandoffs
             XCTAssertEqual(handoffs.count, 1)
             let handoff = try XCTUnwrap(handoffs.first)
-            XCTAssertEqual(handoff["work"], .string(fixture.task.id))
-            XCTAssertEqual(handoff["session"], .string(fixture.sessionID))
+            XCTAssertEqual(handoff["work_id"], .string(fixture.task.id))
+            XCTAssertEqual(handoff["session_id"], .string(fixture.sessionID))
             XCTAssertEqual(handoff["seat"]["device"], .string("iPhone"))
             let cursor = try XCTUnwrap(stream.model.latestKey)
             XCTAssertEqual(try JSONDecoder().decode(ChatItemKey.self, from: JSONEncoder().encode(handoff["last_read_key"])), cursor)
         }
         let reads = await fixture.server.transcriptSubscriptions
         XCTAssertEqual(reads, [.object([
-            "kind": .string("session.transcript"), "session": .string(fixture.sessionID),
-            "work": .string(fixture.task.id), "before": .null, "machine": .null,
+            "kind": .string("session.transcript"), "session_id": .string(fixture.sessionID),
+            "work_id": .string(fixture.task.id), "before": .null, "machine": .null,
         ])])
         let terminalOperations = await fixture.server.terminalOperations
         XCTAssertEqual(terminalOperations, [])
@@ -602,8 +602,8 @@ final class SessionChatTests: XCTestCase {
             }
             let writes = await fixture.server.sessionSteers
             XCTAssertEqual(writes.count, 1)
-            XCTAssertEqual(writes.first?["operation"]["session"], .string(fixture.sessionID))
-            XCTAssertEqual(writes.first?["operation"]["message"], .string("Keep the smaller diff"))
+            XCTAssertEqual(writes.first?["operation"]["target"]["session_id"], .string(fixture.sessionID))
+            XCTAssertEqual(writes.first?["operation"]["body"], .string("Keep the smaller diff"))
 
             let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: UnixSeconds(rawValue: 1_000),
                 harness: nil, model: nil, modelSwitch: nil)
@@ -620,7 +620,7 @@ final class SessionChatTests: XCTestCase {
         let operations = await fixture.server.terminalOperations
         XCTAssertEqual(operations, [])
         let reads = await fixture.server.transcriptSubscriptions
-        XCTAssertEqual(reads.map { $0["session"] }, [.string(fixture.sessionID)])
+        XCTAssertEqual(reads.map { $0["session_id"] }, [.string(fixture.sessionID)])
     }
 
     func testEndedHeadlessChatReopensFromCacheWithoutATerminal() async throws {

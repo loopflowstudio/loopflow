@@ -81,9 +81,12 @@ pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
             return Ok(rental);
         }
     }
-    Err(anyhow!(
-        "machine {id} is not added; run `lf machine add {id}` first"
-    ))
+    // Nothing has been sent, so a client may retry once the Machine is added.
+    Err(loopflow_execution::engine::Error::new(
+        loopflow_execution::engine::ErrorCode::Unavailable,
+        format!("machine {id} is not added; run `lf machine add {id}` first"),
+    )
+    .into())
 }
 
 pub(super) fn creation_outcome_unknown(

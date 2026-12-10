@@ -26,7 +26,7 @@ pub fn run(
 /// `lf flow run <name>` in this process: report the Process to the launcher
 /// that started it detached, if one did, then run in a log of its own.
 pub fn carry(name: &str) -> anyhow::Result<Option<launch::Launched>> {
-    launch::carry("flow.run", format!("graph {name}"))
+    launch::carry("flow.run", format!("flow {name}"))
 }
 
 /// Arguments after launch flags. The definition name and message are literal data.

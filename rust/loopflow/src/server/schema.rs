@@ -818,6 +818,43 @@ mod tests {
         assert_eq!(tuple, (1970, 1, 0, 0, 0, 0, 0, 0, 0));
     }
 
+    /// The decoder refuses what the schema refuses: an unknown operation
+    /// property, and a required nullable key left out.
+    #[test]
+    fn requests_decode_no_more_than_their_schema_admits() {
+        use crate::server::wire::ClientMessage;
+
+        let schema = describe();
+        let operations = operations(&schema);
+        let mut accepted = Vec::new();
+        for (name, fixture) in fixtures() {
+            if fixture["type"] != "request" {
+                continue;
+            }
+            let decodes = |value: Value| serde_json::from_value::<ClientMessage>(value).is_ok();
+            let kind = fixture["operation"]["kind"].as_str().unwrap();
+            let arm = &operations[kind];
+            let mut extra = fixture.clone();
+            extra["operation"]["unknown_property"] = Value::Null;
+            if decodes(extra) {
+                accepted.push(format!("{name}: unknown property"));
+            }
+            for key in arm["required"].as_array().into_iter().flatten() {
+                let key = key.as_str().unwrap();
+                let nullable = validator(&schema, &arm["properties"][key]).is_valid(&Value::Null);
+                if !nullable || fixture["operation"].get(key).is_none() {
+                    continue;
+                }
+                let mut missing = fixture.clone();
+                missing["operation"].as_object_mut().unwrap().remove(key);
+                if decodes(missing) {
+                    accepted.push(format!("{name}: missing {key}"));
+                }
+            }
+        }
+        assert!(accepted.is_empty(), "{accepted:#?}");
+    }
+
     #[test]
     fn operations_and_catalog_rows_are_in_bijection() {
         let schema = super::describe();

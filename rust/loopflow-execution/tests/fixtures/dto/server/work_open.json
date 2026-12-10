@@ -1,1 +1,1 @@
-{"type":"request","id":"open-1","operation":{"kind":"work.open","directory":"/repo","work":"task_00000000000040008000000000000001","watching":true},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"open-1","operation":{"kind":"work.open","directory":"/repo","work":"task_00000000000040008000000000000001","watching":true},"select":null,"sender":null,"idempotency_key":null}

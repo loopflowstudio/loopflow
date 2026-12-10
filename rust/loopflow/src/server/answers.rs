@@ -32,16 +32,16 @@ impl Answer {
 /// A write named by its client: the request ID and the operation it names.
 #[derive(Debug)]
 pub(super) struct Remembered {
-    pub request_id: String,
+    pub key: String,
     pub fingerprint: String,
 }
 
 impl Remembered {
-    pub fn new(request_id: String, operation: &impl serde::Serialize) -> Self {
+    pub fn new(key: String, operation: &impl serde::Serialize) -> Self {
         use sha2::{Digest, Sha256};
         let operation = serde_json::to_vec(operation).expect("an operation serializes");
         Self {
-            request_id,
+            key,
             fingerprint: format!("{:x}", Sha256::digest(operation)),
         }
     }
@@ -53,27 +53,30 @@ static RUNNING: LazyLock<(Mutex<HashSet<String>>, Condvar)> = LazyLock::new(Defa
 struct Running(String);
 
 impl Running {
-    fn claim(request_id: &str) -> Self {
+    fn claim(key: &str) -> Self {
         let (running, finished) = &*RUNNING;
-        let mut running = running.lock().expect("running request IDs");
-        while running.contains(request_id) {
-            running = finished.wait(running).expect("running request IDs");
+        let mut running = running.lock().expect("running idempotency keys");
+        while running.contains(key) {
+            running = finished.wait(running).expect("running idempotency keys");
         }
-        running.insert(request_id.to_owned());
-        Self(request_id.to_owned())
+        running.insert(key.to_owned());
+        Self(key.to_owned())
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
         let (running, finished) = &*RUNNING;
-        running.lock().expect("running request IDs").remove(&self.0);
+        running
+            .lock()
+            .expect("running idempotency keys")
+            .remove(&self.0);
         finished.notify_all();
     }
 }
 
 /// Run a write on this blocking worker and answer it with the revisions it
-/// advanced. Under a request ID, a remembered answer is returned instead and
+/// advanced. Under an idempotency key, a remembered answer is returned instead and
 /// `run` never starts; a new answer is remembered unless its outcome is unknown.
 pub(super) fn write(
     remembered: Option<Remembered>,
@@ -81,10 +84,10 @@ pub(super) fn write(
 ) -> Answer {
     let _running = remembered
         .as_ref()
-        .map(|remembered| Running::claim(&remembered.request_id));
+        .map(|remembered| Running::claim(&remembered.key));
     let store = open();
     if let (Some(remembered), Some(store)) = (&remembered, &store) {
-        match store.command_answer(&remembered.request_id) {
+        match store.command_answer(&remembered.key) {
             Ok(Some(stored)) if stored.fingerprint == remembered.fingerprint => {
                 return Answer {
                     result: stored.outcome.map_err(|error| {
@@ -96,9 +99,9 @@ pub(super) fn write(
             Ok(Some(_)) => {
                 return Answer::read(Err(Error::new(
                     ErrorCode::Invalid,
-                    "this request ID already names a different change",
+                    "this idempotency_key already names a different change",
                 )
-                .with(serde_json::json!({ "request_id": remembered.request_id }))))
+                .with(serde_json::json!({ "idempotency_key": remembered.key }))))
             }
             Ok(None) => {}
             Err(error) => {
@@ -129,8 +132,8 @@ pub(super) fn write(
                 .map_err(|error| serde_json::to_value(error).expect("an error serializes")),
             revisions: answer.revisions.clone(),
         };
-        if let Err(error) = store.record_command_answer(&remembered.request_id, &stored) {
-            tracing::warn!(request_id = %remembered.request_id, %error, "answer was not remembered; a repeat runs again");
+        if let Err(error) = store.record_command_answer(&remembered.key, &stored) {
+            tracing::warn!(idempotency_key = %remembered.key, %error, "answer was not remembered; a repeat runs again");
         }
     }
     answer
@@ -167,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_request_id_returns_the_first_answer_without_running_again() {
+    fn a_repeated_idempotency_key_returns_the_first_answer_without_running_again() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let _home = store();
         let runs = AtomicUsize::new(0);
@@ -187,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn a_different_change_under_a_request_id_is_invalid() {
+    fn a_different_change_under_a_key_is_invalid() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let _home = store();
         let complete = serde_json::json!({"kind": "task.complete", "issue": "LOO-1"});

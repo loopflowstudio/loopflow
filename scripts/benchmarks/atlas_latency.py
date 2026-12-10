@@ -525,7 +525,7 @@ def _request_samples(
                         result = peers[label].request(
                             f"{run}-{name}",
                             operation,
-                            request_id=write_id,
+                            idempotency_key=write_id,
                         )
                         if "watching" in operation and result["watching"] != operation["watching"]:
                             raise RuntimeError("Work did not reach requested state")

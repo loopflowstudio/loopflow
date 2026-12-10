@@ -753,12 +753,12 @@ pub fn admit_task_run(
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<super::run::Admission> {
     crate::runtime::block_on(async {
-        crate::engine::creation::validate_id(&request.request_id)?;
+        crate::engine::creation::validate_id(&request.creation_id)?;
         let store = task_store().await?;
         let repo = crate::git::worktrees::main_repo_root(&request.directory)?.canonicalize()?;
         if store
             .sqlite
-            .creation_receipt(&request.request_id)?
+            .creation_receipt(&request.creation_id)?
             .is_none()
             && super::planning_sync::find_task(&store, &repo.to_string_lossy(), &request.work)?
                 .is_none()

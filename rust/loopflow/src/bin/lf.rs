@@ -1093,7 +1093,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             cli,
             loopflow_model::contract::RunAdmitRequest {
                 directory: repo.to_path_buf(),
-                request_id: request_id.clone(),
+                creation_id: request_id.clone(),
                 work: issue.clone(),
                 machine: None,
                 flow: admission_flow(graph, flow),
@@ -2761,7 +2761,7 @@ fn dispatch_here(
                 &cli,
                 loopflow_model::contract::RunAdmitRequest {
                     directory: repo,
-                    request_id: run
+                    creation_id: run
                         .request_id
                         .clone()
                         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),

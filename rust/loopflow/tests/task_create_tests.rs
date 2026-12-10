@@ -157,7 +157,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     let lookup = connection
         .request(Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
-                request_id: id.clone(),
+                creation_id: id.clone(),
                 work: None,
                 machine: None,
             },
@@ -888,7 +888,7 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
         .connect()
         .request(loopflow::server::wire::Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
-                request_id: id,
+                creation_id: id,
                 work: None,
                 machine: None,
             },

@@ -41,7 +41,7 @@ fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
 fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
     Write::RunAdmit(loopflow_model::contract::RunAdmitRequest {
         directory: repo.to_owned(),
-        request_id: id.to_owned(),
+        creation_id: id.to_owned(),
         work: work.to_owned(),
         machine: None,
         flow: Some(FlowSelector::Named {
@@ -351,7 +351,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     // matches the operation. The same connection can submit the valid request.
     let mut message = json!({
         "type":"request","id":"admit","select":null,"sender":null,
-        "request_id":"req-1","operation":original
+        "idempotency_key":"req-1","operation":original
     });
     writeln!(peer.get_mut(), "{message}").unwrap();
     let mut refusal = String::new();
@@ -362,7 +362,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert!(refusal["message"]
         .as_str()
         .unwrap()
-        .contains("null envelope request_id"));
+        .contains("takes no idempotency_key"));
     let admissions: i64 = db
         .query_row(
             "SELECT count(*) FROM creation_receipts WHERE kind='run.admit'",
@@ -373,7 +373,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(admissions, 0);
     assert_eq!(count("runs"), 0);
     assert_eq!(count_workspaces(), 0);
-    message["request_id"] = Value::Null;
+    message["idempotency_key"] = Value::Null;
     writeln!(peer.get_mut(), "{message}").unwrap();
     // Wait for the commit without reading the reply (or any later frame).
     let (workspace_id, run_id, carrier): (String, String, i32) = wait_for(|| {
@@ -446,7 +446,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert!(served.sentence.contains("review"));
     let receipt = peer
         .request(Operation::Read(Read::CreationGet {
-            request_id: "req-1".into(),
+            creation_id: "req-1".into(),
             work: None,
             machine: None,
         }))

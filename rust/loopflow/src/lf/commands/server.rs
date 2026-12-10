@@ -65,7 +65,7 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
             ..
         } => {
             let read = super::read::Read::CreationGet {
-                request_id: request_id.clone(),
+                creation_id: request_id.clone(),
                 work: task.clone(),
                 machine: origin_machine.clone(),
             };
@@ -84,7 +84,7 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
         ServerCommand::Diagnostics {} => {
             let mut connection = loopflow_execution::machine::client::Connection::open()?;
             let answer = connection.request(crate::server::wire::Operation::Server(
-                crate::server::wire::ServerOperation::ServerDiagnostics,
+                crate::server::wire::ServerOperation::ServerDiagnostics {},
             ))?;
             let diagnostics: crate::server::wire::ServerDiagnostics =
                 serde_json::from_value(answer.result)?;

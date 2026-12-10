@@ -2857,7 +2857,7 @@ struct TaskFilesTests {
 
         let action: [String: Any] = [
             "type": "operation",
-            "request_id": "req-uuid-1",
+            "idempotency_key": "req-uuid-1",
             "operation": ["kind": "task.create", "directory": "/remote/checkout", "title": "Follow up"],
         ]
         let cancelled = await bridge.handle(action)

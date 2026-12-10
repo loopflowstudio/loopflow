@@ -4,7 +4,7 @@
   "operation": {
     "kind": "run.admit",
     "directory": "/repo",
-    "request_id": "req-1",
+    "creation_id": "req-1",
     "work": "LOO-12",
     "machine": null,
     "flow": {
@@ -17,5 +17,5 @@
   },
   "select": null,
   "sender": null,
-  "request_id": null
+  "idempotency_key": null
 }

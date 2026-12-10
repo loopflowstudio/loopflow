@@ -63,7 +63,7 @@ struct MobileReviewPage: View {
         }
         guard accepted else { return ["cancelled": true] }
         do {
-            let raw = try await client.runPageOperation(value, requestID: payload["request_id"] as? String)
+            let raw = try await client.runPageOperation(value, requestID: payload["idempotency_key"] as? String)
             let result = try JSONSerialization.jsonObject(with: raw.bytes, options: .fragmentsAllowed)
             return ["result": result]
         } catch {

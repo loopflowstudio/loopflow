@@ -5,8 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     /// Pins Run admissions and creation recovery to their origin.
-    public static let revision = 30
-    public static let minRevision = 30
+    public static let revision = 31
+    public static let minRevision = 31
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -145,8 +145,9 @@ public enum ServerClientMessage: Encodable, Sendable {
     /// A pre-hello readiness probe; the server answers `status` and closes.
     case status
     /// `select` keeps only those dotted paths of a read's answer; nil keeps it whole.
-    /// `requestID` names a write across connections: a repeat gets its first answer.
-    case request(id: String, operation: ServerOperation, select: [String]?, requestID: String?)
+    /// `idempotencyKey` names a remembered write across connections: a repeat gets its
+    /// first answer. The server refuses one on a read or a self-identifying write.
+    case request(id: String, operation: ServerOperation, select: [String]?, idempotencyKey: String?)
     /// A read with a subscription: a null `response`, then readings until cancelled.
     /// `select` is as for a request; a change outside it sends no reading.
     case subscribe(id: String, operation: ServedRead, select: [String]?, resume: String?)
@@ -161,7 +162,7 @@ public enum ServerClientMessage: Encodable, Sendable {
 
     private enum Keys: String, CodingKey {
         case type, id, operation, select, resume, sender, mark, ticket, revision, client
-        case minRevision = "min_revision", requestID = "request_id"
+        case minRevision = "min_revision", idempotencyKey = "idempotency_key"
     }
     public func encode(to encoder: Encoder) throws {
         var box = encoder.container(keyedBy: Keys.self)
@@ -172,14 +173,14 @@ public enum ServerClientMessage: Encodable, Sendable {
             try box.encode(hello.minRevision, forKey: .minRevision)
             try box.encode(hello.client, forKey: .client)
         case .status: try box.encode("status", forKey: .type)
-        case .request(let id, let operation, let select, let requestID):
+        case .request(let id, let operation, let select, let idempotencyKey):
             try box.encode("request", forKey: .type)
             try box.encode(id, forKey: .id)
             try box.encode(operation, forKey: .operation)
             try box.encode(select, forKey: .select)
             // Another Machine's `lf` names what it runs with; a client here never does.
             try box.encodeNil(forKey: .sender)
-            try box.encode(requestID, forKey: .requestID)
+            try box.encode(idempotencyKey, forKey: .idempotencyKey)
         case .subscribe(let id, let operation, let select, let resume):
             try box.encode("subscribe", forKey: .type)
             try box.encode(id, forKey: .id)

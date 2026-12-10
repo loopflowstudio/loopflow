@@ -120,7 +120,7 @@ pub fn admit(
 
     let loopflow_model::contract::RunAdmitRequest {
         directory,
-        request_id,
+        creation_id: request_id,
         work,
         flow,
         from,
@@ -346,12 +346,18 @@ pub(super) fn missing(issue: &str) -> Error {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRunRequest {
+    #[serde(deserialize_with = "Option::deserialize")]
     pub graph: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub from: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub agent: Option<String>,
     pub approve: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub at_arrival: Option<LfProcessId>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub decision: Option<crate::graph::transitions::GraphDecision>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub reason: Option<String>,
 }
 

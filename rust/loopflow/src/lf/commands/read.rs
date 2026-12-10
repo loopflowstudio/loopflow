@@ -202,7 +202,7 @@ pub enum Read {
     #[serde(rename = "creation.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_storage::sqlite::creation::CreationReceipt>>()))]
     CreationGet {
-        request_id: String,
+        creation_id: String,
         /// Look up this Work's current route only if no origin is known.
         #[serde(deserialize_with = "Option::deserialize")]
         work: Option<String>,
@@ -227,9 +227,12 @@ pub enum Read {
     SessionList {
         directory: PathBuf,
         headless: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
         after: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         limit: Option<u32>,
         /// Only the Sessions of this Task, as `--task <task>` filters them.
+        #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
     /// `lf plan board`: compact Task rows for a board.
@@ -303,6 +306,7 @@ pub enum Read {
     TaskFile {
         issue: String,
         path: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         at: Option<String>,
         /// Return metadata only when the file exceeds this many bytes.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -450,6 +454,7 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::work::selection::ViewPlan>()))]
     DesktopViewGet {
         directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
         expression: Option<String>,
     },
     /// `lf --cwd <directory> task runs <task> [--after <after>]`: one page of
@@ -558,7 +563,9 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::ci::CiReportDto>()))]
     RepoCi {
         since: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         wave: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         repo: Option<String>,
     },
     /// `lf --cwd <directory> list [<path>…] --json`: the commands, skills,
@@ -636,11 +643,11 @@ impl Read {
                 argv
             }
             Self::CreationGet {
-                request_id,
+                creation_id,
                 work: task,
                 machine,
             } => {
-                let mut argv = words(&["server", "receipt", request_id]);
+                let mut argv = words(&["server", "receipt", creation_id]);
                 argv.extend(optional("--task", task.as_ref()));
                 argv.extend(optional("--origin-machine", machine.as_ref()));
                 argv.push("--json".into());
@@ -973,12 +980,12 @@ impl Read {
             }
             return self.read_here_until(hosted, cancelled);
         }
-        if let Self::CreationGet { request_id, .. } = &self {
+        if let Self::CreationGet { creation_id, .. } = &self {
             if let Some(store) = loopflow_execution::store::read_existing_registry()? {
-                if let Some(receipt) = store.sqlite.creation_receipt(request_id)? {
+                if let Some(receipt) = store.sqlite.creation_receipt(creation_id)? {
                     return value(&receipt);
                 }
-                if let Some(dispatch) = store.sqlite.creation_dispatch(request_id)? {
+                if let Some(dispatch) = store.sqlite.creation_dispatch(creation_id)? {
                     let origin = &dispatch.destination;
                     // Query the receipt on the origin itself, not its view of
                     // the current Work owner. The Work may no longer be there.
@@ -1263,8 +1270,8 @@ impl Read {
                     hosted.and_then(HostedSessions::terminals),
                 )?)
             }
-            Self::CreationGet { request_id, .. } => {
-                value(&loopflow_execution::engine::creation::lookup(request_id)?)
+            Self::CreationGet { creation_id, .. } => {
+                value(&loopflow_execution::engine::creation::lookup(creation_id)?)
             }
             Self::CheckpointGet {
                 run_step_id,
@@ -2163,7 +2170,7 @@ mod tests {
         );
         assert_eq!(
             read(
-                r#"{"kind":"session.list","directory":"/r","headless":true,"after":null,"limit":null}"#
+                r#"{"kind":"session.list","directory":"/r","headless":true,"after":null,"limit":null,"task":null}"#
             ),
             [
                 "--cwd",
@@ -2195,7 +2202,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            read(r#"{"kind":"creation.get","request_id":"reset","work":"LOO-1","machine":null}"#),
+            read(r#"{"kind":"creation.get","creation_id":"reset","work":"LOO-1","machine":null}"#),
             ["server", "receipt", "reset", "--task", "LOO-1", "--json"]
         );
     }
@@ -2367,7 +2374,7 @@ mod tests {
                 },
             });
             Read::CreationGet {
-                request_id: "r1".into(),
+                creation_id: "r1".into(),
                 work: Some("LOO-7".into()),
                 machine: None,
             }

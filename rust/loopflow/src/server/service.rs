@@ -1060,8 +1060,12 @@ pub(super) async fn session<C: Carrier>(
                 operation,
                 select,
                 sender,
-                request_id,
-            } => (id, Start::Request(operation, select, request_id), sender),
+                idempotency_key,
+            } => (
+                id,
+                Start::Request(operation, select, idempotency_key),
+                sender,
+            ),
             ClientMessage::Subscribe {
                 id,
                 operation,
@@ -1137,6 +1141,12 @@ pub(super) async fn session<C: Carrier>(
             }
         }
         let spec = start.spec();
+        if matches!(&start, Start::Request(_, _, Some(_))) && spec.replay != Replay::IdempotencyKey
+        {
+            let message = format!("{} takes no idempotency_key; send null", spec.kind);
+            send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
+            continue;
+        }
         if listed.machine && spec.all_machines {
             send(
                 lines,
@@ -1271,12 +1281,7 @@ pub(super) async fn session<C: Carrier>(
                                 answered(
                                     request_id,
                                     ask_there_reporting(
-                                        peers,
-                                        machine,
-                                        None,
-                                        operation,
-                                        Some(request),
-                                        report,
+                                        peers, machine, None, operation, true, report,
                                     )
                                     .await,
                                 )
@@ -1717,13 +1722,10 @@ async fn task_shell(
             return attach_there(id, peers, machine, Some(sender), shell, tickets, admission).await;
         }
         // A start repeats by its `shell_id`, so a lost pipe retries once.
-        let repeat = match &shell {
-            ServerOperation::TaskShellStart { shell_id, .. } => Some(format!("shell-{shell_id}")),
-            _ => None,
-        };
+        let repeats = matches!(shell, ServerOperation::TaskShellStart { .. });
         return answered(
             id,
-            ask_there(peers, machine, Some(sender), shell, repeat).await,
+            ask_there(peers, machine, Some(sender), shell, repeats).await,
         );
     }
     // What the shell here answered; an attach is answered with a ticket.
@@ -1815,9 +1817,9 @@ async fn ask_there(
     machine: loopflow_model::durable::Machine,
     sender: Option<Sender>,
     operation: ServerOperation,
-    request_id: Option<String>,
+    repeats: bool,
 ) -> Result<serde_json::Value, Error> {
-    ask_there_reporting(peers, machine, sender, operation, request_id, |_| {}).await
+    ask_there_reporting(peers, machine, sender, operation, repeats, |_| {}).await
 }
 
 async fn ask_there_reporting(
@@ -1825,11 +1827,11 @@ async fn ask_there_reporting(
     machine: loopflow_model::durable::Machine,
     sender: Option<Sender>,
     operation: ServerOperation,
-    request_id: Option<String>,
+    repeats: bool,
     mut progress: impl FnMut(String) + Send + 'static,
 ) -> Result<serde_json::Value, Error> {
     tokio::task::spawn_blocking(move || {
-        peers.operate(&machine, sender, &operation, request_id, &mut progress)
+        peers.operate(&machine, sender, &operation, repeats, &mut progress)
     })
     .await
     .map_err(unavailable)?
@@ -1868,7 +1870,7 @@ async fn attach_there(
     admission: &Admission,
 ) -> ServerMessage {
     let requested_at = SystemTime::now();
-    let answer = ask_there(peers, machine.clone(), sender, operation, None)
+    let answer = ask_there(peers, machine.clone(), sender, operation, false)
         .await
         .and_then(|result| serde_json::from_value::<SessionAttached>(result).map_err(unavailable))
         .and_then(|issued| wrap_terminal_ticket(tickets, admission, machine, requested_at, issued));
@@ -2318,7 +2320,7 @@ async fn request(
     operation: Operation,
     origin: Origin,
     select: Option<Vec<String>>,
-    request_id: Option<String>,
+    idempotency_key: Option<String>,
     instance: Arc<str>,
     outgoing: Outbox,
     reservation: Arc<Reservation>,
@@ -2339,7 +2341,7 @@ async fn request(
             operate(
                 operation,
                 origin,
-                request_id,
+                idempotency_key,
                 &id,
                 &instance,
                 &trace_id,
@@ -2406,7 +2408,7 @@ fn measured_result(
 async fn operate(
     operation: Operation,
     origin: Origin,
-    request_id: Option<String>,
+    idempotency_key: Option<String>,
     id: &str,
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
@@ -2436,24 +2438,10 @@ async fn operate(
             "A forwarded Work change requires the Machine connection over SSH",
         )));
     }
-    let spec = operation.spec();
-    if request_id.is_some() && matches!(operation.write(), Some(Write::RunAdmit(_))) {
-        return Answer::read(Err(Error::new(
-            ErrorCode::Invalid,
-            "run.admit carries its request_id in the operation; send a null envelope request_id",
-        )));
-    }
-    if request_id.is_some() && spec.replay == Replay::Never {
-        return Answer::read(Err(Error::new(
-            ErrorCode::Invalid,
-            format!("{} cannot be replayed; send a null request_id", spec.kind),
-        )));
-    }
     let measured = matches!(&operation, Operation::Measured(_));
-    let remembered = request_id
+    let remembered = idempotency_key
         .as_ref()
-        .filter(|_| spec.replay == Replay::IdempotencyKey)
-        .map(|id| Remembered::new(id.clone(), &operation));
+        .map(|key| Remembered::new(key.clone(), &operation));
     let operation = match operation {
         Operation::Write(change)
         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {
@@ -2472,10 +2460,11 @@ async fn operate(
                     let _held = reservation;
                     let steering = hosted.steering();
                     Ok(serde_json::to_value(match origin {
-                        Origin::Local { peers, .. } => change
-                            .run_with(steering, |machine, sender, write| {
-                                peers.save(machine, sender, write, request_id)
-                            })?,
+                        Origin::Local { peers, .. } => {
+                            change.run_with(steering, |machine, sender, write| {
+                                peers.save(machine, sender, write, idempotency_key)
+                            })?
+                        }
                         Origin::Machine(sender) => change.run_here(&sender, steering)?,
                         Origin::ResidentPeer => change.run_resident(steering)?,
                     })?)
@@ -2543,12 +2532,12 @@ async fn served(
         }
     }
     match operation {
-        Operation::Server(ServerOperation::MobileStatus) => {
+        Operation::Server(ServerOperation::MobileStatus {}) => {
             let (reply, result) = tokio::sync::oneshot::channel();
             mobile_control(local_authority.map(|l| l.remote), Control::Status { reply }).await?;
             serde_json::to_value(result.await.map_err(unavailable)?).map_err(unavailable)
         }
-        Operation::Server(ServerOperation::ServerDiagnostics) => {
+        Operation::Server(ServerOperation::ServerDiagnostics {}) => {
             let diagnostics = super::wire::ServerDiagnostics {
                 threads: loopflow_execution::process::OsProcess::current_thread_count(),
                 store_opens: loopflow_storage::instrumentation::opened_connections(),
@@ -2670,7 +2659,7 @@ async fn served(
                         agent,
                         confirm_restart,
                     };
-                    return ask_there(peers, machine, None, operation, None).await;
+                    return ask_there(peers, machine, None, operation, false).await;
                 }
             }
             loopflow_execution::journal::request::spawn_blocking(move || {
@@ -2713,7 +2702,7 @@ async fn served(
                         name,
                         content_base64,
                     };
-                    return ask_there(peers, machine, None, operation, None).await;
+                    return ask_there(peers, machine, None, operation, false).await;
                 }
             }
             with_machine_store(reservation, move |store| {
@@ -3023,7 +3012,7 @@ fn continuity_operation(
             };
             if let Some((machine, sender)) = peer {
                 return Ok(peers
-                    .operate(&machine, sender, &operation, None, &mut |_| {})?
+                    .operate(&machine, sender, &operation, false, &mut |_| {})?
                     .result);
             }
         }
@@ -3043,7 +3032,7 @@ fn continuity_operation(
         if let Some(route) = remote_task(&task, None)? {
             let (machine, sender) = peer_of(&route)?;
             return Ok(peers
-                .operate(&machine, Some(sender), &operation, None, &mut |_| {})?
+                .operate(&machine, Some(sender), &operation, false, &mut |_| {})?
                 .result);
         }
     }
@@ -3497,7 +3486,7 @@ mod tests {
                     }),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let ServerMessage::Response { result, .. } = client.receive().await.unwrap() else {
@@ -3530,7 +3519,7 @@ mod tests {
                     }),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let ServerMessage::Response { result, .. } = client.receive().await.unwrap() else {
@@ -3639,7 +3628,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let answer = client.receive().await.unwrap();
@@ -3716,7 +3705,7 @@ mod tests {
                     id: "u".into(),
                     operation: Operation::Server(ServerOperation::RequestUpload { bytes: 200 }),
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let ticket = ticket_reply(&mut client, "u").await;
@@ -3727,7 +3716,7 @@ mod tests {
                     id: "r".into(),
                     operation: catalog(),
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let ServerMessage::Response { id, result, .. } = client.receive().await.unwrap() else {
@@ -3899,7 +3888,7 @@ mod tests {
                     id: "a".into(),
                     operation: catalog(),
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             assert!(matches!(
@@ -3989,7 +3978,7 @@ mod tests {
                         operation: catalog(),
                         select: None,
                         sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     })
                     .await;
             }
@@ -4011,7 +4000,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let response = client.receive().await.unwrap();
@@ -4180,7 +4169,7 @@ mod tests {
                         operation: catalog(),
                         select: None,
                         sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     })
                     .await;
                 let response = client.receive().await.unwrap();
@@ -4296,7 +4285,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             desktop.receive().await.unwrap();
@@ -4491,7 +4480,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             assert!(matches!(
@@ -4517,7 +4506,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             // Nothing follows the cancel for `ps`; the sibling still answers.
@@ -4542,7 +4531,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             assert!(matches!(
@@ -4596,7 +4585,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let ServerMessage::Response { id, .. } = client.receive().await.unwrap() else {
@@ -4637,7 +4626,7 @@ mod tests {
                 "id": "plan",
                 "select": null,
                 "sender": null,
-                "request_id": null,
+                "idempotency_key": null,
                 "operation": {
                     "kind": "plan.apply",
                     "protocol_version": version,
@@ -4658,7 +4647,7 @@ mod tests {
                                 bytes: line.len(),
                             }),
                             sender: None,
-                            request_id: None,
+                            idempotency_key: None,
                         })
                         .await;
                     let ticket = ticket_reply(&mut client, "upload").await;
@@ -4695,7 +4684,7 @@ mod tests {
                     operation: catalog(),
                     select: Some(vec!["key".into()]),
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             let ServerMessage::Response { result, .. } = client.receive().await.unwrap() else {
@@ -4727,7 +4716,7 @@ mod tests {
             // A write has no answer to select from.
             client
                 .writer
-                .write_all(b"{\"type\":\"request\",\"id\":\"w\",\"operation\":{\"kind\":\"task.complete\",\"directory\":\"/r\",\"issue\":\"A-1\",\"children\":null},\"select\":[\"x\"],\"sender\":null,\"request_id\":null}\n")
+                .write_all(b"{\"type\":\"request\",\"id\":\"w\",\"operation\":{\"kind\":\"task.complete\",\"directory\":\"/r\",\"issue\":\"A-1\",\"children\":null},\"select\":[\"x\"],\"sender\":null,\"idempotency_key\":null}\n")
                 .await
                 .unwrap();
             let ServerMessage::Error {
@@ -4944,7 +4933,7 @@ mod tests {
                     operation: catalog(),
                     select: None,
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 })
                 .await;
             assert!(
@@ -4972,7 +4961,7 @@ mod tests {
                             operation: catalog(),
                             select: None,
                             sender: None,
-                            request_id: None,
+                            idempotency_key: None,
                         }
                     } else {
                         ClientMessage::Subscribe {
@@ -5230,7 +5219,7 @@ mod tests {
                         operation: catalog(),
                         select: None,
                         sender: Some(sender.clone()),
-                        request_id: None,
+                        idempotency_key: None,
                     })
                     .await;
                 assert!(matches!(
@@ -5295,7 +5284,7 @@ mod tests {
                 operation: Operation::Read(read.clone()),
                 select: None,
                 sender: None,
-                request_id: None,
+                idempotency_key: None,
             };
             let mut local = Client::connect();
             local.hello(REVISION, REVISION).await;
@@ -5383,7 +5372,7 @@ mod tests {
                         operation: catalog(),
                         select: None,
                         sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     })
                     .await;
                 assert!(
@@ -5838,7 +5827,7 @@ mod tests {
                 operation: Operation::Read(operation),
                 select: None,
                 sender: None,
-                request_id: None,
+                idempotency_key: None,
             })
             .await;
         loop {
@@ -6047,7 +6036,7 @@ mod tests {
                 operation: Operation::Write(change),
                 select: None,
                 sender: None,
-                request_id: Some(format!("memory-test-{id}")),
+                idempotency_key: Some(format!("memory-test-{id}")),
             })
             .await;
         match client.receive().await.unwrap() {

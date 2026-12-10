@@ -12,3 +12,5 @@ replay rules, renames `WorkExecution.watching` to `attended` with crash-safe
 dispatch authority and `lf server describe --json` metadata from a single
 checked operation catalog. One additive SQLite migration adds
 `work_attend_receipts`; no manual data cleanup is required.
+
+Rebuild any review page made with `lf page build` before this release: the old page script sends `request_id`, which revision 31 refuses.

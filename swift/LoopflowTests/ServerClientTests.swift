@@ -965,7 +965,7 @@ struct ServerClientTests {
         let seenKind = Mutex<String?>(nil)
         peer.serve { message, respond in
             guard message["type"] as? String == "request" else { return true }
-            seenRequestID.set(message["request_id"] as? String)
+            seenRequestID.set(message["idempotency_key"] as? String)
             seenKind.set((message["operation"] as? [String: Any])?["kind"] as? String)
             if (message["operation"] as? [String: Any])?["kind"] as? String == "task.create" {
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace",

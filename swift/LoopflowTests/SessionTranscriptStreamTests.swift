@@ -404,7 +404,7 @@ struct SessionTranscriptStreamTests {
         try await peer.reading(page(items: [item(2, "Still online")]))
         try await eventually("second live tail", timeout: .seconds(2)) { rows(stream) == ["Still online"] }
         let writes = await peer.steerWrites
-        #expect(writes.map { $0["request_id"] } == [.string(submission.id)])
+        #expect(writes.map { $0["idempotency_key"] } == [.string(submission.id)])
         #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "Still editing"))
     }
 
@@ -518,7 +518,7 @@ struct SessionTranscriptStreamTests {
         let stored = try #require(fixture.cache.loadDraft(sessionID).pending.first)
         #expect(stored.task == taskID)
         let firstWrite = try #require(await first.steerWrites.first)
-        #expect(firstWrite["request_id"] == .string(stored.id))
+        #expect(firstWrite["idempotency_key"] == .string(stored.id))
         #expect(firstWrite["operation"] == .object([
             "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null, "work": .string(taskID), "machine": .null,
             "message": .string("please keep it wide"), "directory": .string("/original/worktree"),
@@ -549,7 +549,7 @@ struct SessionTranscriptStreamTests {
         #expect(await second.steerWrites.isEmpty)
         await restarted.model.resend(restored.id, using: steer)
         let resend = try #require(await second.steerWrites.first)
-        #expect(resend["request_id"] == firstWrite["request_id"])
+        #expect(resend["idempotency_key"] == firstWrite["idempotency_key"])
         #expect(resend["operation"] == firstWrite["operation"])
         guard case .saved = restarted.model.submissions.first?.state else {
             Issue.record("The resend receipt stays in the composer")
@@ -586,7 +586,7 @@ struct SessionTranscriptStreamTests {
 
         await stream.model.resend("legacy") { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/new") }
         let resend = try #require(await peer.steerWrites.first)
-        #expect(resend["request_id"] == .string("legacy"))
+        #expect(resend["idempotency_key"] == .string("legacy"))
         #expect(resend["operation"] == .object([
             "kind": .string("session.steer"), "directory": .string("/original"), "session": .string(sessionID),
             "work": .null, "machine": .null, "wave": .null, "message": .string("Old local steer"), "delivery": .string("immediate"),
@@ -673,7 +673,7 @@ struct SessionTranscriptStreamTests {
         await peer.replyToSteer(.saved)
         await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/moved") }
         let writes = await peer.steerWrites
-        #expect(writes.suffix(3).allSatisfy { $0["request_id"] == .string(pending.id) })
+        #expect(writes.suffix(3).allSatisfy { $0["idempotency_key"] == .string(pending.id) })
         #expect(writes.suffix(3).allSatisfy { $0["operation"]["directory"] == .string("/first") })
         let sentence = try await peer.deliveryReading()
         try await eventually("new delivery sentence", timeout: .seconds(2)) {

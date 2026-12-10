@@ -62,7 +62,7 @@ pub(crate) enum Audience {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Replay {
-    /// Resend under the same envelope ID; the server answers the first outcome.
+    /// Resend under the same `idempotency_key`; the server answers the first outcome.
     IdempotencyKey,
     /// Resend the same body, which carries its own identity or precondition.
     Body,
@@ -145,7 +145,7 @@ const fn read(kind: &'static str) -> OperationSpec {
     spec
 }
 
-/// A shared write, whose answer the server remembers under the envelope ID.
+/// A shared write, whose answer the server remembers under its `idempotency_key`.
 const fn write(kind: &'static str) -> OperationSpec {
     row(kind, Effect::Write, Replay::IdempotencyKey)
 }
@@ -230,7 +230,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("skill.list"),
     read("task.wait").legacy(),
     // Shared writes.
-    write("task.create").legacy(),
+    write("task.create").replay(Replay::Body).legacy(),
     write("memory.add"),
     write("memory.edit"),
     write("memory.promote"),
@@ -255,7 +255,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("task.pause").legacy(),
     write("task.interrupt").legacy(),
     write("task.move").legacy(),
-    write("task.save").legacy(),
+    write("task.save").replay(Replay::Body).legacy(),
     write("session.steer").legacy(),
     write("steer.retract").resident(),
     write("session.turn_fork"),
@@ -263,7 +263,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("session.status").only(Callers::LOCAL).internal(),
     write("session.bind"),
     write("session.resume").legacy(),
-    write("session.new").legacy(),
+    write("session.new").replay(Replay::Body).legacy(),
     write("wave.rename").legacy(),
     write("wave.remove").legacy(),
     write("wave.machine").legacy(),
@@ -289,7 +289,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("desktop.dashboard.move").legacy(),
     write("config.set"),
     write("config.unset"),
-    write("config.edit"),
+    write("config.edit").replay(Replay::Body),
     write("config.preview").legacy(),
     write("config.promote").legacy(),
     write("config.theme"),

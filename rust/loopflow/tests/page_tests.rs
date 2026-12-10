@@ -273,7 +273,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 
         let request = |operation| serde_json::json!({
             "type": "request", "id": "page-action", "operation": operation,
-            "select": null, "sender": null, "request_id": null,
+            "select": null, "sender": null, "idempotency_key": null,
         });
         let declared = |title, directory, request_id| serde_json::json!({
             "kind": "task.create", "directory": directory, "request_id": request_id, "title": title,
@@ -282,7 +282,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         for denied in [
             request(serde_json::json!({"kind": "page.url", "path": page})),
             request(serde_json::json!({"kind": "server.diagnostics"})),
-            request(serde_json::json!({"kind": "session.attach", "session": "session_fixture", "work": null, "machine": null})),
+            request(serde_json::json!({"kind": "session.attach", "session": "session_fixture", "terminal_id": null, "work": null, "machine": null})),
             request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
             request(serde_json::json!({"kind": "config.set", "destination": {"kind": "personal_global"}, "key": "theme", "value": "dark"})),
             request(serde_json::json!({"kind": "task.steer", "directory": repository, "issue": "another-task", "message": "note"})),
@@ -328,7 +328,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             },
             "select": null,
             "sender": null,
-            "request_id": "req-page-steer-1"
+            "idempotency_key": "req-page-steer-1"
         });
         ws.send(Message::Text(steer_msg.to_string().into()))
             .await

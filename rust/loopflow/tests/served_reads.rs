@@ -1420,10 +1420,12 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     };
     let error = |result: anyhow::Result<_>| result.unwrap_err().downcast::<Error>().unwrap().code;
     let text = "Open 🦊";
-    let saved = mac
-        .request_with_id(set(&mac_seat, text), "not-a-durable-write")
-        .unwrap()
-        .result;
+    // A key would store the answer, so the server refuses one on a draft.
+    assert_eq!(
+        error(mac.request_with_key(set(&mac_seat, text), "not-a-durable-write")),
+        ErrorCode::Invalid
+    );
+    let saved = mac.request(set(&mac_seat, text)).unwrap().result;
     let seen = reading(&mut phone, &stream);
     assert_eq!(seen, saved);
     assert_eq!(seen["draft"]["char_count"], 6);
@@ -1617,7 +1619,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
     };
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let mobile = request(Operation::Server(ServerOperation::MobileStatus)).unwrap();
+        let mobile = request(Operation::Server(ServerOperation::MobileStatus {})).unwrap();
         assert_eq!(mobile["configuration"]["enabled"], true);
         assert_eq!(mobile["ready"], false);
         if mobile["error"]
@@ -2105,7 +2107,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
     assert_eq!(receive().unwrap()["type"], "welcome");
 
     write(
-        serde_json::json!({"type": "request", "id": "catalog", "operation": {"kind": "config.catalog"}, "select": null, "sender": null, "request_id": null}),
+        serde_json::json!({"type": "request", "id": "catalog", "operation": {"kind": "config.catalog"}, "select": null, "sender": null, "idempotency_key": null}),
         true,
     );
     let answer = receive().unwrap();
@@ -2160,7 +2162,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
             .flat_map(|group| schema["$defs"][*group]["oneOf"].as_array().unwrap())
             .all(|arm| arm["properties"]["kind"]["const"] != kind));
         write(
-            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "select": null, "sender": null, "request_id": null}),
+            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "select": null, "sender": null, "idempotency_key": null}),
             false,
         );
         let refused = loop {
@@ -2175,7 +2177,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
         assert_eq!(refused["data"]["kind"], kind);
     }
     write(
-        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "sender": null, "request_id": null}),
+        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "sender": null, "idempotency_key": null}),
         true,
     );
     let after = loop {
@@ -2889,7 +2891,7 @@ fn server_operations_match_their_lf_commands() {
                     id: session["id"].as_str().unwrap().into(),
                 },
                 Read::CreationGet {
-                    request_id: "absent-creation".into(),
+                    creation_id: "absent-creation".into(),
                     work: None,
                     machine: None,
                 },
@@ -4055,7 +4057,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
                 "admit",
                 "--json",
                 "--request-id",
-                &request.request_id,
+                &request.creation_id,
             ]));
             if let Some(from) = &request.from {
                 spelled.extend(words(&["--from", from]));
@@ -4653,7 +4655,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     writeln!(
         socket,
         "{}",
-        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"request_id":null,"operation":change})
+        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"idempotency_key":null,"operation":change})
     )
     .unwrap();
     // Wait for the server to finish, then lose the answer before any client
@@ -4704,7 +4706,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     });
     let found = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
+            creation_id: "lost-answer".into(),
             work: None,
             machine: None,
         }))
@@ -4756,7 +4758,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     conn.execute("UPDATE creation_receipts SET fingerprint=?1,run=1,milestone='filed' WHERE request_id='lost-answer'", [fingerprint]).unwrap();
     let continuation = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
+            creation_id: "lost-answer".into(),
             work: None,
             machine: None,
         }))
@@ -4770,7 +4772,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     .unwrap();
     let interrupted = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
+            creation_id: "lost-answer".into(),
             work: None,
             machine: None,
         }))
@@ -4818,7 +4820,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     .unwrap();
     let removed = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
+            creation_id: "lost-answer".into(),
             work: None,
             machine: None,
         }))
@@ -4890,7 +4892,7 @@ fn served_session_new_recovers_its_input_after_a_lost_reply_and_restart() {
     writeln!(
         socket,
         "{}",
-        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"request_id":null,"operation":change})
+        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"idempotency_key":null,"operation":change})
     )
     .unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(15);

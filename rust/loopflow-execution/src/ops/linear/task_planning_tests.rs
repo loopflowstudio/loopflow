@@ -29,7 +29,7 @@ fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmit
     provider.issues.push(issue);
     RunAdmitRequest {
         directory: repo.to_owned(),
-        request_id: "import-run".into(),
+        creation_id: "import-run".into(),
         work: "FIX-2".into(),
         machine: None,
         flow: Some(FlowSelector::Named {
@@ -136,7 +136,7 @@ fn run_admission_without_the_task_entry_does_not_fetch_work() {
         assert!(fixture
             .store
             .sqlite
-            .creation_receipt(&request.request_id)
+            .creation_receipt(&request.creation_id)
             .unwrap()
             .is_none());
     });

@@ -11,8 +11,8 @@ use crate::id::{LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 #[serde(deny_unknown_fields)]
 pub struct RunAdmitRequest {
     pub directory: std::path::PathBuf,
-    /// Durable admission identity. A socket request leaves its envelope request_id null.
-    pub request_id: String,
+    /// Durable admission identity. A socket request leaves its envelope idempotency_key null.
+    pub creation_id: String,
     pub work: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub machine: Option<MachineId>,
@@ -42,7 +42,7 @@ pub enum FlowSelector {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunAdmitResult {
-    pub request_id: String,
+    pub creation_id: String,
     pub work_id: WorkId,
     pub workspace: Workspace,
     pub run_id: RunId,

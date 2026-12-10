@@ -65,7 +65,7 @@ pub(in crate::ops) async fn admit(
     merges: fn(&[String]) -> bool,
 ) -> Result<Admission> {
     let RunAdmitRequest {
-        request_id,
+        creation_id: request_id,
         work,
         flow,
         from,
@@ -296,7 +296,7 @@ fn recover(
     let (id, begun) = carrier()?;
     if !sqlite.reattach_admitted_run(
         &task.id,
-        &receipt.request_id,
+        &receipt.creation_id,
         &ids.run_id,
         &old.id,
         (&id, &begun),
@@ -328,7 +328,7 @@ fn project(
             (state, sentence)
         };
     Ok(RunAdmitResult {
-        request_id: request.to_owned(),
+        creation_id: request.to_owned(),
         work_id: WorkId::parse(task.as_str())?,
         workspace: crate::ops::workspace::project(saved.workspace)?,
         run_id: ids.run_id.clone(),

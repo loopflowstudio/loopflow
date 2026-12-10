@@ -1609,15 +1609,15 @@
             "id": {
               "type": "string"
             },
-            "operation": {
-              "$ref": "#/$defs/Operation"
-            },
-            "request_id": {
-              "description": "Names one write across connections and restarts: for a day, a\nrepeat under the same ID gets the first answer and runs nothing; a\ndifferent operation under it is `invalid`. Null for reads and for\nwrites the client never repeats. For `run.admit`, send null and put\nthe durable request ID in the operation.",
+            "idempotency_key": {
+              "description": "Names one write across connections and restarts: for a day, a\nrepeat under the same key gets the first answer and runs nothing; a\ndifferent operation under it is `invalid`. Only writes whose\n`x-replay` is `idempotency_key` take one; every read, creation,\nprecondition-checked and unrepeatable operation takes null.",
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "operation": {
+              "$ref": "#/$defs/Operation"
             },
             "select": {
               "items": {
@@ -1650,7 +1650,7 @@
             "operation",
             "select",
             "sender",
-            "request_id"
+            "idempotency_key"
           ],
           "type": "object"
         },
@@ -2333,6 +2333,9 @@
           "format": "int64",
           "type": "integer"
         },
+        "creation_id": {
+          "type": "string"
+        },
         "disposition": {
           "$ref": "#/$defs/RecoveryDisposition"
         },
@@ -2344,9 +2347,6 @@
         },
         "launch": true,
         "milestone": {
-          "type": "string"
-        },
-        "request_id": {
           "type": "string"
         },
         "result": true,
@@ -2374,7 +2374,7 @@
         "disposition",
         "explanation",
         "run",
-        "request_id",
+        "creation_id",
         "kind",
         "milestone",
         "task_id",
@@ -9071,6 +9071,9 @@
           "additionalProperties": false,
           "description": "Look up a creation without starting or retrying it. Null confirms absence.",
           "properties": {
+            "creation_id": {
+              "type": "string"
+            },
             "kind": {
               "const": "creation.get",
               "type": "string"
@@ -9080,9 +9083,6 @@
                 "string",
                 "null"
               ]
-            },
-            "request_id": {
-              "type": "string"
             },
             "work": {
               "description": "Look up this Work's current route only if no origin is known.",
@@ -9094,7 +9094,7 @@
           },
           "required": [
             "kind",
-            "request_id",
+            "creation_id",
             "work",
             "machine"
           ],
@@ -12575,7 +12575,7 @@
       "additionalProperties": false,
       "description": "Admission identity with the current reading of its Run, not a replayed snapshot.",
       "properties": {
-        "request_id": {
+        "creation_id": {
           "type": "string"
         },
         "run_id": {
@@ -12595,7 +12595,7 @@
         }
       },
       "required": [
-        "request_id",
+        "creation_id",
         "work_id",
         "workspace",
         "run_id",
@@ -15002,7 +15002,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Rent from a template on the selected hub. Uses the hub's provider account\nand returns the rental receipt without its SSH destination. Send a null\nrequest_id because this operation cannot be replayed.",
+          "description": "Rent from a template on the selected hub. Uses the hub's provider account\nand returns the rental receipt without its SSH destination. Send a null\nidempotency_key because this operation cannot be replayed.",
           "examples": [
             {
               "hours": 2.0,
@@ -15089,7 +15089,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Rent from a template on the selected hub and hand it a Task from the\nhub's checkout of `repository`. The hub signs the rental in with its own\nlogins, prepares the checkout, and drains the placement before answering.\nSend a null request_id because this operation cannot be replayed.",
+          "description": "Rent from a template on the selected hub and hand it a Task from the\nhub's checkout of `repository`. The hub signs the rental in with its own\nlogins, prepares the checkout, and drains the placement before answering.\nSend a null idempotency_key because this operation cannot be replayed.",
           "examples": [
             {
               "hub": "home_11111111111111111111111111111111",
@@ -15216,7 +15216,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null request_id.",
+          "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null idempotency_key.",
           "properties": {
             "force": {
               "type": "boolean"
@@ -24976,7 +24976,7 @@
             "client"
           ],
           "x-effect": "write",
-          "x-replay": "idempotency_key",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskCreated"
           },
@@ -25388,6 +25388,7 @@
             {
               "agent": null,
               "approve": false,
+              "creation_id": "req-1",
               "directory": "/repo",
               "flow": {
                 "kind": "named",
@@ -25396,7 +25397,6 @@
               "from": null,
               "kind": "run.admit",
               "machine": null,
-              "request_id": "req-1",
               "work": "LOO-12"
             }
           ],
@@ -25409,6 +25409,10 @@
             },
             "approve": {
               "type": "boolean"
+            },
+            "creation_id": {
+              "description": "Durable admission identity. A socket request leaves its envelope idempotency_key null.",
+              "type": "string"
             },
             "directory": {
               "type": "string"
@@ -25439,10 +25443,6 @@
                 "null"
               ]
             },
-            "request_id": {
-              "description": "Durable admission identity. A socket request leaves its envelope request_id null.",
-              "type": "string"
-            },
             "work": {
               "type": "string"
             }
@@ -25450,7 +25450,7 @@
           "required": [
             "kind",
             "directory",
-            "request_id",
+            "creation_id",
             "work",
             "machine",
             "flow",
@@ -25469,7 +25469,7 @@
             "$ref": "#/$defs/RunAdmitResult"
           },
           "x-result-example": {
-            "request_id": "req-1",
+            "creation_id": "req-1",
             "run_id": "run_00000000000000000000000000000001",
             "sentence": "Waiting for review.",
             "state": "waiting",
@@ -26169,7 +26169,7 @@
             "client"
           ],
           "x-effect": "write",
-          "x-replay": "idempotency_key",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFileSave"
           },
@@ -26691,7 +26691,7 @@
             "client"
           ],
           "x-effect": "write",
-          "x-replay": "idempotency_key",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionRecord"
           },
@@ -27908,7 +27908,7 @@
             "client"
           ],
           "x-effect": "write",
-          "x-replay": "idempotency_key",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Applied"
           },
@@ -28044,8 +28044,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 30,
-  "x-revision": 30,
+  "x-min-revision": 31,
+  "x-revision": 31,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -4315,7 +4315,7 @@ fn session_open_failure_answers_once_and_leaves_no_live_terminal() {
     };
     assert_eq!(of, id);
     assert!(message.contains("File exists"), "{message}");
-    let next = client.send(ServerOperation::ServerDiagnostics).unwrap();
+    let next = client.send(ServerOperation::ServerDiagnostics {}).unwrap();
     let reply = client.receive().unwrap().unwrap();
     assert!(
         matches!(&reply, ServerMessage::Response { id, .. } if id == &next),
@@ -5345,7 +5345,7 @@ fn sigterm_drains_personal_plan_apply_without_accepting_another() {
         })),
         select: None,
         sender: None,
-        request_id: None,
+        idempotency_key: None,
     };
     let sql = fixture.sql();
     sql.execute_batch("BEGIN IMMEDIATE").unwrap();

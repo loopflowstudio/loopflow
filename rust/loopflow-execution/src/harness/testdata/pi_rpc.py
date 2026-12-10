@@ -158,7 +158,7 @@ if "--mode" not in args:
                 },
                 "select": None,
                 "sender": None,
-                "request_id": None,
+                "idempotency_key": None,
             }
         )
 

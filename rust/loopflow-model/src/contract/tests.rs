@@ -125,7 +125,7 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
         request.machine.as_ref().unwrap().as_str(),
         "home_00000000000000000000000000000002"
     );
-    assert_eq!(result.request_id, request.request_id);
+    assert_eq!(result.creation_id, request.creation_id);
     assert_eq!(result.workspace.work_id, Some(result.work_id));
     assert_eq!(result.workspace.primary_run_id, Some(result.run_id));
 

@@ -76,7 +76,7 @@ struct ContractFixtureTests {
     @Test func runAdmissionPreservesRequestAndPrimaryRunIdentity() throws {
         let admission = try check(AdmissionFixture.self, "run_admit")
         #expect(admission.request.machine == "home_00000000000000000000000000000002")
-        #expect(admission.result.requestId == admission.request.requestId)
+        #expect(admission.result.creationId == admission.request.creationId)
         #expect(admission.result.workId == admission.result.workspace.workId)
         #expect(admission.result.runId == admission.result.workspace.primaryRunId)
     }

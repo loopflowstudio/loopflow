@@ -685,14 +685,16 @@
     });
   }
 
-  function sendOperation(operation, requestId) {
+  function sendOperation(operation, key) {
+    // A creation names itself in its body; the server takes no key for it.
+    const idempotencyKey = operation.request_id ? null : key || null;
     if (desktopHandler) {
       try {
         return Promise.resolve(
           desktopHandler.postMessage({
             type: "operation",
             operation,
-            request_id: requestId || null,
+            idempotency_key: idempotencyKey,
           })
         ).then((result) => {
           if (result && result.error) throw new Error(result.error);
@@ -716,7 +718,7 @@
           operation,
           select: null,
           sender: null,
-          request_id: requestId || null,
+          idempotency_key: idempotencyKey,
         }));
       } catch (error) {
         pending.delete(id);

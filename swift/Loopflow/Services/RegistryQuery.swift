@@ -238,7 +238,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.get", ["session": session, "machine": machine])
         case .steerGet(let steer, let task, let machine):
             TaggedFields("steer.get", ["steer": steer, "work": task, "machine": machine])
-        case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["request_id": requestID, "work": task, "machine": machine])
+        case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["creation_id": requestID, "work": task, "machine": machine])
         case .checkpointGet(let step, let generation, let work, let machine):
             TaggedFields("checkpoint.get", ["run_step_id": step, "generation": generation, "work": work, "machine": machine])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
@@ -397,6 +397,16 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case desktopDashboardSlots(directory: String, id: String, revision: Int64, slots: String)
     case desktopDashboardMove(directory: String, board: String, member: String, destination: String, side: DropSide?)
 
+    /// The envelope's `idempotency_key` for a change submitted under `requestID`.
+    /// Creations, checkpoint answers and revision-checked saves carry their own
+    /// identity or precondition, and the server refuses a key on them.
+    func idempotencyKey(_ requestID: String) -> String? {
+        switch self {
+        case .taskCreate, .sessionNew, .taskSave, .checkpointReply, .runAdmit: nil
+        default: requestID
+        }
+    }
+
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
@@ -439,7 +449,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .runAdmit(let request):
             guard request.machine == nil else { return nil }
             var argv = request.approve ? ["--batch"] : []
-            argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.requestId)"]
+            argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.creationId)"]
             if let from = request.from { argv.append("--from=\(from)") }
             switch request.flow {
             case .inline(let yaml):
@@ -569,7 +579,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskUnassign(let directory, let issue):
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
         case .runAdmit(let request):
-            TaggedFields("run.admit", ["directory": request.directory, "request_id": request.requestId,
+            TaggedFields("run.admit", ["directory": request.directory, "creation_id": request.creationId,
                 "work": request.work, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,
                 "approve": request.approve])
         case .taskRun(let directory, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):

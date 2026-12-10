@@ -2127,7 +2127,7 @@ esac
 
     let replay = Connection::open()
         .unwrap()
-        .request_with_id(
+        .request_with_key(
             ServerOperation::RentalRent {
                 hub: hub.saved_local_machine().unwrap().id,
                 name: "code".into(),
@@ -6405,7 +6405,7 @@ fn session_image_save_uploads_from_phone_to_the_work_owner() {
         operation: Operation::Server(operation(None)),
         sender: None,
         select: None,
-        request_id: None,
+        idempotency_key: None,
     })
     .unwrap();
     assert!(request.len() > MAX_MESSAGE);
@@ -6907,7 +6907,7 @@ impl PairedPhone {
                 operation,
                 sender: None,
                 select: None,
-                request_id: request_id.map(str::to_owned),
+                idempotency_key: request_id.map(str::to_owned),
             },
         );
         tailscale::text(&mut self.control)
@@ -8102,7 +8102,7 @@ fn server_routed_task_workspace() {
     let mut receipt = |task: Option<String>| {
         client
             .request(Read::CreationGet {
-                request_id: "reset-on-mini".into(),
+                creation_id: "reset-on-mini".into(),
                 work: task,
                 machine: None,
             })
@@ -8111,7 +8111,7 @@ fn server_routed_task_workspace() {
     };
     assert_eq!(receipt(None), Value::Null);
     let routed = receipt(Some(task.to_string()));
-    assert_eq!(routed["request_id"], "reset-on-mini", "{routed}");
+    assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
     assert_eq!(peer_client(), (connection_id.clone(), requests + 6));
 
@@ -8126,10 +8126,7 @@ fn server_routed_task_workspace() {
     assert_eq!(conflict["published"], false);
     assert_eq!(conflict["file"]["content"], "from mini\n");
     assert_eq!(
-        client
-            .request_with_id(save(&original), "save-on-mini")
-            .unwrap()
-            .result["published"],
+        client.request(save(&original)).unwrap().result["published"],
         true
     );
     assert_eq!(
@@ -8141,11 +8138,6 @@ fn server_routed_task_workspace() {
         "old laptop copy"
     );
     assert_eq!(peer_client(), (connection_id, requests + 8));
-    assert!(plan
-        .remote
-        .command_answer("save-on-mini")
-        .unwrap()
-        .is_some());
     let changes = client
         .request(Read::TaskChanges {
             issue: task.to_string(),
@@ -8559,15 +8551,10 @@ exit 1
     drop(restarted);
     let restarted = served_mini(&fixture);
     fs::remove_file(&offline).unwrap();
-    let saved = client
-        .request_with_id(save(&original), "save-after-restart")
-        .unwrap();
-    assert_eq!(saved.result["published"], false);
-    assert!(plan
-        .remote
-        .command_answer("save-after-restart")
-        .unwrap()
-        .is_some());
+    assert_eq!(
+        client.request(save(&original)).unwrap().result["published"],
+        false
+    );
     fs::write(offline, "").unwrap();
     drop(restarted);
     let unknown = client

@@ -99,7 +99,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         .unwrap()
         .request(Operation::Write(Write::RunAdmit(RunAdmitRequest {
             directory: path.to_owned(),
-            request_id: "req-2".into(),
+            creation_id: "req-2".into(),
             work: work.clone(),
             machine: None,
             flow: Some(FlowSelector::Named {
@@ -676,7 +676,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     let admit = |yaml: &str| {
         Operation::Write(Write::RunAdmit(RunAdmitRequest {
             directory: path.to_owned(),
-            request_id: "flow-1".into(),
+            creation_id: "flow-1".into(),
             work: work.clone(),
             machine: None,
             flow: Some(FlowSelector::Inline { yaml: yaml.into() }),
@@ -1287,9 +1287,7 @@ exec {lf} server connect
     );
     assert_eq!(one(&mut viewer, machines_ready())[1], cached);
     let unavailable = refusal(
-        viewer
-            .request_with_id(reply_here(), "cached-reply")
-            .unwrap_err(),
+        viewer.request(reply_here()).unwrap_err(),
         ErrorCode::Unavailable,
     );
     assert!(unavailable.contains(&peer.route), "{unavailable}");
@@ -1440,16 +1438,13 @@ exec {lf} server connect
     );
     let answered: CheckpointReplyResult = serde_json::from_value(
         viewer
-            .request_with_id(
-                Write::CheckpointReply {
-                    directory: repo.to_owned(),
-                    work: Some(work_id.clone()),
-                    machine: Some(mini_id.clone()),
-                    reply: reply.clone(),
-                    session: None,
-                },
-                "cached-reply",
-            )
+            .request(Write::CheckpointReply {
+                directory: repo.to_owned(),
+                work: Some(work_id.clone()),
+                machine: Some(mini_id.clone()),
+                reply: reply.clone(),
+                session: None,
+            })
             .unwrap()
             .result,
     )

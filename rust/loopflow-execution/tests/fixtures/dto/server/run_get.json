@@ -1,1 +1,1 @@
-{"type":"request","id":"run-1","operation":{"kind":"run.get","machine":null,"run":"run_00000000000000000000000000000001"},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"run-1","operation":{"kind":"run.get","machine":null,"run":"run_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}

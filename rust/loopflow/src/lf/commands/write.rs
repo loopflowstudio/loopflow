@@ -131,12 +131,18 @@ writes! {
     TaskCreate {
         directory: PathBuf,
         request_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         title: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         request: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         wave: Option<String>,
         /// The Task this one is filed from, by ID or identifier; `null` files top-level.
+        #[serde(deserialize_with = "Option::deserialize")]
         parent: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         graph: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         session: Option<String>,
         run: bool,
     } => super::task_create::TaskCreated;
@@ -423,7 +429,9 @@ writes! {
     #[serde(rename = "session.steer")]
     SessionSteer {
         directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
         session: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         wave: Option<String>,
         /// The Session's Task: the server saves the steer wherever the Task runs.
         #[serde(deserialize_with = "Option::deserialize")]
@@ -511,6 +519,7 @@ writes! {
         directory: PathBuf,
         id: String,
         terminal: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent_process: Option<String>,
         stream: String,
         sequence: i64,
@@ -647,10 +656,14 @@ writes! {
     #[serde(rename = "wave.plan.connect")]
     WavePlanConnect {
         directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
         wave: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         project: Option<String>,
         all: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
         team_key: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         team_name: Option<String>,
     } => Vec<loopflow_execution::ops::linear::LinearInitResult>;
     {
@@ -686,10 +699,12 @@ writes! {
     #[serde(rename = "checkout.commit")]
     CheckoutCommit {
         directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
         message: Option<String>,
         push: bool,
         no_add: bool,
         paths: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
     } => loopflow_execution::engine::checkout::Committed;
     {
@@ -715,6 +730,7 @@ writes! {
     #[serde(rename = "checkout.sync")]
     CheckoutSync {
         directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
         onto: Option<String>,
         preview: bool,
         manual: bool,
@@ -773,7 +789,9 @@ writes! {
     GraphRun {
         directory: PathBuf,
         name: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         message: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
     } => loopflow_execution::engine::launch::Launched;
     {
@@ -789,7 +807,9 @@ writes! {
     SkillRun {
         directory: PathBuf,
         name: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         message: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
     } => loopflow_execution::engine::launch::Launched;
     {
@@ -1233,7 +1253,7 @@ impl Write {
         // checkout and canonical Work ID. Destination is checked separately.
         let identity = creation::identity(
             KIND,
-            &request.request_id,
+            &request.creation_id,
             &(
                 &request.directory,
                 &request.work,
@@ -1244,19 +1264,19 @@ impl Write {
             ),
             true,
         )?;
-        let lock = creation::dispatch_lock(&request.request_id)?;
+        let lock = creation::dispatch_lock(&request.creation_id)?;
         let registry = store::read_existing_registry()?;
         let saved = if let Some(registry) = &registry {
             if registry
                 .sqlite
-                .creation_receipt(&request.request_id)?
+                .creation_receipt(&request.creation_id)?
                 .is_some()
             {
                 let here = registry.sqlite.saved_local_machine()?.id;
                 check_admission_destination(request, &here)?;
                 return self.execute(None, None, steering);
             }
-            registry.sqlite.creation_dispatch(&request.request_id)?
+            registry.sqlite.creation_dispatch(&request.creation_id)?
         } else {
             None
         };
@@ -1268,7 +1288,7 @@ impl Write {
                     ErrorCode::Conflict,
                     format!(
                         "creation request {} has different content",
-                        request.request_id
+                        request.creation_id
                     ),
                 )
                 .into());
@@ -1305,7 +1325,7 @@ impl Write {
             ))?;
             registry
                 .sqlite
-                .record_creation_dispatch(&request.request_id, &dispatch)?;
+                .record_creation_dispatch(&request.creation_id, &dispatch)?;
             dispatch
         };
         drop(lock);
@@ -1908,7 +1928,7 @@ mod tests {
 
         let request = RunAdmitRequest {
             directory: directory.clone(),
-            request_id: "req-1".into(),
+            creation_id: "req-1".into(),
             work: work.to_string(),
             machine: None,
             flow: None,
@@ -1917,7 +1937,7 @@ mod tests {
             approve: false,
         };
         let recover = |machine| Read::CreationGet {
-            request_id: request.request_id.clone(),
+            creation_id: request.creation_id.clone(),
             work: Some(work.to_string()),
             machine,
         };
@@ -1932,7 +1952,7 @@ mod tests {
                 assert_eq!(forwarded.work, work.as_str());
                 assert_eq!(sender.unwrap().repository, repository);
                 let frozen = store
-                    .creation_dispatch(&request.request_id)
+                    .creation_dispatch(&request.creation_id)
                     .unwrap()
                     .unwrap();
                 assert_eq!(
@@ -1951,7 +1971,7 @@ mod tests {
             ErrorCode::OutcomeUnknown
         );
         assert!(store
-            .creation_receipt(&request.request_id)
+            .creation_receipt(&request.creation_id)
             .unwrap()
             .is_none());
 
@@ -2004,8 +2024,7 @@ mod tests {
                 .unwrap(),
             waiting
         );
-        let receipt =
-            json!({"kind": "run.admit", "request_id": request.request_id, "milestone": "complete"});
+        let receipt = json!({"kind": "run.admit", "creation_id": request.creation_id, "milestone": "complete"});
         assert_eq!(
             recover(None)
                 .read_with(None, &|| false, |peer, sender, _| {

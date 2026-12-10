@@ -145,8 +145,8 @@ actor HeldServer: ServerCarrier {
             sessionImageSaves.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             let bytes = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(operation?["content_base64"] as? String)))
             answer(id, result: ["path": ".lf/scratch/attachments/screenshot-a1b2c3d4.png", "byte_count": bytes.count])
-        case "request" where json["request_id"] is String:
-            writes.append(try XCTUnwrap(json["request_id"] as? String))
+        case "request" where json["idempotency_key"] is String:
+            writes.append(try XCTUnwrap(json["idempotency_key"] as? String))
             children.append(operation?["children"] as? String ?? "null")
             if let refusal {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,

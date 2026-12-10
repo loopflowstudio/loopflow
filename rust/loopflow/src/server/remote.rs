@@ -883,8 +883,8 @@ mod tests {
             // Mobile setup stays on the Machine's private socket; the remote
             // carrier answers it as an ordinary error and keeps the connection.
             for (id, operation) in [
-                ("status", ServerOperation::MobileStatus),
-                ("diagnostics", ServerOperation::ServerDiagnostics),
+                ("status", ServerOperation::MobileStatus {}),
+                ("diagnostics", ServerOperation::ServerDiagnostics {}),
                 (
                     "configure",
                     ServerOperation::MobileConfigure {
@@ -905,7 +905,7 @@ mod tests {
                         id: id.into(),
                         operation,
                         sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     }))
                     .await
                     .unwrap();
@@ -944,7 +944,7 @@ mod tests {
                         id: id.into(),
                         operation: Operation::Server(operation),
                         sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     }))
                     .await
                     .unwrap();
@@ -975,7 +975,7 @@ mod tests {
                     operation,
                     select: None,
                     sender: None,
-                    request_id: Some("checkpoint".into()),
+                    idempotency_key: None,
                 }))
                 .await
                 .unwrap();
@@ -998,7 +998,7 @@ mod tests {
                         machine: None,
                     }),
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 }))
                 .await
                 .unwrap();
@@ -1073,7 +1073,7 @@ mod tests {
                         },
                         secrets: Default::default(),
                     }),
-                    request_id: None,
+                    idempotency_key: None,
                 }))
                 .await
                 .unwrap();

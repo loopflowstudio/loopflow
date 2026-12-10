@@ -239,13 +239,13 @@ struct RegistryQueryTests {
             == object(#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#))
         #expect(inlinePage.argv == ["task", "file", "FIX-1", pagePath, "--json", "--max-bytes", "262144"])
         let receipt = ServedRead.creationGet(requestID: "reset", task: "LOO-1")
-        #expect(try object(receipt) == object(#"{"kind":"creation.get","request_id":"reset","work":"LOO-1","machine":null}"#))
+        #expect(try object(receipt) == object(#"{"kind":"creation.get","creation_id":"reset","work":"LOO-1","machine":null}"#))
         #expect(receipt.argv == ["server", "receipt", "reset", "--task", "LOO-1", "--json"])
         let pinned = ServedRead.creationGet(requestID: "reset", task: nil, machine: "home_origin")
-        #expect(try object(pinned) == object(#"{"kind":"creation.get","request_id":"reset","work":null,"machine":"home_origin"}"#))
+        #expect(try object(pinned) == object(#"{"kind":"creation.get","creation_id":"reset","work":null,"machine":"home_origin"}"#))
         #expect(pinned.argv == ["server", "receipt", "reset", "--origin-machine", "home_origin", "--json"])
         #expect(try object(ServedRead.creationGet(requestID: "new", task: nil))
-            == object(#"{"kind":"creation.get","request_id":"new","work":null,"machine":null}"#))
+            == object(#"{"kind":"creation.get","creation_id":"new","work":null,"machine":null}"#))
     }
 
     /// The JSON `write::tests::desktop_encodings_name_their_writes` decodes in Rust.

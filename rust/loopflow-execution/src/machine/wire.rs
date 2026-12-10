@@ -18,9 +18,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 30 pins Run admissions and creation recovery to their origin.
-pub const REVISION: u32 = 30;
-pub const MIN_REVISION: u32 = 30;
+/// Revision 31 takes `idempotency_key` only on writes the server remembers;
+/// creations name themselves with `creation_id` in their body.
+pub const REVISION: u32 = 31;
+pub const MIN_REVISION: u32 = 31;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -64,12 +65,12 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         #[serde(deserialize_with = "Option::deserialize")]
         sender: Option<Sender>,
         /// Names one write across connections and restarts: for a day, a
-        /// repeat under the same ID gets the first answer and runs nothing; a
-        /// different operation under it is `invalid`. Null for reads and for
-        /// writes the client never repeats. For `run.admit`, send null and put
-        /// the durable request ID in the operation.
+        /// repeat under the same key gets the first answer and runs nothing; a
+        /// different operation under it is `invalid`. Only writes whose
+        /// `x-replay` is `idempotency_key` take one; every read, creation,
+        /// precondition-checked and unrepeatable operation takes null.
         #[serde(deserialize_with = "Option::deserialize")]
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
     },
     /// A read with a subscription; answers a null `response`, then `reading` messages
     /// until cancelled. The id follows the same rules as a request's. `select`
@@ -224,6 +225,7 @@ pub enum ServerOperation {
     SessionAttach {
         session: loopflow_model::id::LfSessionId,
         /// Attach only to this held terminal.
+        #[serde(deserialize_with = "Option::deserialize")]
         terminal_id: Option<loopflow_model::id::TerminalId>,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
@@ -316,12 +318,13 @@ pub enum ServerOperation {
     /// Mobile access readiness; same-user local socket only.
     #[serde(rename = "mobile.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::mobile::Status>()))]
-    MobileStatus,
+    MobileStatus {},
     /// Turn mobile access on with `configuration`, or off with null; same-user
     /// local socket only. Answers `{configuration}`.
     #[serde(rename = "mobile.configure")]
     #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "properties": {"configuration": generator.subschema_for::<Option<super::mobile::Configuration>>()}, "required": ["configuration"], "additionalProperties": false}))) ]
     MobileConfigure {
+        #[serde(deserialize_with = "Option::deserialize")]
         configuration: Option<super::mobile::Configuration>,
     },
     /// A capability URL for a local review page served over loopback; same-user
@@ -450,7 +453,7 @@ pub enum ServerOperation {
     },
     /// Rent from a template on the selected hub. Uses the hub's provider account
     /// and returns the rental receipt without its SSH destination. Send a null
-    /// request_id because this operation cannot be replayed.
+    /// idempotency_key because this operation cannot be replayed.
     #[serde(rename = "rental.rent")]
     #[schemars(extend("x-result" = generator.subschema_for::<RentalRented>()))]
     RentalRent {
@@ -464,7 +467,7 @@ pub enum ServerOperation {
     /// Rent from a template on the selected hub and hand it a Task from the
     /// hub's checkout of `repository`. The hub signs the rental in with its own
     /// logins, prepares the checkout, and drains the placement before answering.
-    /// Send a null request_id because this operation cannot be replayed.
+    /// Send a null idempotency_key because this operation cannot be replayed.
     #[serde(rename = "rental.place")]
     #[schemars(extend("x-result" = generator.subschema_for::<RentalPlaced>()))]
     RentalPlace {
@@ -485,7 +488,7 @@ pub enum ServerOperation {
         public_key: Option<String>,
     },
     /// Give a rental back from the hub that holds it, after a final plan
-    /// exchange and history copy. Send a null request_id.
+    /// exchange and history copy. Send a null idempotency_key.
     #[serde(rename = "rental.end")]
     #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
     RentalEnd {
@@ -497,7 +500,7 @@ pub enum ServerOperation {
     /// SQLite opens, spawned subprocesses, and held observation facts.
     #[serde(rename = "server.diagnostics")]
     #[schemars(extend("x-result" = generator.subschema_for::<ServerDiagnostics>()))]
-    ServerDiagnostics,
+    ServerDiagnostics {},
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

@@ -452,7 +452,7 @@ final class SessionChatTests: XCTestCase {
         }
         let writes = await fixture.server.sessionSteers
         XCTAssertEqual(writes.count, 1)
-        XCTAssertEqual(writes.first?["request_id"], .string(pending.id))
+        XCTAssertEqual(writes.first?["idempotency_key"], .string(pending.id))
         XCTAssertEqual(writes.first?["operation"]["work"], .string(fixture.task.id))
         XCTAssertEqual(writes.first?["operation"]["directory"], .string(pending.directory))
         XCTAssertEqual(writes.first?["operation"]["message"], .string(pending.body))

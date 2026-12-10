@@ -88,8 +88,11 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     if personal {
         return Ok(());
     }
+    let auto = work::auto(&detail.work.id)?
+        .map(|auto| super::task_row::auto_phrase(&auto))
+        .unwrap_or_default();
     if let Some(state) = detail.execution {
-        println!("{}", state.sentence);
+        println!("{}{auto}", state.sentence);
         if let Some(run) = state.primary_run {
             println!("  Run {}", run.id);
         }
@@ -115,10 +118,10 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     {
         let id = &detail.work.id;
         println!(
-            "Runs on {machine} (execution unobserved here; run lf --machine {machine} work show {id})"
+            "Runs on {machine} (execution unobserved here; run lf --machine {machine} work show {id}){auto}"
         );
     } else {
-        println!("No live execution recorded here.");
+        println!("No live execution recorded here.{auto}");
     }
     Ok(())
 }

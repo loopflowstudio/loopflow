@@ -62,7 +62,7 @@ anything:
 ```yaml
 # .lf/skills/pause.md: "Reply with the single line "pause reached" and stop."
 # .lf/graphs/qa.yaml
-- cmd: help task
+- cmd: help work
 - breakpoint: first-stop
 - pause
 - breakpoint: second-stop

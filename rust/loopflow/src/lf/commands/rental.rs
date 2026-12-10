@@ -484,7 +484,7 @@ fn rent(
                 RentalState::Unconfirmed,
             )?;
             return Err(anyhow!(
-                "{error}; it is unknown whether {} created {}. `lf ondemand list` finds it by name \
+                "{error}; it is unknown whether {} created {}. `lf machine ondemand ls` finds it by name \
                  and gives it back",
                 ondemand.provider,
                 rental.provider_name
@@ -539,7 +539,7 @@ fn hub_rental<T: serde::de::DeserializeOwned>(
                 Error::new(
                     ErrorCode::OutcomeUnknown,
                     format!(
-                        "{} may already {action}. Check `lf ondemand list` before retrying",
+                        "{} may already {action}. Check `lf machine ondemand ls` before retrying",
                         hub.name()
                     ),
                 )
@@ -1510,7 +1510,7 @@ fn registered(sqlite: &SqliteStore, label: &str) -> anyhow::Result<Option<Machin
 
 pub(crate) fn end_here(sqlite: &SqliteStore, label: &str, force: bool) -> anyhow::Result<()> {
     let machine = registered(sqlite, label)?.ok_or_else(|| {
-        anyhow!("machine {label:?} is not added; `lf ondemand list` shows rentals")
+        anyhow!("machine {label:?} is not added; `lf machine ondemand ls` shows rentals")
     })?;
     let rental = sqlite.rental_for_machine(&machine.id)?.ok_or_else(|| {
         anyhow!("{label} is owned, and owned machines are never deleted; `lf machine remove {label}` forgets it")

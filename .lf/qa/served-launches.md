@@ -16,7 +16,7 @@ cd /tmp/lfqa/repo
 EOF
 ```
 
-Give `repo` a bare `origin` and push `main`, plus `.lf/graphs/qa.yaml` (`- cmd: help task`, `- interactive: demo`) and `graph: qa` in `.lf/config.yaml`.
+Give `repo` a bare `origin` and push `main`, plus `.lf/graphs/qa.yaml` (`- cmd: help work`, `- interactive: demo`) and `graph: qa` in `.lf/config.yaml`.
 
 - **Settings inherit into launches.** An `agent` set on any ancestor Work (`lf --work platform config set agent codex`) picks the provider for a child's conversation. That launched a real `codex` once. Set `agent claude` on the area (or the root) before `--run` so the stand-in answers.
 - The first CLI call that needs the server starts `lf server run` under the private Home, plus `lf holder run` once a conversation is held. Find both with `ps -axo pid,ppid,command | grep -F /tmp/lfqa` and stop them by PID at the end.

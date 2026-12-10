@@ -622,14 +622,20 @@ fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> R
             }))?
         ));
     }
+    // `--json` keeps the wire's `graph`; people read Flow.
+    let shown = if kind == DefinitionKind::Graph {
+        "flow"
+    } else {
+        label
+    };
     let mut output =
-        format!("{name} — {label} ({source})\n{description}\n\n  {invocation} [message]\n");
+        format!("{name} — {shown} ({source})\n{description}\n\n  {invocation} [message]\n");
     match (kind, resolve_definition(repo, name, None)) {
         (_, Err(error)) => {
             output.push_str(&format!("\nUntyped lookup fails: {error}\n"));
         }
         (DefinitionKind::Skill, Ok(Target::Graph(_))) => {
-            output.push_str("\nUntyped lookup selects the same-named graph.\n");
+            output.push_str("\nUntyped lookup selects the same-named flow.\n");
         }
         _ => {
             if matches!(resolve_child(tree, name, &[]), Ok(None)) {
@@ -640,7 +646,7 @@ fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> R
     if kind == DefinitionKind::Graph {
         match resolve_definition(repo, name, Some(DefinitionKind::Skill)) {
             Ok(Target::Skill(skill)) => output.push_str(&format!(
-                "\nAlso available: skill {} (graph wins untyped lookup for {name})\n  {} [message]\n",
+                "\nAlso available: skill {} (flow wins untyped lookup for {name})\n  {} [message]\n",
                 skill.name,
                 definition_invocation(&skill.name, DefinitionKind::Skill)
             )),

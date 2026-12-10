@@ -373,6 +373,25 @@ fn machine_hub_sync_exchanges_the_checkout_plan() {
 }
 
 #[test]
+fn work_show_prints_the_auto_mark() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let repo = TestRepo::new();
+    let run = |args: &[&str]| success(command(home.path(), repo.path(), args).output().unwrap());
+    let created = run(&["work", "create", "Hold me", "--json"]);
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let id = created["task"]["id"].as_str().unwrap();
+    assert!(!run(&["work", "show", id]).contains("auto:"));
+    for state in ["on", "off"] {
+        let answered = run(&["work", "update", id, "--auto", state, "--json"]);
+        let answered: serde_json::Value = serde_json::from_str(&answered).unwrap();
+        assert_eq!(answered["task"]["id"], id);
+    }
+    let shown = run(&["work", "show", id]);
+    assert!(shown.contains(" · auto: off"), "{shown}");
+}
+
+#[test]
 fn repository_errors_do_not_prevent_home_command_admission() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));

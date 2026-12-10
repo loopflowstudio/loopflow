@@ -229,9 +229,9 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
     assert_eq!(unknown.stderr, unknown_flag.stderr);
     let collision = success(run(repo.path(), home.path(), &["help", "release-run"]));
     let collision = String::from_utf8(collision).unwrap();
-    assert!(collision.contains("graph (.lf/graphs/release-run.yaml)"));
+    assert!(collision.contains("flow (.lf/graphs/release-run.yaml)"));
     assert!(collision.contains("lf skill run release-run"));
-    assert!(collision.contains("graph wins untyped lookup"));
+    assert!(collision.contains("flow wins untyped lookup"));
     let skill = success(run(repo.path(), home.path(), &["help", "skill", "paired"]));
     assert!(String::from_utf8_lossy(&skill).contains("Skill paired body."));
     let overview = success(run(repo.path(), home.path(), &["--help"]));
@@ -354,7 +354,7 @@ fn typed_help_inspects_reserved_definitions_without_launching() {
         &["help", "flow", "--", "list"],
     ));
     let graph = String::from_utf8(graph).unwrap();
-    assert!(graph.contains("graph (.lf/graphs/list.yaml)"), "{graph}");
+    assert!(graph.contains("flow (.lf/graphs/list.yaml)"), "{graph}");
     assert!(graph.contains("lf flow run list"), "{graph}");
     for args in [["help", "skill", "list"], ["skill", "list", "--help"]] {
         let output = success(run(repo.path(), home.path(), &args));
@@ -1198,16 +1198,16 @@ fn portable_help_describes_exact_kind_selection() {
     let help =
         |args: &[&str]| String::from_utf8(success(run(repo.path(), home.path(), args))).unwrap();
     let graph = help(&["help", "team/check"]);
-    assert!(graph.contains("team/check — graph"));
+    assert!(graph.contains("team/check — flow"));
     assert!(graph.contains("team-check"));
     let skill = help(&["help", "team-check"]);
     assert!(skill.contains("team-check — skill"));
-    assert!(!skill.contains("graph wins untyped lookup"));
+    assert!(!skill.contains("flow wins untyped lookup"));
     assert!(!skill.contains("Untyped lookup selects"));
     fs::write(repo.path().join(".lf/graphs/team-check.yaml"), "- solo\n").unwrap();
-    assert!(help(&["help", "team-check"]).contains("team-check — graph"));
+    assert!(help(&["help", "team-check"]).contains("team-check — flow"));
     assert!(help(&["help", "skill", "team-check"])
-        .contains("Untyped lookup selects the same-named graph"));
+        .contains("Untyped lookup selects the same-named flow"));
 }
 
 #[test]

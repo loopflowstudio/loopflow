@@ -20,7 +20,7 @@ even an empty one, takes its place.
 An ephemeral Flow of command steps needs no Graph file and no provider:
 
 ```bash
-$QA/lf work admit <work> --request-id r1 --flow "$(printf -- '- cmd: help task\n- checkpoint: review\n- cmd: help graph\n')"
+$QA/lf work admit <work> --request-id r1 --flow "$(printf -- '- cmd: help work\n- checkpoint: review\n- cmd: help flow\n')"
 $QA/lf ready          # prints the `lf answer RUN_ID@N continue` command for each checkpoint
 $QA/lf run show <run_id>
 ```

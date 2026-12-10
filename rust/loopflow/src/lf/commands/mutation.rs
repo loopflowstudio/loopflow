@@ -322,11 +322,16 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 None => None,
             };
             // Setting only auto answers with what changed; `--json` reads the Work.
-            if let Some(said) = said.filter(|_| !edits && !json) {
-                writeln!(io.output, "{said}")?;
-                return Ok(());
-            }
-            let work = super::work::update(repo, &id, fields, parent.as_deref(), *rank)?;
+            let work = match said {
+                Some(said) if !edits && !json => {
+                    writeln!(io.output, "{said}")?;
+                    return Ok(());
+                }
+                Some(_) if !edits => {
+                    super::work::lookup(repo, id.as_str())?.context("unknown Work")?
+                }
+                _ => super::work::update(repo, &id, fields, parent.as_deref(), *rank)?,
+            };
             super::work::print(&work, json, io)
         }
         TaskCommand::Move { issue, machine, .. } => {

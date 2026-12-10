@@ -5,7 +5,7 @@ Read when the change touches Graph breakpoints: the review a Task conversation r
 Use the private Machine in [server.md](server.md) with a git-planning repository
 (`planning: {provider: git, personal: true}`, `graph: qa`, `default_agent: claude`),
 pushed to a local bare origin. Command-only Graphs exercise every state without
-a provider: `- cmd: help task`, `- breakpoint: review`, `- cmd: help graph`.
+a provider: `- cmd: help work`, `- breakpoint: review`, `- cmd: help flow`.
 Add a `LF_BIN` wrapper that fails one argv (`help doctor`, exit 3, when a flag
 file exists) to stop a run after a breakpoint and check the retry reruns that step.
 

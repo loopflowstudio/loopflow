@@ -3160,6 +3160,14 @@ fn server_operations_match_their_lf_commands() {
         | Write::TaskUnassign { .. }
         | Write::TaskAutoOff { .. }
         | Write::TaskMove { .. }
+        // Each shares its task twin's function; protocol_v2_gateway_runs_work_by_id runs them.
+        | Write::WorkComplete { .. }
+        | Write::WorkReopen { .. }
+        | Write::WorkAbandon { .. }
+        | Write::WorkUpdate { .. }
+        | Write::WorkClaim { .. }
+        | Write::WorkUnassign { .. }
+        | Write::WorkMove { .. }
         // Starting a run or a ship starts Processes; the Task Graph launch tests
         // cover parking at a breakpoint, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
@@ -3203,11 +3211,6 @@ fn server_operations_match_their_lf_commands() {
         | Write::CheckoutCommit { .. }
         | Write::CheckoutSync { .. }
         | Write::CheckoutCreate { .. }
-
-
-
-
-
         | Write::GraphRun { .. }
         | Write::SkillRun { .. }
         | Write::DesktopPortfolioSet { .. }
@@ -4182,6 +4185,13 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             ]),
         ),
         Write::SteerSend { .. } => unreachable!("names no checkout; compared in place"),
+        Write::WorkComplete { .. }
+        | Write::WorkReopen { .. }
+        | Write::WorkAbandon { .. }
+        | Write::WorkUpdate { .. }
+        | Write::WorkClaim { .. }
+        | Write::WorkUnassign { .. }
+        | Write::WorkMove { .. } => unreachable!("names no checkout; shares its task twin"),
         Write::SessionRename {
             session_id: id,
             name,

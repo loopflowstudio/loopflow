@@ -7567,7 +7567,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
     let claimed = phone.request(Operation::Write(Write::WorkClaim {
         work_id: work.clone(),
     }));
-    assert_eq!(claimed["task_id"], work.as_str(), "{claimed}");
+    assert_eq!(claimed["log"][0]["task_id"], work.as_str(), "{claimed}");
     phone.request(Operation::Write(Write::WorkComplete {
         work_id: work.clone(),
         children: None,

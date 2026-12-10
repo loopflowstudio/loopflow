@@ -38,7 +38,7 @@ final class SessionChatCompletions {
             names = skills.names
         } else {
             do {
-                let entries = try await ServerClient.read(.skillList(directory: checkout.worktree, path: []))
+                let entries = try await ServerClient.read(.skillLs(directory: checkout.worktree, path: []))
                     .decode([SkillListEntry].self)
                 try Task.checkCancellation()
                 names = entries.filter { $0.kind == "skill" }.map(\.name)

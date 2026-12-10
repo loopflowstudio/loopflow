@@ -125,6 +125,13 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attend.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_complete.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_move.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_reopen.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_unassign.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_update.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_state.json"),
     include_str!(

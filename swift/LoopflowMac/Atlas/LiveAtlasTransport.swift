@@ -72,7 +72,7 @@ actor LiveAtlasTransport: AtlasTransport {
             directory = "/"
         }
         struct Entry: Decodable, Sendable { let kind: String; let name: String }
-        let entries: [Entry] = try await read(.skillList(directory: directory, path: ["skill"]))
+        let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
         var explanations: [ConfigExplain] = []
         for key in Set(entries.filter { $0.kind == "skill" }.map { "agents.\($0.name)" }).sorted() {
             explanations.append(try await explain(key, at: work))
@@ -225,7 +225,7 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     private func workspace(_ id: WorkspaceId) async throws -> Workspace {
-        let list: WorkspaceList = try await read(.workspaceList)
+        let list: WorkspaceList = try await read(.workspaceLs)
         guard let checkout = list.workspaces.first(where: { $0.id == id && $0.endedAt == nil }) else {
             throw RegistryQueryError("Workspace \(id.rawValue) is no longer available on this Machine.")
         }

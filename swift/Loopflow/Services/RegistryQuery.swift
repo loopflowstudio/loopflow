@@ -47,7 +47,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workShow(work: String)
     case workLs(root: WorkId? = nil, depth: UInt32? = nil, includeEnded: Bool = false)
     case machinesState(status: [WorkExecutionStatus]? = nil)
-    case workspaceList
+    case workspaceLs
     case runShow(RunId, machine: String? = nil)
     case syncStatus
     case usageReport(work: WorkId?, from: String, before: String)
@@ -72,19 +72,19 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case taskContext(task: String)
     case wavePlan(directory: String, wave: String)
     case taskList(directory: String, wave: String, after: String?)
-    case machineList
+    case machineLs
     case machineStatus(machine: String)
     case sessionHistory(since: String, limit: Int, wave: String?, project: String?, task: String?)
     case planList(directory: String, wave: String?, task: String?, all: Bool)
     case repoTracker(directory: String)
-    case memoryList(directory: String, args: MemoryListArgs)
+    case memoryLs(directory: String, args: MemoryListArgs)
     case workLink(directory: String, url: String)
     case repoPath(id: String)
     case waveGraph(directory: String, wave: String?)
     case sessionRetention
     case machineDoctor
     /// The discoverable commands, Skills, Flows and Waves under `path`.
-    case skillList(directory: String, path: [String])
+    case skillLs(directory: String, path: [String])
     /// A whole-tree revision of the Task's checkout after each change there,
     /// wherever the Task runs; subscribed only.
     case taskFilesWatch(issue: String)
@@ -122,7 +122,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workLs: return nil
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
-        case .workspaceList: return ["ws", "ls", "--json"]
+        case .workspaceLs: return ["ws", "ls", "--json"]
         case .runShow(let id, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "status", id.rawValue, "--json"]
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
@@ -173,7 +173,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskList(_, let wave, let after):
             return ["work", "closed-tasks", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
         case .machineStatus(let machine): return ["machine", "status", machine, "--json"]
-        case .machineList:
+        case .machineLs:
             return ["machine", "list", "--json"]
         case .sessionHistory(let since, let limit, let wave, let project, let task):
             return ["session", "history", "--since", since, "--limit", String(limit)]
@@ -182,7 +182,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             var argv = ["plan", "list"] + argument(nil, wave) + argument("--task", task)
             if all { argv.append("--all") }
             return argv + ["--json"]
-        case .memoryList(_, let args):
+        case .memoryLs(_, let args):
             return ["memory", "list", "--json"] + args.target.flags
                 + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
         case .repoTracker:
@@ -195,7 +195,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["session", "retention", "--json"]
         case .machineDoctor:
             return ["machine", "doctor", "--json"]
-        case .skillList:
+        case .skillLs:
             return nil
         case .taskFilesWatch(let issue):
             // No command streams it; this is the read each revision repeats.
@@ -253,7 +253,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workLs(let root, let depth, let includeEnded):
             TaggedFields("work.ls", ["root": root, "depth": depth, "include_ended": includeEnded])
         case .machinesState(let status): TaggedFields("machines.state", ["status": status])
-        case .workspaceList: TaggedFields("workspace.ls")
+        case .workspaceLs: TaggedFields("workspace.ls")
         case .runShow(let id, let machine): TaggedFields("run.show", ["run_id": id, "machine": machine])
         case .syncStatus: TaggedFields("sync.status")
         case .usageReport(let work, let from, let before):
@@ -293,13 +293,13 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskList(let directory, let wave, let after):
             TaggedFields("task.list", ["directory": directory, "wave": wave, "after": after, "closed": true])
         case .machineStatus(let machine): TaggedFields("machine.status", ["machine": machine])
-        case .machineList: TaggedFields("machine.ls")
+        case .machineLs: TaggedFields("machine.ls")
         case .sessionHistory(let since, let limit, let wave, let project, let task):
             TaggedFields("session.history", ["since": since, "limit": limit, "wave": wave, "project": project, "task": task])
         case .planList(let directory, let wave, let task, let all):
             TaggedFields("plan.list", ["directory": directory, "wave": wave, "task": task, "all": all])
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
-        case .memoryList(let directory, let args):
+        case .memoryLs(let directory, let args):
             TaggedFields("memory.ls", ["directory": directory, "args": args])
         case .workLink(let directory, let url):
             TaggedFields("work.link", ["directory": directory, "url": url])
@@ -308,7 +308,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("wave.graph", ["directory": directory, "wave": wave])
         case .sessionRetention: TaggedFields("session.retention")
         case .machineDoctor: TaggedFields("machine.doctor")
-        case .skillList(let directory, let path): TaggedFields("skill.ls", ["directory": directory, "path": path])
+        case .skillLs(let directory, let path): TaggedFields("skill.ls", ["directory": directory, "path": path])
         case .taskFilesWatch(let issue): TaggedFields("task.files.watch", ["issue": issue])
         }
     }
@@ -1083,7 +1083,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func watchMemory(directory: String, args: MemoryListArgs) throws -> LineSubscription {
-        try subscribe(.memoryList(directory: directory, args: args))
+        try subscribe(.memoryLs(directory: directory, args: args))
     }
 
     private func subscribe(_ read: ServedRead) throws -> LineSubscription {
@@ -1151,7 +1151,7 @@ public struct RegistryQuery: Sendable {
 
     /// Your registered Machines. This Machine appears only when a default names it.
     public func machines() async throws -> [Machine] {
-        try await serve(.machineList).decode([Machine].self)
+        try await serve(.machineLs).decode([Machine].self)
     }
 
     /// Move a Task to `machine` through `lf task move --machine`, or set your

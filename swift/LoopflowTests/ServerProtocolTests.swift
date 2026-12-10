@@ -362,7 +362,7 @@ struct ServerProtocolTests {
         let task = MemoryTarget.task("task_11111111111111111111111111111111")
         let args = MemoryListArgs(target: task, local: false, retired: false)
         let operations: [(String, ServerOperation)] = [
-            ("memory_list", .read(.memoryList(directory: directory, args: args))),
+            ("memory_list", .read(.memoryLs(directory: directory, args: args))),
             ("memory_add", .command(.memoryAdd(directory: directory, target: task, body: "Keep the receipt."))),
             ("memory_edit", .command(.memoryEdit(directory: directory, id: id, body: "Keep the immutable receipt."))),
             ("memory_promote", .command(.memoryPromote(directory: directory, id: id, target: .ambient))),
@@ -614,6 +614,18 @@ struct ServerProtocolTests {
         }
     }
 
+    @Test func workWritesNameTheWorkAlone() throws {
+        let work = WorkId("task_00000000000040008000000000000001")
+        let writes: [(String, ServedWrite)] = [
+            ("work_complete", .workComplete(work: work, children: nil)),
+            ("work_reopen", .workReopen(work: work)),
+            ("work_move", .workMove(work: work, machine: "home_00000000000000000000000000000002")),
+        ]
+        for (name, write) in writes {
+            #expect(try encoded(.request(id: name, operation: .command(write), select: nil, idempotencyKey: name)) == value(name), "\(name)")
+        }
+    }
+
     @Test func coreLoopWritesShareTheRustWriteContract() throws {
         let writes: [(String, String, ServedWrite)] = [
             ("task_run", "run-1", .taskRun(directory: "/repo", issue: "LOO-1", graph: nil, from: "implement", agent: "claude", approve: false, atArrival: nil, decision: nil, reason: nil)),
@@ -654,7 +666,7 @@ struct ServerProtocolTests {
             Issue.record("Missing task.auto.off result"); return
         }
         #expect(autoOff["was_on"] == .bool(true))
-        let list = ServerClientMessage.request(id: "list-1", operation: .read(.skillList(directory: "/repo", path: [])), select: nil, idempotencyKey: nil)
+        let list = ServerClientMessage.request(id: "list-1", operation: .read(.skillLs(directory: "/repo", path: [])), select: nil, idempotencyKey: nil)
         #expect(try encoded(list) == value("skill_list"))
         guard case .response(_, _, .array(let entries)) = try answer("skill_entries") else {
             Issue.record("Missing skill.list result"); return
@@ -745,7 +757,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workLs(), .workspaceList, .syncStatus, .sessionShow(session: "session_fixture"),
+        for read in [ServedRead.workLs(), .workspaceLs, .syncStatus, .sessionShow(session: "session_fixture"),
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), select: nil, idempotencyKey: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

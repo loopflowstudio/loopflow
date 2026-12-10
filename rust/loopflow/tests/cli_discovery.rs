@@ -15,7 +15,7 @@ fn fixture() -> TempDir {
     let repo = tempfile::tempdir().unwrap();
     fs::create_dir_all(repo.path().join(".lf/skills")).unwrap();
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
-    for name in ["solo", "paired", "rename", "land", "release-run"] {
+    for name in ["solo", "paired", "rm", "land", "release-run"] {
         fs::write(
             repo.path().join(format!(".lf/skills/{name}.md")),
             format!("Skill {name} body."),
@@ -367,7 +367,7 @@ fn typed_help_inspects_reserved_definitions_without_launching() {
         let output = success(run(repo.path(), home.path(), &args));
         assert!(String::from_utf8_lossy(&output).contains("lf skill ls"));
     }
-    for args in [["skill", "rename"], ["flow", "paired"], ["flow", "r"]] {
+    for args in [["skill", "rm"], ["flow", "paired"], ["flow", "r"]] {
         let output = run(repo.path(), home.path(), &args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
@@ -493,15 +493,15 @@ fn skill_catalog_lists_literal_names_from_nested_sources() {
 fn ambiguous_commands_never_fall_back_to_installed_definitions() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    for args in [&["rename"][..], &["rename", "--help"], &["help", "rename"]] {
+    for args in [&["rm"][..], &["rm", "--help"], &["help", "rm"]] {
         let result = run(repo.path(), home.path(), args);
         assert_eq!(result.status.code(), Some(2));
         let message = String::from_utf8_lossy(&result.stderr);
-        assert!(message.contains("lf session rename"), "{message}");
-        assert!(message.contains("lf machine add --label"), "{message}");
+        assert!(message.contains("lf worktree rm"), "{message}");
+        assert!(message.contains("lf machine rm"), "{message}");
     }
-    let selected = success(run(repo.path(), home.path(), &["skill", "show", "rename"]));
-    assert!(String::from_utf8_lossy(&selected).contains("Skill rename body."));
+    let selected = success(run(repo.path(), home.path(), &["skill", "show", "rm"]));
+    assert!(String::from_utf8_lossy(&selected).contains("Skill rm body."));
     assert!(!home.path().join(".lf").exists());
 }
 
@@ -1000,28 +1000,19 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
         machine_commands,
         [
             "add",
+            "auth",
             "cleanup",
             "credentials",
             "doctor",
-            "end",
-            "forward",
             "hub",
-            "login",
-            "logins",
-            "logout",
+            "id",
             "ls",
             "ondemand",
             "pool",
-            "prune",
-            "public",
-            "ready",
-            "remove",
-            "rename",
+            "rm",
             "run",
             "runs",
-            "self",
-            "state",
-            "status"
+            "state"
         ]
     );
     let help =

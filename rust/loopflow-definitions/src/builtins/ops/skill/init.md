@@ -5,7 +5,7 @@ Set up the part of Loopflow that is wanted here, check it works, and hand back o
 
 The launcher, Skills, Graphs, worktrees, and PR tools need no saved Work or tracker. Set up only what the request needs (default: make a plain agent launch work). Ask one question at a time, only when the answer changes setup. Headless, make only repo-scoped reversible edits; report the command for logins, personal config, Machines, or external services.
 
-Never show credential values or read tokens from dotfiles or the environment; `lf machine login <provider>` runs each provider's own sign-in.
+Never show credential values or read tokens from dotfiles or the environment; `lf machine auth login <provider>` runs each provider's own sign-in.
 
 ## 1. Inspect (read-only)
 
@@ -14,8 +14,8 @@ No `.lf/config.yaml` doesn't mean uninitialized; defaults need none. Missing opt
 ```bash
 git rev-parse --show-toplevel
 lf --version
-lf machine logins --json
-lf machine self --json
+lf machine auth ls --json
+lf machine id --json
 lf work list --named --json
 command -v claude codex opencode pi agy
 ```
@@ -29,7 +29,7 @@ Summarize what's present (repo, Machine, installed agents, connected accounts, W
 
 ## 3. Connect & wire the path
 
-Offer only missing accounts (`lf machine login github`, `linear`, `claude`, or `codex`); a connection counts only after its flow completes.
+Offer only missing accounts (`lf machine auth login github`, `linear`, `claude`, or `codex`); a connection counts only after its flow completes.
 
 - **Existing area:** read its brief with `lf work show <area> --json` and links with `lf work link ls <area> --json`. Link a tracker Project on request with `lf work link add <area> linear:project <project>`.
 - **New area:** establish its outcome and short name. Run `lf work create --name <area> --description -` with its brief on stdin.
@@ -38,13 +38,13 @@ Offer only missing accounts (`lf machine login github`, `linear`, `claude`, or `
 - **Remote Machine (optional, personal, never committed):**
   ```bash
   lf machine add <ssh-target> --label <label>
-  lf machine logins <machine-label> --json
+  lf machine auth ls <machine-label> --json
   lf --work <area> config set machine.tasks <machine-label>
   lf --cwd <repo> config set machine.tasks <machine-label>
   lf work move <issue> --to <machine-label> # one Task
   ```
-  Verify the remote has `lf`, the repo, and logins (`lf machine login <provider> <machine-label>` in a foreground terminal).
+  Verify the remote has `lf`, the repo, and logins (`lf machine auth login <provider> <machine-label>` in a foreground terminal).
 
 ## 4. Check it works
 
-Run the smallest read-only checks (`lf machine logins --json`, `lf machine self --json`, plus `lf work show <selector>`). Report what you saw, any remaining gap with the command that fixes it (never hide gaps behind "setup complete"), and one next command.
+Run the smallest read-only checks (`lf machine auth ls --json`, `lf machine id --json`, plus `lf work show <selector>`). Report what you saw, any remaining gap with the command that fixes it (never hide gaps behind "setup complete"), and one next command.

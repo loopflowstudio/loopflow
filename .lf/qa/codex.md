@@ -29,4 +29,4 @@ and its differently named skill before running `lf graph <name> --batch`.
 For a real disconnect, wait for a started turn in the private `history.db`
 and kill only that invocation's Codex app-server PID. Leave `RUST_LOG` unset
 to collect retry diagnostics in `$LF_HOME/logs/lf.log`. Use
-`lf machine logins --json` to check refusals in the same private home.
+`lf machine auth ls --json` to check refusals in the same private home.

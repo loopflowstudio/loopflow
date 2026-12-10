@@ -2841,11 +2841,6 @@ fn server_operations_match_their_lf_commands() {
                     flow: None,
                     step: None,
                 },
-                Read::ConfigScope {
-                    target: loopflow_execution::engine::config::ScopeTarget::General,
-                    directory: Some(repo.path().to_owned()),
-                    wave: None,
-                },
                 Read::ConfigCatalog,
                 Read::ConfigGet {
                     destination: loopflow_execution::config::files::Destination::SharedRepository {

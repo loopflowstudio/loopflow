@@ -110,7 +110,7 @@ field.
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`).
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
   `unbound_sessions`, and passes `provider_limits` and `disk` through.
-  `lf machine ready` passes `status: ["ready"]`.
+  `lf ready` passes `status: ["ready"]`.
 - Each peer is asked only single-Machine unfiltered
   `machine.state(status: null)`, and `machines.state` from a peer connection is
   refused with `invalid`. Peer connections verify `Welcome.machine.id` against

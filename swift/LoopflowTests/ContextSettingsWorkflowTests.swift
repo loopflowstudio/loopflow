@@ -62,10 +62,6 @@ struct ContextSettingsWorkflowTests {
             #expect(prompt.contains("Read the context."))
             return prompt.contains("diff --git a/README.md b/README.md")
         }
-        func cliScope(_ directory: URL) async throws -> ConfigurationScope {
-            let text = try await lf.run(["config", "scope", "--json"], cwd: directory)
-            return try JSONDecoder().decode(ConfigurationScope.self, from: Data(text.utf8))
-        }
 
         // Desktop opens an installed Machine. Finish first-open migrations before connecting.
         _ = try await lf.run(["desktop", "portfolio", "--json"])
@@ -83,6 +79,11 @@ struct ContextSettingsWorkflowTests {
                 try #require(ContinuousClock.now < deadline, "Context subscription last showed \(String(describing: model.file?.slots["context.diff"]?.declared.value)); edit error: \(model.errors.values.first?.message ?? "none")", sourceLocation: sourceLocation)
                 try await Task.sleep(for: .milliseconds(20))
             }
+        }
+
+        func readScope(_ directory: URL) async throws -> ConfigurationScope {
+            try await ServerClient.read(.configScope(directory: directory.path, wave: nil, target: .general),
+                                        location: server.location()).decode(ConfigurationScope.self)
         }
 
         do {
@@ -203,9 +204,9 @@ struct ContextSettingsWorkflowTests {
                 .write(to: linked.appending(path: ".lf/config.yaml"), atomically: true, encoding: .utf8)
             _ = try await lf.run(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", "commit", "-am", "Set linked Diff"], cwd: linked, executable: "/usr/bin/git")
             #expect(try await !launchHasDiff(in: linked))
-            let child = try await cliScope(linked)
+            let child = try await readScope(linked)
             #expect(child.settings["context.diff"]?.value == .bool(false))
-            #expect(try await cliScope(repo).settings["context.diff"]?.value == .bool(true))
+            #expect(try await readScope(repo).settings["context.diff"]?.value == .bool(true))
             #expect(child.files.first { $0.owner == .personalRepository }?.path == privateOff.path)
             let linkedRoot = try await lf.run(["rev-parse", "--show-toplevel"], cwd: linked, executable: "/usr/bin/git")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -265,12 +266,12 @@ struct ContextSettingsWorkflowTests {
         let model = ScopedSettingsModel(location: server.location())
         let notices = NoticeCenter()
         model.select(checkout: repo.path)
-        func scope(_ arguments: [String] = [], target: [String] = []) async throws -> ConfigurationScope {
-            let output = try await lf.run(arguments + ["config", "scope", "--json"] + target)
-            return try JSONDecoder().decode(ConfigurationScope.self, from: Data(output.utf8))
+        func scope(wave: String? = nil, target: ConfigurationTarget = .general) async throws -> ConfigurationScope {
+            try await ServerClient.read(.configScope(directory: repo.path, wave: wave, target: target),
+                                        location: server.location()).decode(ConfigurationScope.self)
         }
-        func declaration(_ key: String, in owner: ConfigurationDestination, _ arguments: [String] = []) async throws -> SettingDeclaration {
-            let reading = try await scope(arguments)
+        func declaration(_ key: String, in owner: ConfigurationDestination) async throws -> SettingDeclaration {
+            let reading = try await scope()
             return try #require(reading.files.first { $0.owner == owner }?.declaration(key))
         }
         func set(_ key: String, _ value: String, _ owner: ConfigurationDestination) async throws {
@@ -311,8 +312,8 @@ struct ContextSettingsWorkflowTests {
             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
             #expect(steps.compactMap { $0.choice?.target } == [.step(graph: "review", step: "work"),
                                                               .step(graph: "review", step: "position:/1")])
-            for (target, key) in [(["--skill", "probe"], "skill.probe.context.diff"),
-                                  (["--graph", "review", "--step", "work"], "graphs.review.steps.work.context.diff")] {
+            for (target, key) in [(ConfigurationTarget.skill("probe"), "skill.probe.context.diff"),
+                                  (.step(graph: "review", step: "work"), "graphs.review.steps.work.context.diff")] {
                 let reading = try await scope(target: target)
                 let addressed = try #require(reading.files.first { $0.owner == .personalRepository }?.declaration("context.diff"))
                 #expect(addressed.slot.key == key)
@@ -337,7 +338,7 @@ struct ContextSettingsWorkflowTests {
             }
             #expect(try await cliValue("default_agent", ["--shared"]) == .null)
 
-            let selected = try await scope(["--work", waveID])
+            let selected = try await scope(wave: waveID)
             #expect(selected.settings["agent"]?.value == .string("codex"))
             #expect(!selected.files.contains { $0.owner == .sharedWave })
         } catch {

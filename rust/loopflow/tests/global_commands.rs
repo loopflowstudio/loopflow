@@ -3109,3 +3109,32 @@ fn a_missing_skill_still_fails() {
         .unwrap();
     assert!(!output.status.success());
 }
+
+#[test]
+fn the_public_machine_name_follows_the_global_setting_into_ownership_records() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let repo = TestRepo::new();
+    let run = |args: &[&str]| {
+        success(
+            command(home.path(), repo.path(), args)
+                .output()
+                .unwrap(),
+        )
+    };
+    run(&["work", "create", "--title", "Initialize the store", "--json"]);
+    let saved = || {
+        rusqlite::Connection::open(home.path().join(".lf/loopflow.db"))
+            .unwrap()
+            .query_row(
+                "SELECT public_name FROM machines WHERE is_local=1",
+                [],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+    };
+    run(&["config", "set", "machine.public", "studio", "--global"]);
+    assert_eq!(saved().as_deref(), Some("studio"));
+    run(&["config", "unset", "machine.public", "--global"]);
+    assert_eq!(saved(), None);
+}

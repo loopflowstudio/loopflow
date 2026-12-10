@@ -33,7 +33,7 @@ fi
 host_path="$(dirname "$lf_bin"):$PATH"
 
 step "placed Machine"
-local_machine="$("$lf_bin" machine self)"
+local_machine="$("$lf_bin" machine id)"
 # This is the inherited placement preference, not any existing Task's claim.
 placed_machine="$("$lf_bin" --work "$wave" config explain machine.tasks --json | jq -er '
   if has("value") and .value == null then ""

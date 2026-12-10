@@ -101,12 +101,4 @@ public enum ConfigurationTarget: Encodable, Sendable, Hashable {
         }
         try fields.encode(to: encoder, tag: "kind")
     }
-
-    var arguments: [String] {
-        switch self {
-        case .general: []
-        case .skill(let name): ["--skill", name]
-        case .step(let graph, let step): ["--graph", graph, "--step", step]
-        }
-    }
 }

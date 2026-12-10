@@ -316,11 +316,11 @@ fn graph_catalog_and_work_selection_read_the_same_graphs() {
         if let Some(address) = address {
             args.extend(["--work", address]);
         }
-        args.extend(["config", "scope", "--json"]);
+        args.extend(["config", "explain", "graph", "--json"]);
         let output = run(&args);
         assert!(output.status.success(), "{output:?}");
         let scope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        scope["settings"]["wave.graph"]["value"].clone()
+        scope["value"].clone()
     };
     assert_eq!(default(None), "code");
     let created = run(&["work", "create", "--name", "proof"]);

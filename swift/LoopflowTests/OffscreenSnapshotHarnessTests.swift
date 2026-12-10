@@ -195,7 +195,7 @@ struct OffscreenSnapshotHarnessTests {
             let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
             let task = try #require(snapshot.work?.works.first { $0.parentId == area.id })
             for work in [area, task] {
-                _ = try await fixture.setWorkOpen(work.id, open: true, requestID: UUID().uuidString)
+                _ = try await fixture.attendWork(work.id, attended: true, requestID: UUID().uuidString)
             }
             try seedAtlasCache(await fixture.snapshot(), in: cache)
             let store = AtlasStore(transport: fixture, directory: cache)

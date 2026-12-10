@@ -31,7 +31,7 @@ labels come from `MachineReading.label`. `WorkSpend` holds a flat
 `machines: Vec<MachineSpend>` with `completeness` and `synced_at`.
 
 A Machine reports its `MachineState` (`observed_at`, `read_at: Revisions`
-recording the store revisions seen by that snapshot, `works: Vec<WorkExecution>`,
+holding the `planning` revision that snapshot saw, `works: Vec<WorkExecution>`,
 `unbound_workspaces`, `unbound_sessions`, `provider_limits: Vec<ProviderLimit>`
 for active rate-limit waits in force on that Machine, and required-nullable
 `disk: Option<DiskNotice>` carrying `{ condition: DiskCondition, sentence }`
@@ -48,7 +48,7 @@ owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machi
 an unreachable Machine with no payload:
 
 ```json
-{"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "read_at": {"graphs": 4, "planning": 12, "processes": 3, "sessions": 9}, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": [], "disk": null}}}
+{"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "read_at": {"planning": 12}, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": [], "disk": null}}}
 {"machine": "home_…", "label": "Field kit", "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
 ```
 

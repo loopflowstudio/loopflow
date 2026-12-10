@@ -72,7 +72,7 @@ fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
                 for (key, field) in fields {
                     keys.push((pointer.to_owned(), key.clone()));
                     // These members contain open JSON or revision domain names.
-                    if !matches!(key.as_str(), "compiled" | "revisions") {
+                    if !matches!(key.as_str(), "compiled" | "revisions" | "read_at") {
                         let escaped = key.replace('~', "~0").replace('/', "~1");
                         required_keys(field, &format!("{pointer}/{escaped}"), keys);
                     }

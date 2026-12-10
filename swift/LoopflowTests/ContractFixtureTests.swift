@@ -153,9 +153,9 @@ struct ContractFixtureTests {
     }
 
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
-        let overlay = try check(MachineState.self, "machine_state")
+        let overlay = try check(MachineState.self, "machine_state", openObjects: ["/read_at"])
         let work = try #require(overlay.works.first)
-        #expect(work.status == .ready && !work.watching)
+        #expect(work.status == .ready && !work.attended)
         #expect(work.primaryRun?.state == .waiting)
         #expect(work.checkpoints.first?.runStepId == work.primaryRun?.currentStepId)
         #expect(work.workspaces.first?.workId == work.workId)
@@ -168,7 +168,8 @@ struct ContractFixtureTests {
     }
 
     @Test func readerDistinguishesLiveCachedAndUnreachable() throws {
-        let readings = try check([MachineReading<MachineState>].self, "machine_reading")
+        let readings = try check([MachineReading<MachineState>].self, "machine_reading",
+                                 openObjects: ["/0/reading/value/read_at", "/1/reading/value/read_at"])
         guard case .live(let live) = readings[0].reading,
               case .cached(let at, let cached) = readings[1].reading,
               case .unreachable(let lastSeen, _) = readings[2].reading,

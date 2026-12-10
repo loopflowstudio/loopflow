@@ -5250,6 +5250,10 @@
           },
           "type": "array"
         },
+        "read_at": {
+          "$ref": "#/$defs/Revisions",
+          "description": "The `planning` revision this reading saw, from its own read snapshot.\nA fleet reading holds several Machines, so each carries its own."
+        },
         "unbound_sessions": {
           "items": {
             "$ref": "#/$defs/SessionStatus"
@@ -5271,6 +5275,7 @@
       },
       "required": [
         "observed_at",
+        "read_at",
         "works",
         "unbound_workspaces",
         "unbound_sessions",
@@ -10069,6 +10074,9 @@
             "disk": null,
             "observed_at": 1796507000,
             "provider_limits": [],
+            "read_at": {
+              "planning": 4
+            },
             "unbound_sessions": [
               {
                 "availability": null,
@@ -10102,6 +10110,7 @@
             ],
             "works": [
               {
+                "attended": false,
                 "checkpoints": [
                   {
                     "addressee": {
@@ -10143,7 +10152,6 @@
                   }
                 ],
                 "status": "ready",
-                "watching": false,
                 "work_id": "00000000-0000-4000-8000-000000000004",
                 "workspaces": [
                   {
@@ -10238,6 +10246,9 @@
                   "disk": null,
                   "observed_at": 1796507000,
                   "provider_limits": [],
+                  "read_at": {
+                    "planning": 4
+                  },
                   "unbound_sessions": [],
                   "unbound_workspaces": [],
                   "works": []
@@ -10254,6 +10265,9 @@
                   "disk": null,
                   "observed_at": 1796506979,
                   "provider_limits": [],
+                  "read_at": {
+                    "planning": 4
+                  },
                   "unbound_sessions": [],
                   "unbound_workspaces": [],
                   "works": []
@@ -24064,6 +24078,23 @@
       ],
       "type": "object"
     },
+    "WorkAttendance": {
+      "additionalProperties": false,
+      "description": "What `work.attend` answers: the Machine that was changed and what it now\nshows. The envelope's `revisions` say what a reading must have seen.",
+      "properties": {
+        "execution": {
+          "$ref": "#/$defs/WorkExecution"
+        },
+        "machine_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine_id",
+        "execution"
+      ],
+      "type": "object"
+    },
     "WorkControlReceipt": {
       "oneOf": [
         {
@@ -24195,6 +24226,10 @@
     "WorkExecution": {
       "additionalProperties": false,
       "properties": {
+        "attended": {
+          "description": "Attending routes checkpoints to the person on this Machine.",
+          "type": "boolean"
+        },
         "checkpoints": {
           "items": {
             "$ref": "#/$defs/Checkpoint"
@@ -24223,10 +24258,6 @@
         "status": {
           "$ref": "#/$defs/WorkExecutionStatus"
         },
-        "watching": {
-          "description": "Watching routes checkpoints to the person on this Machine.",
-          "type": "boolean"
-        },
         "work_id": {
           "$ref": "#/$defs/WorkId"
         },
@@ -24239,7 +24270,7 @@
       },
       "required": [
         "work_id",
-        "watching",
+        "attended",
         "status",
         "primary_run",
         "checkpoints",
@@ -25612,35 +25643,38 @@
         },
         {
           "additionalProperties": false,
-          "description": "Update watching on the Machine that runs the Work and return its execution.",
+          "description": "Attend Work, or stop, on the Machine that runs it, or on `machine`.",
           "examples": [
             {
-              "directory": "/repo",
-              "kind": "work.open",
-              "watching": true,
-              "work": "task_00000000000040008000000000000001"
+              "attended": true,
+              "kind": "work.attend",
+              "machine": null,
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "work.open",
-              "type": "string"
-            },
-            "watching": {
+            "attended": {
               "type": "boolean"
             },
-            "work": {
+            "kind": {
+              "const": "work.attend",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
               "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "work",
-            "watching"
+            "work_id",
+            "attended",
+            "machine"
           ],
           "type": "object",
           "x-audience": "public",
@@ -25650,17 +25684,20 @@
           "x-effect": "write",
           "x-replay": "idempotency_key",
           "x-result": {
-            "$ref": "#/$defs/WorkExecution"
+            "$ref": "#/$defs/WorkAttendance"
           },
           "x-result-example": {
-            "checkpoints": [],
-            "primary_run": null,
-            "sentence": "Watching here with nothing running.",
-            "sessions": [],
-            "status": "idle",
-            "watching": true,
-            "work_id": "task_00000000000040008000000000000001",
-            "workspaces": []
+            "execution": {
+              "attended": true,
+              "checkpoints": [],
+              "primary_run": null,
+              "sentence": "Watching here with nothing running.",
+              "sessions": [],
+              "status": "idle",
+              "work_id": "task_00000000000040008000000000000001",
+              "workspaces": []
+            },
+            "machine_id": "home_00000000000000000000000000000001"
           },
           "x-subscribable": false
         },

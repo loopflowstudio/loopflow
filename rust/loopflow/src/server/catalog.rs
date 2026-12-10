@@ -245,7 +245,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("run.admit").replay(Replay::Body),
     // The checkpoint itself holds its winning answer and sender.
     write("checkpoint.reply").replay(Replay::Body),
-    write("work.open"),
+    write("work.attend"),
     write("task.run").legacy(),
     write("task.auto.on").legacy(),
     write("task.auto.off").legacy(),

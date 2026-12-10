@@ -150,6 +150,8 @@ const OLDER_PROTOCOL: &str = "Loopflow server closed the connection without answ
 pub struct Response {
     pub trace_id: loopflow_model::id::TraceId,
     pub result: serde_json::Value,
+    /// What a write advanced on the answering Machine; `None` for a read.
+    pub revisions: Option<loopflow_model::revisions::Revisions>,
 }
 
 /// A peer's answer can be a refusal on a healthy connection. Losing the
@@ -611,8 +613,15 @@ impl Connection {
         };
         match answer {
             ServerMessage::Response {
-                trace_id, result, ..
-            } => Ok(Response { trace_id, result }),
+                trace_id,
+                result,
+                revisions,
+                ..
+            } => Ok(Response {
+                trace_id,
+                result,
+                revisions,
+            }),
             ServerMessage::Error {
                 id,
                 code,

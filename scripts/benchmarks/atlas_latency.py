@@ -506,8 +506,8 @@ def _request_samples(
     requests = [
         ("work_detail", dict(kind="work.get", directory="/", work=detail_work)),
         ("machine_state", MACHINE_STATE),
-        ("open_ack", dict(kind="work.open", directory="/", work=work, watching=True)),
-        ("close_ack", dict(kind="work.open", directory="/", work=work, watching=False)),
+        ("open_ack", dict(kind="work.attend", work_id=work, attended=True, machine=None)),
+        ("close_ack", dict(kind="work.attend", work_id=work, attended=False, machine=None)),
     ]
     with ExitStack() as owned:
         peers = {
@@ -521,13 +521,13 @@ def _request_samples(
                     row = samples.setdefault(f"{name}_{label}", Samples("ms", []))
                     since = time.monotonic()
                     try:
-                        write_id = str(uuid.uuid4()) if "watching" in operation else None
+                        write_id = str(uuid.uuid4()) if "attended" in operation else None
                         result = peers[label].request(
                             f"{run}-{name}",
                             operation,
                             idempotency_key=write_id,
                         )
-                        if "watching" in operation and result["watching"] != operation["watching"]:
+                        if "attended" in operation and result["execution"]["attended"] != operation["attended"]:
                             raise RuntimeError("Work did not reach requested state")
                     except (OSError, RuntimeError, KeyError):
                         row.errors += 1

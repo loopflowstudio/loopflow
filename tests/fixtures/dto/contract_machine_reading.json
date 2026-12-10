@@ -6,6 +6,7 @@
       "kind": "live",
       "value": {
         "observed_at": 1796507000,
+        "read_at": { "planning": 4 },
         "works": [],
         "unbound_workspaces": [],
         "unbound_sessions": [],
@@ -22,6 +23,7 @@
       "at": 1796506979,
       "value": {
         "observed_at": 1796506979,
+        "read_at": { "planning": 4 },
         "works": [],
         "unbound_workspaces": [],
         "unbound_sessions": [],

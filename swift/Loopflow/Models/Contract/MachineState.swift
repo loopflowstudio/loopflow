@@ -1,6 +1,8 @@
 /// One Machine's execution side of the planning and execution join.
 public struct MachineState: Codable, Equatable, Sendable {
     public let observedAt: UnixSeconds
+    /// The `planning` revision this reading saw. Mirrors Rust's `MachineState.read_at`.
+    public let readAt: Revisions
     public let works: [WorkExecution]
     public let unboundWorkspaces: [Workspace]
     public let unboundSessions: [SessionStatus]
@@ -11,6 +13,7 @@ public struct MachineState: Codable, Equatable, Sendable {
         case works, disk
         case providerLimits = "provider_limits"
         case observedAt = "observed_at"
+        case readAt = "read_at"
         case unboundWorkspaces = "unbound_workspaces"
         case unboundSessions = "unbound_sessions"
     }
@@ -18,6 +21,7 @@ public struct MachineState: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         observedAt = try fields.decode(UnixSeconds.self, forKey: .observedAt)
+        readAt = try fields.decode(Revisions.self, forKey: .readAt)
         works = try fields.decode([WorkExecution].self, forKey: .works)
         unboundWorkspaces = try fields.decode([Workspace].self, forKey: .unboundWorkspaces)
         unboundSessions = try fields.decode([SessionStatus].self, forKey: .unboundSessions)
@@ -28,6 +32,7 @@ public struct MachineState: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(observedAt, forKey: .observedAt)
+        try fields.encode(readAt, forKey: .readAt)
         try fields.encode(works, forKey: .works)
         try fields.encode(unboundWorkspaces, forKey: .unboundWorkspaces)
         try fields.encode(unboundSessions, forKey: .unboundSessions)
@@ -58,7 +63,7 @@ public enum DiskCondition: String, Codable, Equatable, Sendable {
 
 public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
-    public let watching: Bool
+    public let attended: Bool
     public let status: WorkExecutionStatus
     public let primaryRun: RunStatus?
     public let checkpoints: [Checkpoint]
@@ -67,7 +72,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case workspaces, sessions, sentence, watching, status
+        case workspaces, sessions, sentence, attended, status
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
@@ -76,7 +81,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         workId = try fields.decode(WorkId.self, forKey: .workId)
-        watching = try fields.decode(Bool.self, forKey: .watching)
+        attended = try fields.decode(Bool.self, forKey: .attended)
         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
@@ -88,7 +93,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(workId, forKey: .workId)
-        try fields.encode(watching, forKey: .watching)
+        try fields.encode(attended, forKey: .attended)
         try fields.encode(status, forKey: .status)
         try fields.encode(primaryRun, forKey: .primaryRun)
         try fields.encode(checkpoints, forKey: .checkpoints)
@@ -119,5 +124,28 @@ public struct ProviderLimit: Codable, Equatable, Sendable {
         reason = try fields.decode(String.self, forKey: .reason)
         retryAt = try fields.decode(UnixSeconds.self, forKey: .retryAt)
         sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
+/// What `work.attend` answers: the Machine that was changed and what it now shows.
+public struct WorkAttendance: Codable, Equatable, Sendable {
+    public let machineId: String
+    public let execution: WorkExecution
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case execution
+        case machineId = "machine_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        machineId = try fields.decode(String.self, forKey: .machineId)
+        execution = try fields.decode(WorkExecution.self, forKey: .execution)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(machineId, forKey: .machineId)
+        try fields.encode(execution, forKey: .execution)
     }
 }

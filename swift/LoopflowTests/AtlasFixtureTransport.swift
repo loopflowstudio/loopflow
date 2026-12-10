@@ -20,7 +20,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var readings: [String: MachineReport]
     private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
     private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
-    private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> WorkExecution)?
+    private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
     private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
@@ -123,7 +123,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "watching": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
+            "work_id": primaryWorkId, "attended": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "sentence": "A Session is attached.",
         ]]
 
@@ -198,8 +198,8 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func localMachine() -> String { localMachineId }
 
-    func handleOpenWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> WorkExecution) {
-        openWrite = write
+    func handleAttendWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> AttendReceipt) {
+        attendWrite = write
     }
 
     func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) throws -> Void) {
@@ -222,20 +222,30 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat)> { draftUpdates.stream }
 
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
+    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
         callCount += 1
-        if let openWrite { return try await openWrite(work, open, requestID) }
-        let machine = watchingMachine(for: work) ?? localMachineId
+        if let attendWrite { return try await attendWrite(work, attended, requestID) }
+        let machine = attendingMachine(for: work) ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }
         var body = try Self.fields(state)
         var rows: [[String: Any]] = try Self.cast(body["works"])
         let index = Self.executionIndex(for: work, in: &rows)
-        rows[index]["watching"] = open
+        rows[index]["attended"] = attended
         body["works"] = rows
+        let revisions = Revisions(["planning": (state.readAt.domains["planning"] ?? 0) + 1])
+        body["read_at"] = revisions.domains
         let updated: MachineState = try Self.decode(body)
         publish(updated, on: machine)
-        return updated.works[index]
+        return try Self.receipt(updated.works[index], on: machine, revisions: revisions)
+    }
+
+    static func receipt(_ execution: WorkExecution, on machine: String, revisions: Revisions) throws -> AttendReceipt {
+        let attendance: WorkAttendance = try decode([
+            "machine_id": machine,
+            "execution": JSONSerialization.jsonObject(with: JSONEncoder().encode(execution)),
+        ])
+        return AttendReceipt(attendance: attendance, revisions: revisions)
     }
 
     func workDetail(_ work: WorkId) throws -> WorkDetail {
@@ -322,7 +332,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "watching": false, "status": "idle", "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "status": "idle", "primary_run": NSNull(),
             "checkpoints": [], "workspaces": [], "sessions": [], "sentence": "No Run reported.",
         ])
         return rows.count - 1
@@ -375,9 +385,9 @@ actor AtlasFixtureTransport: AtlasTransport {
         }
     }
 
-    private func watchingMachine(for work: WorkId) -> String? {
+    private func attendingMachine(for work: WorkId) -> String? {
         readings.keys.sorted().first { id in
-            readings[id]?.state?.works.contains { $0.workId == work && $0.watching } == true
+            readings[id]?.state?.works.contains { $0.workId == work && $0.attended } == true
         }
     }
 

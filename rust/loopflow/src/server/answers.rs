@@ -4,7 +4,7 @@
 //! the Machine gives it the first answer and runs nothing.
 
 use std::collections::HashSet;
-use std::sync::{Condvar, LazyLock, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock};
 
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::store::sqlite::SqliteStore;
@@ -27,6 +27,17 @@ impl Answer {
             revisions: None,
         }
     }
+}
+
+/// Where the revisions a write advanced here would not tell a client which
+/// reading shows it.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Fence {
+    /// The owning Machine's revisions, for a write forwarded to it.
+    pub owner: Arc<OnceLock<Revisions>>,
+    /// A domain whose current revision a success names even when this run
+    /// advanced nothing: a repeat or a retried attend.
+    pub shows: Option<&'static str>,
 }
 
 /// A write named by its client: the request ID and the operation it names.
@@ -80,6 +91,7 @@ impl Drop for Running {
 /// `run` never starts; a new answer is remembered unless its outcome is unknown.
 pub(super) fn write(
     remembered: Option<Remembered>,
+    fence: Fence,
     run: impl FnOnce() -> Result<serde_json::Value, Error>,
 ) -> Answer {
     let _running = remembered
@@ -114,7 +126,16 @@ pub(super) fn write(
     // A write can create the store it ran against.
     let store = store.or_else(open);
     let after = store.as_ref().and_then(|store| store.revision_map().ok());
-    let advanced = after.map(|after| after.advanced_since(&before.unwrap_or_default()));
+    let advanced = after.map(|after| {
+        let mut advanced = after.advanced_since(&before.unwrap_or_default());
+        if let (Some(domain), Ok(_)) = (fence.shows, &result) {
+            if let Some(revision) = after.0.get(domain) {
+                advanced.0.insert(domain.to_string(), *revision);
+            }
+        }
+        advanced
+    });
+    let advanced = fence.owner.get().cloned().or(advanced);
     let answer = Answer {
         revisions: match &result {
             Ok(_) => advanced,
@@ -151,7 +172,7 @@ fn open() -> Option<SqliteStore> {
 
 #[cfg(test)]
 mod tests {
-    use super::{write, Remembered};
+    use super::{write, Fence, Remembered};
     use loopflow_execution::engine::ErrorCode;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -179,13 +200,21 @@ mod tests {
             Ok(serde_json::json!({ "run": runs.load(Ordering::SeqCst) }))
         };
         let operation = serde_json::json!({"kind": "task.complete", "issue": "LOO-1"});
-        let first = write(Some(Remembered::new("r".into(), &operation)), run);
-        let again = write(Some(Remembered::new("r".into(), &operation)), run);
+        let first = write(
+            Some(Remembered::new("r".into(), &operation)),
+            Fence::default(),
+            run,
+        );
+        let again = write(
+            Some(Remembered::new("r".into(), &operation)),
+            Fence::default(),
+            run,
+        );
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         assert_eq!(first.result.unwrap(), again.result.unwrap());
         assert_eq!(first.revisions, again.revisions);
         // A write without a request ID always runs.
-        write(None, run);
+        write(None, Fence::default(), run);
         assert_eq!(runs.load(Ordering::SeqCst), 2);
     }
 
@@ -195,12 +224,16 @@ mod tests {
         let _home = store();
         let complete = serde_json::json!({"kind": "task.complete", "issue": "LOO-1"});
         let abandon = serde_json::json!({"kind": "task.abandon", "issue": "LOO-1"});
-        write(Some(Remembered::new("r".into(), &complete)), || {
-            Ok(serde_json::Value::Null)
-        });
-        let refused = write(Some(Remembered::new("r".into(), &abandon)), || {
-            panic!("a mismatched repeat never runs")
-        });
+        write(
+            Some(Remembered::new("r".into(), &complete)),
+            Fence::default(),
+            || Ok(serde_json::Value::Null),
+        );
+        let refused = write(
+            Some(Remembered::new("r".into(), &abandon)),
+            Fence::default(),
+            || panic!("a mismatched repeat never runs"),
+        );
         assert_eq!(refused.result.unwrap_err().code, ErrorCode::Invalid);
     }
 
@@ -208,14 +241,14 @@ mod tests {
     fn a_refusal_that_changed_nothing_carries_no_revisions() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let _home = store();
-        let refused = write(None, || {
+        let refused = write(None, Fence::default(), || {
             Err(loopflow_execution::engine::Error::new(
                 ErrorCode::Conflict,
                 "its PR #12 is open",
             ))
         });
         assert!(refused.revisions.is_none());
-        let changed_nothing = write(None, || Ok(serde_json::Value::Null));
+        let changed_nothing = write(None, Fence::default(), || Ok(serde_json::Value::Null));
         assert_eq!(changed_nothing.revisions.unwrap().0.len(), 0);
     }
 }

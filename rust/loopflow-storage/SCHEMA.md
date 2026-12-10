@@ -24,6 +24,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `wave_lifecycle_operations`: id, repo, wave_id, kind, operation_json
 - `waves`: id, name, repo, created_at, parent_wave_id, promoted_at, retired_at, superseded_by_wave_id, retirement_reason, work_state, work_terminal_at, ~~current_project_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_lf_process_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_pid~~ (leaving → LOO-995, remove_chapters), ~~project_activation_os_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_ended_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_exit_code~~ (leaving → LOO-995, remove_chapters), ~~project_activation_error~~ (leaving → LOO-995, remove_chapters)
 - `work_local`: work_id, open_at, paused_at, paused_by, stopping_sessions, completion_request, completion_error
+- `work_attend_receipts`: idempotency_key, work_id, attended, recorded_at
 - `work_pins` — **leaving → LOO-1274, single_writer_run_session_steer_move**: work_id, pinned_at
 - `work_settings`: work_id, key, value_json, updated_at, cleared_at
 

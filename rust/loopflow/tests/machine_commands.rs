@@ -4118,9 +4118,10 @@ fn task_move_carries_ownership_graph_and_session() {
     fs::write(worktree.join("notes.txt"), "uncommitted\n").unwrap();
     // Open to a person, with a steer no Session has read yet.
     plan.local
-        .set_work_open(
+        .set_work_attended(
             &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             true,
+            None,
         )
         .unwrap();
     let opened = plan.local.task_open_at(&task).unwrap();

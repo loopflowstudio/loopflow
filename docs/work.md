@@ -337,7 +337,7 @@ Loopflow refuses cycles. A parent says who conducts the
 work, a stack says which branch it starts from, and neither sets the other: add
 `--stack-on LOO-12` when a child needs LOO-12's unmerged code.
 
-LOO-12's conversation conducts its children. A child with `watching: false`
+LOO-12's conversation conducts its children. A child with `attended: false`
 routes its checkpoints to the nearest watched ancestor with an unfinished
 primary Session on the same Machine. That parent Session receives a one-time
 notice steer, and the child's own conversation is never started or woken for
@@ -431,7 +431,7 @@ In Loopflow Desktop and on iOS, completing a parent with open children opens a
 confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
 
 Completing, abandoning, or deleting a Task closes any waiting stop, ends its
-live primary Run, clears `watching` on its Machine, and removes its waiting
+live primary Run, clears `attended` on its Machine, and removes its waiting
 checkpoints from `lf machine ready`. A Workspace or Session can still keep the
 Task in `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 

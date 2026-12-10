@@ -751,22 +751,26 @@ pub(crate) fn retire(
     })
 }
 
-pub(crate) fn set_open(directory: &Path, address: &str, watching: bool) -> Result<WorkExecution> {
+pub(crate) fn set_attended(
+    directory: &Path,
+    address: &str,
+    attended: bool,
+) -> Result<WorkExecution> {
     let repo = discover(directory)?;
     let work = block_on(async {
         let store = planning_sync::planning_store().await?;
         require_work(&store, &repo.to_string(), address)
     })?;
-    let super::write::WriteResult::WorkOpen(execution) = (super::write::Write::WorkOpen {
-        directory: directory.to_path_buf(),
-        work: work.id,
-        watching,
+    let super::write::WriteResult::WorkAttend(attendance) = (super::write::Write::WorkAttend {
+        work_id: work.id,
+        attended,
+        machine: None,
     })
     .run()?
     else {
-        unreachable!("work.open answers with WorkExecution")
+        unreachable!("work.attend answers with WorkAttendance")
     };
-    Ok(*execution)
+    Ok(attendance.execution)
 }
 
 pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Result<()> {

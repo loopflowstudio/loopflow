@@ -123,7 +123,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_get.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_open.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attend.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_state.json"),
@@ -385,9 +385,9 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree_result.json"),
     ),
     (
-        "work_opened",
-        "work.open",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_opened.json"),
+        "work_attended",
+        "work.attend",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attended.json"),
     ),
     (
         "machine_stated",

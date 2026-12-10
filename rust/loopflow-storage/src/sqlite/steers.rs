@@ -6,7 +6,7 @@ use loopflow_model::id::SteerId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::sessions::SESSION_GRAPH;
-use super::work_local::work_attended_sql;
+use super::work_local::work_wakes_itself_sql;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
@@ -628,7 +628,7 @@ fn can_wake() -> String {
     format!(
         "({WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})
           AND (p.task_id IS NULL OR p.source LIKE 'notice:%' OR {attended}))",
-        attended = work_attended_sql("p.task_id"),
+        attended = work_wakes_itself_sql("p.task_id"),
     )
 }
 
@@ -707,7 +707,7 @@ fn can_start() -> String {
                                  WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
                               OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))))",
         can_wake = can_wake(),
-        parent_attended = work_attended_sql("t.task_id"),
+        parent_attended = work_wakes_itself_sql("t.task_id"),
     )
 }
 

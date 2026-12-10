@@ -89,6 +89,8 @@ mod tests {
     const NEVER_DISPLAYED: &[&str] = &[
         // Request-ID memory for served commands; the commands' own rows move domains.
         "command_answers",
+        // Retry memory for `work.attend`; the change itself moves `work_local`.
+        "work_attend_receipts",
         // Thread ownership moves with the owning `agent_sessions` row.
         "session_threads",
         "creation_receipts",

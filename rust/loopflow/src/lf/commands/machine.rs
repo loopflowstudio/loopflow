@@ -117,7 +117,7 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
     )?;
     for work in state.works {
         let label = &labels[&work.work_id];
-        let watching = if work.watching { " (watching)" } else { "" };
+        let watching = if work.attended { " (watching)" } else { "" };
         if !ready {
             println!("  {label}{watching}: {}", work.sentence);
             continue;

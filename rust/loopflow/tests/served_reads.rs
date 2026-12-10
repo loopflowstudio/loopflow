@@ -3180,7 +3180,7 @@ fn server_operations_match_their_lf_commands() {
         // step4_single_writer_e2e answers a migrated checkpoint and races two replies.
         | Write::CheckpointReply { .. }
         // Opening answers from work_local; sqlite::work_local pins it.
-        | Write::WorkOpen { .. }
+        | Write::WorkAttend { .. }
         | Write::SessionRename { .. }
         // Forking a turn files a Work with fresh IDs; turn_fork's own test covers its checkout.
         | Write::SessionTurnFork { .. }
@@ -3641,6 +3641,7 @@ fn server_operations_match_their_lf_commands() {
                     let loopflow_execution::machine::client::Response {
                         trace_id,
                         result: saved,
+                        revisions: _,
                     } = loopflow_execution::machine::client::Connection::open()
                         .unwrap()
                         .request(Operation::Write(change))
@@ -4273,7 +4274,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::SteerRetract { .. }
         | Write::CheckpointReply { .. }
         | Write::SessionTurnFork { .. }
-        | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
+        | Write::WorkAttend { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),
             words(&["flow", "customize", name, "--json"]),

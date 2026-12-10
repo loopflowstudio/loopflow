@@ -349,7 +349,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskClaim(directory: String, issue: String)
     case taskUnassign(directory: String, issue: String)
     case runAdmit(RunAdmitRequest)
-    case workOpen(directory: String, work: WorkId, watching: Bool)
+    case workAttend(work: WorkId, attended: Bool, machine: String?)
     case checkpointReply(directory: String, work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
     case taskSteer(directory: String, issue: String, message: String)
     case steerRetract(directory: String, steer: String, machine: String? = nil)
@@ -410,7 +410,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
-        case .workOpen, .checkpointReply, .taskSteer, .steerRetract, .checkoutSync, .sessionTurnFork:
+        case .workAttend, .checkpointReply, .taskSteer, .steerRetract, .checkoutSync, .sessionTurnFork:
             return nil
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -543,8 +543,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
 
     private var tagged: TaggedFields {
         switch self {
-        case .workOpen(let directory, let work, let watching):
-            TaggedFields("work.open", ["directory": directory, "work": work, "watching": watching])
+        case .workAttend(let work, let attended, let machine):
+            TaggedFields("work.attend", ["work_id": work, "attended": attended, "machine": machine])
         case .checkpointReply(let directory, let work, let reply, let machine):
             TaggedFields("checkpoint.reply", ["directory": directory, "work": work, "machine": machine, "run_step_id": reply.runStepId,
                 "generation": reply.generation, "value": reply.value, "session": String?.none])

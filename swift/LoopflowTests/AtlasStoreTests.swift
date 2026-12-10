@@ -208,7 +208,9 @@ struct AtlasStoreTests {
             store.show(.page(.work(work)))
 
             let closed = try #require(initial.works.first)
-            await fixture.handleOpenWrites { _, _, _ in closed }
+            let fence = planning(opened) + 1
+            let closedReceipt = try receipt(closed, on: owner, planning: fence)
+            await fixture.handleAttendWrites { _, _, _ in closedReceipt }
             let closing = try #require(store.close(work))
             #expect(await closing.value)
             #expect(!store.openWork.contains(work))
@@ -224,7 +226,8 @@ struct AtlasStoreTests {
             #expect(!store.openWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
-            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1), sentence: "Owner reopened the Work.")
+            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1),
+                                     planning: fence + 1, sentence: "Owner reopened the Work.")
             await fixture.publishState(.live(value: reopened), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == reopened }
             #expect(store.openWork.contains(work))
@@ -242,7 +245,7 @@ struct AtlasStoreTests {
         let work = try #require(initial.works.first?.workId)
         let opened = try state(initial, open: true, at: initial.observedAt)
         await fixture.publishState(.live(value: opened), to: owner)
-        await fixture.handleOpenWrites { _, _, _ in
+        await fixture.handleAttendWrites { _, _, _ in
             throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
         }
         let store = AtlasStore(transport: fixture, directory: directory)
@@ -279,7 +282,7 @@ struct AtlasStoreTests {
         let work = try #require(seed.machines.values.first { $0.label == "Laptop" }?.state?.works.first?.workId)
         let previousPage = AtlasSelection.work(try #require(seed.work?.works.first?.id))
         let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
-        await fixture.handleOpenWrites { _, _, _ in throw failure }
+        await fixture.handleAttendWrites { _, _, _ in throw failure }
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(!store.openWork.contains(work))
         #expect(store.projection.work(work)?.owner?.machineId == nil)
@@ -310,8 +313,11 @@ struct AtlasStoreTests {
         let state = try #require(snapshot.machines[machine]?.state)
         let closed = try #require(state.works.first)
         let opened = try #require(self.state(state, open: true, at: state.observedAt).works.first)
-        #expect(!closed.watching)
-        await fixture.handleOpenWrites { _, open, _ in open ? opened : closed }
+        #expect(!closed.attended)
+        let fence = planning(state) + 1
+        let openedReceipt = try receipt(opened, on: machine, planning: fence)
+        let closedReceipt = try receipt(closed, on: machine, planning: fence + 1)
+        await fixture.handleAttendWrites { _, open, _ in open ? openedReceipt : closedReceipt }
         let store = AtlasStore(transport: fixture, directory: directory)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -354,7 +360,7 @@ struct AtlasStoreTests {
         let opened = try state(initial, open: true, at: initial.observedAt)
         let fresh = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
         await fixture.publishState(.live(value: opened), to: owner)
-        await fixture.handleOpenWrites { _, _, _ in
+        await fixture.handleAttendWrites { _, _, _ in
             throw ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
         }
         let store = AtlasStore(transport: fixture, directory: directory)
@@ -393,10 +399,11 @@ struct AtlasStoreTests {
         let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
-        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1))
-        let (acknowledgements, acknowledge) = AsyncStream<WorkExecution>.makeStream()
+        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1),
+                               planning: planning(initial) + 1)
+        let (acknowledgements, acknowledge) = AsyncStream<AttendReceipt>.makeStream()
         defer { acknowledge.finish() }
-        await fixture.handleOpenWrites { [weak fixture] _, _, _ in
+        await fixture.handleAttendWrites { [weak fixture] _, _, _ in
             await fixture?.publishState(.live(value: opened), to: owner)
             var answers = acknowledgements.makeAsyncIterator()
             guard let answer = await answers.next() else { throw CancellationError() }
@@ -412,7 +419,7 @@ struct AtlasStoreTests {
             defer { opening.cancel() }
             #expect(store.openWork.contains(work))
             try await awaitAtlasChange { store.machines[owner]?.state == opened }
-            acknowledge.yield(try #require(opened.works.first))
+            acknowledge.yield(try receipt(try #require(opened.works.first), on: owner, planning: planning(opened)))
             #expect(await opening.value)
             let closed = try state(opened, open: false, at: opened.observedAt)
             await fixture.publishState(.live(value: closed), to: owner)
@@ -422,7 +429,7 @@ struct AtlasStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func firstOpenLearnsItsOwnerWhenACachedOpenReportTurnsLive() async throws {
+    func anAttendWaitsForItsMachineToReadItLive() async throws {
         let fixture = try AtlasFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -431,10 +438,11 @@ struct AtlasStoreTests {
         let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
-        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1))
-        let closed = try state(initial, open: false, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 2))
-        let execution = try #require(opened.works.first)
-        await fixture.handleOpenWrites { _, _, _ in execution }
+        let fence = planning(initial) + 1
+        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1), planning: fence)
+        let closed = try state(initial, open: false, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 2), planning: fence + 1)
+        let answer = try receipt(try #require(opened.works.first), on: owner, planning: fence)
+        await fixture.handleAttendWrites { _, _, _ in answer }
         let store = AtlasStore(transport: fixture, directory: directory)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -456,14 +464,24 @@ struct AtlasStoreTests {
         }
     }
 
-    private func state(_ state: MachineState, open: Bool, at: UnixSeconds, sentence: String? = nil) throws -> MachineState {
+    private func planning(_ state: MachineState) -> Int64 {
+        state.readAt.domains["planning"] ?? 0
+    }
+
+    private func receipt(_ execution: WorkExecution, on machine: String, planning: Int64) throws -> AttendReceipt {
+        try AtlasFixtureTransport.receipt(execution, on: machine, revisions: Revisions(["planning": planning]))
+    }
+
+    private func state(_ state: MachineState, open: Bool, at: UnixSeconds, planning: Int64? = nil,
+                       sentence: String? = nil) throws -> MachineState {
         let data = try JSONEncoder().encode(state)
         var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var works = try #require(fields["works"] as? [[String: Any]])
-        works[0]["watching"] = open
+        works[0]["attended"] = open
         if let sentence { works[0]["sentence"] = sentence }
         fields["works"] = works
         fields["observed_at"] = at.rawValue
+        if let planning { fields["read_at"] = ["planning": planning] }
         return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 

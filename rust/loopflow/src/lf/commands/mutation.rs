@@ -297,14 +297,15 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             io,
         ),
         TaskCommand::Pin { issue } | TaskCommand::Unpin { issue } => {
-            super::work::set_open(repo, issue, matches!(command, TaskCommand::Pin { .. })).map(drop)
+            super::work::set_attended(repo, issue, matches!(command, TaskCommand::Pin { .. }))
+                .map(drop)
         }
         TaskCommand::Open { issue } | TaskCommand::Close { issue } => {
-            let watching = matches!(command, TaskCommand::Open { .. });
-            let execution = super::work::set_open(repo, issue, watching)?;
+            let attended = matches!(command, TaskCommand::Open { .. });
+            let execution = super::work::set_attended(repo, issue, attended)?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&execution)?)?;
-            } else if execution.watching {
+            } else if execution.attended {
                 writeln!(io.output, "Watching {issue}.")?;
             } else {
                 writeln!(io.output, "Stopped watching {issue}.")?;

@@ -19,7 +19,7 @@ use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::Response;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 use loopflow_model::contract::{
-    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, WorkExecution,
+    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, WorkAttendance,
 };
 use loopflow_model::durable::{Machine, MachineId};
 use loopflow_model::id::{LfSessionId, WorkId};
@@ -37,7 +37,7 @@ pub(crate) enum TaskMoveResult {
 // constructs that variant before the server serializes it, so returning a
 // different Rust type is a compile error.
 macro_rules! writes {
-    (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident); $(
+    (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
         $(#[$meta:meta])*
         $name:ident $fields:tt
         => $output:ty;
@@ -68,7 +68,7 @@ macro_rules! writes {
             /// Run a write another Machine sent here, never sending it on: in
             /// this Machine's checkout of the sender's repository, a launch
             /// it starts running with the sender's selection and secrets.
-            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>) -> anyhow::Result<WriteResult> {
+            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, key: Option<&str>) -> anyhow::Result<WriteResult> {
                 match &self {
                     Self::RunAdmit(RunAdmitRequest { machine: Some(expected), .. }) => {
                         use loopflow_execution::machine::task::read_registry;
@@ -84,7 +84,7 @@ macro_rules! writes {
                     Self::CheckpointReply { work: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
-                    Self::WorkOpen { work, .. } | Self::CheckpointReply { work: Some(work), .. } => {
+                    Self::WorkAttend { work_id: work, .. } | Self::CheckpointReply { work: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
                     _ => {}
@@ -92,6 +92,9 @@ macro_rules! writes {
                 if let Self::CheckpointReply { work: Some(work), machine: Some(expected), .. } = &self {
                     super::work_route::require_local_machine(expected)?;
                     super::work_route::pinned_work_route(work.as_str(), None, expected)?;
+                }
+                if let Self::WorkAttend { machine: Some(expected), .. } = &self {
+                    super::work_route::require_local_machine(expected)?;
                 }
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
@@ -104,11 +107,11 @@ macro_rules! writes {
                 {
                     super::work_route::require_peer_task(&sender.repository, issue)?;
                 }
-                self.execute(None, Some(sender), steering)
+                self.execute(None, Some(sender), steering, key)
             }
 
             /// `remote` is the Machine a Task or Session write goes to instead.
-            fn execute(&$this, $remote: Option<Remote>, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>) -> anyhow::Result<WriteResult> {
+            fn execute(&$this, $remote: Option<Remote>, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&str>) -> anyhow::Result<WriteResult> {
                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
                 let $environment = environment.as_slice();
                 let $directory = $this.directory();
@@ -125,7 +128,7 @@ macro_rules! writes {
 }
 
 writes! {
-    run(self, directory, task_repo, remote, environment, origin, steering);
+    run(self, directory, task_repo, remote, environment, origin, steering, key);
     /// File or adopt a Task, with a durable request identity; optionally start it.
     #[serde(rename = "task.create")]
     TaskCreate {
@@ -295,16 +298,17 @@ writes! {
     } => CheckpointReplyResult;
     { work, reply, session, .. } => carry_checkpoint_reply(directory, work.as_ref(), reply, session.as_ref(), origin)?,
 
-    /// Update watching on the Machine that runs the Work and return its execution.
-    #[serde(rename = "work.open")]
-    WorkOpen {
-        directory: PathBuf,
-        work: WorkId,
-        watching: bool,
-    } => WorkExecution;
-    { work, watching, .. } => loopflow_execution::runtime::block_on(async {
+    /// Attend Work, or stop, on the Machine that runs it, or on `machine`.
+    #[serde(rename = "work.attend")]
+    WorkAttend {
+        work_id: WorkId,
+        attended: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => WorkAttendance;
+    { work_id, attended, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        loopflow_execution::ops::work::set_open(&store.sqlite, work, *watching)
+        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key)
     })?,
 
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
@@ -1078,7 +1082,6 @@ macro_rules! directory_of {
             | Write::SessionSteer { directory, .. }
             | Write::SteerRetract { directory, .. }
             | Write::CheckpointReply { directory, .. }
-            | Write::WorkOpen { directory, .. }
             | Write::SessionRename { directory, .. }
             | Write::SessionTurnFork { directory, .. }
             | Write::SessionBind { directory, .. }
@@ -1107,7 +1110,8 @@ macro_rules! directory_of {
             | Write::DesktopDashboardShow { directory, .. }
             | Write::DesktopDashboardSlots { directory, .. }
             | Write::DesktopDashboardMove { directory, .. } => Some(directory),
-            Write::DesktopPortfolioSet { .. }
+            Write::WorkAttend { .. }
+            | Write::DesktopPortfolioSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
             | Write::ConfigPreview { .. }
@@ -1127,23 +1131,28 @@ impl Write {
     }
 
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
-        self.run_with(SteerDeliveryContext::Offline, |machine, sender, change| {
-            use loopflow_execution::machine::client::Connection;
-            match sender {
-                Some(sender) => Remote::request(machine, sender, change),
-                None => Connection::open_peer(machine, None)?.request(change),
-            }
-        })
+        self.run_with(
+            SteerDeliveryContext::Offline,
+            None,
+            |machine, sender, change| {
+                use loopflow_execution::machine::client::Connection;
+                match sender {
+                    Some(sender) => Remote::request(machine, sender, change),
+                    None => Connection::open_peer(machine, None)?.request(change),
+                }
+            },
+        )
     }
 
     pub(crate) fn run_with(
         &self,
         steering: SteerDeliveryContext<'_>,
+        key: Option<&str>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         match self {
             Self::RunAdmit(request) => {
-                return self.run_admission(request, steering, save);
+                return self.run_admission(request, steering, key, save);
             }
             Self::CheckpointReply {
                 work,
@@ -1157,11 +1166,11 @@ impl Write {
                 };
                 let Some(work) = work else {
                     require_local_machine(expected)?;
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 };
                 let route = pinned_work_route(work.as_str(), Some(directory), expected)?;
                 if is_local_machine(expected)? {
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 }
                 if session.is_some() {
                     return Err(Self::checkpoint_session_requires_local().into());
@@ -1176,7 +1185,7 @@ impl Write {
                 machine: Some(id), ..
             } => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 };
                 let mut change = self.clone();
                 if let Self::SteerRetract { machine, .. } = &mut change {
@@ -1194,7 +1203,7 @@ impl Write {
                 ..
             } => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 };
                 let directory =
                     loopflow_execution::ops::task::task_repository(directory, work.as_deref())?;
@@ -1219,13 +1228,13 @@ impl Write {
             _ => {}
         }
         let Some(remote) = self.remote()? else {
-            return self.execute(None, None, steering);
+            return self.execute(None, None, steering, key);
         };
         let save = |machine: &Machine, sender, change: &Write| save(machine, Some(sender), change);
         Ok(match self {
             Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
             Self::SessionSteer { .. } => WriteResult::SessionSteer(remote.call_with(save)?),
-            Self::WorkOpen { .. } => WriteResult::WorkOpen(remote.call_with(save)?),
+            Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
             Self::CheckpointReply { session: None, .. } => {
                 WriteResult::CheckpointReply(remote.call_with(save)?)
             }
@@ -1234,7 +1243,7 @@ impl Write {
             } => {
                 return Err(Self::checkpoint_session_requires_local().into());
             }
-            _ => return self.execute(Some(remote), None, steering),
+            _ => return self.execute(Some(remote), None, steering, key),
         })
     }
 
@@ -1242,6 +1251,7 @@ impl Write {
         &self,
         request: &RunAdmitRequest,
         steering: SteerDeliveryContext<'_>,
+        key: Option<&str>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         use loopflow_execution::engine::creation;
@@ -1274,7 +1284,7 @@ impl Write {
             {
                 let here = registry.sqlite.saved_local_machine()?.id;
                 check_admission_destination(request, &here)?;
-                return self.execute(None, None, steering);
+                return self.execute(None, None, steering, key);
             }
             registry.sqlite.creation_dispatch(&request.creation_id)?
         } else {
@@ -1298,7 +1308,7 @@ impl Write {
             let route = match &request.machine {
                 Some(id) => {
                     if super::work_route::explicit_peer(id)?.is_none() {
-                        return self.execute(None, None, steering);
+                        return self.execute(None, None, steering, key);
                     }
                     Some(
                         task_on(&request.work, Some(&request.directory), id)?.ok_or_else(|| {
@@ -1312,7 +1322,7 @@ impl Write {
                 None => remote_task(&request.work, Some(&request.directory))?,
             };
             let Some(route) = route else {
-                return self.execute(None, None, steering);
+                return self.execute(None, None, steering, key);
             };
             let dispatch = CreationDispatch {
                 fingerprint: identity.fingerprint,
@@ -1362,7 +1372,7 @@ impl Write {
         steering: SteerDeliveryContext<'_>,
     ) -> anyhow::Result<WriteResult> {
         match self {
-            Self::SteerRetract { .. } => self.execute(None, None, steering),
+            Self::SteerRetract { .. } => self.execute(None, None, steering, None),
             _ => unreachable!("only resident writes are dispatched here"),
         }
     }
@@ -1380,10 +1390,20 @@ impl Write {
                 (remote_task(issue, None)?, true)
             }
             Self::TaskPause { issue, directory } => (remote_pause(issue, Some(directory))?, false),
-            Self::WorkOpen {
-                work, directory, ..
+            Self::WorkAttend {
+                work_id, machine, ..
+            } => {
+                use loopflow_execution::machine::task::task_on;
+                let route = match machine {
+                    Some(id) if super::work_route::explicit_peer(id)?.is_none() => None,
+                    Some(id) => Some(task_on(work_id.as_str(), None, id)?.ok_or_else(|| {
+                        Error::new(ErrorCode::NotFound, format!("Work {work_id} was not found"))
+                    })?),
+                    None => remote_task(work_id.as_str(), None)?,
+                };
+                (route, false)
             }
-            | Self::CheckpointReply {
+            Self::CheckpointReply {
                 work: Some(work),
                 directory,
                 ..
@@ -1943,24 +1963,28 @@ mod tests {
         };
         let announce = Write::RunAdmit(request.clone());
         let run = |change: &Write, result: anyhow::Result<Response>| {
-            change.run_with(SteerDeliveryContext::Offline, |peer, sender, write| {
-                let Write::RunAdmit(forwarded) = write else {
-                    panic!("expected admission")
-                };
-                assert_eq!(peer.id, origin);
-                assert_eq!(forwarded.machine.as_ref(), Some(&origin));
-                assert_eq!(forwarded.work, work.as_str());
-                assert_eq!(sender.unwrap().repository, repository);
-                let frozen = store
-                    .creation_dispatch(&request.creation_id)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(
-                    frozen.destination, origin,
-                    "freeze before the carrier sends"
-                );
-                result
-            })
+            change.run_with(
+                SteerDeliveryContext::Offline,
+                None,
+                |peer, sender, write| {
+                    let Write::RunAdmit(forwarded) = write else {
+                        panic!("expected admission")
+                    };
+                    assert_eq!(peer.id, origin);
+                    assert_eq!(forwarded.machine.as_ref(), Some(&origin));
+                    assert_eq!(forwarded.work, work.as_str());
+                    assert_eq!(sender.unwrap().repository, repository);
+                    let frozen = store
+                        .creation_dispatch(&request.creation_id)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        frozen.destination, origin,
+                        "freeze before the carrier sends"
+                    );
+                    result
+                },
+            )
         };
         let refused = |error: anyhow::Error| error.downcast::<Error>().unwrap().code;
 
@@ -1995,7 +2019,7 @@ mod tests {
             reply: checkpoint.clone(),
             session: None,
         };
-        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, |_, _, _| {
+        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
             panic!("a moved checkpoint must not be sent to either Machine")
         }) else {
             panic!("a pinned reply must refuse after a Work move");
@@ -2006,6 +2030,7 @@ mod tests {
         let response = |result| Response {
             trace_id: TraceId::new(),
             result,
+            revisions: None,
         };
         let readback = Read::CheckpointGet {
             run_step_id: checkpoint.run_step_id,
@@ -2062,7 +2087,7 @@ mod tests {
             },
         ] {
             let error = Write::RunAdmit(changed)
-                .run_with(SteerDeliveryContext::Offline, |_, _, _| {
+                .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
                     panic!("conflicting requests must not reach a peer");
                 })
                 .unwrap_err();
@@ -2098,7 +2123,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
         let error = announce
-            .run_with(SteerDeliveryContext::Offline, |_, _, _| {
+            .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
                 panic!("an absent origin must not redirect this admission");
             })
             .unwrap_err();
@@ -2204,7 +2229,7 @@ mod tests {
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","work":null,"machine":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
             r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
-            r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","watching":true}"#,
+            r#"{"kind":"work.attend","work_id":"task_00000000000040008000000000000001","attended":true,"machine":null}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,

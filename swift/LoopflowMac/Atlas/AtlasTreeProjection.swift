@@ -170,7 +170,7 @@ struct AtlasTreeProjection: Sendable {
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
-    private(set) var openOwners: [WorkId: Set<String>] = [:]
+    private(set) var attendOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var attentionOrder: [WorkId] = []
     private(set) var attention: [WorkId: [Report<AtlasAttention>]] = [:]
@@ -220,7 +220,7 @@ struct AtlasTreeProjection: Sendable {
                 if report.cachedAt == nil, let status = work.primaryRun {
                     liveRunPositions.insert(RunPosition(machine: id, status: status))
                 }
-                if work.watching { openOwners[work.workId, default: []].insert(id) }
+                if work.attended { attendOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
                 let countsForStoppedAttention = countsForAttention && work.status != .held
                 if work.status == .ready {
@@ -453,7 +453,7 @@ struct AtlasTreeProjection: Sendable {
             let visible = isCollapsed ? branch : direct
             if !hidden {
                 let machine = work.owner?.machineId.flatMap { machinesMatch($0) ? $0 : nil }
-                    ?? openOwners[id]?.sorted().first(where: machinesMatch)
+                    ?? attendOwners[id]?.sorted().first(where: machinesMatch)
                     ?? direct.attention?.machine
                     ?? direct.running?.machine
                 result[index] = SidebarEntry(work: work, depth: depth, hasChildren: hasChildren, collapsed: isCollapsed,

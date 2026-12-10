@@ -32,8 +32,12 @@ actor LiveAtlasTransport: AtlasTransport {
         try await read(.workProof(work: work.rawValue))
     }
 
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
-        try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
+    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
+        let answer = try await answer(.workAttend(work: work, attended: attended, machine: nil), requestID: requestID)
+        guard let revisions = answer.revisions else {
+            throw RegistryQueryError("work.attend answered without revisions")
+        }
+        return AttendReceipt(attendance: try answer.result.decode(), revisions: revisions)
     }
 
     func pauseWork(_ work: WorkId) async throws {
@@ -282,11 +286,24 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     private nonisolated func write(_ change: ServedWrite, requestID: String) async throws -> RawJSON {
+        try await answer(change, requestID: requestID).result
+    }
+
+    /// Resend across a lost link for a minute. A later resend could replay a
+    /// click the person has long moved past, so the outcome is then unknown.
+    private nonisolated func answer(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
         var delay = Duration.milliseconds(250)
+        // Wall time: a continuous Mac sleep must count against the minute.
+        let deadline = Date.now.addingTimeInterval(60)
         while true {
             do {
-                return try await ServerClient.change(change, requestID: requestID, location: location).result
+                return try await ServerClient.change(change, requestID: requestID, location: location)
             } catch where ServerLink.lostLink(error) {
+                guard Date.now < deadline else {
+                    throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
+                                      message: "The server link was lost before the change was confirmed",
+                                      data: .null)
+                }
                 try await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
             }

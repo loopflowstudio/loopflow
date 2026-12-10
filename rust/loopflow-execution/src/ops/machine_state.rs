@@ -65,8 +65,13 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
             work_execution(work, sessions)
         })
         .collect::<anyhow::Result<_>>()?;
+    let mut read_at = store.revision_map()?;
+    // Only attendance is fenced on this. Every domain here would send a
+    // subscriber a new reading on each transcript write.
+    read_at.0.retain(|domain, _| domain == "planning");
     Ok(MachineState {
         observed_at: UnixSeconds(observed_at),
+        read_at,
         works,
         unbound_workspaces: facts
             .unbound_workspaces
@@ -257,7 +262,7 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
     };
     Ok(WorkExecution {
         work_id: WorkId::parse(facts.work.as_str())?,
-        watching: facts.open,
+        attended: facts.open,
         status,
         primary_run: primary_run.map(|(status, _)| status),
         checkpoints: facts.checkpoints,

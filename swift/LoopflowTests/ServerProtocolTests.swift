@@ -704,15 +704,16 @@ struct ServerProtocolTests {
 
     @Test func carriesPlanningAndExecutionAnswers() throws {
         guard case .response("work-tree-1", _, let tree, _) = try message("work_tree_result"),
-              case .response("open-1", _, let opened, _) = try message("work_opened"),
+              case .response("attend-1", _, let attended, let revisions) = try message("work_attended"),
               case .response("machines-state-1", _, let machines, _) = try message("machines_stated") else {
             Issue.record("Missing Work tree, watch, or Machine answer")
             return
         }
         let works = try tree.decode(WorkList.self)
         #expect(works.works.last?.parentId == works.works.first?.id)
-        let execution = try opened.decode(WorkExecution.self)
-        #expect(execution.watching && execution.status == .idle)
+        let attendance = try attended.decode(WorkAttendance.self)
+        #expect(attendance.execution.attended && attendance.execution.status == .idle)
+        #expect(revisions == Revisions(["planning": 4]))
         let first = try #require(try machines.decode([MachineReading<MachineState>].self).first)
         #expect(first.machine == "home_00000000000000000000000000000002")
         guard case .live(let state) = first.reading else {
@@ -738,11 +739,12 @@ struct ServerProtocolTests {
             ("steer_retract", "retract-1", .command(.steerRetract(directory: "/repo", steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
             ("checkpoint_reply", "reply-1", .command(.checkpointReply(directory: "/repo", work: work, reply: reply, machine: machine))),
             ("checkpoint_get", "checkpoint-get-1", .read(.checkpointGet(runStepId: reply.runStepId, generation: reply.generation, work: work, machine: machine))),
-            ("work_open", "open-1", .command(.workOpen(directory: "/repo", work: work, watching: true))),
         ]
         for (name, id, operation) in samples {
             #expect(try encoded(.request(id: id, operation: operation, select: nil, idempotencyKey: nil)) == value(name))
         }
+        #expect(try encoded(.request(id: "attend-1", operation: .command(.workAttend(work: work, attended: true, machine: nil)),
+                                     select: nil, idempotencyKey: "attend-6f1c")) == value("work_attend"))
 
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)

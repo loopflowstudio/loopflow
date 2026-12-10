@@ -4617,7 +4617,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             let work = work.as_ref().unwrap();
             work.store
                 .sqlite
-                .set_work_open(&WorkId::parse(work.task.id.as_str()).unwrap(), true)
+                .set_work_attended(&WorkId::parse(work.task.id.as_str()).unwrap(), true, None)
                 .unwrap();
         }
         let thread = || {

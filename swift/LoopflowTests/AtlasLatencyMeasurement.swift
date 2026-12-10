@@ -109,7 +109,7 @@ struct AtlasLatencyMeasurement {
             let receipt = try #require(write)
             try #require(await receipt.value)
             try await wait(for: "committed Open/Close in the Machine reading") {
-                (store.projection.openOwners[trial.work] != nil) == open
+                (store.projection.attendOwners[trial.work] != nil) == open
             }
             await store.flushPreferences()
             let saved = DesktopPreferencesStore.load(from: directory).visits.current

@@ -23,7 +23,7 @@ use tokio_util::codec::{Framed, LinesCodec, LinesCodecError};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::answers::{Answer, Remembered};
+use super::answers::{Answer, Fence, Remembered};
 use super::catalog::{self, Callers, Effect, OperationSpec, Replay, Settings};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
@@ -2430,7 +2430,7 @@ async fn operate(
         && matches!(origin, Origin::Machine(_))
         && matches!(
             operation.write(),
-            Some(Write::CheckpointReply { .. } | Write::WorkOpen { .. })
+            Some(Write::CheckpointReply { .. } | Write::WorkAttend { .. })
         )
     {
         return Answer::read(Err(Error::new(
@@ -2449,9 +2449,15 @@ async fn operate(
                 Ok(target) => target,
                 Err(error) => return Answer::read(Err(unavailable(error))),
             };
+            let fence = Fence {
+                shows: matches!(change, Write::WorkAttend { .. }).then_some("planning"),
+                ..Fence::default()
+            };
+            let owner = fence.owner.clone();
             return effect(
                 target,
                 remembered,
+                fence,
                 id,
                 instance,
                 trace_id,
@@ -2460,12 +2466,21 @@ async fn operate(
                     let _held = reservation;
                     let steering = hosted.steering();
                     Ok(serde_json::to_value(match origin {
-                        Origin::Local { peers, .. } => {
-                            change.run_with(steering, |machine, sender, write| {
-                                peers.save(machine, sender, write, idempotency_key)
-                            })?
+                        Origin::Local { peers, .. } => change.run_with(
+                            steering,
+                            idempotency_key.as_deref(),
+                            |machine, sender, write| {
+                                let response =
+                                    peers.save(machine, sender, write, idempotency_key.clone())?;
+                                if let Some(revisions) = &response.revisions {
+                                    let _ = owner.set(revisions.clone());
+                                }
+                                Ok(response)
+                            },
+                        )?,
+                        Origin::Machine(sender) => {
+                            change.run_here(&sender, steering, idempotency_key.as_deref())?
                         }
-                        Origin::Machine(sender) => change.run_here(&sender, steering)?,
                         Origin::ResidentPeer => change.run_resident(steering)?,
                     })?)
                 },
@@ -3121,9 +3136,11 @@ async fn session_boundary(
 /// disconnection releases the client; the effect finishes, and a repeat under
 /// its request ID gets this answer. Diagnostics the shared functions print go
 /// to the request's log.
+#[allow(clippy::too_many_arguments)]
 async fn effect(
     target: serde_json::Value,
     remembered: Option<Remembered>,
+    fence: Fence,
     id: &str,
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
@@ -3132,7 +3149,7 @@ async fn effect(
 ) -> Answer {
     let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
     tokio::task::spawn_blocking(move || {
-        super::answers::write(remembered, || {
+        super::answers::write(remembered, fence, || {
             let mut diagnostics = Vec::new();
             let result = measured_result(measured, || {
                 loopflow_execution::journal::request::run(&trace_id, &target, || {

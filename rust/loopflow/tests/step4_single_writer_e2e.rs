@@ -16,7 +16,7 @@ use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
     CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSelector, FlowSource,
     MachineState, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStepState, Stop,
-    WorkExecution, WorkExecutionStatus, WorkspaceList,
+    WorkAttendance, WorkExecution, WorkExecutionStatus, WorkspaceList,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::{MachineServer, TestRepo};
@@ -297,18 +297,18 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         "one admitted attempt and one advanced by the winner"
     );
 
-    let mut open = |watching: bool| -> WorkExecution {
-        serde_json::from_value(
-            first
-                .request(Operation::Write(Write::WorkOpen {
-                    directory: path.to_owned(),
-                    work: WorkId::parse(&work).unwrap(),
-                    watching,
-                }))
-                .unwrap()
-                .result,
-        )
-        .unwrap()
+    let attend = |attended: bool| {
+        Operation::Write(Write::WorkAttend {
+            work_id: WorkId::parse(&work).unwrap(),
+            attended,
+            machine: None,
+        })
+    };
+    let mut open = |attended: bool| -> WorkExecution {
+        let answer = first.request(attend(attended)).unwrap().result;
+        serde_json::from_value::<WorkAttendance>(answer)
+            .unwrap()
+            .execution
     };
     let state = || -> WorkExecution {
         let state: MachineState = serde_json::from_value(
@@ -326,13 +326,13 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             .expect("a Work with a live Run is on its Machine")
     };
     let closed = state();
-    assert!(!closed.watching);
+    assert!(!closed.attended);
     let opened = open(true);
-    assert!(opened.watching);
+    assert!(opened.attended);
     assert_eq!(opened.status, WorkExecutionStatus::Ready);
     assert_eq!(open(true), opened);
     let shown = state();
-    assert!(shown.watching, "machine.state shows the Work open");
+    assert!(shown.attended, "machine.state shows the Work open");
     let primary = shown.primary_run.expect("the Work's primary Run");
     assert_eq!(
         (
@@ -357,8 +357,33 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         workspace.primary_run_id.as_ref().map(RunId::as_str),
         Some(run_id.as_str())
     );
-    assert!(!open(false).watching);
-    assert!(!state().watching, "closing is the same one fact");
+    assert!(!open(false).attended);
+    assert!(!state().attended, "closing is the same one fact");
+
+    // The server dies after the attend commits and before it remembers the
+    // answer, another client closes, and the first client retries.
+    first.request_with_key(attend(true), "attend-1").unwrap();
+    first.request_with_key(attend(false), "close-1").unwrap();
+    let forgotten = db
+        .execute(
+            "DELETE FROM command_answers WHERE request_id='attend-1'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(forgotten, 1);
+    let retried = first.request_with_key(attend(true), "attend-1").unwrap();
+    assert_eq!(retried.result["execution"]["attended"], false);
+    assert!(!state().attended);
+    // The retry advanced nothing, and still names what a reading must have seen.
+    let read: MachineState = serde_json::from_value(
+        first
+            .request(Operation::Read(machine_state()))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let fence = retried.revisions.expect("a write answers with revisions");
+    assert_eq!(fence.0.get("planning"), read.read_at.0.get("planning"));
 }
 
 #[test]
@@ -766,12 +791,12 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
 
     let _server = Server::start(path, &home);
     let mut connection = Connection::open().unwrap();
-    let mut open = |work: &str, watching: bool| {
+    let mut open = |work: &str, attended: bool| {
         connection
-            .request(Operation::Write(Write::WorkOpen {
-                directory: path.to_owned(),
-                work: WorkId::parse(work).unwrap(),
-                watching,
+            .request(Operation::Write(Write::WorkAttend {
+                work_id: WorkId::parse(work).unwrap(),
+                attended,
+                machine: None,
             }))
             .unwrap();
     };
@@ -840,7 +865,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
 
     let review = waiting("review");
     let state = child_state();
-    assert!(!state.watching);
+    assert!(!state.attended);
     assert_eq!(
         state
             .checkpoints
@@ -873,7 +898,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     open(&child, true);
     let opened: MachineState = serde_json::from_value(next(&ready_feed)).unwrap();
     assert!(
-        matches!(&opened.works[..], [work] if work.watching && work.status == WorkExecutionStatus::Ready
+        matches!(&opened.works[..], [work] if work.attended && work.status == WorkExecutionStatus::Ready
             && work.checkpoints.iter().any(|checkpoint| checkpoint.run_step_id == second.0)),
         "the filtered feed delivers the watched child's checkpoint: {opened:?}"
     );
@@ -882,10 +907,10 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         state
             .works
             .iter()
-            .any(|work| work.work_id.as_str() == child && work.watching),
+            .any(|work| work.work_id.as_str() == child && work.attended),
         "machine.state --subscribe delivers the opening"
     );
-    assert!(child_state().watching);
+    assert!(child_state().attended);
     assert_eq!(
         ready().as_slice(),
         std::slice::from_ref(&second.0),
@@ -1391,22 +1416,26 @@ exec {lf} server connect
     let _laptop_server = MachineServer::start_with_path(lf, &laptop, &path);
     let mut viewer = Connection::open().unwrap();
     let mut peer_connection = Connection::open_on(&peer, sender.clone(), None).unwrap();
-    let open = Write::WorkOpen {
-        directory: repo.to_owned(),
-        work: work_id.clone(),
-        watching: true,
+    let open = Write::WorkAttend {
+        work_id: work_id.clone(),
+        attended: true,
+        machine: None,
     };
-    let opened = viewer.request(&open).unwrap().result;
-    assert_eq!(opened["watching"], true);
-    assert_eq!(opened["status"], "ready");
+    let answer = viewer.request(&open).unwrap();
+    let opened = answer.result;
+    assert_eq!(opened["execution"]["attended"], true);
+    assert_eq!(opened["execution"]["status"], "ready");
     assert_eq!(viewer.request(&open).unwrap().result, opened);
+    let seen = one(&mut peer_connection, machine_state());
+    assert_eq!(seen["works"][0]["attended"], true);
+    // A forwarded write answers with the owner's revisions, not the gateway's.
     assert_eq!(
-        one(&mut peer_connection, machine_state())["works"][0]["watching"],
-        true
+        answer.revisions.unwrap().0.get("planning").copied(),
+        seen["read_at"]["planning"].as_i64()
     );
     laptop_cli(&["work", "close", work]);
     assert_eq!(
-        one(&mut peer_connection, machine_state())["works"][0]["watching"],
+        one(&mut peer_connection, machine_state())["works"][0]["attended"],
         false
     );
 

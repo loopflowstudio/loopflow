@@ -3323,7 +3323,7 @@ mod tests {
                 credential_type: CredentialType::ApiKey,
             })
             .unwrap();
-        store.set_work_open(&work, true).unwrap();
+        store.set_work_attended(&work, true, None).unwrap();
         let encrypted: String = {
             let conn = store.conn.lock().unwrap();
             // The pin API supplies its own clock. Give this row a distinct marker.

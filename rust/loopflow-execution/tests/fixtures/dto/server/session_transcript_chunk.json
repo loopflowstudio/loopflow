@@ -1,1 +1,1 @@
-{"type":"request","id":"session-transcript-chunk-1","operation":{"kind":"session.transcript.chunk","machine":null,"session":"session_00000000000000000000000000000001","work":"task_00000000000000000000000000000001","more":"v1:next"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"session-transcript-chunk-1","operation":{"kind":"session.transcript.chunk","machine":null,"session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000000000000000000000001","more":"v1:next"},"select":null,"sender":null,"idempotency_key":null}

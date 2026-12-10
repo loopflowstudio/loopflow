@@ -78,7 +78,7 @@ mod tests {
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff.json"),
         ] {
-            for key in ["work", "machine"] {
+            for key in ["work_id", "machine"] {
                 let mut request: Value = from_str(fixture).unwrap();
                 request["operation"].as_object_mut().unwrap().remove(key);
                 assert!(from_value::<ClientMessage>(request).is_err(), "missing {key}");
@@ -138,9 +138,8 @@ mod tests {
 
     #[test]
     fn checkpoint_reply_requires_work_and_takes_attribution_from_the_transport() {
-        let raw = include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"
-        );
+        let raw =
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_answer.json");
         let mut value: serde_json::Value = serde_json::from_str(raw).unwrap();
         let decoded: ClientMessage = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(serde_json::to_value(decoded).unwrap(), value);
@@ -152,9 +151,12 @@ mod tests {
             .remove("machine");
         assert!(serde_json::from_value::<ClientMessage>(missing_pin).is_err());
 
-        value["operation"].as_object_mut().unwrap().remove("work");
+        value["operation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("work_id");
         assert!(serde_json::from_value::<ClientMessage>(value.clone()).is_err());
-        value["operation"]["work"] = serde_json::Value::Null;
+        value["operation"]["work_id"] = serde_json::Value::Null;
         value["operation"]["answered_from"] =
             serde_json::Value::String(loopflow_model::durable::MachineId::new().to_string());
         assert!(serde_json::from_value::<ClientMessage>(value).is_err());
@@ -198,7 +200,8 @@ mod tests {
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ticket.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_select.json"),
         ]) {
-            let message: ClientMessage = serde_json::from_str(raw).unwrap();
+            let message: ClientMessage =
+                serde_json::from_str(raw).unwrap_or_else(|error| panic!("{error}: {raw}"));
             assert_eq!(
                 serde_json::to_value(&message).unwrap(),
                 serde_json::from_str::<serde_json::Value>(raw).unwrap()

@@ -98,7 +98,7 @@ struct ServerClientTests {
             return true
         }
         let opens = Mutex(0)
-        let watch = ServerLink.watchReadings(.workTree(), as: WorkList.self,
+        let watch = ServerLink.watchReadings(.workLs(), as: WorkList.self,
                                              retry: .persistent(baselineDeadline: .milliseconds(200))) {
             switch opens.increment() {
             case 1: return try await ServerLink.open(.unix(path: stalled.path))
@@ -135,7 +135,7 @@ struct ServerClientTests {
             return true
         }
         let link = try await ServerLink.open(.unix(path: peer.path))
-        let watch = ServerLink.watchReadings(.workTree(), as: WorkList.self, retry: .persistent()) {
+        let watch = ServerLink.watchReadings(.workLs(), as: WorkList.self, retry: .persistent()) {
             _ = opens.increment()
             return link
         }
@@ -178,14 +178,14 @@ struct ServerClientTests {
                 case "machines.state":
                     _ = fleetReads.increment()
                     body = try! JSONSerialization.jsonObject(with: fleet)
-                case "session.get":
+                case "session.show":
                     _ = sessionReads.increment()
                     var detail = try! JSONSerialization.jsonObject(with: session) as! [String: Any]
                     var status = detail["status"] as! [String: Any]
-                    status["id"] = operation?["session"]
+                    status["id"] = operation?["session_id"]
                     detail["status"] = status
                     body = detail
-                case "work.tree":
+                case "work.ls":
                     body = try! JSONSerialization.jsonObject(with: work)
                 default:
                     Issue.record("Unexpected Atlas subscription")
@@ -250,7 +250,7 @@ struct ServerClientTests {
         let value = try await InteractionTrace.$current.withValue(interaction) {
             switch operation {
             case "write":
-                try await ServerClient.write(.sessionRename(directory: "/repo", id: "session_fixture", name: "Focused"), location: peer.location)
+                try await ServerClient.write(.sessionRename(id: "session_fixture", name: "Focused"), location: peer.location)
             case "creation":
                 try await Self.submission(peer: peer)
             default:

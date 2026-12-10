@@ -238,9 +238,9 @@ impl Connection {
         machine: Option<&loopflow_model::durable::MachineId>,
     ) -> Result<SessionAttached> {
         let answer = self.query(ServerOperation::SessionAttach {
-            session: session.clone(),
+            session_id: session.clone(),
             terminal_id,
-            work: task.map(str::to_owned),
+            work_id: task.map(str::to_owned),
             machine: machine.cloned(),
         })?;
         serde_json::from_value(answer.result)

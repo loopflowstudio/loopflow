@@ -1,1 +1,1 @@
-{"type":"request","id":"harness-catalog-1","operation":{"kind":"harness.catalog","work":null,"machine":null,"refresh":false},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"harness-catalog-1","operation":{"kind":"harness.catalog","work_id":null,"machine":null,"refresh":false},"select":null,"sender":null,"idempotency_key":null}

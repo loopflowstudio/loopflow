@@ -15,22 +15,27 @@ use crate::ops::planning_sync::{refresh_wave, WaveInventory};
 use crate::ops::NullProgress;
 use crate::ops::{run, task, wave_lifecycle};
 use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunState};
-use loopflow_model::durable::WorkStatus;
+use loopflow_model::durable::{TaskId, WorkStatus};
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
 };
 
 use crate::test_support::planning_tasks::*;
 
-fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmitRequest {
+/// A Task the tracker holds and this Machine has not saved.
+fn add_unsaved_issue(provider: &mut PlanningState) -> &'static str {
     let mut issue = provider.issues[0].clone();
     issue["id"] = json!("issue-2");
     issue["identifier"] = json!("FIX-2");
     provider.issues.push(issue);
+    "FIX-2"
+}
+
+fn proof_admission(work_id: WorkId) -> RunAdmitRequest {
     RunAdmitRequest {
-        directory: repo.to_owned(),
         creation_id: "import-run".into(),
-        work: "FIX-2".into(),
+        work_id,
         machine: None,
         flow: Some(FlowSelector::Named {
             name: "proof".into(),
@@ -41,14 +46,18 @@ fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmit
     }
 }
 
+fn unsaved_work() -> WorkId {
+    WorkId::parse(TaskId::new().as_str()).unwrap()
+}
+
 #[test]
 fn run_admission_imports_unknown_work_through_the_task_entry() {
     with_planning_task(|runtime, fixture, repo, _, state| {
-        let request = unknown_work_admission(repo, &mut runtime.block_on(state.lock()));
+        let selector = add_unsaved_issue(&mut runtime.block_on(state.lock()));
         assert!(fixture
             .store
             .sqlite
-            .task_by_issue(&request.work)
+            .task_by_issue(selector)
             .unwrap()
             .is_none());
 
@@ -73,6 +82,8 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         git(&["branch", "-M", "main"]);
         git(&["push", "--set-upstream", "origin", "main"]);
 
+        let request = proof_admission(task::admission_work(repo, selector).unwrap());
+
         // Even a Graph beginning at a breakpoint needs a carrier to record the
         // arrival. Drive the admission under the same Process scope as the CLI.
         let admit = || {
@@ -91,7 +102,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         let saved = fixture
             .store
             .sqlite
-            .task_by_issue(&request.work)
+            .task_by_issue(selector)
             .unwrap()
             .unwrap();
         assert_eq!(imported.work_id.as_str(), saved.id.as_str());
@@ -102,7 +113,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         let retry = admit();
         assert_eq!(retry, imported);
         let changed = RunAdmitRequest {
-            work: "not-retained".into(),
+            work_id: unsaved_work(),
             ..request
         };
         let error = task::admit_task_run(&changed, |_| false).unwrap_err();
@@ -116,23 +127,17 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
 
 #[test]
 fn run_admission_without_the_task_entry_does_not_fetch_work() {
-    with_planning_task(|runtime, fixture, repo, _, state| {
-        let request = unknown_work_admission(repo, &mut runtime.block_on(state.lock()));
+    with_planning_task(|runtime, fixture, _, _, state| {
+        let request = proof_admission(unsaved_work());
         let calls = runtime.block_on(state.lock()).requests;
         let error = runtime
-            .block_on(run::admit(&fixture.store, repo, &request, |_| false))
+            .block_on(run::admit(&fixture.store, &request, |_| false))
             .unwrap_err();
         assert_eq!(
             error.downcast_ref::<Error>().unwrap().code,
             ErrorCode::NotFound
         );
         assert_eq!(runtime.block_on(state.lock()).requests, calls);
-        assert!(fixture
-            .store
-            .sqlite
-            .task_by_issue(&request.work)
-            .unwrap()
-            .is_none());
         assert!(fixture
             .store
             .sqlite

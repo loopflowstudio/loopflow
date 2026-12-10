@@ -257,7 +257,8 @@ public enum ServerOperation: Encodable, Sendable {
     case taskShellAttach(issue: String, shellID: String)
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, session, request, rows, cols, work, machine, settings, terminalID = "terminal_id"
+        case kind, bytes, request, rows, cols, machine, settings, terminalID = "terminal_id"
+        case sessionID = "session_id", workID = "work_id"
         case issue, shellID = "shell_id", bootstrap, command
         case placement
         case query, change
@@ -285,13 +286,13 @@ public enum ServerOperation: Encodable, Sendable {
         case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
         case .sessionDraftSet(let session, let task, let seat, let text, let machine):
-            try TaggedFields("session.draft.set", ["session": session, "work": task, "machine": machine, "seat": seat, "text": text])
+            try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat, "text": text])
                 .encode(to: encoder, tag: "kind")
         case .sessionDraftClaim(let session, let task, let seat, let machine):
-            try TaggedFields("session.draft.claim", ["session": session, "work": task, "machine": machine, "seat": seat])
+            try TaggedFields("session.draft.claim", ["session_id": session, "work_id": task, "machine": machine, "seat": seat])
                 .encode(to: encoder, tag: "kind")
         case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let expectedRevision):
-            try TaggedFields("session.reading.handoff", ["session": session, "work": task, "machine": machine, "seat": seat,
+            try TaggedFields("session.reading.handoff", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
                                                         "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
                 .encode(to: encoder, tag: "kind")
         case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
@@ -300,26 +301,26 @@ public enum ServerOperation: Encodable, Sendable {
             ]).encode(to: encoder, tag: "kind")
         case .sessionImageSave(let session, let task, let machine, let name, let contentBase64):
             try TaggedFields("session.image.save", [
-                "session": session, "work": task, "machine": machine, "name": name, "content_base64": contentBase64,
+                "session_id": session, "work_id": task, "machine": machine, "name": name, "content_base64": contentBase64,
             ]).encode(to: encoder, tag: "kind")
         case .steerPreview(let target, let machine):
             try TaggedFields("steer.preview", ["target": target, "machine": machine]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)
-            try box.encode(session, forKey: .session)
+            try box.encode(session, forKey: .sessionID)
             // Any of the Session's held terminals; naming one pins it.
             try box.encodeNil(forKey: .terminalID)
-            try box.encode(task, forKey: .work)
+            try box.encode(task, forKey: .workID)
             try box.encode(machine, forKey: .machine)
         case .sessionOpen(let session, let request, let rows, let cols, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.open", forKey: .kind)
-            try box.encode(session, forKey: .session)
+            try box.encode(session, forKey: .sessionID)
             try box.encode(request, forKey: .request)
             try box.encode(rows, forKey: .rows)
             try box.encode(cols, forKey: .cols)
-            try box.encode(task, forKey: .work)
+            try box.encode(task, forKey: .workID)
             try box.encode(machine, forKey: .machine)
             try box.encodeNil(forKey: .settings)
             try box.encodeNil(forKey: .placement)

@@ -829,7 +829,7 @@ extension WorkLink.Target {
         case .repository:
             if let repositoryId { return WorkId(repositoryId) }
         case .wave:
-            if let wave { return try await query.workDetail(directory: repositoryPath, work: wave).work.id }
+            if let wave { return try await query.workDetail(selector: wave, directory: repositoryPath).work.id }
         }
         throw RegistryQueryError("The link does not name a Work Page.")
     }

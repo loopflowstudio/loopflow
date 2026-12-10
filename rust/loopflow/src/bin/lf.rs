@@ -1092,9 +1092,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         } => loopflow::lf::commands::graph::admit_task_run(
             cli,
             loopflow_model::contract::RunAdmitRequest {
-                directory: repo.to_path_buf(),
                 creation_id: request_id.clone(),
-                work: issue.clone(),
+                work_id: loopflow_execution::ops::task::admission_work(repo, issue)?,
                 machine: None,
                 flow: admission_flow(graph, flow),
                 from: from.clone(),
@@ -2760,12 +2759,11 @@ fn dispatch_here(
             return loopflow::lf::commands::graph::admit_task_run(
                 &cli,
                 loopflow_model::contract::RunAdmitRequest {
-                    directory: repo,
                     creation_id: run
                         .request_id
                         .clone()
                         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                    work: work.clone(),
+                    work_id: loopflow_execution::ops::task::admission_work(&repo, work)?,
                     machine: None,
                     flow: admission_flow(&run.graph, &run.flow),
                     from: run.from.clone(),

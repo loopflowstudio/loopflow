@@ -958,16 +958,15 @@ mod tests {
                     "{answer:?}"
                 );
             }
-            let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
-                directory: "/repo".into(),
-                work: None,
+            let operation = Operation::Write(crate::lf::commands::write::Write::RunAnswer {
+                work_id: None,
                 machine: None,
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
                     generation: 1,
                     value: "continue".into(),
                 },
-                session: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
+                session_id: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
             });
             client
                 .send(text(&ClientMessage::Request {
@@ -992,9 +991,9 @@ mod tests {
                     select: None,
                     id: "terminal".into(),
                     operation: Operation::Server(ServerOperation::SessionAttach {
-                        session: loopflow_model::id::LfSessionId::from("session_missing"),
+                        session_id: loopflow_model::id::LfSessionId::from("session_missing"),
                         terminal_id: None,
-                        work: None,
+                        work_id: None,
                         machine: None,
                     }),
                     sender: None,
@@ -1037,16 +1036,15 @@ mod tests {
                 receive(&mut client).await,
                 Some(ServerMessage::Welcome(_))
             ));
-            let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
-                directory: "/repo".into(),
-                work: Some(loopflow_model::id::WorkId::new()),
+            let operation = Operation::Write(crate::lf::commands::write::Write::RunAnswer {
+                work_id: Some(loopflow_model::id::WorkId::new()),
                 machine: None,
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
                     generation: 1,
                     value: "continue".into(),
                 },
-                session: None,
+                session_id: None,
             });
             client
                 .send(text(&ClientMessage::Request {

@@ -295,7 +295,7 @@ fn read_session_steers(
     use loopflow_execution::engine::steer::SteerDeliveryContext;
     use loopflow_execution::machine::wire::ServerOperation;
     match super::write::steer_read(ServerOperation::SessionSteers {
-        session: session.clone(),
+        session_id: session.clone(),
         after,
         limit,
         machine: None,

@@ -17,7 +17,7 @@ struct WorkAdmissionVerticalSliceTests {
         let task = try #require(created["task"] as? [String: Any])
         let work = try #require(task["id"] as? String)
         let directory = fixture.repo.path
-        let request = RunAdmitRequest(directory: directory, creationId: "req-1", work: work,
+        let request = RunAdmitRequest(creationId: "req-1", workId: work,
                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
         func sql(_ query: String) async throws -> String {
             try await fixture.run(["-readonly", fixture.root.appending(path: "loopflow.db").path, query],
@@ -76,7 +76,7 @@ struct WorkAdmissionVerticalSliceTests {
             #expect(worktrees.contains("worktree \(recovered.workspace.path)\n"))
 
             for (id, from) in [("req-1", nil), ("fresh-request", "review")] as [(String, String?)] {
-                let conflicting = RunAdmitRequest(directory: directory, creationId: id, work: work,
+                let conflicting = RunAdmitRequest(creationId: id, workId: work,
                                                   flow: .named(name: "proof"), from: from, agent: nil, approve: false)
                 do {
                     _ = try await desktop.admitRun(conflicting)
@@ -94,7 +94,7 @@ struct WorkAdmissionVerticalSliceTests {
             #expect(try await sql(primaryRuns) == recovered.runId.rawValue)
             #expect(try await worktreeList() == worktrees)
 
-            let detail = try await desktop.workDetail(directory: directory, work: work)
+            let detail = try await desktop.workDetail(work)
             let cliDetail = try await fixture.run(["work", "get", work, "--json"])
             #expect(try RegistryQuery.decode(WorkDetail.self, from: cliDetail) == detail)
             #expect(detail.lineage.last == detail.work)

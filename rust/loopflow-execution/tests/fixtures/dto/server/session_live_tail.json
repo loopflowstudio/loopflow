@@ -1,1 +1,1 @@
-{"type":"request","id":"live-tail-1","operation":{"kind":"session.live_tail","session":"session_00000000000000000000000000000001","work":"LOO-12","machine":"home_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"live-tail-1","operation":{"kind":"session.live_tail","session_id":"session_00000000000000000000000000000001","work_id":"LOO-12","machine":"home_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}

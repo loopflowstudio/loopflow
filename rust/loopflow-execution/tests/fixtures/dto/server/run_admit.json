@@ -3,9 +3,8 @@
   "id": "run-1",
   "operation": {
     "kind": "run.admit",
-    "directory": "/repo",
     "creation_id": "req-1",
-    "work": "LOO-12",
+    "work_id": "task_00000000000040008000000000000001",
     "machine": null,
     "flow": {
       "kind": "named",

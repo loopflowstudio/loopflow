@@ -15,13 +15,18 @@ use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::work_tree::WorkRow;
 use serde_json::json;
 
+/// `directory` scopes a selector; an ID needs none.
 fn read_saved<T>(
-    directory: &Path,
+    directory: Option<&Path>,
     address: &str,
     read: impl FnOnce(Option<&Path>, Option<&Path>, &str) -> Result<Option<T>>,
 ) -> Result<T> {
-    let repo = loopflow_execution::repository::containing(directory)?;
-    let checkout = loopflow_execution::git::worktree_root(directory).ok();
+    let repo = directory
+        .map(loopflow_execution::repository::containing)
+        .transpose()?
+        .flatten();
+    let checkout =
+        directory.and_then(|directory| loopflow_execution::git::worktree_root(directory).ok());
     read(
         repo.as_ref().map(|repo| repo.as_path()),
         checkout.as_deref(),
@@ -37,7 +42,7 @@ fn read_saved<T>(
     })
 }
 
-pub(super) fn detail(directory: &Path, address: &str) -> Result<WorkDetail> {
+pub(super) fn detail(directory: Option<&Path>, address: &str) -> Result<WorkDetail> {
     read_saved(directory, address, work::detail)
 }
 
@@ -58,13 +63,13 @@ fn work_label(work: &Work) -> String {
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
     if subscribe {
         return subscribe_detail(
-            directory.to_owned(),
+            Some(directory.to_owned()),
             address.to_owned(),
             loopflow_execution::read_stream::Transport::Stdio,
         )
         .map(drop);
     }
-    let detail = detail(directory, address)?;
+    let detail = detail(Some(directory), address)?;
     if json {
         println!(
             "{}",
@@ -142,7 +147,7 @@ pub(crate) fn subscribe_tree(
 }
 
 pub(crate) fn subscribe_detail(
-    directory: std::path::PathBuf,
+    directory: Option<std::path::PathBuf>,
     work: String,
     transport: loopflow_execution::read_stream::Transport,
 ) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
@@ -156,7 +161,7 @@ pub(crate) fn subscribe_detail(
         Args { work },
         move |_, args| {
             let directory = directory.clone();
-            async move { detail(&directory, &args.work) }
+            async move { detail(directory.as_deref(), &args.work) }
         },
         transport,
     )
@@ -334,7 +339,7 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     let root = args
         .work
         .as_deref()
-        .map(|address| read_saved(directory, address, work::select))
+        .map(|address| read_saved(Some(directory), address, work::select))
         .transpose()?;
     if args.subscribe {
         subscribe_tree(
@@ -454,7 +459,7 @@ fn print_tree(rows: &[work::InventoryRow]) {
 }
 
 pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
-    let spend = read_saved(directory, address, work::spend)?;
+    let spend = read_saved(Some(directory), address, work::spend)?;
     if json {
         println!(
             "{}",

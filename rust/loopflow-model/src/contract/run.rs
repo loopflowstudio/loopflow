@@ -10,10 +10,9 @@ use crate::id::{LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunAdmitRequest {
-    pub directory: std::path::PathBuf,
     /// Durable admission identity. A socket request leaves its envelope idempotency_key null.
     pub creation_id: String,
-    pub work: String,
+    pub work_id: WorkId,
     #[serde(deserialize_with = "Option::deserialize")]
     pub machine: Option<MachineId>,
     #[serde(deserialize_with = "Option::deserialize")]

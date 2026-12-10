@@ -1537,11 +1537,11 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
     )?;
     drop(launch);
     server.request(crate::machine::wire::ServerOperation::SessionOpen {
-        session: session.id.clone(),
+        session_id: session.id.clone(),
         request: uuid::Uuid::new_v4().to_string(),
         rows: 0,
         cols: 0,
-        work: None,
+        work_id: None,
         machine: None,
         settings: None,
         placement: None,
@@ -1968,7 +1968,7 @@ pub(crate) fn viewed_summary(
     Ok(Some(summary))
 }
 
-/// One Session as `session.get` serves it: who it is, where it works, its
+/// One Session as `session.show` serves it: who it is, where it works, its
 /// current provider thread, linked Run step, recorded end, viewers and usage.
 pub fn session_get(
     store: &SqliteStore,

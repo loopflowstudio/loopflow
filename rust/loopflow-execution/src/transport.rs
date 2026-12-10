@@ -336,11 +336,11 @@ pub(crate) fn open_session(
     let answer = server
         .request_reporting(
             ServerOperation::SessionOpen {
-                session: session.clone(),
+                session_id: session.clone(),
                 request: request.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
                 rows,
                 cols,
-                work: None,
+                work_id: None,
                 machine: None,
                 settings: crate::config::settings::invocation_yaml()?,
                 placement,

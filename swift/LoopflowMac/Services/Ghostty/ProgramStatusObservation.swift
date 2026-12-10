@@ -158,7 +158,7 @@ private final class ProgramStatusWriter: @unchecked Sendable {
         sending = true
         sequence += 1
         let write = ServedWrite.sessionStatus(
-            directory: "/", id: sessionId, terminal: provider.placement, agentProcess: provider.agentProcessId?.rawValue,
+            id: sessionId, terminal: provider.placement, agentProcess: provider.agentProcessId?.rawValue,
             stream: stream, sequence: sequence, records: snapshot)
         Task { [self] in
             let failure: String?

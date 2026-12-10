@@ -26,7 +26,7 @@ struct SessionTranscriptStreamTests {
         let operations = await peer.messages.map { $0["operation"] }
         let reads = operations.filter { $0["kind"] == .string("session.transcript") }
         #expect(reads.count == 2)
-        #expect(reads.allSatisfy { $0["session"] == .string(sessionID) && $0["machine"] == .string("mini") && $0["work"] == .null })
+        #expect(reads.allSatisfy { $0["session_id"] == .string(sessionID) && $0["machine"] == .string("mini") && $0["work_id"] == .null })
         #expect(!operations.contains { $0["kind"] == .string("session.continuity") })
         #expect(!operations.contains { $0["kind"] == .string("session.live_tail") })
     }
@@ -433,7 +433,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("child receives its own transcript", timeout: .seconds(2)) { child.isLive }
         let childSubscription = try await #require(peer.messages.first(where: {
             $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") &&
-                $0["operation"]["session"] == .string(child.sessionID)
+                $0["operation"]["session_id"] == .string(child.sessionID)
         })?["id"])
         #expect(rows(child) == ["child"])
         #expect(stream.isLive)
@@ -450,7 +450,7 @@ struct SessionTranscriptStreamTests {
         await stream.loadMore(key) // Already fully expanded.
         let messages = await peer.messages
         #expect(messages.filter { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") &&
-            $0["operation"]["session"] == .string(sessionID) }.count == 1)
+            $0["operation"]["session_id"] == .string(sessionID) }.count == 1)
         #expect(messages.filter { $0["operation"]["before"] == .string("older") }.count == 1)
         #expect(messages.filter { $0["operation"]["kind"] == .string("session.transcript.chunk") }.count == 1)
 
@@ -562,7 +562,7 @@ struct SessionTranscriptStreamTests {
             return receipt.sentence == sentence
         }
         let delivery = try #require(await second.deliverySubscription)
-        #expect(delivery["operation"]["work"] == .string(taskID))
+        #expect(delivery["operation"]["work_id"] == .string(taskID))
     }
 
     @Test func preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() async throws {
@@ -599,7 +599,7 @@ struct SessionTranscriptStreamTests {
         }
         let delivery = try #require(await peer.deliverySubscription)
         #expect(delivery["operation"] == .object([
-            "kind": .string("steer.get"), "steer": .string("11111111-1111-4111-8111-111111111111"), "work": .null, "machine": .null,
+            "kind": .string("steer.get"), "steer_id": .string("11111111-1111-4111-8111-111111111111"), "work_id": .null, "machine": .null,
         ]))
         stream.suspend()
         try await peer.waitForMessages("cancel", id: delivery["id"])
@@ -958,8 +958,8 @@ private actor TranscriptPeer: ServerCarrier {
         let op = msg["operation"]
         switch (msg["type"], op["kind"]) {
         case (.string("subscribe"), .string("session.live_tail")):
-            #expect(op == .object(["kind": .string("session.live_tail"), "session": .string(sessionID),
-                                   "work": .string(taskID), "machine": .null]))
+            #expect(op == .object(["kind": .string("session.live_tail"), "session_id": .string(sessionID),
+                                   "work_id": .string(taskID), "machine": .null]))
             guard liveTail else {
                 try refusal(id, "invalid", "this server has no operation `session.live_tail`; update the selected installation")
                 return
@@ -967,38 +967,38 @@ private actor TranscriptPeer: ServerCarrier {
             liveTailSubscription = id
             try response(id, NSNull())
         case (.string("subscribe"), .string("session.continuity")):
-            #expect(op["work"] == .string(taskID))
+            #expect(op["work_id"] == .string(taskID))
             guard continuity else { try refusal(id, "invalid", "Older Machine"); return }
-            #expect(op["session"] == .string(sessionID))
+            #expect(op["session_id"] == .string(sessionID))
             continuitySubscription = id
             try response(id, NSNull())
         case (.string("request"), .string("session.draft.claim")) where continuity:
-            #expect(op["session"] == .string(sessionID) && op["work"] == .string(taskID))
+            #expect(op["session_id"] == .string(sessionID) && op["work_id"] == .string(taskID))
             let holder = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op["seat"]))
             try response(id, ["text": "Pick up here", "continuity": ["session_id": sessionID, "handoff": NSNull(),
                 "machine_id": NSNull(), "claimed_draft_revision": "mac-draft",
                 "draft": ["holder": holder, "char_count": 12, "updated_at": 0, "revision": "phone-draft"]]])
         case (.string("subscribe"), .string("session.transcript")):
-            #expect(op["work"] == (transcriptMachine == nil ? .string(taskID) : .null))
+            #expect(op["work_id"] == (transcriptMachine == nil ? .string(taskID) : .null))
             if absent { try refusal(id, "not_found", "Session was not found"); return }
-            guard case .string(let session) = op["session"] else { throw RegistryQueryError("Missing Session ID") }
+            guard case .string(let session) = op["session_id"] else { throw RegistryQueryError("Missing Session ID") }
             #expect(op["before"] == .null)
             subscriptions[session] = id
             try response(id, NSNull())
         case (.string("request"), .string("session.transcript")):
-            #expect(op["work"] == (transcriptMachine == nil ? .string(taskID) : .null))
+            #expect(op["work_id"] == (transcriptMachine == nil ? .string(taskID) : .null))
             if case .string(let cursor) = op["before"], let page = byCursor[cursor] {
                 try response(id, JSONSerialization.jsonObject(with: JSONEncoder().encode(page)))
             } else {
                 try refusal(id, "invalid", "cursor_expired")
             }
         case (.string("request"), .string("session.transcript.chunk")):
-            #expect(op["work"] == .string(taskID))
-            #expect(op["session"] == .string(sessionID))
+            #expect(op["work_id"] == .string(taskID))
+            #expect(op["session_id"] == .string(sessionID))
             #expect(op["more"] == .string("chunk"))
             try response(id, ["offset": 2, "text": "🦊", "total_bytes": 6, "more": NSNull()])
         case (.string("request"), .string("harness.catalog")):
-            #expect(op["work"] == .null && op["machine"] == .string("mini") && op["refresh"] == .bool(true))
+            #expect(op["work_id"] == .null && op["machine"] == .string("mini") && op["refresh"] == .bool(true))
             try response(id, loadFixture("harness_models.json"))
         case (.string("request"), .string("session.switch")):
             #expect(op["session"] == .string(sessionID) && op["work"] == .string(taskID) && op["machine"] == .null)

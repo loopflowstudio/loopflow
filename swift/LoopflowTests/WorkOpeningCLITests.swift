@@ -59,7 +59,7 @@ struct WorkOpeningCLITests {
             let resolved = try await fixture.query.workLink(URL(string: address)!)
             #expect(resolved.url == address)
             let work = try await resolved.target.atlasWorkID(using: fixture.query)
-            let saved = try await fixture.query.workDetail(directory: repo.path, work: work.rawValue)
+            let saved = try await fixture.query.workDetail(work.rawValue)
             #expect(saved.work.title == (resolved.target.kind == .task ? "Arrives through CLI" : "proof"))
             let link = try #require(LinkedWork(resolved))
             let workspace = try await router.openRepository(path: resolved.target.repositoryPath, link: link,

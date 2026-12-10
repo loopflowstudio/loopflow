@@ -113,15 +113,15 @@ pub fn run(
 /// Start the request's own carrier. Its report is sent after the Graph
 /// registers, or after the admission reaches a stop without launching.
 pub fn admit(
+    directory: &Path,
     request: &loopflow_model::contract::RunAdmitRequest,
     environment: &[(String, String)],
 ) -> Result<loopflow_model::contract::RunAdmitResult> {
     use loopflow_model::contract::FlowSelector;
 
     let loopflow_model::contract::RunAdmitRequest {
-        directory,
         creation_id: request_id,
-        work,
+        work_id,
         flow,
         from,
         agent,
@@ -147,7 +147,7 @@ pub fn admit(
     if let Some(FlowSelector::Inline { yaml }) = flow {
         args.push(format!("--flow={yaml}"));
     }
-    args.extend(["--".into(), work.clone()]);
+    args.extend(["--".into(), work_id.to_string()]);
     match flow {
         Some(FlowSelector::Named { name }) => args.push(name.clone()),
         Some(FlowSelector::Inline { .. }) | None => {}

@@ -1004,10 +1004,14 @@ impl Producer {
         };
         match query {
             Read::TaskFilesWatch { issue } => return self.files(issue, select).await,
-            Read::SessionContinuity { session, .. } => {
-                return self.continuity(session, select).await
-            }
-            Read::SessionLiveTail { session, .. } => return self.live_tail(session, select).await,
+            Read::SessionContinuity {
+                session_id: session,
+                ..
+            } => return self.continuity(session, select).await,
+            Read::SessionLiveTail {
+                session_id: session,
+                ..
+            } => return self.live_tail(session, select).await,
             _ => {}
         }
         let Self {
@@ -1024,9 +1028,13 @@ impl Producer {
             .upgrade()
             .and_then(|registry| registry.hosted.terminals.clone());
         let mut viewers = match (&query, &terminals) {
-            (Read::SessionGet { session, .. }, Some(terminals)) => {
-                Some(terminals.observe_viewers(session).await?)
-            }
+            (
+                Read::SessionShow {
+                    session_id: session,
+                    ..
+                },
+                Some(terminals),
+            ) => Some(terminals.observe_viewers(session).await?),
             _ => None,
         };
         #[cfg(test)]

@@ -121,11 +121,11 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_send.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_answer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attend.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_state.json"),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/machines_state_request.json"
@@ -134,7 +134,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_preview.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_status.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_run.json"),
@@ -146,7 +146,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_report.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_run.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_auto_on.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_plan.json"),
@@ -254,7 +254,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "work_detail",
-        "work.get",
+        "work.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
     ),
     (
@@ -350,7 +350,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "session_got",
-        "session.get",
+        "session.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_got.json"),
     ),
     (
@@ -370,7 +370,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "checkpoint_replied",
-        "checkpoint.reply",
+        "run.answer",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_replied.json"),
     ),
     (
@@ -380,7 +380,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "work_tree_result",
-        "work.tree",
+        "work.ls",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree_result.json"),
     ),
     (
@@ -400,7 +400,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "run_got",
-        "run.get",
+        "run.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_got.json"),
     ),
     (
@@ -664,7 +664,7 @@ mod tests {
             .collect();
         assert_eq!(
             properties,
-            BTreeSet::from(["kind", "machine", "session", "work"])
+            BTreeSet::from(["kind", "machine", "session_id", "work_id"])
         );
         let validator = validator(&schema, operation);
 
@@ -673,7 +673,7 @@ mod tests {
         assert!(!validator.is_valid(&legacy["operation"]));
         assert!(serde_json::from_value::<ClientMessage>(legacy).is_err());
 
-        for key in ["work", "machine"] {
+        for key in ["work_id", "machine"] {
             let mut incomplete = fixture.clone();
             incomplete["operation"].as_object_mut().unwrap().remove(key);
             assert!(
@@ -726,7 +726,7 @@ mod tests {
 
         let mut fixtures = fixtures();
         for (name, fields) in [
-            ("checkpoint_get", &["work", "machine"][..]),
+            ("checkpoint_get", &["work_id", "machine"][..]),
             (
                 "session_reading_handoff",
                 &["machine", "draft", "expected_draft_revision"][..],
@@ -876,6 +876,56 @@ mod tests {
         assert_eq!(arms, rows);
         rows.dedup();
         assert_eq!(arms, rows, "a kind is declared once");
+    }
+
+    #[test]
+    fn current_operations_name_each_id_one_way() {
+        // A path or a Wave name still stands for the Work these name.
+        const NOT_YET_BY_ID: [(&str, &str); 10] = [
+            ("memory.add", "directory"),
+            ("memory.edit", "directory"),
+            ("memory.list", "directory"),
+            ("memory.promote", "directory"),
+            ("memory.retire", "directory"),
+            ("repo.ci", "wave"),
+            ("repo.tracker", "directory"),
+            // A selector a person types, not an ID.
+            ("session.bind", "task"),
+            ("skill.list", "directory"),
+            ("skill.run", "directory"),
+        ];
+        let schema = super::describe();
+        let mut paths = Vec::new();
+        for group in super::OPERATIONS {
+            for arm in schema["$defs"][group]["oneOf"].as_array().unwrap() {
+                let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
+                if arm["x-audience"] == "legacy" {
+                    continue;
+                }
+                // `plan.sync` is the one operation about a path itself.
+                for name in arm["properties"].as_object().unwrap().keys() {
+                    let banned = [
+                        "work",
+                        "session",
+                        "run",
+                        "steer",
+                        "issue",
+                        "task",
+                        "wave",
+                        "directory",
+                    ];
+                    if banned.contains(&name.as_str()) && kind != "plan.sync" {
+                        paths.push((kind.to_owned(), name.clone()));
+                    }
+                }
+            }
+        }
+        paths.sort();
+        let expected: Vec<(String, String)> = NOT_YET_BY_ID
+            .iter()
+            .map(|(kind, name)| ((*kind).to_owned(), (*name).to_owned()))
+            .collect();
+        assert_eq!(paths, expected);
     }
 
     #[test]

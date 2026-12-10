@@ -2730,7 +2730,7 @@ pub enum TaskCommand {
         recover_from: Option<String>,
     },
     /// Answer a waiting checkpoint by its exact step and generation, and
-    /// carry the run it advances (`checkpoint.reply`)
+    /// carry the run it advances (`run.answer`)
     #[command(hide = true)]
     Reply(CheckpointAnswerArgs),
     /// Admit a new primary Run under an immutable request ID

@@ -1,8 +1,7 @@
 /// Start a new primary Run. Repeating the exact request recovers its IDs.
 public struct RunAdmitRequest: Codable, Equatable, Sendable {
-    public let directory: String
     public let creationId: String
-    public let work: String
+    public let workId: String
     public let machine: String?
     public let flow: FlowSelector?
     public let from: String?
@@ -10,14 +9,14 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public let approve: Bool
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case directory, work, machine, flow, from, agent, approve
+        case machine, flow, from, agent, approve
         case creationId = "creation_id"
+        case workId = "work_id"
     }
 
-    public init(directory: String, creationId: String, work: String, machine: String? = nil, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
-        self.directory = directory
+    public init(creationId: String, workId: String, machine: String? = nil, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
         self.creationId = creationId
-        self.work = work
+        self.workId = workId
         self.machine = machine
         self.flow = flow
         self.from = from
@@ -27,9 +26,8 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        directory = try fields.decode(String.self, forKey: .directory)
         creationId = try fields.decode(String.self, forKey: .creationId)
-        work = try fields.decode(String.self, forKey: .work)
+        workId = try fields.decode(String.self, forKey: .workId)
         machine = try fields.decode(String?.self, forKey: .machine)
         flow = try fields.decode(FlowSelector?.self, forKey: .flow)
         from = try fields.decode(String?.self, forKey: .from)
@@ -39,9 +37,8 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(directory, forKey: .directory)
         try fields.encode(creationId, forKey: .creationId)
-        try fields.encode(work, forKey: .work)
+        try fields.encode(workId, forKey: .workId)
         try fields.encode(machine, forKey: .machine)
         try fields.encode(flow, forKey: .flow)
         try fields.encode(from, forKey: .from)

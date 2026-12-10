@@ -491,7 +491,7 @@ pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result
 
 pub(super) const ANSWERED_FROM_ENV: &str = "LF_ANSWERED_FROM";
 
-/// `checkpoint.reply` answers through this process so an advanced run has
+/// `run.answer` goes through this process so an advanced run has
 /// its carrier: the winning reply is reported once its Graph registers.
 pub fn reply_checkpoint(
     cli: &Cli,
@@ -524,17 +524,15 @@ pub fn reply_checkpoint(
     if !launch::expected() {
         // Asked from inside an agent's conversation, that Session answers.
         let session = session.or_else(loopflow_execution::journal::caller_session_id);
-        let super::write::WriteResult::CheckpointReply(reply) =
-            super::write::Write::CheckpointReply {
-                directory: directory.to_path_buf(),
-                work,
-                machine: None,
-                reply: request,
-                session,
-            }
-            .run()?
+        let super::write::WriteResult::RunAnswer(reply) = super::write::Write::RunAnswer {
+            work_id: work,
+            machine: None,
+            reply: request,
+            session_id: session,
+        }
+        .run()?
         else {
-            unreachable!("checkpoint.reply answers with a CheckpointReplyResult")
+            unreachable!("run.answer answers with a CheckpointReplyResult")
         };
         if cli.json {
             println!("{}", serde_json::to_string(&reply)?);

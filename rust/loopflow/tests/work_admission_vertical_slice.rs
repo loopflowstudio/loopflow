@@ -38,11 +38,10 @@ fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
+fn change(work: &str, id: &str, from: Option<&str>) -> Write {
     Write::RunAdmit(loopflow_model::contract::RunAdmitRequest {
-        directory: repo.to_owned(),
         creation_id: id.to_owned(),
-        work: work.to_owned(),
+        work_id: loopflow_model::id::WorkId::parse(work).unwrap(),
         machine: None,
         flow: Some(FlowSelector::Named {
             name: "proof".into(),
@@ -99,7 +98,7 @@ fn machine_preference_explains_the_inherited_destination_by_id() {
 }
 
 #[test]
-fn work_show_matches_work_get_without_local_history() {
+fn served_work_show_matches_the_cli_without_local_history() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let home = home.path().canonicalize().unwrap();
@@ -135,9 +134,8 @@ fn work_show_matches_work_get_without_local_history() {
     let _server = Server::start(path, &home);
     let mut peer = Connection::open().unwrap();
     let operation = |work: &str| {
-        Operation::Read(Read::WorkGet {
-            directory: path.to_owned(),
-            work: work.into(),
+        Operation::Read(Read::WorkShow {
+            work_id: loopflow_model::id::WorkId::parse(work).unwrap(),
         })
     };
     let served = peer.request(operation(work)).unwrap().result;
@@ -168,7 +166,9 @@ fn work_show_matches_work_get_without_local_history() {
             "cost_usd": null
         })
     );
-    let error = peer.request(operation("missing")).unwrap_err();
+    let error = peer
+        .request(operation("task_00000000000040008000000000000000"))
+        .unwrap_err();
     assert_eq!(
         error.downcast_ref::<Error>().unwrap().code,
         ErrorCode::NotFound
@@ -326,7 +326,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         .unwrap();
     fs2::FileExt::lock_exclusive(&lease).unwrap();
     let server = Server::start(path, &home);
-    let original = change(path, work, "req-1", None);
+    let original = change(work, "req-1", None);
     let socket = UnixStream::connect(&server.socket).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -447,7 +447,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let receipt = peer
         .request(Operation::Read(Read::CreationGet {
             creation_id: "req-1".into(),
-            work: None,
+            work_id: None,
             machine: None,
         }))
         .unwrap()
@@ -464,7 +464,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
 
     for (id, from) in [("req-1", Some("second")), ("req-fresh", None)] {
         let error = peer
-            .request(Operation::Write(change(path, work, id, from)))
+            .request(Operation::Write(change(work, id, from)))
             .unwrap_err();
         let refusal = error
             .downcast_ref::<Error>()
@@ -544,7 +544,6 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     });
     let next: RunAdmitResult = serde_json::from_value(
         peer.request(Operation::Write(change(
-            path,
             work,
             "replacement",
             Some("review"),
@@ -576,27 +575,17 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         )
         .unwrap();
     let served: RunAdmitResult = serde_json::from_value(
-        peer.request(Operation::Write(change(
-            path,
-            existing,
-            "req-2",
-            Some("review"),
-        )))
-        .unwrap()
-        .result,
+        peer.request(Operation::Write(change(existing, "req-2", Some("review"))))
+            .unwrap()
+            .result,
     )
     .unwrap();
     assert_eq!(served.workspace.id.as_str(), reserved);
     wait_for_breakpoint(existing, "review");
     let settled: RunAdmitResult = serde_json::from_value(
-        peer.request(Operation::Write(change(
-            path,
-            existing,
-            "req-2",
-            Some("review"),
-        )))
-        .unwrap()
-        .result,
+        peer.request(Operation::Write(change(existing, "req-2", Some("review"))))
+            .unwrap()
+            .result,
     )
     .unwrap();
     assert_eq!(settled.workspace, served.workspace);
@@ -607,14 +596,9 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     db.execute("UPDATE workspaces SET ended_at=42 WHERE id=?1", [&reserved])
         .unwrap();
     let retired: RunAdmitResult = serde_json::from_value(
-        peer.request(Operation::Write(change(
-            path,
-            existing,
-            "req-2",
-            Some("review"),
-        )))
-        .unwrap()
-        .result,
+        peer.request(Operation::Write(change(existing, "req-2", Some("review"))))
+            .unwrap()
+            .result,
     )
     .unwrap();
     assert_eq!(retired.run_id, settled.run_id);

@@ -31,7 +31,7 @@ struct ServerProtocolTests {
         #expect(saved.path == ".lf/scratch/attachments/Screenshot-a1b2c3d4.png")
         #expect(saved.byteCount == Data(base64Encoded: content)?.count)
         #expect(try arms("ServerOperation", tag: "kind", of: schema())["session.image.save"]
-                == ["session", "work", "machine", "name", "content_base64"])
+                == ["session_id", "work_id", "machine", "name", "content_base64"])
     }
 
     @Test func sessionImageSaveFitsABulkFrameAtTheByteLimit() throws {
@@ -138,7 +138,7 @@ struct ServerProtocolTests {
 
     @Test func sessionTurnForkRequestAndAnswerMatchTheWire() throws {
         let write = ServedWrite.sessionTurnFork(
-            directory: "/repo", session: "session_00000000000000000000000000000001",
+            session: "session_00000000000000000000000000000001",
             afterOID: "9876543210987654321098765432109876543210")
         #expect(write.argv == nil)
         #expect(try encoded(.request(id: "turn-fork-1", operation: .command(write), select: nil, idempotencyKey: nil))
@@ -270,7 +270,7 @@ struct ServerProtocolTests {
 
         let described = try schema()
         #expect(try arms("Write", tag: "kind", of: described)["steer.send"] == ["target", "body", "delivery", "work_id", "machine"])
-        #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer", "work", "machine"])
+        #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer_id", "work_id", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
         let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
         #expect(read.argv == nil)
@@ -433,7 +433,7 @@ struct ServerProtocolTests {
     }
 
     @Test func measuredWritesShareTheRustReceiptContract() throws {
-        #expect(try encoded(.request(id: "measured-write", operation: .measuredWrite(.sessionRename(directory: "/repo", id: "session_5e55105e000040008000000000000001", name: "Focused work")), select: nil, idempotencyKey: nil)) == value("performance_write"))
+        #expect(try encoded(.request(id: "measured-write", operation: .measuredWrite(.sessionRename(id: "session_5e55105e000040008000000000000001", name: "Focused work")), select: nil, idempotencyKey: nil)) == value("performance_write"))
     }
 
     @Test func readinessProbesWithoutHello() throws {
@@ -582,15 +582,15 @@ struct ServerProtocolTests {
 
     @Test func workReadAndRunAdmissionMatchTheRustRequests() throws {
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
-            .workGet(directory: "/repo", work: "record-run")), select: nil, idempotencyKey: nil)
-        let request = RunAdmitRequest(directory: "/repo", creationId: "req-1", work: "LOO-12",
+            .workShow(work: "task_00000000000040008000000000000001")), select: nil, idempotencyKey: nil)
+        let request = RunAdmitRequest(creationId: "req-1", workId: "task_00000000000040008000000000000001",
                                       flow: .named(name: "deliver"), from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
                                                 select: nil, idempotencyKey: nil)
-        #expect(try encoded(read) == value("work_get"))
+        #expect(try encoded(read) == value("work_show"))
         #expect(try encoded(write) == value("run_admit"))
         let flow = "- cmd: help task\n- checkpoint: review\n"
-        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(directory: "/repo", creationId: "req-2", work: "LOO-12",
+        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(creationId: "req-2", workId: "task_00000000000040008000000000000001",
             flow: .inline(yaml: flow), from: nil, agent: nil, approve: false))
         var inline = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ephemeral)) as? [String: Any])
         inline.removeValue(forKey: "kind")
@@ -622,7 +622,7 @@ struct ServerProtocolTests {
             ("task_pause", "pause-1", .taskPause(directory: "/repo", issue: "LOO-1")),
             ("task_interrupt", "interrupt-1", .taskInterrupt(directory: "/repo", issue: "LOO-1")),
             ("session_status", "status-1", .sessionStatus(
-                directory: "/", id: "session_5e55105e000040008000000000000001", terminal: "pane-1",
+                id: "session_5e55105e000040008000000000000001", terminal: "pane-1",
                 agentProcess: "5e55105e-0000-4000-8000-000000000007", stream: "5e55105e-0000-4000-8000-000000000008",
                 sequence: 1, records: ProgramStatusRecords(seen: true, records: [
                     ProgramStatusReport(state: .blocked, id: nil, kind: .question, progress: nil, app: nil,
@@ -727,13 +727,13 @@ struct ServerProtocolTests {
                                            generation: 2, value: "continue")
         let samples: [(String, String, ServerOperation)] = [
             ("machines_state_request", "machines-state-1", .read(.machinesState())),
-            ("work_tree", "work-tree-1", .read(.workTree(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
-            ("run_get", "run-1", .read(.runGet(RunId(rawValue: "run_00000000000000000000000000000001")))),
+            ("work_ls", "work-tree-1", .read(.workLs(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
+            ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001")))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
-            ("session_get", "session-get-1", .read(.sessionGet(session: "session_5e55105e000040008000000000000001"))),
+            ("session_show", "session-get-1", .read(.sessionShow(session: "session_5e55105e000040008000000000000001"))),
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
-            ("steer_retract", "retract-1", .command(.steerRetract(directory: "/repo", steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
-            ("checkpoint_reply", "reply-1", .command(.checkpointReply(directory: "/repo", work: work, reply: reply, machine: machine))),
+            ("steer_retract", "retract-1", .command(.steerRetract(steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
+            ("run_answer", "reply-1", .command(.runAnswer(work: work, reply: reply, machine: machine))),
             ("checkpoint_get", "checkpoint-get-1", .read(.checkpointGet(runStepId: reply.runStepId, generation: reply.generation, work: work, machine: machine))),
         ]
         for (name, id, operation) in samples {
@@ -745,7 +745,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workTree(), .workspaceList, .syncStatus, .sessionGet(session: "session_fixture"),
+        for read in [ServedRead.workLs(), .workspaceList, .syncStatus, .sessionShow(session: "session_fixture"),
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), select: nil, idempotencyKey: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

@@ -1,8 +1,7 @@
 {
   "request": {
-    "directory": "/repo",
     "creation_id": "req-1",
-    "work": "LOO-12",
+    "work_id": "00000000-0000-4000-8000-000000000004",
     "machine": "home_00000000000000000000000000000002",
     "flow": {
       "kind": "named",

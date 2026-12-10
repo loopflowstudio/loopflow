@@ -186,7 +186,7 @@ struct ProgramStatusTests {
                     refusals -= 1
                     throw RegistryQueryError("Status observation unavailable")
                 }
-                guard case .sessionStatus(_, _, _, _, let stream, let sequence, let records) = write else { return }
+                guard case .sessionStatus(_, _, _, let stream, let sequence, let records) = write else { return }
                 readings.append(Reading(stream: stream, sequence: sequence, records: records))
             }
         }

@@ -4035,11 +4035,11 @@ read -r answer < /dev/tty
 
 fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
     ServerOperation::SessionOpen {
-        session: session.clone(),
+        session_id: session.clone(),
         request: request.to_owned(),
         rows: 40,
         cols: 60,
-        work: None,
+        work_id: None,
         machine: None,
         settings: None,
         placement: None,
@@ -5627,9 +5627,9 @@ fn session_attach_waits_for_a_holder_stopped_at_server_startup() {
         service
             .connect()
             .request(Operation::Server(ServerOperation::SessionAttach {
-                session: session.clone(),
+                session_id: session.clone(),
                 terminal_id: terminal_id.map(|id| serde_json::from_value(json!(id)).unwrap()),
-                work: None,
+                work_id: None,
                 machine: None,
             }))
     };

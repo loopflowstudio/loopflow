@@ -98,9 +98,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let second_admission = Connection::open()
         .unwrap()
         .request(Operation::Write(Write::RunAdmit(RunAdmitRequest {
-            directory: path.to_owned(),
             creation_id: "req-2".into(),
-            work: work.clone(),
+            work_id: loopflow_model::id::WorkId::parse(&work).unwrap(),
             machine: None,
             flow: Some(FlowSelector::Named {
                 name: "proof".into(),
@@ -123,16 +122,15 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         "the refusal names the active Run: {second_admission:?}"
     );
     let reply_by = |generation, value: &str, session: Option<LfSessionId>| {
-        Operation::Write(Write::CheckpointReply {
-            directory: path.to_owned(),
-            work: None,
+        Operation::Write(Write::RunAnswer {
+            work_id: None,
             machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation,
                 value: value.into(),
             },
-            session,
+            session_id: session,
         })
     };
     let reply = |generation, value: &str| reply_by(generation, value, None);
@@ -228,8 +226,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     let run: Run = serde_json::from_value(
         first
-            .request(Operation::Read(Read::RunGet {
-                run: RunId::from_raw(run_id.as_str()),
+            .request(Operation::Read(Read::RunShow {
+                run_id: RunId::from_raw(run_id.as_str()),
                 machine: None,
             }))
             .unwrap()
@@ -266,11 +264,11 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             ("review", RunStepState::Succeeded, Some("continue")),
             ("second", RunStepState::Waiting, None),
         ],
-        "run.get shows the answered stop and the one the Run waits at"
+        "run.show shows the answered stop and the one the Run waits at"
     );
     let missing = first
-        .request(Operation::Read(Read::RunGet {
-            run: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+        .request(Operation::Read(Read::RunShow {
+            run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
             machine: None,
         }))
         .unwrap_err();
@@ -700,9 +698,8 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     let mut connection = Connection::open().unwrap();
     let admit = |yaml: &str| {
         Operation::Write(Write::RunAdmit(RunAdmitRequest {
-            directory: path.to_owned(),
             creation_id: "flow-1".into(),
-            work: work.clone(),
+            work_id: loopflow_model::id::WorkId::parse(&work).unwrap(),
             machine: None,
             flow: Some(FlowSelector::Inline { yaml: yaml.into() }),
             from: None,
@@ -720,8 +717,8 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     let run = wait_for(|| {
         let run: Run = serde_json::from_value(
             connection
-                .request(Operation::Read(Read::RunGet {
-                    run: admitted.run_id.clone(),
+                .request(Operation::Read(Read::RunShow {
+                    run_id: admitted.run_id.clone(),
                     machine: None,
                 }))
                 .unwrap()
@@ -830,16 +827,15 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let request =
         |operation| -> anyhow::Result<Value> { Ok(Connection::open()?.request(operation)?.result) };
     let reply = |(stop, generation): &(RunStepId, u64), session: Option<&LfSessionId>| {
-        request(Operation::Write(Write::CheckpointReply {
-            directory: path.to_owned(),
-            work: None,
+        request(Operation::Write(Write::RunAnswer {
+            work_id: None,
             machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation: *generation,
                 value: "continue".into(),
             },
-            session: session.cloned(),
+            session_id: session.cloned(),
         }))
     };
     let ready = || -> Vec<RunStepId> {
@@ -1187,18 +1183,17 @@ exec {lf} server connect
         value: "continue".into(),
     };
     let work_id = WorkId::parse(work).unwrap();
-    let change = |work, session| Write::CheckpointReply {
-        directory: repo.to_owned(),
-        work,
+    let change = |work, session| Write::RunAnswer {
+        work_id: work,
         machine: None,
         reply: reply.clone(),
-        session,
+        session_id: session,
     };
     let reply_here = || change(Some(work_id.clone()), None);
     let readback = Read::CheckpointGet {
         run_step_id: reply.run_step_id.clone(),
         generation: reply.generation,
-        work: Some(work_id.clone()),
+        work_id: Some(work_id.clone()),
         machine: Some(mini_id.clone()),
     };
     let preview = || loopflow_execution::machine::wire::ServerOperation::SteerPreview {
@@ -1467,12 +1462,11 @@ exec {lf} server connect
     );
     let answered: CheckpointReplyResult = serde_json::from_value(
         viewer
-            .request(Write::CheckpointReply {
-                directory: repo.to_owned(),
-                work: Some(work_id.clone()),
+            .request(Write::RunAnswer {
+                work_id: Some(work_id.clone()),
                 machine: Some(mini_id.clone()),
                 reply: reply.clone(),
-                session: None,
+                session_id: None,
             })
             .unwrap()
             .result,

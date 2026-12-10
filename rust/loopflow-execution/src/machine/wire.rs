@@ -223,13 +223,13 @@ pub enum ServerOperation {
     #[serde(rename = "session.attach")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
     SessionAttach {
-        session: loopflow_model::id::LfSessionId,
+        session_id: loopflow_model::id::LfSessionId,
         /// Attach only to this held terminal.
         #[serde(deserialize_with = "Option::deserialize")]
         terminal_id: Option<loopflow_model::id::TerminalId>,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -240,13 +240,13 @@ pub enum ServerOperation {
     #[serde(rename = "session.open")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
     SessionOpen {
-        session: loopflow_model::id::LfSessionId,
+        session_id: loopflow_model::id::LfSessionId,
         request: String,
         rows: u16,
         cols: u16,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -274,9 +274,9 @@ pub enum ServerOperation {
     #[serde(rename = "session.image.save")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionImageSaved>()))]
     SessionImageSave {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         name: String,
@@ -349,9 +349,9 @@ pub enum ServerOperation {
     #[serde(rename = "session.draft.set")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionDraftSet {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         seat: ContinuitySeat,
         text: DraftText,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -361,9 +361,9 @@ pub enum ServerOperation {
     #[serde(rename = "session.draft.claim")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionDraftClaim>()))]
     SessionDraftClaim {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         seat: ContinuitySeat,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -373,9 +373,9 @@ pub enum ServerOperation {
     #[serde(rename = "session.reading.handoff")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionReadingHandoff {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -398,7 +398,7 @@ pub enum ServerOperation {
     #[serde(rename = "session.steers")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]
     SessionSteers {
-        session: loopflow_model::id::LfSessionId,
+        session_id: loopflow_model::id::LfSessionId,
         after: i64,
         limit: usize,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -473,7 +473,7 @@ pub enum ServerOperation {
     RentalPlace {
         hub: loopflow_model::durable::MachineId,
         repository: loopflow_model::durable::RepositoryId,
-        task: loopflow_model::durable::TaskId,
+        work_id: loopflow_model::durable::TaskId,
         name: String,
         launch: RentalLaunch,
     },

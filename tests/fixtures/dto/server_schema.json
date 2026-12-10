@@ -5364,10 +5364,9 @@
           "examples": [
             {
               "change": {
-                "directory": "/repo",
-                "id": "session_5e55105e000040008000000000000001",
                 "kind": "session.rename",
-                "name": "Focused work"
+                "name": "Focused work",
+                "session_id": "session_5e55105e000040008000000000000001"
               },
               "kind": "performance.write"
             }
@@ -8115,7 +8114,7 @@
               "kind": "harness.catalog",
               "machine": null,
               "refresh": false,
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -8132,7 +8131,7 @@
             "refresh": {
               "type": "boolean"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8141,7 +8140,7 @@
           },
           "required": [
             "kind",
-            "work",
+            "work_id",
             "machine",
             "refresh"
           ],
@@ -8259,8 +8258,8 @@
               "before": null,
               "kind": "session.transcript",
               "machine": null,
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -8280,10 +8279,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -8293,8 +8292,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "before",
             "machine"
           ],
@@ -8517,8 +8516,8 @@
               "kind": "session.transcript.chunk",
               "machine": null,
               "more": "v1:next",
-              "session": "session_00000000000000000000000000000001",
-              "work": "task_00000000000000000000000000000001"
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -8535,10 +8534,10 @@
             "more": {
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -8548,8 +8547,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "more",
             "machine"
           ],
@@ -8578,8 +8577,8 @@
             {
               "kind": "session.turn_diffs",
               "machine": "home_00000000000000000000000000000001",
-              "session": "session_00000000000000000000000000000001",
-              "work": "LOO-12"
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": "LOO-12"
             }
           ],
           "properties": {
@@ -8593,10 +8592,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8605,8 +8604,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -8656,7 +8655,7 @@
           "examples": [
             {
               "kind": "work.proof",
-              "work": "LOO-12"
+              "work_id": "LOO-12"
             }
           ],
           "properties": {
@@ -8664,13 +8663,13 @@
               "const": "work.proof",
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "type": "string"
             }
           },
           "required": [
             "kind",
-            "work"
+            "work_id"
           ],
           "type": "object",
           "x-audience": "public",
@@ -8716,8 +8715,8 @@
             {
               "kind": "session.continuity",
               "machine": null,
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -8731,10 +8730,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8743,8 +8742,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -8792,8 +8791,8 @@
             {
               "kind": "session.live_tail",
               "machine": "home_00000000000000000000000000000001",
-              "session": "session_00000000000000000000000000000001",
-              "work": "LOO-12"
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": "LOO-12"
             }
           ],
           "properties": {
@@ -8807,10 +8806,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8819,8 +8818,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -8848,14 +8847,14 @@
           "description": "One Session's status, owner, current provider thread, live viewers and usage.",
           "examples": [
             {
-              "kind": "session.get",
+              "kind": "session.show",
               "machine": null,
-              "session": "session_5e55105e000040008000000000000001"
+              "session_id": "session_5e55105e000040008000000000000001"
             }
           ],
           "properties": {
             "kind": {
-              "const": "session.get",
+              "const": "session.show",
               "type": "string"
             },
             "machine": {
@@ -8864,13 +8863,13 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             }
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "machine"
           ],
           "type": "object",
@@ -8928,8 +8927,8 @@
             {
               "kind": "steer.get",
               "machine": null,
-              "steer": "11111111-1111-4111-8111-111111111111",
-              "work": "MTG-419"
+              "steer_id": "11111111-1111-4111-8111-111111111111",
+              "work_id": "MTG-419"
             }
           ],
           "properties": {
@@ -8943,10 +8942,10 @@
                 "null"
               ]
             },
-            "steer": {
+            "steer_id": {
               "$ref": "#/$defs/SteerId"
             },
-            "work": {
+            "work_id": {
               "description": "The Work whose Machine holds the delivery.",
               "type": [
                 "string",
@@ -8956,8 +8955,8 @@
           },
           "required": [
             "kind",
-            "steer",
-            "work",
+            "steer_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -9006,7 +9005,7 @@
               "kind": "checkpoint.get",
               "machine": "home_00000000000000000000000000000002",
               "run_step_id": "step_00000000000000000000000000000001",
-              "work": "task_00000000000040008000000000000001"
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -9028,7 +9027,7 @@
             "run_step_id": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/WorkId"
@@ -9044,7 +9043,7 @@
             "kind",
             "run_step_id",
             "generation",
-            "work",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -9089,7 +9088,7 @@
                 "null"
               ]
             },
-            "work": {
+            "work_id": {
               "description": "Look up this Work's current route only if no origin is known.",
               "type": [
                 "string",
@@ -9100,7 +9099,7 @@
           "required": [
             "kind",
             "creation_id",
-            "work",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -9403,30 +9402,25 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> work show <work> --json`: saved planning and local spend.",
+          "description": "`lf work show <work_id> --json`: saved planning and local spend.",
           "examples": [
             {
-              "directory": "/repo",
-              "kind": "work.get",
-              "work": "record-run"
+              "kind": "work.show",
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "kind": {
-              "const": "work.get",
+              "const": "work.show",
               "type": "string"
             },
-            "work": {
-              "type": "string"
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "work"
+            "work_id"
           ],
           "type": "object",
           "x-audience": "public",
@@ -9526,7 +9520,7 @@
             {
               "depth": 1,
               "include_ended": false,
-              "kind": "work.tree",
+              "kind": "work.ls",
               "root": "repo_00000000000000000000000000000002"
             }
           ],
@@ -9543,7 +9537,7 @@
               "type": "boolean"
             },
             "kind": {
-              "const": "work.tree",
+              "const": "work.ls",
               "type": "string"
             },
             "root": {
@@ -10315,14 +10309,14 @@
           "description": "`lf run status <run_id> --json`: one Run and every step it took or stopped at.",
           "examples": [
             {
-              "kind": "run.get",
+              "kind": "run.show",
               "machine": null,
-              "run": "run_00000000000000000000000000000001"
+              "run_id": "run_00000000000000000000000000000001"
             }
           ],
           "properties": {
             "kind": {
-              "const": "run.get",
+              "const": "run.show",
               "type": "string"
             },
             "machine": {
@@ -10331,13 +10325,13 @@
                 "null"
               ]
             },
-            "run": {
+            "run_id": {
               "type": "string"
             }
           },
           "required": [
             "kind",
-            "run",
+            "run_id",
             "machine"
           ],
           "type": "object",
@@ -10624,7 +10618,7 @@
               "before": "2026-12-08",
               "from": "2026-12-01",
               "kind": "usage.report",
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -10638,7 +10632,7 @@
               "const": "usage.report",
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/WorkId"
@@ -10651,7 +10645,7 @@
           },
           "required": [
             "kind",
-            "work",
+            "work_id",
             "from",
             "before"
           ],
@@ -13612,9 +13606,9 @@
             {
               "kind": "session.attach",
               "machine": null,
-              "session": "session_5e55105e000040008000000000000001",
+              "session_id": "session_5e55105e000040008000000000000001",
               "terminal_id": null,
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -13629,7 +13623,7 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
             "terminal_id": {
@@ -13643,7 +13637,7 @@
               ],
               "description": "Attach only to this held terminal."
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -13653,9 +13647,9 @@
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "terminal_id",
-            "work",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -13686,9 +13680,9 @@
               "placement": null,
               "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
               "rows": 40,
-              "session": "session_5e55105e000040008000000000000001",
+              "session_id": "session_5e55105e000040008000000000000001",
               "settings": null,
-              "work": "task_00000000000000000000000000000001"
+              "work_id": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -13725,7 +13719,7 @@
               "minimum": 0,
               "type": "integer"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
             "settings": {
@@ -13735,7 +13729,7 @@
                 "null"
               ]
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -13745,11 +13739,11 @@
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "request",
             "rows",
             "cols",
-            "work",
+            "work_id",
             "machine",
             "settings",
             "placement"
@@ -13845,8 +13839,8 @@
               "kind": "session.image.save",
               "machine": null,
               "name": "Screenshot",
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -13866,10 +13860,10 @@
             "name": {
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -13878,8 +13872,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine",
             "name",
             "content_base64"
@@ -14367,9 +14361,9 @@
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
-              "session": "session_00000000000000000000000000000001",
+              "session_id": "session_00000000000000000000000000000001",
               "text": "Check the retry budget before landing.",
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -14386,13 +14380,13 @@
             "seat": {
               "$ref": "#/$defs/ContinuitySeat"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
             "text": {
               "$ref": "#/$defs/DraftText"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -14401,8 +14395,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "seat",
             "text",
             "machine"
@@ -14445,8 +14439,8 @@
                 "device": "iPhone",
                 "id": "seat_iphone_1"
               },
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -14463,10 +14457,10 @@
             "seat": {
               "$ref": "#/$defs/ContinuitySeat"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -14475,8 +14469,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "seat",
             "machine"
           ],
@@ -14539,8 +14533,8 @@
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -14576,10 +14570,10 @@
             "seat": {
               "$ref": "#/$defs/ContinuitySeat"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -14588,8 +14582,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "seat",
             "last_read_key",
             "draft",
@@ -14704,7 +14698,7 @@
               "kind": "session.steers",
               "limit": 32,
               "machine": null,
-              "session": "session_5e55105e000040008000000000000001"
+              "session_id": "session_5e55105e000040008000000000000001"
             }
           ],
           "properties": {
@@ -14727,13 +14721,13 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             }
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "after",
             "limit",
             "machine"
@@ -15115,7 +15109,7 @@
               },
               "name": "code",
               "repository": "repo_11111111111111111111111111111111",
-              "task": "task_11111111111111111111111111111111"
+              "work_id": "task_11111111111111111111111111111111"
             }
           ],
           "properties": {
@@ -15135,7 +15129,7 @@
             "repository": {
               "type": "string"
             },
-            "task": {
+            "work_id": {
               "$ref": "#/$defs/TaskId"
             }
           },
@@ -15143,7 +15137,7 @@
             "kind",
             "hub",
             "repository",
-            "task",
+            "work_id",
             "name",
             "launch"
           ],
@@ -25420,7 +25414,6 @@
               "agent": null,
               "approve": false,
               "creation_id": "req-1",
-              "directory": "/repo",
               "flow": {
                 "kind": "named",
                 "name": "deliver"
@@ -25428,7 +25421,7 @@
               "from": null,
               "kind": "run.admit",
               "machine": null,
-              "work": "LOO-12"
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -25443,9 +25436,6 @@
             },
             "creation_id": {
               "description": "Durable admission identity. A socket request leaves its envelope idempotency_key null.",
-              "type": "string"
-            },
-            "directory": {
               "type": "string"
             },
             "flow": {
@@ -25474,15 +25464,14 @@
                 "null"
               ]
             },
-            "work": {
-              "type": "string"
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "directory",
             "creation_id",
-            "work",
+            "work_id",
             "machine",
             "flow",
             "from",
@@ -25548,27 +25537,23 @@
           "description": "Answer a waiting checkpoint once, by its exact step and generation:\nthe winner advances the Run, a late or concurrent reply reads the\nwinning answer, and a stale generation is a `conflict`.",
           "examples": [
             {
-              "directory": "/repo",
               "generation": 2,
-              "kind": "checkpoint.reply",
+              "kind": "run.answer",
               "machine": "home_00000000000000000000000000000002",
               "run_step_id": "step_00000000000000000000000000000001",
-              "session": null,
+              "session_id": null,
               "value": "continue",
-              "work": "task_00000000000040008000000000000001"
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "generation": {
               "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "kind": {
-              "const": "checkpoint.reply",
+              "const": "run.answer",
               "type": "string"
             },
             "machine": {
@@ -25580,7 +25565,7 @@
             "run_step_id": {
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/LfSessionId"
@@ -25594,7 +25579,7 @@
             "value": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/WorkId"
@@ -25608,13 +25593,12 @@
           },
           "required": [
             "kind",
-            "directory",
-            "work",
+            "work_id",
             "machine",
             "run_step_id",
             "generation",
             "value",
-            "session"
+            "session_id"
           ],
           "type": "object",
           "x-audience": "public",
@@ -26258,16 +26242,12 @@
           "description": "Withdraw a steer saved on this Machine before any Session claims it,\nso none ever reads it; a claimed steer stays delivered.",
           "examples": [
             {
-              "directory": "/repo",
               "kind": "steer.retract",
               "machine": null,
-              "steer": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+              "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "kind": {
               "const": "steer.retract",
               "type": "string"
@@ -26278,14 +26258,13 @@
                 "null"
               ]
             },
-            "steer": {
+            "steer_id": {
               "$ref": "#/$defs/SteerId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "steer",
+            "steer_id",
             "machine"
           ],
           "type": "object",
@@ -26310,30 +26289,25 @@
           "examples": [
             {
               "after_oid": "9876543210987654321098765432109876543210",
-              "directory": "/repo",
               "kind": "session.turn_fork",
-              "session": "session_00000000000000000000000000000001"
+              "session_id": "session_00000000000000000000000000000001"
             }
           ],
           "properties": {
             "after_oid": {
               "type": "string"
             },
-            "directory": {
-              "type": "string"
-            },
             "kind": {
               "const": "session.turn_fork",
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "session",
+            "session_id",
             "after_oid"
           ],
           "type": "object",
@@ -26357,24 +26331,20 @@
           "additionalProperties": false,
           "description": "`lf session rename --json -- <id> <name>`.",
           "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
             "kind": {
               "const": "session.rename",
               "type": "string"
             },
             "name": {
               "type": "string"
+            },
+            "session_id": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "id",
+            "session_id",
             "name"
           ],
           "type": "object",
@@ -26453,8 +26423,6 @@
           "examples": [
             {
               "agent_process": "5e55105e-0000-4000-8000-000000000007",
-              "directory": "/",
-              "id": "session_5e55105e000040008000000000000001",
               "kind": "session.status",
               "records": {
                 "records": [
@@ -26471,6 +26439,7 @@
                 "seen": true
               },
               "sequence": 1,
+              "session_id": "session_5e55105e000040008000000000000001",
               "stream": "5e55105e-0000-4000-8000-000000000008",
               "terminal": "pane-1"
             }
@@ -26481,12 +26450,6 @@
                 "string",
                 "null"
               ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
             },
             "kind": {
               "const": "session.status",
@@ -26499,6 +26462,9 @@
               "format": "int64",
               "type": "integer"
             },
+            "session_id": {
+              "type": "string"
+            },
             "stream": {
               "type": "string"
             },
@@ -26508,8 +26474,7 @@
           },
           "required": [
             "kind",
-            "directory",
-            "id",
+            "session_id",
             "terminal",
             "agent_process",
             "stream",
@@ -26532,12 +26497,6 @@
           "additionalProperties": false,
           "description": "`lf session bind --json --task <task> -- <id>`; with `preview`,\n`--dry-run`: the Task a bind would assign, assigning nothing.",
           "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
             "kind": {
               "const": "session.bind",
               "type": "string"
@@ -26545,14 +26504,17 @@
             "preview": {
               "type": "boolean"
             },
+            "session_id": {
+              "type": "string"
+            },
             "task": {
+              "description": "The Task selector a person typed; a preview resolves it.",
               "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "id",
+            "session_id",
             "task",
             "preview"
           ],

@@ -66,7 +66,7 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
         } => {
             let read = super::read::Read::CreationGet {
                 creation_id: request_id.clone(),
-                work: task.clone(),
+                work_id: task.clone(),
                 machine: origin_machine.clone(),
             };
             println!("{}", serde_json::to_string_pretty(&read.read()?)?);

@@ -2924,11 +2924,11 @@ if (home / 'hold-turn').exists():
         .unwrap()
         .request(
             loopflow_execution::machine::wire::ServerOperation::SessionOpen {
-                session: before.id.clone(),
+                session_id: before.id.clone(),
                 request: uuid::Uuid::new_v4().to_string(),
                 rows: 24,
                 cols: 80,
-                work: None,
+                work_id: None,
                 machine: None,
                 settings: None,
                 placement: None,

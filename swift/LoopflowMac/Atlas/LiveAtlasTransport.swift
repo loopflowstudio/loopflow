@@ -16,7 +16,7 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     nonisolated func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workTree(includeEnded: includeEnded), retry: .persistent())
+        readings(.workLs(includeEnded: includeEnded), retry: .persistent())
     }
 
     nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
@@ -25,7 +25,7 @@ actor LiveAtlasTransport: AtlasTransport {
 
     func workDetail(_ work: WorkId) async throws -> WorkDetail {
         // A canonical ID resolves in the entire saved tree even without a local checkout.
-        try await read(.workGet(directory: "/", work: work.rawValue))
+        try await read(.workShow(work: work.rawValue))
     }
 
     func workProof(_ work: WorkId) async throws -> WorkProof {
@@ -57,7 +57,7 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) async throws -> CheckpointReplyResult {
-        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request, machine: machine)
+        let change = ServedWrite.runAnswer(work: work, reply: request, machine: machine)
         return try await ReplySend.checkpoint { [location] in
             try await ServerClient.change(change, requestID: requestID, location: location)
         }
@@ -137,15 +137,15 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction {
-        try await write(.steerRetract(directory: "/", steer: id, machine: machine), requestID: requestID).decode()
+        try await write(.steerRetract(steer: id, machine: machine), requestID: requestID).decode()
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await read(.runGet(id, machine: machine))
+        try await read(.runShow(id, machine: machine))
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
-        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionGet(session: id, machine: machine))
+        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionShow(session: id, machine: machine))
         return Self.stream { continuation in
             for try await reading in updates {
                 if let session = reading.current { continuation.yield(session) }
@@ -159,7 +159,7 @@ actor LiveAtlasTransport: AtlasTransport {
 
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
         try await requireLocal(machine, action: "Binding the Session")
-        _ = try await write(.sessionBind(directory: "/", id: id, task: work.rawValue, preview: false),
+        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false),
                             requestID: UUID().uuidString)
     }
 

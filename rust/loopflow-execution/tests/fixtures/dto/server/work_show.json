@@ -2,9 +2,8 @@
   "type": "request",
   "id": "wg-1",
   "operation": {
-    "kind": "work.get",
-    "directory": "/repo",
-    "work": "record-run"
+    "kind": "work.show",
+    "work_id": "task_00000000000040008000000000000001"
   },
   "select": null,
   "sender": null,

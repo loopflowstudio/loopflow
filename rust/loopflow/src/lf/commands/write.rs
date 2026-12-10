@@ -22,7 +22,7 @@ use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
     WorkAttendance,
 };
-use loopflow_model::durable::{Machine, MachineId};
+use loopflow_model::durable::{Machine, MachineId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId};
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
@@ -79,13 +79,13 @@ macro_rules! writes {
                             return Err(admission_destination_conflict(expected, &here).into());
                         }
                     }
-                    Self::CheckpointReply { session: Some(_), .. } => {
+                    Self::RunAnswer { session_id: Some(_), .. } => {
                         return Err(Self::checkpoint_session_requires_local().into());
                     }
-                    Self::CheckpointReply { work: None, .. } => {
+                    Self::RunAnswer { work_id: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
-                    Self::WorkAttend { work_id: work, .. } | Self::CheckpointReply { work: Some(work), .. } => {
+                    Self::WorkAttend { work_id: work, .. } | Self::RunAnswer { work_id: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
                     Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
@@ -94,7 +94,7 @@ macro_rules! writes {
                     }
                     _ => {}
                 }
-                if let Self::CheckpointReply { work: Some(work), machine: Some(expected), .. } = &self {
+                if let Self::RunAnswer { work_id: Some(work), machine: Some(expected), .. } = &self {
                     super::work_route::require_local_machine(expected)?;
                     super::work_route::pinned_work_route(work.as_str(), None, expected)?;
                 }
@@ -104,8 +104,10 @@ macro_rules! writes {
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
+                if let Self::RunAdmit(request) = &self {
+                    super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
+                }
                 if let Self::TaskSave { issue, .. }
-                | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
                 | Self::SessionResume { task: Some(issue), .. }
                 | Self::SessionNew { task: Some(issue), .. } = &self
                 {
@@ -280,17 +282,24 @@ writes! {
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]
     RunAdmit(RunAdmitRequest) => RunAdmitResult;
-    (request) => task::admit(request, environment)?,
+    (request) => {
+        let checkout = work_checkout(&TaskId::from_raw(request.work_id.as_str()))?.ok_or_else(|| {
+            Error::new(
+                ErrorCode::NotFound,
+                format!("Work {} has no checkout on this Machine", request.work_id),
+            )
+        })?;
+        task::admit(&checkout, request, environment)?
+    },
 
     /// Answer a waiting checkpoint once, by its exact step and generation:
     /// the winner advances the Run, a late or concurrent reply reads the
     /// winning answer, and a stale generation is a `conflict`.
-    #[serde(rename = "checkpoint.reply")]
-    CheckpointReply {
-        directory: PathBuf,
+    #[serde(rename = "run.answer")]
+    RunAnswer {
         /// The Work whose checkpoint this is; `null` answers on this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<WorkId>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
         #[serde(flatten)]
@@ -298,9 +307,9 @@ writes! {
         /// A Session on the local socket can answer a checkpoint addressed
         /// to it; `null` is the person, who may always answer.
         #[serde(deserialize_with = "Option::deserialize")]
-        session: Option<LfSessionId>,
+        session_id: Option<LfSessionId>,
     } => CheckpointReplyResult;
-    { work, reply, session, .. } => carry_checkpoint_reply(directory, work.as_ref(), reply, session.as_ref(), origin)?,
+    { work_id, reply, session_id, .. } => carry_checkpoint_reply(work_id.as_ref(), reply, session_id.as_ref(), origin)?,
 
     /// Attend Work, or stop, on the Machine that runs it, or on `machine`.
     #[serde(rename = "work.attend")]
@@ -442,17 +451,16 @@ writes! {
     /// so none ever reads it; a claimed steer stays delivered.
     #[serde(rename = "steer.retract")]
     SteerRetract {
-        directory: PathBuf,
-        steer: loopflow_model::id::SteerId,
+        steer_id: loopflow_model::id::SteerId,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => loopflow_storage::steer::SteerRetraction;
-    { steer, .. } => loopflow_execution::runtime::block_on(async {
+    { steer_id, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        store.sqlite.retract_steer(steer)?.ok_or_else(|| {
+        store.sqlite.retract_steer(steer_id)?.ok_or_else(|| {
             anyhow::Error::from(loopflow_execution::engine::Error::new(
                 loopflow_execution::engine::ErrorCode::NotFound,
-                format!("steer {steer} was not saved on this Machine"),
+                format!("steer {steer_id} was not saved on this Machine"),
             ))
         })
     })?,
@@ -461,28 +469,25 @@ writes! {
     /// captured tree as uncommitted changes (`after_oid` from `session.turn_diffs`).
     #[serde(rename = "session.turn_fork")]
     SessionTurnFork {
-        directory: PathBuf,
-        session: LfSessionId,
+        session_id: LfSessionId,
         after_oid: String,
     } => loopflow_execution::ops::turn_fork::TurnFork;
-    { session, after_oid, .. } => loopflow_execution::ops::turn_fork::turn_fork(session, after_oid)?,
+    { session_id, after_oid } => loopflow_execution::ops::turn_fork::turn_fork(session_id, after_oid)?,
 
     /// `lf session rename --json -- <id> <name>`.
     #[serde(rename = "session.rename")]
     SessionRename {
-        directory: PathBuf,
-        id: String,
+        session_id: String,
         name: String,
     } => loopflow_execution::ops::session::SessionRecord;
-    { id, name, .. } => super::session::renamed(id, name)?,
+    { session_id, name } => super::session::renamed(session_id, name)?,
 
     /// `lf session observe-status --json <id> --terminal <terminal> --stream
     /// <stream> --sequence <n> [--agent-process <id>]`, `records` on stdin: one
     /// Program Status reading from the terminal showing the Session.
     #[serde(rename = "session.status")]
     SessionStatus {
-        directory: PathBuf,
-        id: String,
+        session_id: String,
         terminal: String,
         #[serde(deserialize_with = "Option::deserialize")]
         agent_process: Option<String>,
@@ -491,9 +496,9 @@ writes! {
         records: loopflow_model::program_status::Records,
     } => super::session::StatusRecorded;
     {
-        id, terminal, agent_process, stream, sequence, records, ..
+        session_id, terminal, agent_process, stream, sequence, records
     } => loopflow_execution::runtime::block_on(super::session::status_recorded(
-        id,
+        session_id,
         terminal,
         agent_process.as_deref(),
         stream,
@@ -505,14 +510,14 @@ writes! {
     /// `--dry-run`: the Task a bind would assign, assigning nothing.
     #[serde(rename = "session.bind")]
     SessionBind {
-        directory: PathBuf,
-        id: String,
+        session_id: String,
+        /// The Task selector a person typed; a preview resolves it.
         task: String,
         preview: bool,
     } => super::session::SessionBinding;
     {
-        id, task, preview, ..
-    } => super::session::bound(id, task, *preview)?,
+        session_id, task, preview
+    } => super::session::bound(session_id, task, *preview)?,
 
     /// `lf [--agent <agent>] session resume [<id>] [--task <task>] [--wave <wave>]
     /// --prepare --json`, with `--repo <directory>` when it names none of them:
@@ -1030,7 +1035,6 @@ macro_rules! directory_of {
             | Write::TaskClaim { directory, .. }
             | Write::TaskUnassign { directory, .. }
             | Write::TaskRun { directory, .. }
-            | Write::RunAdmit(RunAdmitRequest { directory, .. })
             | Write::TaskAutoOn { directory, .. }
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
@@ -1039,12 +1043,6 @@ macro_rules! directory_of {
             | Write::TaskInterrupt { directory, .. }
             | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
-            | Write::SteerRetract { directory, .. }
-            | Write::CheckpointReply { directory, .. }
-            | Write::SessionRename { directory, .. }
-            | Write::SessionTurnFork { directory, .. }
-            | Write::SessionBind { directory, .. }
-            | Write::SessionStatus { directory, .. }
             | Write::SessionResume { directory, .. }
             | Write::SessionNew { directory, .. }
             | Write::SessionMove { directory, .. }
@@ -1070,7 +1068,14 @@ macro_rules! directory_of {
             | Write::DesktopDashboardSlots { directory, .. }
             | Write::DesktopDashboardMove { directory, .. } => Some(directory),
             Write::WorkAttend { .. }
+            | Write::RunAdmit(_)
+            | Write::RunAnswer { .. }
             | Write::SteerSend { .. }
+            | Write::SteerRetract { .. }
+            | Write::SessionRename { .. }
+            | Write::SessionTurnFork { .. }
+            | Write::SessionBind { .. }
+            | Write::SessionStatus { .. }
             | Write::DesktopPortfolioSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
@@ -1114,30 +1119,29 @@ impl Write {
             Self::RunAdmit(request) => {
                 return self.run_admission(request, steering, key, save);
             }
-            Self::CheckpointReply {
-                work,
-                directory,
+            Self::RunAnswer {
+                work_id,
                 machine: Some(expected),
-                session,
+                session_id,
                 ..
             } => {
                 use super::work_route::{
                     is_local_machine, pinned_work_route, require_local_machine,
                 };
-                let Some(work) = work else {
+                let Some(work) = work_id else {
                     require_local_machine(expected)?;
                     return self.execute(None, None, steering, key);
                 };
-                let route = pinned_work_route(work.as_str(), Some(directory), expected)?;
+                let route = pinned_work_route(work.as_str(), None, expected)?;
                 if is_local_machine(expected)? {
                     return self.execute(None, None, steering, key);
                 }
-                if session.is_some() {
+                if session_id.is_some() {
                     return Err(Self::checkpoint_session_requires_local().into());
                 }
                 let (peer, sender) = super::read::peer_of(&route)?;
                 let response = save(&peer, Some(sender), self)?;
-                return Ok(WriteResult::CheckpointReply(serde_json::from_value(
+                return Ok(WriteResult::RunAnswer(serde_json::from_value(
                     response.result,
                 )?));
             }
@@ -1189,11 +1193,12 @@ impl Write {
             Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
             Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
-            Self::CheckpointReply { session: None, .. } => {
-                WriteResult::CheckpointReply(remote.call_with(save)?)
-            }
-            Self::CheckpointReply {
-                session: Some(_), ..
+            Self::RunAnswer {
+                session_id: None, ..
+            } => WriteResult::RunAnswer(remote.call_with(save)?),
+            Self::RunAnswer {
+                session_id: Some(_),
+                ..
             } => {
                 return Err(Self::checkpoint_session_requires_local().into());
             }
@@ -1219,8 +1224,7 @@ impl Write {
             KIND,
             &request.creation_id,
             &(
-                &request.directory,
-                &request.work,
+                &request.work_id,
                 &request.flow,
                 &request.from,
                 &request.agent,
@@ -1264,16 +1268,14 @@ impl Write {
                     if super::work_route::explicit_peer(id)?.is_none() {
                         return self.execute(None, None, steering, key);
                     }
-                    Some(
-                        task_on(&request.work, Some(&request.directory), id)?.ok_or_else(|| {
-                            Error::new(
-                                ErrorCode::NotFound,
-                                format!("Work {:?} was not found", request.work),
-                            )
-                        })?,
-                    )
+                    Some(task_on(request.work_id.as_str(), None, id)?.ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::NotFound,
+                            format!("Work {} was not found", request.work_id),
+                        )
+                    })?)
                 }
-                None => remote_task(&request.work, Some(&request.directory))?,
+                None => remote_task(request.work_id.as_str(), None)?,
             };
             let Some(route) = route else {
                 return self.execute(None, None, steering, key);
@@ -1297,7 +1299,7 @@ impl Write {
         let send = || {
             let machine = super::work_route::owner_machine(&dispatch.destination)?;
             let mut forwarded = request.clone();
-            forwarded.work = dispatch.task.to_string();
+            forwarded.work_id = WorkId::parse(dispatch.task.as_str())?;
             forwarded.machine = Some(dispatch.destination.clone());
             let remote = Remote::new(
                 machine,
@@ -1357,11 +1359,10 @@ impl Write {
                 };
                 (route, false)
             }
-            Self::CheckpointReply {
-                work: Some(work),
-                directory,
+            Self::RunAnswer {
+                work_id: Some(work),
                 ..
-            } => (remote_task(work.as_str(), Some(directory))?, false),
+            } => (remote_task(work.as_str(), None)?, false),
             Self::TaskSave {
                 issue, directory, ..
             } => (remote_task(issue, Some(directory))?, false),
@@ -1563,8 +1564,38 @@ impl Write {
     }
 }
 
+/// Where the process that carries an answered Run starts: the Task's checkout
+/// repository here. With no waiting checkpoint there is nothing to carry, and
+/// the answer is read from wherever this process is.
+fn answer_directory(
+    work: Option<&WorkId>,
+    reply: &CheckpointReplyRequest,
+) -> anyhow::Result<PathBuf> {
+    use loopflow_storage::sqlite::runs::CheckpointReading;
+
+    if let Some(store) = loopflow_execution::machine::task::read_registry()? {
+        if let Ok(CheckpointReading::Waiting { task, .. }) =
+            store.checkpoint(&reply.run_step_id, reply.generation, work)
+        {
+            if let Some(path) = work_checkout(&task)? {
+                return Ok(path);
+            }
+        }
+    }
+    Ok(std::env::current_dir()?)
+}
+
+/// This Machine's checkout of the repository a Task belongs to.
+fn work_checkout(task: &TaskId) -> anyhow::Result<Option<PathBuf>> {
+    let Some(store) = loopflow_execution::machine::task::read_registry()? else {
+        return Ok(None);
+    };
+    Ok(store
+        .work_repository_path(Some(task), None)?
+        .map(PathBuf::from))
+}
+
 fn carry_checkpoint_reply(
-    directory: &Path,
     work: Option<&WorkId>,
     reply: &CheckpointReplyRequest,
     session: Option<&LfSessionId>,
@@ -1595,7 +1626,7 @@ fn carry_checkpoint_reply(
     // comes from the sender, even if the carrier inherits a caller's environment.
     let from = from.map_or_else(String::new, |from| from.to_string());
     Ok(launch::start_with(
-        directory,
+        &answer_directory(work, reply)?,
         &args,
         &[(super::graph::ANSWERED_FROM_ENV.into(), from)],
     )?)
@@ -1701,8 +1732,8 @@ pub(super) fn steer_delivery(
     use loopflow_model::contract::Steer;
 
     let saved = match steer_read::<Option<Steer>>(super::read::Read::SteerGet {
-        steer: steer.clone(),
-        work: None,
+        steer_id: steer.clone(),
+        work_id: None,
         machine: None,
     })? {
         Some(saved) => saved,
@@ -2017,9 +2048,8 @@ mod tests {
         };
 
         let request = RunAdmitRequest {
-            directory: directory.clone(),
             creation_id: "req-1".into(),
-            work: work.to_string(),
+            work_id: loopflow_model::id::WorkId::parse(work.as_str()).unwrap(),
             machine: None,
             flow: None,
             from: None,
@@ -2028,7 +2058,7 @@ mod tests {
         };
         let recover = |machine| Read::CreationGet {
             creation_id: request.creation_id.clone(),
-            work: Some(work.to_string()),
+            work_id: Some(work.to_string()),
             machine,
         };
         let announce = Write::RunAdmit(request.clone());
@@ -2042,7 +2072,7 @@ mod tests {
                     };
                     assert_eq!(peer.id, origin);
                     assert_eq!(forwarded.machine.as_ref(), Some(&origin));
-                    assert_eq!(forwarded.work, work.as_str());
+                    assert_eq!(forwarded.work_id.as_str(), work.as_str());
                     assert_eq!(sender.unwrap().repository, repository);
                     let frozen = store
                         .creation_dispatch(&request.creation_id)
@@ -2082,12 +2112,11 @@ mod tests {
             generation: 1,
             value: "continue".into(),
         };
-        let pinned_reply = Write::CheckpointReply {
-            directory: directory.clone(),
-            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+        let pinned_reply = Write::RunAnswer {
+            work_id: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
             machine: Some(origin.clone()),
             reply: checkpoint.clone(),
-            session: None,
+            session_id: None,
         };
         let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
             panic!("a moved checkpoint must not be sent to either Machine")
@@ -2105,7 +2134,7 @@ mod tests {
         let readback = Read::CheckpointGet {
             run_step_id: checkpoint.run_step_id,
             generation: checkpoint.generation,
-            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+            work_id: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
             machine: Some(origin.clone()),
         };
         let waiting = json!({"kind": "waiting"});
@@ -2296,8 +2325,8 @@ mod tests {
             r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"steer.send","target":{"kind":"work","work_id":"task_00000000000040008000000000000001"},"body":"ship by Friday","delivery":"after_turn","work_id":null,"machine":null}"#,
-            r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
-            r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
+            r#"{"kind":"steer.retract","machine":null,"steer_id":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
+            r#"{"kind":"run.answer","work_id":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session_id":null}"#,
             r#"{"kind":"work.attend","work_id":"task_00000000000040008000000000000001","attended":true,"machine":null}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,

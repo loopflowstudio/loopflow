@@ -1223,11 +1223,11 @@ pub(super) async fn session<C: Carrier>(
             }
             Start::Request(
                 Operation::Server(ServerOperation::SessionOpen {
-                    session,
+                    session_id: session,
                     request,
                     rows,
                     cols,
-                    work: task,
+                    work_id: task,
                     machine,
                     settings,
                     placement,
@@ -1268,11 +1268,11 @@ pub(super) async fn session<C: Carrier>(
                                 let peers =
                                     peers.expect("only a local client's request is sent on");
                                 let operation = ServerOperation::SessionOpen {
-                                    session,
+                                    session_id: session,
                                     request: request.clone(),
                                     rows,
                                     cols,
-                                    work: None,
+                                    work_id: None,
                                     machine: None,
                                     settings,
                                     placement: None,
@@ -1333,9 +1333,9 @@ pub(super) async fn session<C: Carrier>(
             }
             Start::Request(
                 Operation::Server(ServerOperation::SessionAttach {
-                    session,
+                    session_id: session,
                     terminal_id,
-                    work: task,
+                    work_id: task,
                     machine,
                 }),
                 None,
@@ -1362,9 +1362,9 @@ pub(super) async fn session<C: Carrier>(
                         Ok(Some(machine)) => {
                             let peers = peers.expect("only a local client's request is sent on");
                             let operation = ServerOperation::SessionAttach {
-                                session,
+                                session_id: session,
                                 terminal_id,
-                                work: None,
+                                work_id: None,
                                 machine: None,
                             };
                             attach_there(
@@ -2418,8 +2418,8 @@ async fn operate(
 ) -> Answer {
     if matches!(
         operation.write(),
-        Some(Write::CheckpointReply {
-            session: Some(_),
+        Some(Write::RunAnswer {
+            session_id: Some(_),
             ..
         })
     ) && (local_authority.is_none() || !matches!(origin, Origin::Local { .. }))
@@ -2430,7 +2430,7 @@ async fn operate(
         && matches!(origin, Origin::Machine(_))
         && matches!(
             operation.write(),
-            Some(Write::CheckpointReply { .. } | Write::WorkAttend { .. })
+            Some(Write::RunAnswer { .. } | Write::WorkAttend { .. })
         )
     {
         return Answer::read(Err(Error::new(
@@ -2702,8 +2702,8 @@ async fn served(
             .map_err(unavailable)?
         }
         Operation::Server(ServerOperation::SessionImageSave {
-            session,
-            work,
+            session_id: session,
+            work_id: work,
             machine,
             name,
             content_base64,
@@ -2711,8 +2711,8 @@ async fn served(
             if let Origin::Local { peers, .. } = origin {
                 if let Some(machine) = terminal_machine(true, &session, work, machine).await? {
                     let operation = ServerOperation::SessionImageSave {
-                        session,
-                        work: None,
+                        session_id: session,
+                        work_id: None,
                         machine: None,
                         name,
                         content_base64,
@@ -2760,7 +2760,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::SessionSteers {
-            session,
+            session_id: session,
             after,
             limit,
             ..
@@ -2965,7 +2965,7 @@ fn rental_on_hub(
         } => serde_json::to_value(rental::rent_here(store, &name, hours, max_usd)?)?,
         ServerOperation::RentalPlace {
             repository,
-            task,
+            work_id: task,
             name,
             launch,
             ..
@@ -2993,17 +2993,17 @@ fn continuity_operation(
     let mut explicitly_local = false;
     if let ServerOperation::SessionDraftSet {
         machine: Some(expected),
-        work,
+        work_id: work,
         ..
     }
     | ServerOperation::SessionDraftClaim {
         machine: Some(expected),
-        work,
+        work_id: work,
         ..
     }
     | ServerOperation::SessionReadingHandoff {
         machine: Some(expected),
-        work,
+        work_id: work,
         ..
     } = &mut operation
     {
@@ -3036,9 +3036,9 @@ fn continuity_operation(
         explicitly_local = true;
     }
     let task = match &mut operation {
-        ServerOperation::SessionDraftSet { work: task, .. }
-        | ServerOperation::SessionDraftClaim { work: task, .. }
-        | ServerOperation::SessionReadingHandoff { work: task, .. } => task,
+        ServerOperation::SessionDraftSet { work_id: task, .. }
+        | ServerOperation::SessionDraftClaim { work_id: task, .. }
+        | ServerOperation::SessionReadingHandoff { work_id: task, .. } => task,
         _ => unreachable!("only Session continuity operations are dispatched here"),
     };
     if let (false, Origin::Local { peers, .. }, Some(task)) =
@@ -3054,16 +3054,18 @@ fn continuity_operation(
     }
     Ok(match operation {
         ServerOperation::SessionDraftSet {
-            session,
+            session_id: session,
             seat,
             text,
             ..
         } => serde_json::to_value(continuity.set(session, seat, text)?)?,
-        ServerOperation::SessionDraftClaim { session, seat, .. } => {
-            serde_json::to_value(continuity.claim(session, seat)?)?
-        }
+        ServerOperation::SessionDraftClaim {
+            session_id: session,
+            seat,
+            ..
+        } => serde_json::to_value(continuity.claim(session, seat)?)?,
         ServerOperation::SessionReadingHandoff {
-            session,
+            session_id: session,
             seat,
             last_read_key,
             draft,
@@ -5293,8 +5295,8 @@ mod tests {
         with_empty_home(async {
             let _store = home_store();
             let read = Read::SteerGet {
-                steer: SteerId::new(),
-                work: None,
+                steer_id: SteerId::new(),
+                work_id: None,
                 machine: Some(MachineId::new()),
             };
             let request = ClientMessage::Request {
@@ -5676,8 +5678,8 @@ mod tests {
             let handoff = |text: &str, locator: &str, revision: Option<String>| {
                 continuity_operation(
                     ServerOperation::SessionReadingHandoff {
-                        session: session.clone(),
-                        work: Some(task.id.to_string()),
+                        session_id: session.clone(),
+                        work_id: Some(task.id.to_string()),
                         seat: seat.clone(),
                         last_read_key: TranscriptItemKey {
                             source_gen: "source".into(),
@@ -5725,15 +5727,15 @@ mod tests {
             assert!(!watch.has_changed().unwrap());
             for operation in [
                 ServerOperation::SessionDraftSet {
-                    session: session.clone(),
-                    work: Some(task.id.to_string()),
+                    session_id: session.clone(),
+                    work_id: Some(task.id.to_string()),
                     seat: seat.clone(),
                     text: DraftText("late".into()),
                     machine: Some(here.clone()),
                 },
                 ServerOperation::SessionDraftClaim {
-                    session: session.clone(),
-                    work: Some(task.id.to_string()),
+                    session_id: session.clone(),
+                    work_id: Some(task.id.to_string()),
                     seat: seat.clone(),
                     machine: Some(here.clone()),
                 },

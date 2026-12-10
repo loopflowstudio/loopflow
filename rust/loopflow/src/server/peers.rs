@@ -100,7 +100,7 @@ impl PeerPool {
         change: &Write,
         idempotency_key: Option<String>,
     ) -> Result<Response> {
-        if matches!(change, Write::CheckpointReply { .. }) {
+        if matches!(change, Write::RunAnswer { .. }) {
             // Establish reachability before sending a reply. An idle read pipe
             // can outlive the peer that supplied a cached checkpoint.
             let mut connection = Connection::open_on(
@@ -557,9 +557,9 @@ while IFS= read -r ignored; do :; done"#,
             "while IFS= read -r ignored; do :; done",
         );
         let attach = ServerOperation::SessionAttach {
-            session: "session_fixture".into(),
+            session_id: "session_fixture".into(),
             terminal_id: None,
-            work: None,
+            work_id: None,
             machine: None,
         };
         assert_read_timeout(

@@ -755,17 +755,7 @@ pub fn admit_task_run(
     crate::runtime::block_on(async {
         crate::engine::creation::validate_id(&request.creation_id)?;
         let store = task_store().await?;
-        let repo = crate::git::worktrees::main_repo_root(&request.directory)?.canonicalize()?;
-        if store
-            .sqlite
-            .creation_receipt(&request.creation_id)?
-            .is_none()
-            && super::planning_sync::find_task(&store, &repo.to_string_lossy(), &request.work)?
-                .is_none()
-        {
-            fetch_from_tracker(&repo, &request.work, super::linear::LinearRefresh::Auto).await?;
-        }
-        let admission = super::run::admit(&store, &repo, request, merges).await?;
+        let admission = super::run::admit(&store, request, merges).await?;
         if admission.newly_ended {
             settle_pending_completion(&store, &mut admission.task.clone()).await?;
         }
@@ -773,7 +763,26 @@ pub fn admit_task_run(
     })
 }
 
-/// `checkpoint.reply`: answer the exact waiting step and generation once.
+/// The Work `selector` names in `directory`'s repository, for a caller that
+/// then addresses it by ID. A Task this Machine has not saved is fetched from
+/// the repository's tracker.
+pub fn admission_work(
+    directory: &Path,
+    selector: &str,
+) -> anyhow::Result<loopflow_model::id::WorkId> {
+    crate::runtime::block_on(async {
+        let store = task_store().await?;
+        let repo = crate::git::worktrees::main_repo_root(directory)?.canonicalize()?;
+        let task = match super::planning_sync::find_task(&store, &repo.to_string_lossy(), selector)?
+        {
+            Some(task) => task,
+            None => fetch_from_tracker(&repo, selector, super::linear::LinearRefresh::Auto).await?,
+        };
+        Ok(loopflow_model::id::WorkId::parse(task.id.as_str())?)
+    })
+}
+
+/// `run.answer`: answer the exact waiting step and generation once.
 pub fn reply_checkpoint(
     request: &loopflow_model::contract::CheckpointReplyRequest,
     work: Option<&loopflow_model::id::WorkId>,

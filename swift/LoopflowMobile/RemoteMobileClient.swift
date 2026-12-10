@@ -91,7 +91,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     func observeWorkTree() -> ServerWatch<SubscriptionFrame<WorkList>> {
-        ServerLink.watchReadings(.workTree(), as: WorkList.self, retry: .persistent()) { [self] in
+        ServerLink.watchReadings(.workLs(), as: WorkList.self, retry: .persistent()) { [self] in
             try await connection()
         }
     }
@@ -345,7 +345,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                       requestID: String) async throws -> CheckpointReplyResult {
         let checkpoint = target.checkpoint
         let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
-        let write = ServedWrite.checkpointReply(directory: "/", work: target.work, reply: request, machine: target.machine)
+        let write = ServedWrite.runAnswer(work: target.work, reply: request, machine: target.machine)
         let link = try await connection()
         return try await ReplySend.checkpoint {
             try await link.write(write, requestID: requestID)

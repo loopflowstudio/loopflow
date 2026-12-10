@@ -47,7 +47,7 @@ from desktop_performance import (  # noqa: E402
     _transport_directory,
 )
 
-WORK_TREE = dict(kind="work.tree", root=None, depth=None, include_ended=False)
+WORK_TREE = dict(kind="work.ls", root=None, depth=None, include_ended=False)
 MACHINE_STATE = dict(kind="machine.state", status=None)
 MACHINES_STATE = dict(kind="machines.state", status=None)
 WRITERS = 6
@@ -504,7 +504,7 @@ def _request_samples(
     samples: dict[str, Samples],
 ) -> None:
     requests = [
-        ("work_detail", dict(kind="work.get", directory="/", work=detail_work)),
+        ("work_detail", dict(kind="work.show", work_id=detail_work)),
         ("machine_state", MACHINE_STATE),
         ("open_ack", dict(kind="work.attend", work_id=work, attended=True, machine=None)),
         ("close_ack", dict(kind="work.attend", work_id=work, attended=False, machine=None)),

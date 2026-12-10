@@ -347,7 +347,7 @@ mod tests {
                 .expect("a Session on Machine state is gettable");
             assert_eq!(
                 row.availability, served.status.availability,
-                "machine.state and session.get must agree on availability of {}",
+                "machine.state and session.show must agree on availability of {}",
                 row.id
             );
         }

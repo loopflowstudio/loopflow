@@ -6268,7 +6268,7 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
     let mut catalog = |work, machine, refresh| {
         let answer = client
             .query(&Read::HarnessCatalog {
-                work,
+                work_id: work,
                 machine,
                 refresh,
             })
@@ -6351,8 +6351,8 @@ fn session_switch_routes_to_the_owning_machine() {
         Some("pi:openai/next"),
     );
     let page = phone.request(Operation::Read(Read::SessionTranscript {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         before: None,
         machine: None,
     }));
@@ -6396,8 +6396,8 @@ fn session_image_save_uploads_from_phone_to_the_work_owner() {
     bytes.resize(MAX_MESSAGE, 42);
     let content_base64 = ImageBase64(base64::engine::general_purpose::STANDARD.encode(&bytes));
     let operation = |machine| ServerOperation::SessionImageSave {
-        session: session.clone(),
-        work: Some(task.to_string()),
+        session_id: session.clone(),
+        work_id: Some(task.to_string()),
         machine,
         name: "Phone screenshot".into(),
         content_base64: content_base64.clone(),
@@ -6465,8 +6465,8 @@ fn session_image_save_requires_an_existing_checkout_and_open_session() {
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let save = || ServerOperation::SessionImageSave {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         machine: None,
         name: "paste".into(),
         content_base64: ImageBase64("/9j/".into()),
@@ -6545,11 +6545,11 @@ fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     );
     client
         .request(ServerOperation::SessionOpen {
-            session: id.as_str().into(),
+            session_id: id.as_str().into(),
             request: "override-queued-switch".into(),
             rows: 24,
             cols: 80,
-            work: None,
+            work_id: None,
             machine: None,
             settings: Some("agent: codex".into()),
             placement: None,
@@ -6657,11 +6657,11 @@ read -r answer < /dev/tty
     let opened: SessionStarted = serde_json::from_value(
         client
             .request(ServerOperation::SessionOpen {
-                session: id.as_str().into(),
+                session_id: id.as_str().into(),
                 request: "switch-fixture".into(),
                 rows: 24,
                 cols: 80,
-                work: None,
+                work_id: None,
                 machine: None,
                 settings: None,
                 placement: None,
@@ -7057,8 +7057,8 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
     let primary: loopflow_model::id::LfSessionId = sessions[0].as_str().into();
     let started = client
         .request(loopflow::server::wire::ServerOperation::SessionOpen {
-            session: primary.clone(),
-            work: None,
+            session_id: primary.clone(),
+            work_id: None,
             machine: None,
             settings: None,
             request: "existing-primary".into(),
@@ -7251,16 +7251,16 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
             .unwrap();
     }
     let query = |task| Read::SessionContinuity {
-        session: session.clone(),
-        work: task,
+        session_id: session.clone(),
+        work_id: task,
         machine: None,
     };
     let routed = || query(Some(task.to_string()));
     let local = mini.subscribe(query(None), None).unwrap();
     let followed = laptop.subscribe(routed(), None).unwrap();
     let pinned_query = Read::SessionContinuity {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         machine: Some(mini_id.clone()),
     };
     let pinned = laptop.subscribe(&pinned_query, None).unwrap();
@@ -7271,8 +7271,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut laptop, &followed), initial);
     assert_eq!(reading(&mut laptop, &pinned), initial);
     assert_eq!(laptop.query(&pinned_query).unwrap().result, initial);
-    let detail = Read::SessionGet {
-        session: session.clone(),
+    let detail = Read::SessionShow {
+        session_id: session.clone(),
         machine: Some(mini_id.clone()),
     };
     let found = laptop.query(&detail).unwrap().result;
@@ -7292,8 +7292,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     );
     let missing = laptop
         .subscribe(
-            Read::SessionGet {
-                session: session.clone(),
+            Read::SessionShow {
+                session_id: session.clone(),
                 machine: None,
             },
             Some(vec!["status".to_string()]),
@@ -7318,8 +7318,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     };
     let saved = laptop
         .request(ServerOperation::SessionDraftSet {
-            session: session.clone(),
-            work: None,
+            session_id: session.clone(),
+            work_id: None,
             seat: mac.clone(),
             text: DraftText("Keep this on the owning Machine".into()),
             machine: Some(mini_id.clone()),
@@ -7333,8 +7333,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
 
     let handoff = laptop
         .request(ServerOperation::SessionReadingHandoff {
-            session: session.clone(),
-            work: Some(task.to_string()),
+            session_id: session.clone(),
+            work_id: Some(task.to_string()),
             seat: mac,
             last_read_key: TranscriptItemKey {
                 source_gen: "remote".into(),
@@ -7352,8 +7352,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut laptop, &pinned), handoff);
     let claimed = laptop
         .request(ServerOperation::SessionDraftClaim {
-            session: session.clone(),
-            work: Some(task.to_string()),
+            session_id: session.clone(),
+            work_id: Some(task.to_string()),
             seat: ContinuitySeat {
                 id: "phone".into(),
                 device: "iPhone".into(),
@@ -7382,8 +7382,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     )
     .unwrap();
     let read_steer = Read::SteerGet {
-        steer: steer.steer_id.clone(),
-        work: None,
+        steer_id: steer.steer_id.clone(),
+        work_id: None,
         machine: Some(mini_id.clone()),
     };
     assert_eq!(
@@ -7392,8 +7392,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     );
     laptop
         .request(Write::SteerRetract {
-            directory: plan.local_path.clone(),
-            steer: steer.steer_id,
+            steer_id: steer.steer_id,
             machine: Some(mini_id),
         })
         .unwrap();
@@ -7453,8 +7452,8 @@ fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
         .unwrap();
     let query = |work, machine| Read::SessionLiveTail {
-        session: session.clone(),
-        work,
+        session_id: session.clone(),
+        work_id: work,
         machine,
     };
     let routed = query(Some(task.to_string()), None);
@@ -7491,6 +7490,73 @@ fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
             "{unavailable}"
         );
     }
+}
+
+#[test]
+fn protocol_v2_gateway_runs_work_by_id() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{CheckpointReplyRequest, FlowSelector, RunAdmitRequest};
+    use loopflow_model::id::{RunId, RunStepId, WorkId};
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let work = WorkId::parse(task.as_str()).unwrap();
+    let mini_id = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    // The laptop holds the plan and its repository clone, and no Workspace for
+    // the Task. No request below names a path.
+
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut client);
+
+    let shown = phone.request(Operation::Read(Read::WorkShow {
+        work_id: work.clone(),
+    }));
+    assert_eq!(shown["work"]["id"], work.as_str(), "{shown}");
+
+    let attended = phone.request(Operation::Write(Write::WorkAttend {
+        work_id: work.clone(),
+        attended: true,
+        machine: None,
+    }));
+    assert_eq!(attended["machine_id"], mini_id.as_str(), "{attended}");
+
+    let admitted = phone.request(Operation::Write(Write::RunAdmit(RunAdmitRequest {
+        creation_id: "gateway-run".into(),
+        work_id: work.clone(),
+        machine: None,
+        flow: Some(FlowSelector::Inline {
+            yaml: "- checkpoint: review\n".into(),
+        }),
+        from: None,
+        agent: None,
+        approve: false,
+    })));
+    assert_eq!(admitted["state"], "waiting", "{admitted}");
+
+    let run = phone.request(Operation::Read(Read::RunShow {
+        run_id: RunId::from_raw(admitted["run_id"].as_str().unwrap()),
+        machine: Some(mini_id.clone()),
+    }));
+    let stop = &run["steps"][0]["stop"];
+    let answered = phone.request(Operation::Write(Write::RunAnswer {
+        work_id: Some(work),
+        machine: Some(mini_id),
+        reply: CheckpointReplyRequest {
+            run_step_id: RunStepId::from_raw(stop["run_step_id"].as_str().expect("a waiting stop")),
+            generation: stop["generation"].as_u64().unwrap(),
+            value: "continue".into(),
+        },
+        session_id: None,
+    }));
+    assert_eq!(answered["kind"], "accepted", "{answered} {run}");
 }
 
 #[test]
@@ -7566,8 +7632,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let tail = Read::SessionTranscript {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         before: None,
         machine: None,
     };
@@ -7578,8 +7644,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     );
     let before = page["conversation"]["window"]["older"].as_str().unwrap();
     let earlier = phone.request(Operation::Read(Read::SessionTranscript {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         before: Some(before.into()),
         machine: None,
     }));
@@ -7593,8 +7659,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .last()
         .unwrap()["content"]["body"];
     let chunk = phone.request(Operation::Read(Read::SessionTranscriptChunk {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         more: cut["more"].as_str().unwrap().into(),
         machine: None,
     }));
@@ -7651,8 +7717,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
 
     let delivery = |steer: SteerId, task| Read::SteerGet {
-        steer,
-        work: task,
+        steer_id: steer,
+        work_id: task,
         machine: None,
     };
     let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
@@ -7712,8 +7778,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         &mut phone,
         "missing",
         Read::SessionTranscript {
-            session: "missing".into(),
-            work: Some(task.to_string()),
+            session_id: "missing".into(),
+            work_id: Some(task.to_string()),
             before: None,
             machine: None,
         },
@@ -7769,8 +7835,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let local_text = "on laptop ".repeat(800);
     seed_session("local", &plan.local, local_thread, &local_text);
     let local = Read::SessionTranscript {
-        session: id.into(),
-        work: None,
+        session_id: id.into(),
+        work_id: None,
         before: None,
         machine: None,
     };
@@ -7779,8 +7845,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let cut = &local_page["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"];
     let local_chunk = client
         .request(Read::SessionTranscriptChunk {
-            session: id.into(),
-            work: None,
+            session_id: id.into(),
+            work_id: None,
             more: cut["more"].as_str().unwrap().into(),
             machine: None,
         })
@@ -8105,7 +8171,7 @@ fn server_routed_task_workspace() {
         client
             .request(Read::CreationGet {
                 creation_id: "reset-on-mini".into(),
-                work: task,
+                work_id: task,
                 machine: None,
             })
             .unwrap()
@@ -8389,8 +8455,8 @@ exit 1
     );
     let _ended = EndRecorded(vec![remote.join("store")]);
     let resume = loopflow::server::wire::ServerOperation::SessionOpen {
-        session: session.into(),
-        work: Some(task.to_string()),
+        session_id: session.into(),
+        work_id: Some(task.to_string()),
         machine: None,
         settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
@@ -8406,9 +8472,9 @@ exit 1
         held
     );
     let attach = |task| loopflow::server::wire::ServerOperation::SessionAttach {
-        session: session.into(),
+        session_id: session.into(),
         terminal_id: None,
-        work: task,
+        work_id: task,
         machine: None,
     };
     let unrouted = client
@@ -10427,11 +10493,11 @@ read -r answer < /dev/tty
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
         loopflow::server::wire::ServerOperation::SessionOpen {
-            session: session.into(),
+            session_id: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
             rows: 24,
             cols: 80,
-            work: None,
+            work_id: None,
             machine: None,
             settings: None,
             placement: None,

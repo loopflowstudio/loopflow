@@ -1004,10 +1004,21 @@ impl Producer {
         };
         match query {
             Read::TaskFilesWatch { issue } => return self.files(issue, select).await,
-            Read::SessionContinuity { session, .. } => {
-                return self.continuity(session, select).await
+            Read::WorkspaceFilesWatch { workspace_id, .. } => {
+                let task = tokio::task::spawn_blocking(move || {
+                    loopflow_execution::ops::workspace::task_of(&workspace_id)
+                })
+                .await??;
+                return self.files(task.to_string(), select).await;
             }
-            Read::SessionLiveTail { session, .. } => return self.live_tail(session, select).await,
+            Read::SessionContinuity {
+                session_id: session,
+                ..
+            } => return self.continuity(session, select).await,
+            Read::SessionLiveTail {
+                session_id: session,
+                ..
+            } => return self.live_tail(session, select).await,
             _ => {}
         }
         let Self {
@@ -1024,9 +1035,13 @@ impl Producer {
             .upgrade()
             .and_then(|registry| registry.hosted.terminals.clone());
         let mut viewers = match (&query, &terminals) {
-            (Read::SessionGet { session, .. }, Some(terminals)) => {
-                Some(terminals.observe_viewers(session).await?)
-            }
+            (
+                Read::SessionShow {
+                    session_id: session,
+                    ..
+                },
+                Some(terminals),
+            ) => Some(terminals.observe_viewers(session).await?),
             _ => None,
         };
         #[cfg(test)]
@@ -1693,7 +1708,7 @@ mod tests {
                 let _path = peer_script(
                     bin.path(),
                     Some(&peer),
-                    r#"body='{"observed_at":42,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}'
+                    r#"body='{"observed_at":42,"read_at":{"planning":4},"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}'
 IFS= read -r incoming
 id=${incoming#*'"id":"'}
 id=${id%%'"'*}
@@ -1704,7 +1719,7 @@ case "$incoming" in
     while IFS= read -r mark; do
         generation=${mark#*'"mark":'}
         generation=${generation%\}}
-        printf '{"type":"reading","id":"%s","resume":"confirmed","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":43,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}}}\n' "$id" "$generation"
+        printf '{"type":"reading","id":"%s","resume":"confirmed","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":43,"read_at":{"planning":4},"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}}}\n' "$id" "$generation"
     done
     ;;
   *) printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":%s,"revisions":null}\n' "$id" "$body" ;;

@@ -81,12 +81,7 @@ fn switch_locked(
         );
         let running = super::is_running(state);
         if running && !confirm_restart {
-            return Err(Error::new(
-                ErrorCode::Conflict,
-                "Changing this agent requires a restart",
-            )
-            .with(serde_json::json!({"reason": "restart_required"}))
-            .into());
+            return Err(restart_required("Changing this agent requires a restart"));
         }
         let agent = target.to_string();
         if !running {
@@ -124,6 +119,44 @@ fn switch_locked(
         model,
         receipt: Some(outcome.receipt(target)),
     })
+}
+
+/// Continue the Session on a fresh provider thread, which starts at its next
+/// open. It ends the running provider, so the caller must confirm.
+pub async fn fresh_thread(
+    store: &SharedStore,
+    id: &LfSessionId,
+    agent: Option<&str>,
+    confirm_restart: bool,
+    creation_id: &str,
+) -> Result<SessionSwitchResult> {
+    if !confirm_restart {
+        return Err(restart_required("A fresh thread requires a restart"));
+    }
+    let (next, _) = super::new_thread(
+        store,
+        id.as_str(),
+        agent,
+        false,
+        crate::transport::ViewerOptions::default(),
+        creation_id,
+    )
+    .await?;
+    let outcome = SessionSwitchOutcome::UpdatedForNextStart;
+    let harness = next.provider.unwrap_or_default();
+    Ok(SessionSwitchResult {
+        session_id: id.clone(),
+        outcome,
+        receipt: Some(outcome.receipt(&harness)),
+        harness,
+        model: next.model,
+    })
+}
+
+fn restart_required(message: &str) -> anyhow::Error {
+    Error::new(ErrorCode::Conflict, message)
+        .with(serde_json::json!({"reason": "restart_required"}))
+        .into()
 }
 
 /// A Stop may arrive after another launch already took this Session. Only the

@@ -16,15 +16,18 @@ use crate::task_graph::CapturedGraph;
 
 /// The CLI lists a bounded page of positions without reading any step history.
 pub fn list(
-    directory: &Path,
+    directory: Option<&Path>,
     work: Option<&str>,
     after: Option<&RunId>,
     limit: u32,
     current: bool,
 ) -> anyhow::Result<RunList> {
     let store = super::super::machine_state::local_store()?;
-    let repo = crate::repository::containing(directory)?.map(|repo| repo.to_string());
-    let checkout = crate::git::worktree_root(directory).ok();
+    let repo = match directory {
+        Some(directory) => crate::repository::containing(directory)?.map(|repo| repo.to_string()),
+        None => None,
+    };
+    let checkout = directory.and_then(|directory| crate::git::worktree_root(directory).ok());
     let mut entries: Vec<ListedRun> = Vec::new();
     let mut cursor = after.cloned();
     let next = 'pages: loop {
@@ -92,6 +95,30 @@ pub(super) fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> 
 pub fn status(run_id: &RunId) -> anyhow::Result<Run> {
     run_in(&super::super::machine_state::local_store()?, run_id)?
         .ok_or_else(|| not_found(run_id.as_str()))
+}
+
+/// `run.pause`: hold `work_id` through its current Run, or end that Run with
+/// `stop`. A Run that has ended or been replaced holds nothing, so naming it
+/// is refused instead of reaching a later Run.
+pub fn pause(work_id: &WorkId, run_id: &RunId, stop: bool) -> anyhow::Result<Run> {
+    let run = status(run_id)?;
+    let refused =
+        |message: String| -> anyhow::Error { Error::new(ErrorCode::Conflict, message).into() };
+    if run.work_id.as_ref() != Some(work_id) {
+        return Err(refused(format!(
+            "Run {run_id} does not belong to {work_id}"
+        )));
+    }
+    if !run.is_primary || run.status.state == RunState::Ended {
+        return Err(refused(format!(
+            "Run {run_id} is not {work_id}'s current Run"
+        )));
+    }
+    match stop {
+        true => drop(crate::engine::task::interrupt(work_id.as_str())?),
+        false => drop(crate::ops::task::pause::pause(work_id.as_str())?),
+    }
+    status(run_id)
 }
 
 /// Briefly accept the attempt ID printed by released standalone Runs.

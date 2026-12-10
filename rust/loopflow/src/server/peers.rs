@@ -57,6 +57,7 @@ impl PeerPool {
             Some(sender),
             read,
             None,
+            false,
             Some(READ_TIME),
             &mut |_| {},
         )
@@ -68,7 +69,7 @@ impl PeerPool {
         read: &impl serde::Serialize,
         timeout: Duration,
     ) -> Result<Response> {
-        self.request(machine, None, read, None, Some(timeout), &mut |_| {})
+        self.request(machine, None, read, None, false, Some(timeout), &mut |_| {})
     }
 
     /// Attach reads a ticket. A mutation may have taken effect even when its
@@ -78,7 +79,7 @@ impl PeerPool {
         machine: &Machine,
         sender: Option<Sender>,
         operation: &ServerOperation,
-        request_id: Option<String>,
+        repeats: bool,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
         let read_time = match operation {
@@ -87,7 +88,9 @@ impl PeerPool {
             }
             _ => None,
         };
-        self.request(machine, sender, operation, request_id, read_time, progress)
+        self.request(
+            machine, sender, operation, None, repeats, read_time, progress,
+        )
     }
 
     pub fn save(
@@ -95,9 +98,9 @@ impl PeerPool {
         machine: &Machine,
         sender: Option<Sender>,
         change: &Write,
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
     ) -> Result<Response> {
-        if matches!(change, Write::CheckpointReply { .. }) {
+        if matches!(change, Write::RunAnswer { .. }) {
             // Establish reachability before sending a reply. An idle read pipe
             // can outlive the peer that supplied a cached checkpoint.
             let mut connection = Connection::open_on(
@@ -106,18 +109,36 @@ impl PeerPool {
                 None,
             )?;
             return connection
-                .request_as(change, None, request_id, ErrorCode::OutcomeUnknown, None)
+                .request_as(
+                    change,
+                    None,
+                    idempotency_key,
+                    ErrorCode::OutcomeUnknown,
+                    None,
+                )
                 .map_err(RequestError::into_error);
         }
-        self.request(machine, sender, change, request_id, None, &mut |_| {})
+        self.request(
+            machine,
+            sender,
+            change,
+            idempotency_key,
+            // No write is `Replay::Never`: a keyed one gets its first answer
+            // again, and a `Body` one is judged by its own identity.
+            true,
+            None,
+            &mut |_| {},
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn request(
         &self,
         machine: &Machine,
         sender: Option<Sender>,
         operation: &impl serde::Serialize,
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
+        repeats: bool,
         read_time: Option<Duration>,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
@@ -154,7 +175,7 @@ impl PeerPool {
             connection.request_reporting(
                 operation,
                 sender.clone(),
-                request_id.clone(),
+                idempotency_key.clone(),
                 disconnected,
                 until,
                 progress,
@@ -166,7 +187,9 @@ impl PeerPool {
             None => Connection::open_peer(machine, until)?,
         };
         let mut answer = send(&mut connection);
-        let retry = request_id.is_some() || (reused && disconnected == ErrorCode::Unavailable);
+        let retry = repeats
+            || idempotency_key.is_some()
+            || (reused && disconnected == ErrorCode::Unavailable);
         if retry && matches!(answer, Err(RequestError::Disconnected(_))) {
             drop(connection);
             connection = match Connection::open_peer(machine, until) {
@@ -534,14 +557,14 @@ while IFS= read -r ignored; do :; done"#,
             "while IFS= read -r ignored; do :; done",
         );
         let attach = ServerOperation::SessionAttach {
-            session: "session_fixture".into(),
+            session_id: "session_fixture".into(),
             terminal_id: None,
-            work: None,
+            work_id: None,
             machine: None,
         };
         assert_read_timeout(
             PeerPool::default()
-                .operate(&machine, None, &attach, None, &mut |_| {})
+                .operate(&machine, None, &attach, false, &mut |_| {})
                 .expect_err("the peer ignored the attach"),
         );
     }
@@ -624,7 +647,7 @@ while IFS= read -r ignored; do :; done"#,
                 &machine,
                 Some(sender(bin.path())),
                 &close,
-                None,
+                false,
                 &mut |_| {},
             )
             .expect_err("the peer closed the pipe after receiving the close")

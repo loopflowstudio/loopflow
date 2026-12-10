@@ -99,9 +99,9 @@ final class WorkComposer {
         }
     }
 
-    func submit(to store: WorkStore, afterTurn: WorkInputTarget? = nil) async {
+    func submit(to store: WorkStore, delivery: SteerDeliveryMode = .immediate) async {
         guard !busy, let draftTarget, hasDraft else { return }
-        let target = afterTurn ?? draftTarget
+        let target = draftTarget
         let text = draft
         let restore = await send.send(text, notices: store.notices) { requestID in
             switch target {
@@ -111,7 +111,6 @@ final class WorkComposer {
                 savedSteer = nil
                 return .checkpoint(answer)
             case .steer(let target, _, let machine):
-                let delivery: SteerDeliveryMode = afterTurn == nil ? .immediate : .afterTurn
                 let saved = try await store.sendSteer(text, to: target, on: machine, delivery: delivery, requestID: requestID)
                 steerMachine = machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
                 savedSteer = saved
@@ -204,12 +203,12 @@ struct WorkInputLineView: View {
                             Button(actionLabel(target)) { Task { await composer.submit(to: store) } }
                                 .buttonStyle(LoopflowButtonStyle())
                                 .disabled(composer.busy || !composer.hasDraft || !canSend(target))
-                            if let afterTurn = afterTurnTarget(for: target) {
-                                Button("Queue") { Task { await composer.submit(to: store, afterTurn: afterTurn) } }
+                            if case .steer = target {
+                                Button("Queue") { Task { await composer.submit(to: store, delivery: .afterTurn) } }
                                     .buttonStyle(LoopflowButtonStyle())
                                     .keyboardShortcut(.return, modifiers: .command)
-                                    .help("Send to \(afterTurn.steerTitle) after its turn (⌘Enter)")
-                                    .disabled(composer.busy || !composer.hasDraft || !canSend(afterTurn))
+                                    .help("Send to \(target.steerTitle) after its turn (⌘Enter)")
+                                    .disabled(composer.busy || !composer.hasDraft || !canSend(target))
                             }
                         }
                     }
@@ -369,22 +368,6 @@ struct WorkInputLineView: View {
         case .work(let id):
             return store.projection.steerReach(for: id).sessions.map(\.value.id).sorted()
         case .session(let id): return [id]
-        }
-    }
-
-    private func afterTurnTarget(for target: WorkInputTarget) -> WorkInputTarget? {
-        switch target {
-        case .checkpoint: return nil
-        case .steer(.session, _, _): return target
-        case .steer(.work(let work), _, _):
-            guard previewedTarget == .work(workId: work), let preview else { return nil }
-            let sessions = store.projection.steerReach(for: work).sessions.filter { report in
-                preview.sessions.contains { $0.session == report.value.id }
-            }
-            let reader = sessions.first { $0.value.id == workspaceSession?.0.id && $0.machine == workspaceSession?.0.machine }
-                ?? (sessions.count == 1 ? sessions.first : nil)
-            guard let reader else { return nil }
-            return .steer(.session(sessionId: reader.value.id), title: reader.value.title, machine: reader.machine)
         }
     }
 

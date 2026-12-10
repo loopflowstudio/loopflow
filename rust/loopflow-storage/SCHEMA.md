@@ -112,6 +112,10 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 - `command_answers`: request_id, fingerprint, result, error, revisions, answered_at
 
+## Attend receipt
+
+- `work_attend_receipts`: idempotency_key, work_id, attended, recorded_at
+
 ## LfSession
 
 - `agent_sessions`: id, current_capture, title, title_source, completed_at, created_at, request, interactive, repo, provider_thread, task_id, wave_id, ~~work_source~~ (leaving → LOO-836, unused_store_members), bound_at, input_published, cwd, skill, provider, model, primary_scope, agent_process_id, ~~transport_lf_process_id~~ (leaving → LOO-965, process_rows_on_owners), fence_locator, moved_to_machine_id, held_terminal_id, skill_version, opened_at, transition, departed_attachment, departure, agent_started_at, agent_pid, agent_os_started_at, agent_ended_at, agent_exit_code, agent_launcher_lf_process_id, agent_spawn_state, agent_command, agent_interactive, agent_endpoint, agent_inbox, attachment_token, attached_lf_process_id, attached_pid, attached_os_started_at, attached_terminal_id, starts_since_turn, last_started_at, start_failure, agent_socket, routed_agent, fallback_reason, idle_stopped_at

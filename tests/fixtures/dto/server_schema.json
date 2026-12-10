@@ -511,6 +511,23 @@
         }
       ]
     },
+    "BudgetLimit": {
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "value": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ],
+      "type": "object"
+    },
     "BuildProvenance": {
       "enum": [
         "development",
@@ -670,7 +687,7 @@
           "type": "string"
         },
         "status": {
-          "$ref": "#/$defs/Status2"
+          "$ref": "#/$defs/Status3"
         }
       },
       "required": [
@@ -1609,15 +1626,15 @@
             "id": {
               "type": "string"
             },
-            "operation": {
-              "$ref": "#/$defs/Operation"
-            },
-            "request_id": {
-              "description": "Names one write across connections and restarts: for a day, a\nrepeat under the same ID gets the first answer and runs nothing; a\ndifferent operation under it is `invalid`. Null for reads and for\nwrites the client never repeats. For `run.admit`, send null and put\nthe durable request ID in the operation.",
+            "idempotency_key": {
+              "description": "Names one write across connections and restarts: for a day, a\nrepeat under the same key gets the first answer and runs nothing; a\ndifferent operation under it is `invalid`. Only writes whose\n`x-replay` is `idempotency_key` take one; every read, creation,\nprecondition-checked and unrepeatable operation takes null.",
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "operation": {
+              "$ref": "#/$defs/Operation"
             },
             "select": {
               "items": {
@@ -1650,7 +1667,7 @@
             "operation",
             "select",
             "sender",
-            "request_id"
+            "idempotency_key"
           ],
           "type": "object"
         },
@@ -1867,7 +1884,7 @@
     },
     "Committed": {
       "additionalProperties": false,
-      "description": "What `checkout.commit` left.",
+      "description": "What `workspace.commit` left.",
       "properties": {
         "branch": {
           "type": [
@@ -2236,7 +2253,73 @@
       ],
       "type": "string"
     },
+    "ContextBudgetReport": {
+      "properties": {
+        "budgets": {
+          "$ref": "#/$defs/ContextBudgets"
+        },
+        "usage": {
+          "items": {
+            "$ref": "#/$defs/ContextUsage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "budgets",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "ContextBudgets": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_bytes": {
+          "$ref": "#/$defs/BudgetLimit"
+        },
+        "memory_tokens": {
+          "$ref": "#/$defs/BudgetLimit"
+        }
+      },
+      "type": "object"
+    },
     "ContextReport": {
+      "properties": {
+        "checkout": {
+          "type": "string"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextBudgetReport"
+        },
+        "memory": {
+          "items": {
+            "$ref": "#/$defs/MemoryContext"
+          },
+          "type": "array"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wave": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "checkout",
+        "wave",
+        "task",
+        "context",
+        "memory"
+      ],
+      "type": "object"
+    },
+    "ContextReport2": {
       "properties": {
         "steps": {
           "items": {
@@ -2295,6 +2378,41 @@
         }
       ]
     },
+    "ContextUsage": {
+      "properties": {
+        "byte_limit": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        },
+        "token_limit": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "tokens",
+        "bytes",
+        "token_limit",
+        "byte_limit"
+      ],
+      "type": "object"
+    },
     "ContinuitySeat": {
       "additionalProperties": false,
       "description": "One install, independently of its connection to the owning Machine.",
@@ -2333,6 +2451,9 @@
           "format": "int64",
           "type": "integer"
         },
+        "creation_id": {
+          "type": "string"
+        },
         "disposition": {
           "$ref": "#/$defs/RecoveryDisposition"
         },
@@ -2344,9 +2465,6 @@
         },
         "launch": true,
         "milestone": {
-          "type": "string"
-        },
-        "request_id": {
           "type": "string"
         },
         "result": true,
@@ -2374,7 +2492,7 @@
         "disposition",
         "explanation",
         "run",
-        "request_id",
+        "creation_id",
         "kind",
         "milestone",
         "task_id",
@@ -2699,6 +2817,34 @@
       ],
       "type": "object"
     },
+    "Definition2": {
+      "description": "`lf skill show` / `lf flow show`: one definition, resolved.",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "invocation": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "source",
+        "description",
+        "invocation"
+      ],
+      "type": "object"
+    },
     "DesktopTaskPane": {
       "description": "The full Task reading used by Desktop and terminal Task views, plus the\nDesktop row that keeps the pane current after the Task leaves the plan.",
       "properties": {
@@ -2945,6 +3091,24 @@
             "kind",
             "repo",
             "wave"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A setting declared on Work, which no file holds.",
+          "properties": {
+            "kind": {
+              "const": "work",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
           ],
           "type": "object"
         }
@@ -4582,7 +4746,7 @@
           "type": "string"
         },
         "operation": {
-          "description": "The operation that `lf` carries: `checkout.sync`, `pr.land`,\n`graph.run`, `skill.run`.",
+          "description": "The operation that `lf` carries: `workspace.sync`, `pr.land`,\n`flow.run`, `skill.run`.",
           "type": "string"
         },
         "run": {
@@ -4906,6 +5070,26 @@
         "target",
         "local",
         "retired"
+      ],
+      "type": "object"
+    },
+    "ListedRun": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "run_id",
+        "state",
+        "sentence"
       ],
       "type": "object"
     },
@@ -5250,6 +5434,10 @@
           },
           "type": "array"
         },
+        "read_at": {
+          "$ref": "#/$defs/Revisions",
+          "description": "The `planning` revision this reading saw, from its own read snapshot.\nA fleet reading holds several Machines, so each carries its own."
+        },
         "unbound_sessions": {
           "items": {
             "$ref": "#/$defs/SessionStatus"
@@ -5271,6 +5459,7 @@
       },
       "required": [
         "observed_at",
+        "read_at",
         "works",
         "unbound_workspaces",
         "unbound_sessions",
@@ -5343,19 +5532,25 @@
             "query"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "inner",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MeasuredResult"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "examples": [
             {
               "change": {
-                "directory": "/repo",
-                "id": "session_5e55105e000040008000000000000001",
                 "kind": "session.rename",
-                "name": "Focused work"
+                "name": "Focused work",
+                "session_id": "session_5e55105e000040008000000000000001"
               },
               "kind": "performance.write"
             }
@@ -5374,9 +5569,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "inner",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MeasuredResult"
-          }
+          },
+          "x-subscribable": false
         }
       ]
     },
@@ -5409,6 +5611,21 @@
       "required": [
         "source",
         "work"
+      ],
+      "type": "object"
+    },
+    "MemoryContext": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
       ],
       "type": "object"
     },
@@ -8096,7 +8313,7 @@
               "kind": "harness.catalog",
               "machine": null,
               "refresh": false,
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -8113,7 +8330,7 @@
             "refresh": {
               "type": "boolean"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8122,11 +8339,17 @@
           },
           "required": [
             "kind",
-            "work",
+            "work_id",
             "machine",
             "refresh"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/HarnessCatalog"
           },
@@ -8195,7 +8418,8 @@
               }
             ],
             "observed_at": 1796650000
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8214,9 +8438,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8226,8 +8457,8 @@
               "before": null,
               "kind": "session.transcript",
               "machine": null,
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -8247,10 +8478,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -8260,12 +8491,18 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "before",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionTranscriptPage"
           },
@@ -8467,7 +8704,8 @@
               "title": "Retained"
             },
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8477,8 +8715,8 @@
               "kind": "session.transcript.chunk",
               "machine": null,
               "more": "v1:next",
-              "session": "session_00000000000000000000000000000001",
-              "work": "task_00000000000000000000000000000001"
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -8495,10 +8733,10 @@
             "more": {
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -8508,12 +8746,18 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "more",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TranscriptItemChunk"
           },
@@ -8522,7 +8766,8 @@
             "offset": 20024,
             "text": "🦊",
             "total_bytes": 20028
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8531,8 +8776,8 @@
             {
               "kind": "session.turn_diffs",
               "machine": "home_00000000000000000000000000000001",
-              "session": "session_00000000000000000000000000000001",
-              "work": "LOO-12"
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": "LOO-12"
             }
           ],
           "properties": {
@@ -8546,10 +8791,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8558,11 +8803,17 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/SessionTurnDiff"
@@ -8594,7 +8845,8 @@
               "removed": 0,
               "turn": null
             }
-          ]
+          ],
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8602,7 +8854,8 @@
           "examples": [
             {
               "kind": "work.proof",
-              "work": "LOO-12"
+              "machine": null,
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -8610,15 +8863,28 @@
               "const": "work.proof",
               "type": "string"
             },
-            "work": {
-              "type": "string"
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "work"
+            "work_id",
+            "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkProof"
           },
@@ -8646,7 +8912,8 @@
               }
             ],
             "truncated": false
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8655,8 +8922,8 @@
             {
               "kind": "session.continuity",
               "machine": null,
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -8670,10 +8937,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8682,11 +8949,17 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionContinuity"
           },
@@ -8715,7 +8988,8 @@
             },
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8724,8 +8998,8 @@
             {
               "kind": "session.live_tail",
               "machine": "home_00000000000000000000000000000001",
-              "session": "session_00000000000000000000000000000001",
-              "work": "LOO-12"
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": "LOO-12"
             }
           ],
           "properties": {
@@ -8739,10 +9013,10 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -8751,11 +9025,17 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionLiveTail"
           },
@@ -8766,21 +9046,22 @@
             ],
             "session_id": "session_00000000000000000000000000000001",
             "transcript_anchor": "3993f982750c36a7baf26ad8e9e96579ec86839dd3f9235828bca4d1e1ec3424"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "One Session's status, owner, current provider thread, live viewers and usage.",
           "examples": [
             {
-              "kind": "session.get",
+              "kind": "session.show",
               "machine": null,
-              "session": "session_5e55105e000040008000000000000001"
+              "session_id": "session_5e55105e000040008000000000000001"
             }
           ],
           "properties": {
             "kind": {
-              "const": "session.get",
+              "const": "session.show",
               "type": "string"
             },
             "machine": {
@@ -8789,16 +9070,22 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             }
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -8837,7 +9124,8 @@
             },
             "work_id": "task_00000000000040008000000000000001",
             "workspace_id": "ws_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8846,8 +9134,8 @@
             {
               "kind": "steer.get",
               "machine": null,
-              "steer": "11111111-1111-4111-8111-111111111111",
-              "work": "MTG-419"
+              "steer_id": "11111111-1111-4111-8111-111111111111",
+              "work_id": "MTG-419"
             }
           ],
           "properties": {
@@ -8861,10 +9149,10 @@
                 "null"
               ]
             },
-            "steer": {
+            "steer_id": {
               "$ref": "#/$defs/SteerId"
             },
-            "work": {
+            "work_id": {
               "description": "The Work whose Machine holds the delivery.",
               "type": [
                 "string",
@@ -8874,11 +9162,17 @@
           },
           "required": [
             "kind",
-            "steer",
-            "work",
+            "steer_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -8906,7 +9200,8 @@
               "kind": "work",
               "work_id": "task_00000000000040008000000000000001"
             }
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -8917,7 +9212,7 @@
               "kind": "checkpoint.get",
               "machine": "home_00000000000000000000000000000002",
               "run_step_id": "step_00000000000000000000000000000001",
-              "work": "task_00000000000040008000000000000001"
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -8939,7 +9234,7 @@
             "run_step_id": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/WorkId"
@@ -8955,10 +9250,16 @@
             "kind",
             "run_step_id",
             "generation",
-            "work",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/CheckpointOutcome"
           },
@@ -8974,12 +9275,24 @@
               "run_step_id": "step_00000000000000000000000000000001"
             },
             "kind": "answered"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "Look up a creation without starting or retrying it. Null confirms absence.",
+          "examples": [
+            {
+              "creation_id": "creation-1",
+              "kind": "creation.get",
+              "machine": null,
+              "work_id": null
+            }
+          ],
           "properties": {
+            "creation_id": {
+              "type": "string"
+            },
             "kind": {
               "const": "creation.get",
               "type": "string"
@@ -8990,10 +9303,7 @@
                 "null"
               ]
             },
-            "request_id": {
-              "type": "string"
-            },
-            "work": {
+            "work_id": {
               "description": "Look up this Work's current route only if no origin is known.",
               "type": [
                 "string",
@@ -9003,11 +9313,17 @@
           },
           "required": [
             "kind",
-            "request_id",
-            "work",
+            "creation_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -9017,7 +9333,8 @@
                 "type": "null"
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9036,12 +9353,19 @@
             "directory"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/ViewPlan"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9063,12 +9387,19 @@
             "expression"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/ViewPlan"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9125,6 +9456,12 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -9137,7 +9474,8 @@
                 "$ref": "#/$defs/SessionPage"
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9174,9 +9512,16 @@
             "all"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanBoard"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9199,9 +9544,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskDetail"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9220,9 +9572,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionCard"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9245,38 +9604,46 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/DesktopTaskPane"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> work show <work> --json`: saved planning and local spend.",
+          "description": "`lf work show <work_id> --json`: saved planning and local spend.",
           "examples": [
             {
-              "directory": "/repo",
-              "kind": "work.get",
-              "work": "record-run"
+              "kind": "work.show",
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "kind": {
-              "const": "work.get",
+              "const": "work.show",
               "type": "string"
             },
-            "work": {
-              "type": "string"
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "work"
+            "work_id"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkDetail"
           },
@@ -9358,7 +9725,8 @@
               "title": "Record one Run",
               "tracker": null
             }
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9367,7 +9735,7 @@
             {
               "depth": 1,
               "include_ended": false,
-              "kind": "work.tree",
+              "kind": "work.ls",
               "root": "repo_00000000000000000000000000000002"
             }
           ],
@@ -9384,7 +9752,7 @@
               "type": "boolean"
             },
             "kind": {
-              "const": "work.tree",
+              "const": "work.ls",
               "type": "string"
             },
             "root": {
@@ -9405,6 +9773,12 @@
             "include_ended"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkList"
           },
@@ -9442,7 +9816,8 @@
                 "tracker": null
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9457,9 +9832,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SyncStatus"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9482,9 +9864,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Untyped"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9514,9 +9903,16 @@
             "head"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskChangesSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9560,9 +9956,124 @@
             "head"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskDiffSnapshot"
-          }
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work diff <work> [path] --base <base>`, read where the Work runs.",
+          "examples": [
+            {
+              "base": "base",
+              "draft": null,
+              "head": null,
+              "kind": "work.diff",
+              "machine": null,
+              "path": null,
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "draft": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "head": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "work.diff",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "path",
+            "base",
+            "draft",
+            "head",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskDiffSnapshot"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link ls`: tracker links on this Work and its ancestors.",
+          "examples": [
+            {
+              "kind": "work.link.ls",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.link.ls",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/WorkLink"
+            },
+            "type": "array"
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9610,9 +10121,16 @@
             "at"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFileSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9642,9 +10160,16 @@
             "path"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskSymbols"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9671,9 +10196,16 @@
             "whole_word"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskGrepResults"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9708,9 +10240,16 @@
             "limit"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFileInventory"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9744,9 +10283,16 @@
             "show_ignored"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskDirectory"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9765,9 +10311,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFilesRevision"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9782,12 +10335,19 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/WaveSnapshot"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9818,6 +10378,12 @@
             "status"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MachineState"
           },
@@ -9825,6 +10391,9 @@
             "disk": null,
             "observed_at": 1796507000,
             "provider_limits": [],
+            "read_at": {
+              "planning": 4
+            },
             "unbound_sessions": [
               {
                 "availability": null,
@@ -9940,7 +10509,8 @@
                 ]
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -9971,6 +10541,12 @@
             "status"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/MachineReading_MachineState"
@@ -9987,6 +10563,9 @@
                   "disk": null,
                   "observed_at": 1796507000,
                   "provider_limits": [],
+                  "read_at": {
+                    "planning": 4
+                  },
                   "unbound_sessions": [],
                   "unbound_workspaces": [],
                   "works": []
@@ -10003,6 +10582,9 @@
                   "disk": null,
                   "observed_at": 1796506979,
                   "provider_limits": [],
+                  "read_at": {
+                    "planning": 4
+                  },
                   "unbound_sessions": [],
                   "unbound_workspaces": [],
                   "works": []
@@ -10018,38 +10600,22 @@
                 "reason": "Machine did not answer"
               }
             }
-          ]
+          ],
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf worktree ls --json`: live managed Workspaces on this Machine.",
-          "properties": {
-            "kind": {
-              "const": "workspace.list",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/WorkspaceList"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf run show <run_id> --json`: one Run and every step it took or stopped at.",
           "examples": [
             {
-              "kind": "run.get",
+              "kind": "workspace.ls",
               "machine": null,
-              "run": "run_00000000000000000000000000000001"
+              "work_id": null
             }
           ],
           "properties": {
             "kind": {
-              "const": "run.get",
+              "const": "workspace.ls",
               "type": "string"
             },
             "machine": {
@@ -10058,16 +10624,407 @@
                 "null"
               ]
             },
-            "run": {
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this Work's Workspaces."
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/WorkspaceList"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "One file of a Workspace, or its version at a commit.",
+          "examples": [
+            {
+              "at": null,
+              "kind": "workspace.file.read",
+              "machine": null,
+              "max_bytes": null,
+              "path": "src/lib.rs",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "workspace.file.read",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "max_bytes": {
+              "description": "Return metadata only when the file exceeds this many bytes.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "workspace_id": {
               "type": "string"
             }
           },
           "required": [
             "kind",
-            "run",
+            "workspace_id",
+            "machine",
+            "path",
+            "at",
+            "max_bytes"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFileSnapshot"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "One page of a Workspace directory's immediate entries.",
+          "examples": [
+            {
+              "cursor": null,
+              "kind": "workspace.files.ls",
+              "machine": null,
+              "path": "src/lib.rs",
+              "show_ignored": false,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "workspace.files.ls",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "show_ignored": {
+              "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "path",
+            "cursor",
+            "show_ignored"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskDirectory"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matching paths across a Workspace.",
+          "examples": [
+            {
+              "kind": "workspace.files.find",
+              "limit": null,
+              "machine": null,
+              "query": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "workspace.files.find",
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "query": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "query",
+            "limit"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFileInventory"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Search a Workspace for literal text.",
+          "examples": [
+            {
+              "kind": "workspace.files.grep",
+              "machine": null,
+              "query": "phone",
+              "whole_word": false,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "workspace.files.grep",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "query": {
+              "type": "string"
+            },
+            "whole_word": {
+              "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "query",
+            "whole_word"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskGrepResults"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find declarations of a name in a Workspace.",
+          "examples": [
+            {
+              "kind": "workspace.files.symbols",
+              "machine": null,
+              "name": "name",
+              "path": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "workspace.files.symbols",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "name",
+            "path"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskSymbols"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Subscribe to changes in a Workspace. A new revision invalidates the file tree.",
+          "examples": [
+            {
+              "kind": "workspace.files.watch",
+              "machine": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "workspace.files.watch",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFilesRevision"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf run show <run_id> --json`: one Run and every step it took or stopped at.",
+          "examples": [
+            {
+              "kind": "run.show",
+              "machine": null,
+              "run_id": "run_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "run.show",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "run_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run_id",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Run"
           },
@@ -10097,6 +11054,26 @@
               {
                 "error": null,
                 "execution_ordinal": 2,
+                "exit_code": 2,
+                "id": "step_00000000000000000000000000000003",
+                "name": "check",
+                "session_id": null,
+                "state": "failed",
+                "stop": null
+              },
+              {
+                "error": "The harness did not start.",
+                "execution_ordinal": 3,
+                "exit_code": null,
+                "id": "step_00000000000000000000000000000004",
+                "name": "publish",
+                "session_id": null,
+                "state": "failed",
+                "stop": null
+              },
+              {
+                "error": null,
+                "execution_ordinal": 4,
                 "exit_code": null,
                 "id": "step_00000000000000000000000000000001",
                 "name": "review",
@@ -10126,7 +11103,167 @@
             ],
             "work_id": "00000000-0000-4000-8000-000000000004",
             "workspace_id": "ws_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf run ls [--work <work>]`: recent Runs, newest first, of one Work or\nof every Work the Machine records.",
+          "examples": [
+            {
+              "after": null,
+              "current": false,
+              "kind": "run.ls",
+              "limit": 1,
+              "machine": null,
+              "work_id": null
+            }
+          ],
+          "properties": {
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "current": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "run.ls",
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "machine",
+            "current",
+            "after",
+            "limit"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/RunList"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf session ls [--work <work>]`: one page of unfinished Sessions, or\nwith `finished` what Sessions did since `since` (null reads 7 days).",
+          "examples": [
+            {
+              "after": null,
+              "finished": false,
+              "headless": false,
+              "kind": "session.ls",
+              "limit": 1,
+              "machine": null,
+              "since": null,
+              "work_id": null
+            }
+          ],
+          "properties": {
+            "after": {
+              "description": "The previous page's `next`; finished history has no pages.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "finished": {
+              "type": "boolean"
+            },
+            "headless": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "session.ls",
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "since": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "machine",
+            "headless",
+            "finished",
+            "since",
+            "after",
+            "limit"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SessionPage"
+              },
+              {
+                "$ref": "#/$defs/WorkActivitySnapshot"
+              }
+            ]
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10141,9 +11278,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Machine"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10158,13 +11302,25 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Portfolio"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf config catalog --json`: every typed setting and its policies.",
+          "examples": [
+            {
+              "kind": "config.catalog"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "config.catalog",
@@ -10175,12 +11331,19 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/Definition"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10227,12 +11390,19 @@
             "step"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/Inspection"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10265,13 +11435,29 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Scope"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf config get <key> <destination flags> --json`: one file's declaration.",
+          "examples": [
+            {
+              "destination": {
+                "kind": "personal_global"
+              },
+              "key": "key",
+              "kind": "config.get"
+            }
+          ],
           "properties": {
             "destination": {
               "$ref": "#/$defs/Destination"
@@ -10290,9 +11476,267 @@
             "key"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf config show [--skill|--flow [--step]] --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "flow": "code",
+              "kind": "config.show",
+              "skill": null,
+              "step": null
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "flow": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "config.show",
+              "type": "string"
+            },
+            "skill": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "step": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "skill",
+            "flow",
+            "step"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/Inspection"
+            },
+            "type": "array"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf skill show <name> --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "skill.show",
+              "name": "debug"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "skill.show",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "name"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/Definition2"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf flow ls --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "flow.ls"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "flow.ls",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/GraphCatalogEntry"
+            },
+            "type": "array"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf flow show <name> --json` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "flow.show",
+              "name": "code"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "flow.show",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "name"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/GraphCatalogEntry"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf memory budget [--work <work>] --json`: size targets and use.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "memory.budget",
+              "work_id": null
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory.budget",
+              "type": "string"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/ContextReport"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf server status`: this Machine's server and its clients.",
+          "examples": [
+            {
+              "kind": "server.status"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "server.status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/Status2"
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10302,7 +11746,7 @@
               "before": "2026-12-08",
               "from": "2026-12-01",
               "kind": "usage.report",
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -10316,7 +11760,7 @@
               "const": "usage.report",
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/WorkId"
@@ -10329,19 +11773,36 @@
           },
           "required": [
             "kind",
-            "work",
+            "work_id",
             "from",
             "before"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/UsageReport"
           },
-          "x-result-example": null
+          "x-result-example": null,
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf config explain <key> <destination flags> --json`: every source's\ncandidate and the value a launch there resolves.",
+          "examples": [
+            {
+              "destination": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              },
+              "key": "skill.debug.agent",
+              "kind": "config.explain"
+            }
+          ],
           "properties": {
             "destination": {
               "$ref": "#/$defs/Destination"
@@ -10360,9 +11821,16 @@
             "key"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ConfigExplain"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10385,33 +11853,16 @@
             "work"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf --cwd <directory> graph list`: every Graph a Task there can take up.",
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "graph.list",
-              "type": "string"
-            }
           },
-          "required": [
-            "kind",
-            "directory"
-          ],
-          "type": "object",
-          "x-result": {
-            "items": {
-              "$ref": "#/$defs/GraphCatalogEntry"
-            },
-            "type": "array"
-          }
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10444,9 +11895,16 @@
             "expression"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ViewPlan"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10476,9 +11934,16 @@
             "after"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/GraphProcessPage"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10497,9 +11962,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/GraphProcessDetail"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10541,12 +12013,19 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/SessionHistory"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10565,9 +12044,16 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/ContextReport"
-          }
+            "$ref": "#/$defs/ContextReport2"
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10590,6 +12076,12 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -10599,7 +12091,8 @@
                 "type": "null"
               }
             ]
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10633,16 +12126,28 @@
             "closed"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ClosedTaskPageSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf machine list`: your registered Machines.",
+          "examples": [
+            {
+              "kind": "machine.ls"
+            }
+          ],
           "properties": {
             "kind": {
-              "const": "machine.list",
+              "const": "machine.ls",
               "type": "string"
             }
           },
@@ -10650,12 +12155,19 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/MachineListing"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10674,12 +12186,19 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/MachineStatus"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10725,9 +12244,16 @@
             "task"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkActivitySnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10764,13 +12290,26 @@
             "all"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/RoadmapSnapshot"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf --cwd <directory> repo tracker`: where the repository's\nplanning is exchanged. Its subscription exchanges it while it runs.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "repo.tracker"
+            }
+          ],
           "properties": {
             "directory": {
               "type": "string"
@@ -10785,9 +12324,16 @@
             "directory"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TrackerStatus"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10803,7 +12349,7 @@
                 }
               },
               "directory": "/repo",
-              "kind": "memory.list"
+              "kind": "memory.ls"
             }
           ],
           "properties": {
@@ -10814,7 +12360,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "memory.list",
+              "const": "memory.ls",
               "type": "string"
             }
           },
@@ -10824,6 +12370,12 @@
             "args"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/MemoryReading"
           },
@@ -10864,17 +12416,25 @@
             },
             "plan_error": null,
             "selected": "task_11111111111111111111111111111111"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf --cwd <directory> open <url> --link`: what a Work address opens.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "work.link.resolve",
+              "url": "url"
+            }
+          ],
           "properties": {
             "directory": {
               "type": "string"
             },
             "kind": {
-              "const": "work.link",
+              "const": "work.link.resolve",
               "type": "string"
             },
             "url": {
@@ -10887,16 +12447,29 @@
             "url"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/WorkLink2"
             },
             "type": "array"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf repo path <id>`: a repository plan's\ncheckout on this Machine.",
+          "examples": [
+            {
+              "id": "id",
+              "kind": "repo.path"
+            }
+          ],
           "properties": {
             "id": {
               "type": "string"
@@ -10911,9 +12484,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10939,9 +12519,16 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WaveGraph"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -10956,13 +12543,25 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/RetentionSummary"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
           "description": "`lf machine doctor`: the ledger's self-audit.",
+          "examples": [
+            {
+              "kind": "machine.doctor"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "machine.doctor",
@@ -10973,9 +12572,16 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/DoctorReport"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -11016,6 +12622,12 @@
             "repo"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/CiReportDto"
           },
@@ -11074,7 +12686,8 @@
               "unresolved": 0
             },
             "wave": "product"
-          }
+          },
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -11082,7 +12695,7 @@
           "examples": [
             {
               "directory": "/repo",
-              "kind": "skill.list",
+              "kind": "skill.ls",
               "path": []
             }
           ],
@@ -11091,7 +12704,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "skill.list",
+              "const": "skill.ls",
               "type": "string"
             },
             "path": {
@@ -11107,6 +12720,12 @@
             "path"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "items": {
               "$ref": "#/$defs/Entry2"
@@ -11150,7 +12769,8 @@
               "name": "code",
               "source": ".lf/graphs/code.yaml"
             }
-          ]
+          ],
+          "x-subscribable": true
         },
         {
           "additionalProperties": false,
@@ -11173,9 +12793,16 @@
             "until"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Waited"
-          }
+          },
+          "x-subscribable": true
         }
       ]
     },
@@ -12092,7 +13719,7 @@
       "additionalProperties": false,
       "description": "Admission identity with the current reading of its Run, not a replayed snapshot.",
       "properties": {
-        "request_id": {
+        "creation_id": {
           "type": "string"
         },
         "run_id": {
@@ -12112,7 +13739,7 @@
         }
       },
       "required": [
-        "request_id",
+        "creation_id",
         "work_id",
         "workspace",
         "run_id",
@@ -12139,6 +13766,29 @@
       "required": [
         "at_step",
         "at"
+      ],
+      "type": "object"
+    },
+    "RunList": {
+      "additionalProperties": false,
+      "description": "A bounded inventory of Runs, with no step history.",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/ListedRun"
+          },
+          "type": "array"
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entries",
+        "next"
       ],
       "type": "object"
     },
@@ -13115,9 +14765,9 @@
             {
               "kind": "session.attach",
               "machine": null,
-              "session": "session_5e55105e000040008000000000000001",
+              "session_id": "session_5e55105e000040008000000000000001",
               "terminal_id": null,
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -13132,7 +14782,7 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
             "terminal_id": {
@@ -13146,7 +14796,7 @@
               ],
               "description": "Attach only to this held terminal."
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -13156,12 +14806,18 @@
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "terminal_id",
-            "work",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionAttached"
           },
@@ -13169,7 +14825,8 @@
             "expires_in_ms": 60000,
             "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
             "ticket": "Qk9nM3hLcjJwVnc5YVptRQ"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13182,9 +14839,9 @@
               "placement": null,
               "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
               "rows": 40,
-              "session": "session_5e55105e000040008000000000000001",
+              "session_id": "session_5e55105e000040008000000000000001",
               "settings": null,
-              "work": "task_00000000000000000000000000000001"
+              "work_id": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -13221,7 +14878,7 @@
               "minimum": 0,
               "type": "integer"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
             "settings": {
@@ -13231,7 +14888,7 @@
                 "null"
               ]
             },
-            "work": {
+            "work_id": {
               "description": "The Session's Work: route to the Machine running that Work.",
               "type": [
                 "string",
@@ -13241,22 +14898,29 @@
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "request",
             "rows",
             "cols",
-            "work",
+            "work_id",
             "machine",
             "settings",
             "placement"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionStarted"
           },
           "x-result-example": {
             "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13307,6 +14971,12 @@
             "confirm_restart"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionSwitchResult"
           },
@@ -13316,7 +14986,87 @@
             "outcome": "restarted",
             "receipt": "restarted on claude:sonnet",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf session restart`: the Session continues on `agent`, or with\n`fresh_thread` on a new provider thread seeded with what the last knew.",
+          "examples": [
+            {
+              "agent": null,
+              "confirm_restart": false,
+              "creation_id": "creation-1",
+              "fresh_thread": false,
+              "kind": "session.restart",
+              "machine": null,
+              "session_id": "session_00000000000040008000000000000000",
+              "work_id": null
+            }
+          ],
+          "properties": {
+            "agent": {
+              "description": "Required unless `fresh_thread`, which keeps the current agent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirm_restart": {
+              "type": "boolean"
+            },
+            "creation_id": {
+              "description": "The fresh thread's identity; a retry returns the same thread.",
+              "type": "string"
+            },
+            "fresh_thread": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "session.restart",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session_id": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "work_id",
+            "machine",
+            "agent",
+            "fresh_thread",
+            "confirm_restart",
+            "creation_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/SessionSwitchResult"
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13327,8 +15077,8 @@
               "kind": "session.image.save",
               "machine": null,
               "name": "Screenshot",
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -13348,10 +15098,10 @@
             "name": {
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -13360,20 +15110,201 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "machine",
             "name",
             "content_base64"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionImageSaved"
           },
           "x-result-example": {
             "byte_count": 68,
             "path": ".lf/scratch/attachments/Screenshot-a1b2c3d4.png"
-          }
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Start a shell in a Workspace on the Machine that holds it and answer\n`{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that\nanswers the same terminal and starts nothing.",
+          "examples": [
+            {
+              "bootstrap": null,
+              "cols": 1,
+              "command": [],
+              "kind": "workspace.shell.start",
+              "machine": null,
+              "rows": 1,
+              "shell_id": "one",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "bootstrap": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cols": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "command": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "workspace.shell.start",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rows": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "shell_id": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "shell_id",
+            "rows",
+            "cols",
+            "bootstrap",
+            "command"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/SessionStarted"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "A ticket for a Workspace shell's running terminal, like\n`session.attach`. It never starts one.",
+          "examples": [
+            {
+              "kind": "workspace.shell.attach",
+              "machine": null,
+              "shell_id": "one",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "workspace.shell.attach",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shell_id": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "shell_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/SessionAttached"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Close a Workspace shell and end its terminal; answers `{}`.",
+          "examples": [
+            {
+              "kind": "workspace.shell.close",
+              "machine": null,
+              "shell_id": "one",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "workspace.shell.close",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shell_id": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "shell_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13435,9 +15366,16 @@
             "command"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionStarted"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13467,9 +15405,16 @@
             "shell_id"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionAttached"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13500,22 +15445,29 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Mobile access readiness; same-user local socket only.",
           "examples": [
             {
-              "kind": "mobile.status"
+              "kind": "server.mobile.status"
             }
           ],
           "properties": {
             "kind": {
-              "const": "mobile.status",
+              "const": "server.mobile.status",
               "type": "string"
             }
           },
@@ -13523,6 +15475,12 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Status"
           },
@@ -13537,7 +15495,8 @@
             },
             "error": "Sign in to Tailscale on this Machine",
             "ready": false
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13552,7 +15511,7 @@
                   "user": 1
                 }
               },
-              "kind": "mobile.configure"
+              "kind": "server.mobile.configure"
             }
           ],
           "properties": {
@@ -13567,7 +15526,7 @@
               ]
             },
             "kind": {
-              "const": "mobile.configure",
+              "const": "server.mobile.configure",
               "type": "string"
             }
           },
@@ -13576,6 +15535,12 @@
             "configuration"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "properties": {
@@ -13604,11 +15569,18 @@
                 "user": 1
               }
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "A capability URL for a local review page served over loopback; same-user\nlocal socket only.",
+          "examples": [
+            {
+              "kind": "page.url",
+              "path": "/Users/test/review.html"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "page.url",
@@ -13623,9 +15595,16 @@
             "path"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PageUrl"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13652,6 +15631,12 @@
             "bytes"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "properties": {
@@ -13666,7 +15651,8 @@
           },
           "x-result-example": {
             "ticket": "f06b5872-b113-47e5-be82-4320e33d7a3d"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13766,6 +15752,12 @@
             "inbox"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionBoundaryAnswer"
           },
@@ -13773,7 +15765,8 @@
             "steers": null,
             "update": null,
             "waiting": false
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13786,9 +15779,9 @@
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
-              "session": "session_00000000000000000000000000000001",
+              "session_id": "session_00000000000000000000000000000001",
               "text": "Check the retry budget before landing.",
-              "work": null
+              "work_id": null
             }
           ],
           "properties": {
@@ -13805,13 +15798,13 @@
             "seat": {
               "$ref": "#/$defs/ContinuitySeat"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
             "text": {
               "$ref": "#/$defs/DraftText"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -13820,13 +15813,19 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "seat",
             "text",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionContinuity"
           },
@@ -13844,7 +15843,8 @@
             "handoff": null,
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13857,8 +15857,8 @@
                 "device": "iPhone",
                 "id": "seat_iphone_1"
               },
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -13875,10 +15875,10 @@
             "seat": {
               "$ref": "#/$defs/ContinuitySeat"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -13887,12 +15887,18 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "seat",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionDraftClaim"
           },
@@ -13924,7 +15930,8 @@
               "session_id": "session_00000000000000000000000000000001"
             },
             "text": "Check the retry budget before landing."
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -13944,8 +15951,8 @@
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
-              "session": "session_00000000000000000000000000000001",
-              "work": null
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -13981,10 +15988,10 @@
             "seat": {
               "$ref": "#/$defs/ContinuitySeat"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "work": {
+            "work_id": {
               "type": [
                 "string",
                 "null"
@@ -13993,8 +16000,8 @@
           },
           "required": [
             "kind",
-            "session",
-            "work",
+            "session_id",
+            "work_id",
             "seat",
             "last_read_key",
             "draft",
@@ -14002,6 +16009,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionContinuity"
           },
@@ -14030,7 +16043,8 @@
             },
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14066,6 +16080,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "anyOf": [
               {
@@ -14084,7 +16104,8 @@
               }
             ],
             "summary": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14095,7 +16116,7 @@
               "kind": "session.steers",
               "limit": 32,
               "machine": null,
-              "session": "session_5e55105e000040008000000000000001"
+              "session_id": "session_5e55105e000040008000000000000001"
             }
           ],
           "properties": {
@@ -14118,21 +16139,28 @@
                 "null"
               ]
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             }
           },
           "required": [
             "kind",
-            "session",
+            "session_id",
             "after",
             "limit",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionSteerPage"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14160,14 +16188,34 @@
             "directory"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Apply changed fields in the hub’s order.",
+          "examples": [
+            {
+              "kind": "plan.apply",
+              "protocol_version": 4,
+              "records": [],
+              "scope": {
+                "kind": "repository",
+                "work_id": "repo_11111111111111111111111111111111"
+              },
+              "sender_machine": "home_22222222222222222222222222222222",
+              "sender_seq": 1
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.apply",
@@ -14205,13 +16253,31 @@
             "records"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanApplyResponse"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Read complete hub records changed since a cursor. Null reads from the start.",
+          "examples": [
+            {
+              "kind": "plan.changes",
+              "protocol_version": 4,
+              "scope": {
+                "kind": "repository",
+                "work_id": "repo_11111111111111111111111111111111"
+              },
+              "since": null
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.changes",
@@ -14241,13 +16307,26 @@
             "since"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanChangesResponse"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "The hub's saved tracker queue for a repository. Machine servers read it\nafter exchanging plan records.",
+          "examples": [
+            {
+              "kind": "plan.tracker",
+              "repository": "repo_11111111111111111111111111111111"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.tracker",
@@ -14262,13 +16341,26 @@
             "repository"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TrackerReading"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Wait for the Machine's plan to change since the previous watch answer.\nNull reads the current sequence. The sequence is only a wake signal.",
+          "examples": [
+            {
+              "kind": "plan.watch",
+              "since": null
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.watch",
@@ -14287,14 +16379,35 @@
             "since"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "format": "int64",
             "type": "integer"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Exchange with a rental over the SSH connection opened by the hub.",
+          "examples": [
+            {
+              "action": {
+                "kind": "cursor",
+                "scope": {
+                  "kind": "repository",
+                  "work_id": "repo_11111111111111111111111111111111"
+                }
+              },
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "plan.replica",
+              "protocol_version": 4
+            }
+          ],
           "properties": {
             "action": {
               "$ref": "#/$defs/PlanReplicaAction"
@@ -14319,13 +16432,27 @@
             "action"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/PlanReplicaAnswer"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Prepare the receiving Machine's checkout for this repository. Same-user\nMachine connections over the local socket only. Answers {}.",
+          "examples": [
+            {
+              "kind": "repo.checkout",
+              "origin": "git@github.com:loopflowstudio/loopflow.git",
+              "repository": "repo_11111111111111111111111111111111"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "repo.checkout",
@@ -14344,14 +16471,21 @@
             "origin"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "Rent from a template on the selected hub. Uses the hub's provider account\nand returns the rental receipt without its SSH destination. Send a null\nrequest_id because this operation cannot be replayed.",
+          "description": "Rent from a template on the selected hub. Uses the hub's provider account\nand returns the rental receipt without its SSH destination. Send a null\nidempotency_key because this operation cannot be replayed.",
           "examples": [
             {
               "hours": 2.0,
@@ -14398,6 +16532,13 @@
             "max_usd"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "$ref": "#/$defs/RentalRented"
           },
@@ -14426,11 +16567,12 @@
               "state": "running",
               "usd_per_hour": "0.25"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "Rent from a template on the selected hub and hand it a Task from the\nhub's checkout of `repository`. The hub signs the rental in with its own\nlogins, prepares the checkout, and drains the placement before answering.\nSend a null request_id because this operation cannot be replayed.",
+          "description": "Rent from a template on the selected hub and hand it a Task from the\nhub's checkout of `repository`. The hub signs the rental in with its own\nlogins, prepares the checkout, and drains the placement before answering.\nSend a null idempotency_key because this operation cannot be replayed.",
           "examples": [
             {
               "hub": "home_11111111111111111111111111111111",
@@ -14442,7 +16584,7 @@
               },
               "name": "code",
               "repository": "repo_11111111111111111111111111111111",
-              "task": "task_11111111111111111111111111111111"
+              "work_id": "task_11111111111111111111111111111111"
             }
           ],
           "properties": {
@@ -14462,7 +16604,7 @@
             "repository": {
               "type": "string"
             },
-            "task": {
+            "work_id": {
               "$ref": "#/$defs/TaskId"
             }
           },
@@ -14470,14 +16612,22 @@
             "kind",
             "hub",
             "repository",
-            "task",
+            "work_id",
             "name",
             "launch"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "$ref": "#/$defs/RentalPlaced"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14515,6 +16665,13 @@
             "public_key"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "anyOf": [
               {
@@ -14537,11 +16694,20 @@
               "observed_at": "2026-12-02T16:00:00Z",
               "route": "ssh://lf@rental.example:2222"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null request_id.",
+          "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null idempotency_key.",
+          "examples": [
+            {
+              "force": false,
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.end",
+              "label": "code"
+            }
+          ],
           "properties": {
             "force": {
               "type": "boolean"
@@ -14564,10 +16730,18 @@
             "force"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local",
+            "peer"
+          ],
+          "x-effect": "write",
+          "x-replay": "never",
           "x-result": {
             "additionalProperties": false,
             "type": "object"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -14587,6 +16761,12 @@
             "kind"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/ServerDiagnostics"
           },
@@ -14595,7 +16775,8 @@
             "spawns": 2,
             "store_opens": 4,
             "threads": 16
-          }
+          },
+          "x-subscribable": false
         }
       ]
     },
@@ -16716,6 +18897,67 @@
       "type": "object"
     },
     "Status2": {
+      "description": "`lf server status`: readiness observed without opening Work.",
+      "properties": {
+        "clients": {
+          "description": "Every welcomed connection still open; empty when no server answered.",
+          "items": {
+            "$ref": "#/$defs/ConnectedClient"
+          },
+          "type": "array"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "executable_sha256": {
+          "description": "The server's own executable; `lf install server` replaces a server\nwhose executable is not the selected installation's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "listening": {
+          "description": "A server accepted the connection, whatever it answered.",
+          "type": "boolean"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "revision": {
+          "description": "The newest protocol revision the server speaks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "socket": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "socket",
+        "ready",
+        "listening",
+        "instance",
+        "revision",
+        "executable_sha256",
+        "clients",
+        "error"
+      ],
+      "type": "object"
+    },
+    "Status3": {
       "enum": [
         "ok",
         "warn",
@@ -17461,7 +19703,7 @@
       "type": "object"
     },
     "Sync": {
-      "description": "What `checkout.sync` did.",
+      "description": "What `workspace.sync` did.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -23374,6 +25616,23 @@
       ],
       "type": "object"
     },
+    "WorkAttendance": {
+      "additionalProperties": false,
+      "description": "What `work.attend` answers: the Machine that was changed and what it now\nshows. The envelope's `revisions` say what a reading must have seen.",
+      "properties": {
+        "execution": {
+          "$ref": "#/$defs/WorkExecution"
+        },
+        "machine_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine_id",
+        "execution"
+      ],
+      "type": "object"
+    },
     "WorkControlReceipt": {
       "oneOf": [
         {
@@ -23506,7 +25765,7 @@
       "additionalProperties": false,
       "properties": {
         "attended": {
-          "description": "Attended Work routes checkpoints to the person on this Machine.",
+          "description": "Attending routes checkpoints to the person on this Machine.",
           "type": "boolean"
         },
         "checkpoints": {
@@ -24281,9 +26540,97 @@
             "run"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskCreated"
-          }
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work create`: file Work under `parent_id`, a repository's Work for\ntop-level, with a durable creation identity; `run` also starts it.",
+          "examples": [
+            {
+              "creation_id": "00000000-0000-4000-8000-000000000002",
+              "flow": null,
+              "kind": "work.create",
+              "parent_id": "repo_00000000000040008000000000000003",
+              "request": "Fix the retry test",
+              "run": false,
+              "session_id": null,
+              "title": null
+            }
+          ],
+          "properties": {
+            "creation_id": {
+              "type": "string"
+            },
+            "flow": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "work.create",
+              "type": "string"
+            },
+            "parent_id": {
+              "$ref": "#/$defs/WorkId"
+            },
+            "request": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "run": {
+              "type": "boolean"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LfSessionId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A Session the new Work adopts."
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "creation_id",
+            "parent_id",
+            "title",
+            "request",
+            "flow",
+            "session_id",
+            "run"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskCreated"
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24321,12 +26668,19 @@
             "body"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
           },
           "x-result-example": {
             "id": "mem_11111111111111111111111111111111"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24361,9 +26715,16 @@
             "body"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24400,9 +26761,16 @@
             "target"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24432,9 +26800,16 @@
             "id"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MemorySaved"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24469,9 +26844,16 @@
             "children"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskCompleted"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24494,9 +26876,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Task"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24535,9 +26924,16 @@
             "rank"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskEdit"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24560,9 +26956,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24585,9 +26988,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskOwnership"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24610,9 +27020,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskOwnership"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24621,7 +27038,7 @@
             {
               "agent": null,
               "approve": false,
-              "directory": "/repo",
+              "creation_id": "req-1",
               "flow": {
                 "kind": "named",
                 "name": "deliver"
@@ -24629,8 +27046,7 @@
               "from": null,
               "kind": "run.admit",
               "machine": null,
-              "request_id": "req-1",
-              "work": "LOO-12"
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -24643,7 +27059,8 @@
             "approve": {
               "type": "boolean"
             },
-            "directory": {
+            "creation_id": {
+              "description": "Durable admission identity. A socket request leaves its envelope idempotency_key null.",
               "type": "string"
             },
             "flow": {
@@ -24672,19 +27089,14 @@
                 "null"
               ]
             },
-            "request_id": {
-              "description": "Durable admission identity. A socket request leaves its envelope request_id null.",
-              "type": "string"
-            },
-            "work": {
-              "type": "string"
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "request_id",
-            "work",
+            "creation_id",
+            "work_id",
             "machine",
             "flow",
             "from",
@@ -24692,11 +27104,17 @@
             "approve"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/RunAdmitResult"
           },
           "x-result-example": {
-            "request_id": "req-1",
+            "creation_id": "req-1",
             "run_id": "run_00000000000000000000000000000001",
             "sentence": "Waiting for review.",
             "state": "waiting",
@@ -24736,34 +27154,31 @@
               "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
               "work_id": "00000000-0000-4000-8000-000000000004"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Answer a waiting checkpoint once, by its exact step and generation:\nthe winner advances the Run, a late or concurrent reply reads the\nwinning answer, and a stale generation is a `conflict`.",
           "examples": [
             {
-              "directory": "/repo",
               "generation": 2,
-              "kind": "checkpoint.reply",
+              "kind": "run.answer",
               "machine": "home_00000000000000000000000000000002",
               "run_step_id": "step_00000000000000000000000000000001",
-              "session": null,
+              "session_id": null,
               "value": "continue",
-              "work": "task_00000000000040008000000000000001"
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "generation": {
               "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "kind": {
-              "const": "checkpoint.reply",
+              "const": "run.answer",
               "type": "string"
             },
             "machine": {
@@ -24775,7 +27190,7 @@
             "run_step_id": {
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/LfSessionId"
@@ -24789,7 +27204,7 @@
             "value": {
               "type": "string"
             },
-            "work": {
+            "work_id": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/WorkId"
@@ -24803,15 +27218,20 @@
           },
           "required": [
             "kind",
-            "directory",
-            "work",
+            "work_id",
             "machine",
             "run_step_id",
             "generation",
             "value",
-            "session"
+            "session_id"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/CheckpointReplyResult"
           },
@@ -24827,54 +27247,521 @@
               "run_step_id": "step_00000000000000000000000000000001"
             },
             "kind": "already_answered"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "Update watching on the Machine that runs the Work and return its execution.",
+          "description": "`lf run pause [--stop]`: hold the Work behind its current Run, or end\nthat Run. Answers the Run as it now reads.",
           "examples": [
             {
-              "directory": "/repo",
-              "kind": "work.open",
-              "watching": true,
-              "work": "task_00000000000040008000000000000001"
+              "kind": "run.pause",
+              "machine": null,
+              "run_id": "run_00000000000040008000000000000001",
+              "stop": false,
+              "work_id": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "kind": {
-              "const": "work.open",
+              "const": "run.pause",
               "type": "string"
             },
-            "watching": {
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "stop": {
               "type": "boolean"
             },
-            "work": {
+            "work_id": {
               "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "work",
-            "watching"
+            "work_id",
+            "run_id",
+            "stop",
+            "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
-            "$ref": "#/$defs/WorkExecution"
+            "$ref": "#/$defs/Run"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work complete`: the Work is delivered.",
+          "examples": [
+            {
+              "children": null,
+              "kind": "work.complete",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "children": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ChildPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What happens to open children; `null` refuses while any are open."
+            },
+            "kind": {
+              "const": "work.complete",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "children"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/TaskCompleted"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work reopen`.",
+          "examples": [
+            {
+              "kind": "work.reopen",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.reopen",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Task"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work abandon`: cancels the Work and removes its PRs and branches.",
+          "examples": [
+            {
+              "kind": "work.abandon",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.abandon",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "type": "string"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work edit`: a new brief, a new position in its Project, or both.",
+          "examples": [
+            {
+              "kind": "work.update",
+              "notes": null,
+              "rank": 2,
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.update",
+              "type": "string"
+            },
+            "notes": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rank": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "notes",
+            "rank"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/TaskEdit"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work claim`, on the Machine that writes the Work's ownership.",
+          "examples": [
+            {
+              "kind": "work.claim",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.claim",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/TaskOwnership"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work unassign`, on the Machine that writes the Work's ownership.",
+          "examples": [
+            {
+              "kind": "work.unassign",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.unassign",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/TaskOwnership"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work move --machine`: continue the Work on another Machine.",
+          "examples": [
+            {
+              "kind": "work.move",
+              "machine": "home_00000000000000000000000000000002",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.move",
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/TaskOwnership"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link add`: link a tracker Project; `null` creates one.",
+          "examples": [
+            {
+              "kind": "work.link.add",
+              "project": null,
+              "target": "target",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.link.add",
+              "type": "string"
+            },
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target": {
+              "description": "`linear:project` or `asana:project`.",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "target",
+            "project"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/WorkLink"
+            },
+            "type": "array"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link rm`: remove the Project link directly on this Work.",
+          "examples": [
+            {
+              "kind": "work.link.rm",
+              "target": "target",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.link.rm",
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "target"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/WorkLink"
+            },
+            "type": "array"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work link sync`: exchange this Work with its tracker.",
+          "examples": [
+            {
+              "kind": "work.link.sync",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.link.sync",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "type": "string"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Attend Work, or stop, on the Machine that runs it, or on `machine`.",
+          "examples": [
+            {
+              "attended": true,
+              "kind": "work.attend",
+              "machine": null,
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "attended": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "work.attend",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "attended",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/WorkAttendance"
           },
           "x-result-example": {
-            "attended": true,
-            "checkpoints": [],
-            "primary_run": null,
-            "sentence": "Attending here with nothing running.",
-            "sessions": [],
-            "status": "idle",
-            "work_id": "task_00000000000040008000000000000001",
-            "workspaces": []
-          }
+            "execution": {
+              "attended": true,
+              "checkpoints": [],
+              "primary_run": null,
+              "sentence": "Watching here with nothing running.",
+              "sessions": [],
+              "status": "idle",
+              "work_id": "task_00000000000040008000000000000001",
+              "workspaces": []
+            },
+            "machine_id": "home_00000000000000000000000000000001"
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -24965,6 +27852,12 @@
             "reason"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskRun"
           },
@@ -24976,7 +27869,8 @@
             "run": "code from implement",
             "run_id": "run_12345678901234567890123456789012",
             "state": "running"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25006,6 +27900,12 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskRun"
           },
@@ -25017,7 +27917,8 @@
             "run": "code from ship-review",
             "run_id": "run_12345678901234567890123456789012",
             "state": "running"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25062,13 +27963,20 @@
             "reason"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/AutoOff"
           },
           "x-result-example": {
             "issue": "LOO-1",
             "was_on": true
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25091,46 +27999,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf steer <issue> <message> --json`: direction for the Task's\nruns, whoever writes it.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "issue": "LOO-1",
-              "kind": "task.steer",
-              "message": "Keep the API small"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.steer",
-              "type": "string"
-            },
-            "message": {
-              "type": "string"
-            }
           },
-          "required": [
-            "kind",
-            "directory",
-            "issue",
-            "message"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/SteerReceipt"
-          }
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25160,9 +28038,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25192,9 +28077,16 @@
             "issue"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TaskControlResult"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25231,6 +28123,12 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "anyOf": [
               {
@@ -25241,7 +28139,8 @@
               }
             ],
             "description": "Moving a Task changes its Wave membership or its Machine ownership."
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25276,77 +28175,82 @@
             "content"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/TaskFileSave"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for\none Session, a Wave's Sessions or a repository's Sessions and return\nits delivery receipt.",
+          "description": "`lf steer`: save `body` for a Work or a Session, wherever it runs, and\nreturn its delivery receipt.",
           "examples": [
             {
-              "delivery": "immediate",
-              "directory": "/repo",
-              "kind": "session.steer",
+              "body": "Ship the smallest slice first",
+              "delivery": "after_turn",
+              "kind": "steer.send",
               "machine": null,
-              "message": "Ship the smallest slice first",
-              "session": null,
-              "wave": "product",
-              "work": null
+              "target": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              },
+              "work_id": null
             }
           ],
           "properties": {
+            "body": {
+              "type": "string"
+            },
             "delivery": {
               "$ref": "#/$defs/SteerDeliveryMode",
               "description": "`after_turn` holds the steer until its reader's turn ends."
             },
-            "directory": {
-              "type": "string"
-            },
             "kind": {
-              "const": "session.steer",
+              "const": "steer.send",
               "type": "string"
             },
             "machine": {
+              "description": "Save on this Machine and no other.",
               "type": [
                 "string",
                 "null"
               ]
             },
-            "message": {
-              "type": "string"
+            "target": {
+              "$ref": "#/$defs/SteerTarget"
             },
-            "session": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "wave": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "work": {
-              "description": "The Session's Task: the server saves the steer wherever the Task runs.",
-              "type": [
-                "string",
-                "null"
-              ]
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A Session target's Work: the server finds where the Session runs."
             }
           },
           "required": [
             "kind",
-            "directory",
-            "session",
-            "wave",
-            "work",
-            "message",
+            "target",
+            "body",
             "delivery",
+            "work_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SteerReceipt"
           },
@@ -25364,23 +28268,20 @@
             },
             "identifier": null,
             "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Withdraw a steer saved on this Machine before any Session claims it,\nso none ever reads it; a claimed steer stays delivered.",
           "examples": [
             {
-              "directory": "/repo",
               "kind": "steer.retract",
               "machine": null,
-              "steer": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+              "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "kind": {
               "const": "steer.retract",
               "type": "string"
@@ -25391,24 +28292,30 @@
                 "null"
               ]
             },
-            "steer": {
+            "steer_id": {
               "$ref": "#/$defs/SteerId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "steer",
+            "steer_id",
             "machine"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SteerRetraction"
           },
           "x-result-example": {
             "at": 1796515200,
             "outcome": "retracted"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25416,33 +28323,34 @@
           "examples": [
             {
               "after_oid": "9876543210987654321098765432109876543210",
-              "directory": "/repo",
               "kind": "session.turn_fork",
-              "session": "session_00000000000000000000000000000001"
+              "session_id": "session_00000000000000000000000000000001"
             }
           ],
           "properties": {
             "after_oid": {
               "type": "string"
             },
-            "directory": {
-              "type": "string"
-            },
             "kind": {
               "const": "session.turn_fork",
               "type": "string"
             },
-            "session": {
+            "session_id": {
               "$ref": "#/$defs/LfSessionId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "session",
+            "session_id",
             "after_oid"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/TurnFork"
           },
@@ -25450,33 +28358,43 @@
             "identifier": "LOO-13",
             "url": "loopflow://loopflow/task/LOO-13",
             "work": "task_00000000000000000000000000000002"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "`lf session rename --json -- <id> <name>`.",
+          "examples": [
+            {
+              "kind": "session.rename",
+              "name": "name",
+              "session_id": "session_00000000000040008000000000000000"
+            }
+          ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
             "kind": {
               "const": "session.rename",
               "type": "string"
             },
             "name": {
               "type": "string"
+            },
+            "session_id": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "id",
+            "session_id",
             "name"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SessionRecord"
           },
@@ -25537,7 +28455,8 @@
               "unavailable": null,
               "worktree": "/src/loopflow.task"
             }
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25545,8 +28464,6 @@
           "examples": [
             {
               "agent_process": "5e55105e-0000-4000-8000-000000000007",
-              "directory": "/",
-              "id": "session_5e55105e000040008000000000000001",
               "kind": "session.status",
               "records": {
                 "records": [
@@ -25563,6 +28480,7 @@
                 "seen": true
               },
               "sequence": 1,
+              "session_id": "session_5e55105e000040008000000000000001",
               "stream": "5e55105e-0000-4000-8000-000000000008",
               "terminal": "pane-1"
             }
@@ -25573,12 +28491,6 @@
                 "string",
                 "null"
               ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
             },
             "kind": {
               "const": "session.status",
@@ -25591,6 +28503,9 @@
               "format": "int64",
               "type": "integer"
             },
+            "session_id": {
+              "type": "string"
+            },
             "stream": {
               "type": "string"
             },
@@ -25600,8 +28515,7 @@
           },
           "required": [
             "kind",
-            "directory",
-            "id",
+            "session_id",
             "terminal",
             "agent_process",
             "stream",
@@ -25609,20 +28523,29 @@
             "records"
           ],
           "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/StatusRecorded"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "`lf session bind --json --task <task> -- <id>`; with `preview`,\n`--dry-run`: the Task a bind would assign, assigning nothing.",
+          "examples": [
+            {
+              "kind": "session.bind",
+              "preview": false,
+              "session_id": "session_00000000000040008000000000000000",
+              "task": "task"
+            }
+          ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
             "kind": {
               "const": "session.bind",
               "type": "string"
@@ -25630,18 +28553,27 @@
             "preview": {
               "type": "boolean"
             },
+            "session_id": {
+              "type": "string"
+            },
             "task": {
+              "description": "The Task selector a person typed; a preview resolves it.",
               "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "id",
+            "session_id",
             "task",
             "preview"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "anyOf": [
               {
@@ -25651,7 +28583,8 @@
                 "$ref": "#/$defs/SessionBindingPreview"
               }
             ]
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25698,9 +28631,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/SessionRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25742,9 +28682,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/SessionRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25770,9 +28717,16 @@
             "name"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/WaveRenamed"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25798,9 +28752,16 @@
             "preview"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/WaveRemoval"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25826,9 +28787,16 @@
             "machine"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25858,9 +28826,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/MoveReport"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25890,9 +28865,16 @@
             "objective"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/WaveAdded"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25915,6 +28897,12 @@
             "wave"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "anyOf": [
               {
@@ -25924,7 +28912,8 @@
                 "type": "null"
               }
             ]
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -25986,6 +28975,12 @@
             "team_name"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "items": {
               "$ref": "#/$defs/LinearInitResult"
@@ -26005,7 +29000,8 @@
               "team_key": "LOO",
               "wave": "product"
             }
-          ]
+          ],
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26035,6 +29031,12 @@
             "apply"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/LinearReteamResult"
           },
@@ -26068,17 +29070,25 @@
             "waves": [
               "product"
             ]
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "Desktop's compatibility RPC for `lf flow customize <name>`.",
+          "description": "`lf flow customize <name>` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "flow.customize",
+              "name": "code"
+            }
+          ],
           "properties": {
             "directory": {
               "type": "string"
             },
             "kind": {
-              "const": "graph.customize",
+              "const": "flow.customize",
               "type": "string"
             },
             "name": {
@@ -26091,22 +29101,74 @@
             "name"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Customized"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "`lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.",
+          "description": "`lf skill customize <name> [--full]` in `directory`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "full": false,
+              "kind": "skill.customize",
+              "name": "debug"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "full": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "skill.customize",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "name",
+            "full"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Customized"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Commit in a Workspace, on the Machine that holds it.",
           "examples": [
             {
               "agent": null,
-              "directory": "/repo",
-              "kind": "checkout.commit",
-              "message": "Serve the checkout namespace",
+              "kind": "workspace.commit",
+              "machine": null,
+              "message": null,
               "no_add": false,
               "paths": [],
-              "push": false
+              "push": false,
+              "workspace_id": "ws_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -26116,12 +29178,15 @@
                 "null"
               ]
             },
-            "directory": {
+            "kind": {
+              "const": "workspace.commit",
               "type": "string"
             },
-            "kind": {
-              "const": "checkout.commit",
-              "type": "string"
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "message": {
               "type": [
@@ -26140,11 +29205,15 @@
             },
             "push": {
               "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
+            "workspace_id",
+            "machine",
             "message",
             "push",
             "no_add",
@@ -26152,6 +29221,12 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Committed"
           },
@@ -26160,21 +29235,23 @@
             "committed": true,
             "head": "4567def4567def4567def4567def4567def45678",
             "pushed": false
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
-          "description": "`lf sync [<onto>] [--plan|--manual|--continue|--abort] [--adopt]\n--json`: the plan, a finished continue or abort, or the Process\ncarrying a sync started detached.",
+          "description": "Sync a Workspace's branch, on the Machine that holds it.",
           "examples": [
             {
               "abort": false,
               "adopt": false,
               "continue": false,
-              "directory": "/repo",
-              "kind": "checkout.sync",
+              "kind": "workspace.sync",
+              "machine": null,
               "manual": false,
               "onto": null,
-              "preview": true
+              "preview": true,
+              "workspace_id": "ws_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -26187,12 +29264,15 @@
             "continue": {
               "type": "boolean"
             },
-            "directory": {
+            "kind": {
+              "const": "workspace.sync",
               "type": "string"
             },
-            "kind": {
-              "const": "checkout.sync",
-              "type": "string"
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "manual": {
               "type": "boolean"
@@ -26205,11 +29285,15 @@
             },
             "preview": {
               "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
+            "workspace_id",
+            "machine",
             "onto",
             "preview",
             "manual",
@@ -26218,6 +29302,12 @@
             "adopt"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Sync"
           },
@@ -26235,7 +29325,65 @@
               "unique_commits": 3
             },
             "state": "planned"
-          }
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Save one file of a Workspace over the `revision` that was read.",
+          "examples": [
+            {
+              "content": "Saved\n",
+              "kind": "workspace.file.save",
+              "machine": null,
+              "path": "src/lib.rs",
+              "revision": "revision-1",
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "workspace.file.save",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "path",
+            "revision",
+            "content"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFileSave"
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26280,6 +29428,12 @@
             "stack"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Checkout"
           },
@@ -26289,7 +29443,8 @@
             "created": true,
             "path": "/Users/maya/src/loopflow.spike",
             "strategy": "create"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26298,7 +29453,7 @@
             {
               "agent": "claude",
               "directory": "/repo",
-              "kind": "graph.run",
+              "kind": "flow.run",
               "message": "Serve the graph namespace",
               "name": "code"
             }
@@ -26314,7 +29469,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "graph.run",
+              "const": "flow.run",
               "type": "string"
             },
             "message": {
@@ -26335,15 +29490,22 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Launched"
           },
           "x-result-example": {
             "lf_process_id": "85c31c1e-850c-4821-878d-55527b6dba46",
             "log": "/Users/maya/.lf/logs/graph-code-85c31c1e-850c-4821-878d-55527b6dba46.log",
-            "operation": "graph.run",
+            "operation": "flow.run",
             "run": "graph code"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26389,9 +29551,16 @@
             "agent"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Launched"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26410,9 +29579,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Portfolio"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26447,9 +29623,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26477,9 +29660,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26507,9 +29697,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26541,9 +29738,16 @@
             "revision"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26570,9 +29774,16 @@
             "member"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/DesktopTileRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26599,9 +29810,16 @@
             "member"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/DesktopTileRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26633,9 +29851,16 @@
             "slots"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Dashboard"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26677,9 +29902,16 @@
             "side"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/DesktopTileRecord"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26716,13 +29948,29 @@
             "value"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "`lf config unset <key> <destination flags> --json`: remove that\ndeclaration so other sources choose.",
+          "examples": [
+            {
+              "destination": {
+                "kind": "personal_global"
+              },
+              "key": "key",
+              "kind": "config.unset"
+            }
+          ],
           "properties": {
             "destination": {
               "$ref": "#/$defs/Destination"
@@ -26741,13 +29989,34 @@
             "key"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Declaration"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "Change a catalog setting if its authored declarations still match.",
+          "examples": [
+            {
+              "change": {
+                "kind": "set",
+                "value": "value"
+              },
+              "destination": {
+                "kind": "personal_global"
+              },
+              "expected": [],
+              "key": "key",
+              "kind": "config.edit"
+            }
+          ],
           "properties": {
             "change": {
               "$ref": "#/$defs/Change"
@@ -26777,9 +30046,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Applied"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26813,9 +30089,16 @@
             "change"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -26849,13 +30132,26 @@
             "action"
           ],
           "type": "object",
+          "x-audience": "legacy",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Outcome"
-          }
+          },
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
           "description": "The Machine's `theme:` choice: set to `value`, or read when null.\nDesktop owns its Apply/Cancel transaction and the phone reads it; no\nCLI spells it.",
+          "examples": [
+            {
+              "kind": "config.theme",
+              "value": null
+            }
+          ],
           "properties": {
             "kind": {
               "const": "config.theme",
@@ -26873,9 +30169,16 @@
             "value"
           ],
           "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/ThemeDeclaration"
-          }
+          },
+          "x-subscribable": false
         }
       ]
     }
@@ -26890,8 +30193,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 30,
-  "x-revision": 30,
+  "x-min-revision": 31,
+  "x-revision": 31,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

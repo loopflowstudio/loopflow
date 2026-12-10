@@ -114,7 +114,7 @@ struct TaskSessionLaunchProofTests {
         let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmap
-            case "graph": return "[]"
+            case "flow": return "[]"
             case "session" where args.dropFirst().first == "list": return "[]"
             case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected read in preparation proof")

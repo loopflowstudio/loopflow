@@ -2,12 +2,12 @@
   "type": "request",
   "id": "work-tree-1",
   "operation": {
-    "kind": "work.tree",
+    "kind": "work.ls",
     "root": "repo_00000000000000000000000000000002",
     "depth": 1,
     "include_ended": false
   },
   "select": null,
   "sender": null,
-  "request_id": null
+  "idempotency_key": null
 }

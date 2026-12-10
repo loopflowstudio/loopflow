@@ -124,7 +124,7 @@ struct SessionChromeProofTests {
         let query = RegistryQuery { args, _ in
             if args.prefix(2) == ["plan", "list"] { return roadmap }
             if args.prefix(2) == ["session", "list"] { return await inventory.read() }
-            if args.first == "graph" { return graphs }
+            if args.first == "flow" { return graphs }
             if args.first == "wave" { return "[]" }
             throw RegistryQueryError("No launch or mutation authorized by palette inspection")
         }

@@ -30,6 +30,10 @@ xcrun simctl install $U swift/.build/ios/Build/Products/Debug-iphonesimulator/Lo
 xcrun simctl launch $U com.loopflow.ios.dev
 ```
 
+A wire-shape change also needs `xcodebuild test` with the same arguments:
+`swift test` never runs `LoopflowiOSTests`, whose fake server reads operation
+keys by name.
+
 Run `xcodebuild` with `LF_*` unset. Run
 `xcodegen generate --spec swift/ios.yml` before building. A project generated
 before a sync can miss Swift files added on main. No Simulator window is needed.

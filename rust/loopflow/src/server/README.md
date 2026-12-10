@@ -19,17 +19,27 @@ nc -U ~/.lf/machine.sock
   restarts and upgrades. The server resolves the Session under its launch lock
   and keeps the data needed to settle its exit.
 
-## Work read and Run admission
+## Operation catalog & authority
 
-`work.tree`, `work.get`, `work.open`, and `run.admit` speak the target
-`loopflow-model::contract` wire shapes (using `WorkId` everywhere, with no
-`RepositoryId`):
+One checked table in `catalog.rs` (`CATALOG: &[OperationSpec]`, one row per wire
+`kind`) declares every operation's dispatch metadata: `effect` (`Read | Write |
+Inner`), `subscribable`, `callers` (`Client | Local | Peer`), `audience`
+(`Public | Internal | Legacy`), `replay` (`IdempotencyKey | Body | Never`),
+`settings`, and `all_machines`. `lf server describe --json` emits `x-effect`,
+`x-subscribable`, `x-callers`, `x-audience`, and `x-replay` directly from those
+rows and verifies strict `additionalProperties: false` schema/decoder parity.
+
+## Work read, attendance, and Run admission
+
+`work.ls`, `work.show`, `work.attend`, `steer.send`, and `run.admit` speak the
+target `loopflow-model::contract` wire shapes using typed IDs (`work_id`,
+`workspace_id`, `run_id`, `session_id`, `steer_id`) with zero client `directory`:
 
 ```json
-{"type":"request","id":"wt-1","operation":{"kind":"work.tree","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false},"select":null,"sender":null}
 ```
 
-`work.tree` accepts `{ root, depth, include_ended }`, returns `WorkList`, and
+`work.ls` accepts `{ root, depth, include_ended }`, returns `WorkList`, and
 supports live subscriptions (`Watch::Planning`). `root: null` starts at
 `My Work`. Depth counts levels below the root, defaults to 64, and is capped
 at 64. `include_ended: false` prunes ended subtrees and keeps the root itself.
@@ -37,13 +47,13 @@ Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`,
 `chat`) plus `ended`, `rank`, and `owner`.
 
 ```json
-{"type":"request","id":"wg-1","operation":{"kind":"work.get","directory":"/repo","work":"LOO-12"},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"},"select":null,"sender":null}
 ```
 
-`work.get` returns `WorkDetail` (`work` from the same projection as `work.tree`,
+`work.show` returns `WorkDetail` (`work` from the same projection as `work.ls`,
 root→leaf `lineage`, `brief`, `memory`, `settings` with typed `ConfigValue`,
 `comments`, `spend`). Its planning facts carry no local path, Workspace, or Run.
-`lf work show --json` and `work.get` return the same projection on the same
+`lf work show --json` and `work.show` return the same projection on the same
 Machine. `spend.machines` is a flat list of `MachineSpend` entries (`machine_id`,
 `completeness`, `synced_at`, and `usage: TokenUsage` carrying `input_tokens`,
 `cached_input_tokens`, `output_tokens`, and `cost_usd`). `input_tokens` counts
@@ -56,11 +66,15 @@ Machines (with a Unix timestamp in `synced_at`). If local history is unreadable,
 its last rollup is used when available. `cost_usd` is `null` when no turn
 reported it, and `completeness: "partial"` when only some did.
 
-`work.open` (`{ directory, work, watching: bool }`) updates `attended` on the
-owning Machine and returns the updated `WorkExecution`.
+`work.attend` (`{ work_id, attended: bool, machine }`) updates `attended` on the
+owning Machine atomically with its `idempotency_key` receipt in
+`work_attend_receipts` and returns `WorkAttendance { machine_id, execution }`.
+Forwarded writes return the owning Machine's `Response.revisions`, so clients
+fence optimistic attendance on `(machine_id, Response.revisions)` until that
+owner's live `MachineState.read_at` covers it.
 
 ```json
-{"type":"request","id":"ra-1","operation":{"kind":"run.admit","directory":"/repo","request_id":"req-1","work":"LOO-12","flow":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"ra-1","idempotency_key":null,"operation":{"kind":"run.admit","creation_id":"req-1","work_id":"00000000-0000-4000-8000-000000000004","machine":null,"flow":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null}
 ```
 
 `flow` is a `FlowSelector`: `null` (default Flow), `{"kind":"named","name":"code"}`,
@@ -68,7 +82,7 @@ or `{"kind":"inline","yaml":"..."}`.
 
 ```json
 {
-  "request_id": "req-1",
+  "creation_id": "req-1",
   "work_id": "00000000-0000-4000-8000-000000000004",
   "workspace": {"id": "ws_…", "work_id": "00000000-0000-4000-8000-000000000004", "repository": "00000000-0000-4000-8000-000000000001", "path": "/repo.record-run", "branch": "record-run", "base_commit": "bbbb…", "stack_parent_work_id": null, "stack_parent_branch": null, "pull_request": null, "landing": null, "ci_incident": null, "primary_run_id": "run_…", "ended_at": null},
   "run_id": "run_…",
@@ -77,20 +91,20 @@ or `{"kind":"inline","yaml":"..."}`.
 }
 ```
 
-- **Single `request_id` and lost-reply recovery.** `run.admit` carries its sole
-  durable admission identity in the operation's `request_id` (stored in
+- **Single `creation_id` and lost-reply recovery.** `run.admit` carries its sole
+  durable admission identity in the operation's `creation_id` (stored in
   `creation_receipts` under `kind = "run.admit"` and never written to
-  `command_answers`). The socket envelope `request_id` must be `null`; sending a
-  non-null envelope `request_id` returns `invalid` and admits nothing. Retrying
+  `command_answers`). The socket envelope `idempotency_key` must be `null`; sending a
+  non-null envelope `idempotency_key` returns `invalid` and admits nothing. Retrying
   the exact request after a dropped connection or mid-placement crash returns
   the same `workspace` and `run_id` with live `state` and `sentence`, without
   creating a second checkout or Run.
-- **Conflicts and primary Runs.** Retrying the same `request_id` with any
+- **Conflicts and primary Runs.** Retrying the same `creation_id` with any
   changed payload field returns `conflict` and mutates nothing. If a primary
   Run is already active on the Workspace, `run.admit` returns `conflict` naming
   that Run without advancing it.
-- **Receipt inspection and live replay.** `creation.get` (taking `work` instead
-  of `task`) recognizes `kind = "run.admit"`. Replaying a completed `request_id`
+- **Receipt inspection and live replay.** `creation.get` (taking `creation_id`,
+  `work_id`, and `machine`) recognizes `kind = "run.admit"`. Replaying a completed `creation_id`
   after its Run was replaced or its Workspace retired looks up `(workspace_id,
   run_id)` directly and returns the live `RunAdmitResult` (`state: "ended"`,
   `workspace.ended_at` set when retired, and a sentence naming the replacement
@@ -106,7 +120,7 @@ entry puts `machine` and `label` at the top level beside `reading`
 (`live | cached | unreachable`); `MachineState` carries no inner `machine`
 field.
 
-- `status: null` returns full `MachineState` (`observed_at`, `works`,
+- `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`).
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
   `unbound_sessions`, and passes `provider_limits` and `disk` through.
@@ -124,17 +138,22 @@ per live peer across all local subscribers, filtering each subscriber's
 `status` before delivery, switching a disconnected peer that has answered to
 `cached` in memory, and retrying every 5 seconds.
 
-## Steer read
+## Steer send and read
+
+`steer.send` (`{ target, body, delivery, work_id, machine }`) replaces `task.steer` and
+`session.steer`, sharing `steer.preview`'s `work_steer_owner` resolver and
+supporting `immediate` and `after_turn` delivery on both Work and Session
+targets (`SteerTarget`).
 
 `steer.get` returns the current receipt sentence and per-Session deliveries.
 A database commit that changes delivery sends an updated reading. After retraction the sentence reads `Retracted <id>.`
 
 ```json
-{"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer":"11111111-1111-4111-8111-111111111111","work":"LOO-12","machine":null},"select":null,"resume":null,"sender":null}
+{"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer_id":"11111111-1111-4111-8111-111111111111","work_id":"00000000-0000-4000-8000-000000000004","machine":null},"select":null,"resume":null,"sender":null}
 ```
 
-Send the original write’s `work` with the steer ID (or an explicit `machine`). A
-null `work` and `machine` reads locally. A `work` selector follows the Work to
+Send the original write’s `work_id` with `steer_id` (or an explicit `machine`). A
+null `work_id` and `machine` reads locally. A `work_id` selector follows the Work to
 its Machine. If that Machine goes offline, the subscription names it in an
 `unavailable` frame.
 The result's `target` is null when a repository steer has no corresponding Work.
@@ -142,7 +161,7 @@ The result's `target` is null when a repository steer has no corresponding Work.
 ## Session continuity
 
 The owning Machine holds one draft and one reading handoff per Session in RAM.
-Pass `work` (or an explicit `machine`) to route requests to its Machine.
+Pass `session_id` and `work_id` (or an explicit `machine`) to route requests to its Machine.
 Subscriptions follow Work moves and report `unavailable` when the Machine goes
 offline. Drafts and handoffs stay on the Machine that received them. All four
 operations return `not_found` for an unknown Session.
@@ -169,9 +188,9 @@ evicts the oldest unwatched entry or returns `busy` when every entry is watched.
 ## Session live tail
 
 `session.live_tail` reads or subscribes to new screen rows on a held interactive
-terminal. Send `session`, `work`, and `machine`. An explicit `machine` pins the
-read or subscription to that Machine. With `machine: null`, `work` routes to
-the Work's owner and subscriptions follow moves. Null `work` and `machine`
+terminal. Send `session_id`, `work_id`, and `machine`. An explicit `machine` pins the
+read or subscription to that Machine. With `machine: null`, `work_id` routes to
+the Work's owner and subscriptions follow moves. Null `work_id` and `machine`
 read locally. An offline Machine reports `unavailable`.
 An unknown Session returns `not_found`. [Example request](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json)
 and [response](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail_answer.json).
@@ -216,9 +235,8 @@ to the terminal. Preview text stays in memory.
   launch request recovers its terminal ID. The optional `settings` YAML mapping
   applies to the start this open causes. Every start uses the owning Machine
   server's environment.
-- Never auto-retry `outcome_unknown` writes; distinguish creation receipts from transport IDs.
+- Never auto-retry `outcome_unknown` writes; distinguish `creation_id` receipts from envelope `idempotency_key` and frame `id`. The server rejects a non-null `idempotency_key` on every read and every `Replay::Body` / `Replay::Never` write.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
-- Writes reject `select`. Only the local socket grants `page.url`,
-  `server.diagnostics`, and `mobile.*`. Routed operations stay on their destination.
+- Writes reject `select`. `service.rs` enforces admission from `Operation::spec().callers`: `Local`-only rows (`page.url`, `server.diagnostics`, `server.mobile.*`, `plan.sync`, `session.boundary`, `session.status`) and `Peer`-only rows (`plan.{apply,changes,tracker,watch,replica}`, `repo.checkout`) are refused outside their admitted carriers. Routed operations stay on their destination and return the owning Machine's `Response.revisions`.
 - Loopback HTTP enforces `Host`/`Origin`/CSP/`no-store` and constant-time token comparison.
 - iOS Simulator same-device pairing requires opt-in (`touch ~/.lf/mobile-same-device`).

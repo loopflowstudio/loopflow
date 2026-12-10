@@ -1,0 +1,1 @@
+{"type":"request","id":"skill-show-1","operation":{"kind":"skill.show","directory":"/repo","name":"debug"},"select":null,"sender":null,"idempotency_key":null}

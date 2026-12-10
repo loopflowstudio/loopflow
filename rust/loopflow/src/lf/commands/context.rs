@@ -18,8 +18,8 @@ use loopflow_execution::prompt::{gather_documents_with_walk, GatherSpec};
 use loopflow_execution::store::RecordingGap;
 use loopflow_execution::work_context::WorkContextWalk;
 
-#[derive(Debug, Serialize)]
-struct ContextReport {
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ContextReport {
     checkout: std::path::PathBuf,
     wave: Option<String>,
     task: Option<String>,
@@ -27,15 +27,31 @@ struct ContextReport {
     memory: Vec<MemoryContext>,
 }
 
-#[derive(Debug, Serialize)]
-struct MemoryContext {
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct MemoryContext {
     id: String,
     text: String,
 }
 
 pub fn run(json: bool, work: Option<&str>) -> Result<()> {
-    let invoking =
-        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf memory budget")?;
+    let report = report(&std::env::current_dir()?, work)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "Checkout: {}\nWave: {}\nTask: {}\n{}",
+            report.checkout.display(),
+            report.wave.as_deref().unwrap_or("none"),
+            report.task.as_deref().unwrap_or("none"),
+            report.context.render()
+        );
+    }
+    Ok(())
+}
+
+/// `memory.budget`: the size targets and use of the Work selected in `directory`.
+pub fn report(directory: &std::path::Path, work: Option<&str>) -> Result<ContextReport> {
+    let invoking = loopflow_execution::repo::require_repo_root(directory, "lf memory budget")?;
     let home = loopflow_execution::store::lf_home_dir();
     let walk = if let Some(work) = work {
         let walk = WorkContextWalk::load(Some(&invoking), &[work], &home)?;
@@ -94,18 +110,7 @@ pub fn run(json: bool, work: Option<&str>) -> Result<()> {
             })
             .collect(),
     };
-    if json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-    } else {
-        println!(
-            "Checkout: {}\nWave: {}\nTask: {}\n{}",
-            report.checkout.display(),
-            report.wave.as_deref().unwrap_or("none"),
-            report.task.as_deref().unwrap_or("none"),
-            report.context.render()
-        );
-    }
-    Ok(())
+    Ok(report)
 }
 
 /// Explain stored identity without creating a repository plan or preparing Work.

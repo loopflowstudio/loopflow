@@ -145,8 +145,8 @@ struct SessionTranscriptStoreTests {
             else { AsyncThrowingStream<Data, any Error> { $0.finish() } }
             return LineSubscription(lines: frames, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
         }, change: { write, id in
-            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "After the Machine wakes", delivery: .afterTurn))
+            #expect(write == .steerSend(target: .session(sessionId: Self.session), body: "After the Machine wakes",
+                                           delivery: .afterTurn, work: Self.task))
             writes.withLock { $0.append(id) }
             return ServerAnswer(result: RawJSON(receipt), revisions: nil)
         }))
@@ -194,20 +194,6 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.draft == "Keep this draft")
         store.retry()
         #expect(store.model.awaitingFirstLive == nil)
-    }
-
-    @Test func unboundPeerSteerUsesTheResolvedLocalRepository() async throws {
-        let receipt = try loadFixtureData("task_steer_receipt.json")
-        let query = registry(change: { write, id in
-            #expect(write == .sessionSteer(directory: "/local/repository", session: Self.session, wave: nil, task: nil,
-                                           message: "Check this", delivery: .immediate, machine: "home_peer"))
-            #expect(id == "peer-steer")
-            return ServerAnswer(result: RawJSON(receipt), revisions: nil)
-        })
-        let key = SessionTranscriptKey(machineId: "home_peer", sessionId: Self.session, task: nil)
-        let store = SessionTranscriptStore(key: key, directory: "/", query: query)
-        _ = try await store.steer(body: "Check this", requestID: "peer-steer", delivery: .immediate,
-                                  directoryOverride: "/local/repository")
     }
 
     @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
@@ -492,8 +478,8 @@ struct SessionTranscriptStoreTests {
                 deliveryClosed.withLock { $0 = true }
             }, unreadable: { nil })
         }, change: { write, id in
-            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the second case", delivery: .afterTurn))
+            #expect(write == .steerSend(target: .session(sessionId: Self.session), body: "Check the second case",
+                                           delivery: .afterTurn, work: Self.task))
             let count = operations.withLock { operations in
                 operations.append(id)
                 return operations.count
@@ -607,8 +593,8 @@ struct SessionTranscriptStoreTests {
             #expect(read == .steerGet(steer: saved.steerID, task: Self.task, machine: machine))
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
         }, change: { write, _ in
-            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the fixture", delivery: .immediate, machine: machine))
+            #expect(write == .steerSend(target: .session(sessionId: Self.session), body: "Check the fixture",
+                                           delivery: .immediate, work: Self.task, machine: machine))
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
         let store = makeStore(query, machine: machine)
@@ -665,7 +651,7 @@ struct SessionTranscriptStoreTests {
 
     private func makeStore(_ query: RegistryQuery, machine: String? = nil) -> SessionTranscriptStore {
         let key = SessionTranscriptKey(machineId: machine, sessionId: Self.session, task: Self.task)
-        return SessionTranscriptStore(key: key, directory: "/checkout", query: query)
+        return SessionTranscriptStore(key: key, query: query)
     }
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,

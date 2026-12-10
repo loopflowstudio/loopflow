@@ -1,0 +1,1 @@
+{"type":"request","id":"session_ls","operation":{"after":null,"finished":false,"headless":false,"kind":"session.ls","limit":1,"machine":null,"since":null,"work_id":null},"select":null,"sender":null,"idempotency_key":null}

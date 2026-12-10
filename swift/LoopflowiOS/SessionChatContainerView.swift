@@ -45,9 +45,9 @@ struct SessionChatContainerView: View {
     }
 
     private var actions: SessionChatActions {
-        SessionChatActions(steer: { [weak stream, directory] body, requestID, delivery in
+        SessionChatActions(steer: { [weak stream] body, requestID, delivery in
             guard let stream else { throw SessionChatModel.SteerRejected("The Session closed.") }
-            return try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: directory())
+            return try await stream.steer(body: body, requestID: requestID, delivery: delivery)
         }, loadEarlier: {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in

@@ -7,7 +7,7 @@ use std::path::Path;
 use super::{launch, Result};
 use crate::definition::DefinitionKind;
 
-/// `graph.run`: start `lf -b [--agent <agent>] flow run <name> [message]`
+/// `flow.run`: start `lf -b [--agent <agent>] flow run <name> [message]`
 /// detached and return the Process carrying it. Served runs are headless:
 /// every breakpoint is passed on the default path. A Task checkout binds the
 /// run to its Task as the terminal form does; nothing turns auto on.
@@ -26,7 +26,7 @@ pub fn run(
 /// `lf flow run <name>` in this process: report the Process to the launcher
 /// that started it detached, if one did, then run in a log of its own.
 pub fn carry(name: &str) -> anyhow::Result<Option<launch::Launched>> {
-    launch::carry("graph.run", format!("graph {name}"))
+    launch::carry("flow.run", format!("flow {name}"))
 }
 
 /// Arguments after launch flags. The definition name and message are literal data.

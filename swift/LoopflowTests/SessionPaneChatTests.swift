@@ -396,8 +396,8 @@ struct SessionPaneChatTests {
 
         chat.model.draft = "Check the retry budget"
         await chat.model.submit(using: chat.actions.steer)
-        #expect(writes.withLock { $0 } == [.sessionSteer(directory: location.worktree, session: closed.id,
-            wave: nil, task: task, message: "Check the retry budget", delivery: .immediate)])
+        #expect(writes.withLock { $0 } == [.steerSend(target: .session(sessionId: closed.id),
+            body: "Check the retry budget", delivery: .immediate, work: task)])
         #expect(sessions.sessions.first?.state == .pending)
         #expect(sessions.localTerminal(for: closed) == nil)
     }

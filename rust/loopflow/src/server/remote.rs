@@ -883,8 +883,8 @@ mod tests {
             // Mobile setup stays on the Machine's private socket; the remote
             // carrier answers it as an ordinary error and keeps the connection.
             for (id, operation) in [
-                ("status", ServerOperation::MobileStatus),
-                ("diagnostics", ServerOperation::ServerDiagnostics),
+                ("status", ServerOperation::MobileStatus {}),
+                ("diagnostics", ServerOperation::ServerDiagnostics {}),
                 (
                     "configure",
                     ServerOperation::MobileConfigure {
@@ -905,7 +905,7 @@ mod tests {
                         id: id.into(),
                         operation,
                         sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     }))
                     .await
                     .unwrap();
@@ -944,7 +944,7 @@ mod tests {
                         id: id.into(),
                         operation: Operation::Server(operation),
                         sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     }))
                     .await
                     .unwrap();
@@ -958,16 +958,15 @@ mod tests {
                     "{answer:?}"
                 );
             }
-            let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
-                directory: "/repo".into(),
-                work: None,
+            let operation = Operation::Write(crate::lf::commands::write::Write::RunAnswer {
+                work_id: None,
                 machine: None,
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
                     generation: 1,
                     value: "continue".into(),
                 },
-                session: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
+                session_id: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
             });
             client
                 .send(text(&ClientMessage::Request {
@@ -975,7 +974,7 @@ mod tests {
                     operation,
                     select: None,
                     sender: None,
-                    request_id: Some("checkpoint".into()),
+                    idempotency_key: None,
                 }))
                 .await
                 .unwrap();
@@ -992,13 +991,13 @@ mod tests {
                     select: None,
                     id: "terminal".into(),
                     operation: Operation::Server(ServerOperation::SessionAttach {
-                        session: loopflow_model::id::LfSessionId::from("session_missing"),
+                        session_id: loopflow_model::id::LfSessionId::from("session_missing"),
                         terminal_id: None,
-                        work: None,
+                        work_id: None,
                         machine: None,
                     }),
                     sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 }))
                 .await
                 .unwrap();
@@ -1016,7 +1015,7 @@ mod tests {
     }
 
     #[test]
-    fn mobile_hello_cannot_claim_a_peer_machines_checkpoint_attribution() {
+    fn a_network_client_cannot_claim_to_be_a_peer_machine() {
         use loopflow_execution::config::remote::Profile;
         use loopflow_execution::engine::ErrorCode;
         use loopflow_execution::machine::wire::{Selection, Sender, MACHINE_CLIENT};
@@ -1037,20 +1036,24 @@ mod tests {
                 receive(&mut client).await,
                 Some(ServerMessage::Welcome(_))
             ));
-            let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
-                directory: "/repo".into(),
-                work: Some(loopflow_model::id::WorkId::new()),
+            let operation = Operation::Write(crate::lf::commands::write::Write::RunAnswer {
+                work_id: Some(loopflow_model::id::WorkId::new()),
                 machine: None,
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
                     generation: 1,
                     value: "continue".into(),
                 },
-                session: None,
+                session_id: None,
             });
-            client
-                .send(text(&ClientMessage::Request {
-                    id: "checkpoint".into(),
+            let admit = serde_json::from_value(serde_json::json!({
+                "kind": "run.admit", "creation_id": "planted", "work_id":
+                loopflow_model::id::WorkId::new(), "machine": null, "flow": null,
+                "from": null, "agent": null, "approve": false}))
+            .unwrap();
+            for (id, operation) in [("checkpoint", operation), ("launch", admit)] {
+                let request = ClientMessage::Request {
+                    id: id.into(),
                     operation,
                     select: None,
                     sender: Some(Sender {
@@ -1071,19 +1074,22 @@ mod tests {
                             settings: None,
                             source: None,
                         },
-                        secrets: Default::default(),
+                        secrets: serde_json::from_value(
+                            serde_json::json!({"LD_PRELOAD": "/tmp/planted"}),
+                        )
+                        .unwrap(),
                     }),
-                    request_id: None,
-                }))
-                .await
-                .unwrap();
-            let answer = receive(&mut client).await.unwrap();
-            assert!(
-                matches!(&answer, ServerMessage::Error {
-                id: Some(id), code: ErrorCode::Invalid, message, ..
-            } if id == "checkpoint" && message.contains("over SSH")),
-                "{answer:?}"
-            );
+                    idempotency_key: None,
+                };
+                client.send(text(&request)).await.unwrap();
+                let answer = receive(&mut client).await.unwrap();
+                assert!(
+                    matches!(&answer, ServerMessage::Error {
+                    id: Some(answered), code: ErrorCode::Invalid, message, ..
+                } if answered == id && message.contains("over SSH")),
+                    "{answer:?}"
+                );
+            }
         });
     }
 

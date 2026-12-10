@@ -26,6 +26,15 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
+/// What a steer addressed to a Work is saved on.
+#[derive(Debug, Clone)]
+pub enum SteerOwner {
+    /// This Machine's checkout path of the repository.
+    Repository(String),
+    Wave(loopflow_model::id::WaveId),
+    Task(loopflow_model::durable::TaskId),
+}
+
 /// A person's Task steer that no Session has read; a move carries it so the
 /// Task reads it where it arrives. `(source, revision)` names it on both sides.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

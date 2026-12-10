@@ -17,7 +17,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::lf::Cli;
-use crate::server::page_grant::{PageActions, WorkStamp};
+use crate::server::page_grant::{repository_work, PageActions, WorkStamp};
+use loopflow_model::contract::SteerTarget;
 
 use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
@@ -70,7 +71,15 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let (body, operations) = operations::expand(&repo_root, &body)?;
+    let steer = resolve_steer_target(&work, &repo_root);
+    let (body, operations) = operations::expand(
+        &operations::Checkout {
+            root: &repo_root,
+            repository: repository_work(&repo_root),
+            steer: steer.as_ref(),
+        },
+        &body,
+    )?;
     check_data_paths(&repo_root, &body)?;
     check_code_shas(&repo_root, &body)?;
     let mut diffs = diff::DiffExpander::new(&repo_root, &base);
@@ -83,6 +92,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let controls = controls::extract(&body_html, &path);
     let stamp = PageStamp {
         actions: PageActions {
+            steer,
             work,
             directory: repo_root,
             operations,
@@ -257,6 +267,26 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
         }
     }
     WorkStamp::Repository
+}
+
+/// Whom the dock steers: the stamped Work by ID, or the Session. `None` when
+/// this Machine's plan names no such Work.
+fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarget> {
+    let work_id = match work {
+        WorkStamp::Session { session } => {
+            return Some(SteerTarget::Session {
+                session_id: session.clone().into(),
+            });
+        }
+        WorkStamp::Task { issue: address } | WorkStamp::Wave { wave: address } => {
+            crate::lf::commands::work::lookup(repo_root, address)
+                .ok()
+                .flatten()?
+                .id
+        }
+        WorkStamp::Repository => repository_work(repo_root)?,
+    };
+    Some(SteerTarget::Work { work_id })
 }
 
 fn readable_task_identifier(raw: &str) -> Option<String> {

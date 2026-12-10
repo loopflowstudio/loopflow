@@ -65,8 +65,13 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
             work_execution(work, sessions)
         })
         .collect::<anyhow::Result<_>>()?;
+    let mut read_at = store.revision_map()?;
+    // Only attendance is fenced on this. Every domain here would send a
+    // subscriber a new reading on each transcript write.
+    read_at.0.retain(|domain, _| domain == "planning");
     Ok(MachineState {
         observed_at: UnixSeconds(observed_at),
+        read_at,
         works,
         unbound_workspaces: facts
             .unbound_workspaces
@@ -342,7 +347,7 @@ mod tests {
                 .expect("a Session on Machine state is gettable");
             assert_eq!(
                 row.availability, served.status.availability,
-                "machine.state and session.get must agree on availability of {}",
+                "machine.state and session.show must agree on availability of {}",
                 row.id
             );
         }

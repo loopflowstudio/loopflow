@@ -1,1 +1,1 @@
-{"type":"request","id":"rent-1","operation":{"kind":"rental.rent","hub":"home_11111111111111111111111111111111","name":"code","hours":2.0,"max_usd":"0.25"},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"rent-1","operation":{"kind":"rental.rent","hub":"home_11111111111111111111111111111111","name":"code","hours":2.0,"max_usd":"0.25"},"select":null,"sender":null,"idempotency_key":null}

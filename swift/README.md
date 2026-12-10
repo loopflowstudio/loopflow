@@ -21,7 +21,7 @@ uv run python scripts/check_desktop_launch.py
 
 The primary window renders the cached Work tree and Machine reports from
 `desktop-snapshot.json` in the Desktop cache (8 MiB limit). `LiveWorkTransport`
-then subscribes to `work.tree` and `machines.state`. The tree projection indexes
+then subscribes to `work.ls` and `machines.state`. The tree projection indexes
 the Machines watching each Work. `WorkStore` overlays pending Open and Close
 requests until the owning Machine reports back.
 

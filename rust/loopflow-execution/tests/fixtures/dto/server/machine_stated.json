@@ -4,6 +4,7 @@
   "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
   "result": {
     "observed_at": 1796507000,
+    "read_at": { "planning": 4 },
     "works": [
       {
         "work_id": "00000000-0000-4000-8000-000000000004",

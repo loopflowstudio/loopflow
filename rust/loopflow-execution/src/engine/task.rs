@@ -112,15 +112,15 @@ pub fn run(
 /// Start the request's own carrier. Its report is sent after the Graph
 /// registers, or after the admission reaches a stop without launching.
 pub fn admit(
+    directory: &Path,
     request: &loopflow_model::contract::RunAdmitRequest,
     environment: &[(String, String)],
 ) -> Result<loopflow_model::contract::RunAdmitResult> {
     use loopflow_model::contract::FlowSelector;
 
     let loopflow_model::contract::RunAdmitRequest {
-        directory,
-        request_id,
-        work,
+        creation_id: request_id,
+        work_id,
         flow,
         from,
         agent,
@@ -146,7 +146,7 @@ pub fn admit(
     if let Some(FlowSelector::Inline { yaml }) = flow {
         args.push(format!("--flow={yaml}"));
     }
-    args.extend(["--".into(), work.clone()]);
+    args.extend(["--".into(), work_id.to_string()]);
     match flow {
         Some(FlowSelector::Named { name }) => args.push(name.clone()),
         Some(FlowSelector::Inline { .. }) | None => {}
@@ -179,6 +179,7 @@ pub async fn steer(
     store: &crate::store::Store,
     task: &crate::work::task::Task,
     message: &str,
+    delivery_mode: loopflow_storage::steer::SteerDeliveryMode,
     participant: Option<String>,
     elsewhere: Option<(loopflow_model::durable::MachineRef, String)>,
     read_delivery: impl FnOnce(
@@ -195,7 +196,9 @@ pub async fn steer(
     let repo = repo.to_string_lossy();
     let owner = ActionOwner::Task(task.id.clone());
     // Callers validate before any peer is dialed; the append validates again.
-    let comment = append_task_comment_as(store, task, message, true, || Ok(participant))?;
+    let comment = append_task_comment_as(store, task, message, Some(delivery_mode), || {
+        Ok(participant)
+    })?;
     let steer = store
         .sqlite
         .steer_by_source(&format!("comment:{comment}"), "local")?
@@ -325,12 +328,18 @@ pub(super) fn missing(issue: &str) -> Error {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRunRequest {
+    #[serde(deserialize_with = "Option::deserialize")]
     pub graph: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub from: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub agent: Option<String>,
     pub approve: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub at_arrival: Option<LfProcessId>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub decision: Option<crate::graph::transitions::GraphDecision>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub reason: Option<String>,
 }
 

@@ -1,1 +1,0 @@
-{"type":"request","id":"steer-2","operation":{"kind":"session.steer","machine":null,"directory":"/repo","session":null,"wave":"product","work":null,"message":"Ship the smallest slice first","delivery":"immediate"},"select":null,"sender":null,"request_id":null}

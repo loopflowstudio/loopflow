@@ -78,13 +78,17 @@ impl Handle {
             )
         })?;
         let bytes = read_page(&path).await.map_err(page_error(&path))?;
-        let actions = content_type_for(&path)
-            .starts_with("text/html")
-            .then(|| PageActions::from_html(&bytes))
-            .flatten();
+        let html = content_type_for(&path).starts_with("text/html");
+        let digest = Sha256::digest(&bytes).into();
+        // The grant reads this Machine's plan.
+        let actions = loopflow_execution::journal::request::spawn_blocking(move || {
+            html.then(|| PageActions::from_html(&bytes)).flatten()
+        })
+        .await
+        .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))?;
         let grant = Arc::new(PageGrant {
             path,
-            digest: Sha256::digest(&bytes).into(),
+            digest,
             actions,
         });
         let token = random_token();
@@ -743,11 +747,12 @@ mod tests {
             for operation in [
                 serde_json::json!({"kind": "page.url", "path": page}),
                 serde_json::json!({"kind": "server.diagnostics"}),
-                serde_json::json!({"kind": "task.steer", "directory": "/repo", "issue": "task", "message": "note"}),
+                serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+                    "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
             ] {
                 let request = serde_json::json!({
                     "type": "request", "id": operation["kind"], "operation": operation,
-                    "select": null, "sender": null, "request_id": null,
+                    "select": null, "sender": null, "idempotency_key": null,
                 });
                 ws.send(Message::Text(request.to_string().into()))
                     .await

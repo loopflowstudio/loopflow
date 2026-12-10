@@ -45,7 +45,7 @@ struct TaskHTMLBridge {
                 }
                 let operation = JSONValue.object(fields)
                 guard await confirm(operation) else { return (["cancelled": true], nil) }
-                let raw = try await sendOperation(operation, payload["request_id"] as? String)
+                let raw = try await sendOperation(operation, payload["idempotency_key"] as? String)
                 let result = try JSONSerialization.jsonObject(with: raw.bytes, options: .fragmentsAllowed)
                 return (["result": result], nil)
             } catch {

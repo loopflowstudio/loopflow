@@ -3,13 +3,13 @@
   "id": "session-image-save-1",
   "operation": {
     "kind": "session.image.save",
-    "session": "session_00000000000000000000000000000001",
-    "work": null,
+    "session_id": "session_00000000000000000000000000000001",
+    "work_id": null,
     "machine": null,
     "name": "Screenshot",
     "content_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNg+A8AAQIBAEK+vGgAAAAASUVORK5CYII="
   },
   "select": null,
   "sender": null,
-  "request_id": null
+  "idempotency_key": null
 }

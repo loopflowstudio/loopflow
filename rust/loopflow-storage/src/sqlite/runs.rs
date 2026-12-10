@@ -648,7 +648,7 @@ pub(super) fn checkpoint_session_sql(work: &str) -> String {
                  WHERE conductor.interactive=1 AND conductor.completed_at IS NULL
                    AND conductor.moved_to_machine_id IS NULL
                  ORDER BY up.depth LIMIT 1) END)",
-        watched = super::work_local::work_watched_sql(work),
+        watched = super::work_local::work_attended_sql(work),
     )
 }
 
@@ -976,7 +976,7 @@ mod tests {
                 )
                 .unwrap();
             }
-            store.set_work_open(&work, true).unwrap();
+            store.set_work_attended(&work, true, None).unwrap();
             let waiting = || {
                 store
                     .waiting_checkpoints()

@@ -318,11 +318,11 @@ struct TerminalHyperlinkTests {
         let work = try #require(links.first)
         let reply = String(decoding: try JSONEncoder().encode([work]), as: UTF8.self)
         let query = RegistryQuery(serve: { read in
-            if read == .workLink(directory: "/", url: work.url) { return ReadOutput(reply) }
-            if read == .workLink(directory: "/", url: "loopflow://open?view=tasks") {
+            if read == .workLinkResolve(directory: "/", url: work.url) { return ReadOutput(reply) }
+            if read == .workLinkResolve(directory: "/", url: "loopflow://open?view=tasks") {
                 throw RegistryQueryError("Unknown Work link query `view`")
             }
-            if read == .workLink(directory: "/", url: "loopflow://loopflow/task/LOO-1#fragment") {
+            if read == .workLinkResolve(directory: "/", url: "loopflow://loopflow/task/LOO-1#fragment") {
                 throw RegistryQueryError("Work links do not accept a fragment")
             }
             throw RegistryQueryError("No Task matches that Work link.")

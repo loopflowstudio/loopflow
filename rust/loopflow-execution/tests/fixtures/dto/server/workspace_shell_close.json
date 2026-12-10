@@ -1,0 +1,1 @@
+{"type":"request","id":"workspace_shell_close","operation":{"kind":"workspace.shell.close","machine":null,"shell_id":"one","workspace_id":"ws_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}

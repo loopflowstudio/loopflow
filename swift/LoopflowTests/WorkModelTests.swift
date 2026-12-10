@@ -781,7 +781,7 @@ struct WorkModelStreamTests {
         }
         let catalog = Catalog(original)
         let query = RegistryQuery(subscribeWork: { await feed.open() }) { args, _ in
-            guard args.starts(with: ["graph", "list"]) else {
+            guard args.starts(with: ["flow", "ls"]) else {
                 throw RegistryQueryError("unexpected catalogue operation")
             }
             return try await catalog.read()

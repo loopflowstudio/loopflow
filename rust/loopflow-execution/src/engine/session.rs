@@ -1,4 +1,4 @@
-//! The `session` namespace: direction for conversations. `session.steer`
+//! The `session` namespace: direction for conversations. `steer.send`
 //! saves a steer and reports how the Sessions in its scope receive it.
 
 use std::path::Path;
@@ -20,7 +20,7 @@ pub enum SteerScope<'a> {
     Repository,
 }
 
-/// `session.steer`: save `message` for `scope`, as `lf steer` does,
+/// Save `message` for `scope`, as `lf steer` does,
 /// and return its delivery receipt.
 pub async fn steer(
     store: &SharedStore,

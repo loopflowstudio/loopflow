@@ -46,13 +46,13 @@ impl BudgetKey {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct BudgetLimit {
     pub value: usize,
     pub source: String,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct ContextBudgets(BTreeMap<BudgetKey, BudgetLimit>);
 
 impl ContextBudgets {
@@ -117,7 +117,7 @@ impl ContextBudgets {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct ContextUsage {
     pub source: String,
     pub tokens: usize,
@@ -134,7 +134,7 @@ fn tokens_in(text: &str) -> usize {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct ContextBudgetReport {
     pub budgets: ContextBudgets,
     pub usage: Vec<ContextUsage>,

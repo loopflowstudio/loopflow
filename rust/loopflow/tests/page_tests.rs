@@ -51,7 +51,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
 
-    // Create a Task in the test repo so `task.steer` has a real target.
+    // Create a Task in the test repo so `steer.send` has a real target.
     let created = lf_cmd(repo.path(), home.path())
         .args(["task", "create", "Review page steer target", "--json"])
         .output()
@@ -66,6 +66,10 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         .as_str()
         .expect("task create JSON includes task.identifier")
         .to_owned();
+    let task_id = task_json["task"]["id"]
+        .as_str()
+        .expect("task create JSON includes task.id")
+        .to_owned();
 
     // Build a page with a dock target and a declared action.
     let scratch = repo.path().join("scratch");
@@ -73,14 +77,14 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let page = scratch.join("ship-review.html");
     let source = scratch.join("ship-review.page.html");
     fs::write(&source, r#"<h1>Ship review</h1>
-<button data-lf='{"kind":"task.create","title":"Declared follow-up"}'>File follow-up</button>
+<button data-lf='{"kind":"work.create","title":"Declared follow-up"}'>File follow-up</button>
 <button data-lf='{"kind":"server.diagnostics"}'>Diagnostics</button>
 <button data-lf='{"kind":"machine.self"}'>Machine</button>
-<button data-lf='{"kind":"session.attach","session":"session_fixture"}'>Terminal</button>
+<button data-lf='{"kind":"session.attach","session_id":"session_fixture"}'>Terminal</button>
 <button data-lf='{"kind":"request.upload","bytes":65536}'>Upload</button>
 <button data-lf='{"kind":"config.set","destination":{"kind":"personal_global"},"key":"theme","value":"dark"}'>Config</button>
-<button data-lf='{"kind":"task.create","directory":"/other","title":"Different repository"}'>Other repo</button>
-<!-- <button data-lf='{"kind":"task.create","title":"Commented action"}'>Inert</button> -->
+<button data-lf='{"kind":"work.create","parent_id":"repo_33333333333333333333333333333333","title":"Different repository"}'>Other repo</button>
+<!-- <button data-lf='{"kind":"work.create","title":"Commented action"}'>Inert</button> -->
 "#).unwrap();
 
     // Passing `.page.html` to `lf page show` exits non-zero naming `lf page build`.
@@ -113,7 +117,6 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         String::from_utf8_lossy(&built.stderr)
     );
     let page_html = fs::read_to_string(&page).unwrap();
-    let repository = repo.path().canonicalize().unwrap();
     let sibling = scratch.join("unrelated.html");
     fs::write(&sibling, "<h1>Unrelated</h1>").unwrap();
     symlink(&sibling, scratch.join("unrelated-link.html")).unwrap();
@@ -165,6 +168,41 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         !opener_marker.exists(),
         "headless lf page show must never invoke OS browser opener"
     );
+
+    // The stamp is the page's own claim. Edited to name another repository's
+    // Task, it is granted neither that Task's update nor a steer to it.
+    let other = TestRepo::new();
+    let foreign = lf_cmd(other.path(), home.path())
+        .args(["task", "create", "Another repository's Task", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        foreign.status.success(),
+        "{}",
+        String::from_utf8_lossy(&foreign.stderr)
+    );
+    let foreign: serde_json::Value = serde_json::from_slice(&foreign.stdout).unwrap();
+    let foreign_id = foreign["task"]["id"].as_str().unwrap();
+    let foreign_actions = [
+        serde_json::json!({"kind": "work.update", "work_id": foreign_id, "notes": "Taken over", "rank": null}),
+        serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": foreign_id},
+            "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
+    ];
+    let (head, rest) = page_html.split_once(r#"id="lf-page">"#).unwrap();
+    let (stamp, tail) = rest.split_once("</script>").unwrap();
+    let mut stamp: serde_json::Value = serde_json::from_str(stamp).unwrap();
+    stamp["steer"] = serde_json::json!({"kind": "work", "work_id": foreign_id});
+    stamp["operations"] = serde_json::json!(foreign_actions);
+    fs::write(
+        scratch.join("edited.html"),
+        format!(r#"{head}id="lf-page">{stamp}</script>{tail}"#),
+    )
+    .unwrap();
+    let edited = lf_cmd(repo.path(), home.path())
+        .args(["page", "show", "scratch/edited.html", "--print"])
+        .output()
+        .unwrap();
+    let edited = reqwest::Url::parse(String::from_utf8(edited.stdout).unwrap().trim()).unwrap();
 
     // Parse port and token from `http://127.0.0.1:<port>/<token>/f/...`.
     let parsed_url = reqwest::Url::parse(&url).unwrap();
@@ -239,7 +277,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         }
 
         // Valid upgrade speaks Machine protocol (`client.kind = "page"`),
-        // refuses `page.url` over loopback, and delivers `task.steer` with `delivery.sentence`.
+        // refuses `page.url` over loopback, and delivers `steer.send` with `delivery.sentence`.
         let mut req = ws_url.into_client_request().unwrap();
         req.headers_mut()
             .insert("origin", good_origin.parse().unwrap());
@@ -273,26 +311,32 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 
         let request = |operation| serde_json::json!({
             "type": "request", "id": "page-action", "operation": operation,
-            "select": null, "sender": null, "request_id": null,
+            "select": null, "sender": null, "idempotency_key": null,
         });
-        let declared = |title, directory, request_id| serde_json::json!({
-            "kind": "task.create", "directory": directory, "request_id": request_id, "title": title,
-            "request": null, "wave": null, "parent": null, "graph": null, "session": null, "run": false,
+        let (_, stamp) = page_html.split_once(r#"id="lf-page">"#).unwrap();
+        let stamp: serde_json::Value =
+            serde_json::from_str(stamp.split_once("</script>").unwrap().0).unwrap();
+        let repository_work = stamp["operations"][0]["parent_id"].as_str().unwrap().to_owned();
+        let foreign = "repo_33333333333333333333333333333333";
+        assert_eq!(stamp["operations"].as_array().unwrap().len(), 1, "{stamp}");
+        let declared = |title, parent_id: &str, run| serde_json::json!({
+            "kind": "work.create", "creation_id": "create-1", "parent_id": parent_id, "title": title,
+            "request": null, "flow": null, "session_id": null, "run": run,
         });
         for denied in [
             request(serde_json::json!({"kind": "page.url", "path": page})),
             request(serde_json::json!({"kind": "server.diagnostics"})),
-            request(serde_json::json!({"kind": "session.attach", "session": "session_fixture", "work": null, "machine": null})),
+            request(serde_json::json!({"kind": "session.attach", "session_id": "session_fixture", "terminal_id": null, "work_id": null, "machine": null})),
             request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
             request(serde_json::json!({"kind": "config.set", "destination": {"kind": "personal_global"}, "key": "theme", "value": "dark"})),
-            request(serde_json::json!({"kind": "task.steer", "directory": repository, "issue": "another-task", "message": "note"})),
-            request(declared("Changed title", repository.to_str().unwrap(), "create-1")),
-            request(declared("Commented action", repository.to_str().unwrap(), "create-1")),
-            request(declared("Different repository", "/other", "create-1")),
-            request(serde_json::json!({"kind": "session.get", "session": "session_fixture", "machine": null})),
-            request(serde_json::json!({"kind": "task.create", "directory": repository, "request_id": "run-1", "title": "Run it",
-                "request": null, "wave": null, "parent": null, "graph": null, "session": null, "run": true})),
-            request(serde_json::json!({"kind": "performance.write", "change": declared("Measured", repository.to_str().unwrap(), "create-1")})),
+            request(serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+                "body": "note", "delivery": "immediate", "work_id": null, "machine": null})),
+            request(declared("Changed title", &repository_work, false)),
+            request(declared("Commented action", &repository_work, false)),
+            request(declared("Different repository", foreign, false)),
+            request(serde_json::json!({"kind": "session.show", "session_id": "session_fixture", "machine": null})),
+            request(declared("Declared follow-up", &repository_work, true)),
+            request(serde_json::json!({"kind": "performance.write", "change": declared("Declared follow-up", &repository_work, false)})),
             serde_json::json!({
                 "type": "subscribe", "id": "page-action", "operation": {"kind": "machine.self"},
                 "select": null, "sender": null, "resume": null,
@@ -309,26 +353,57 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             ), "{reply:?}");
         }
 
-        let create = request(declared("Declared follow-up", repository.to_str().unwrap(), "create-1"));
+        let origin = format!("http://127.0.0.1:{port}");
+        let edited_token = edited.path_segments().unwrap().next().unwrap();
+        let mut req = format!("ws://127.0.0.1:{port}/{edited_token}/machine")
+            .into_client_request()
+            .unwrap();
+        req.headers_mut().insert("origin", origin.parse().unwrap());
+        let (mut other_page, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+        other_page
+            .send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
+            .await
+            .unwrap();
+        other_page.next().await.unwrap().unwrap();
+        for action in foreign_actions {
+            other_page
+                .send(Message::Text(request(action).to_string().into()))
+                .await
+                .unwrap();
+            let reply = tokio::time::timeout(Duration::from_secs(5), other_page.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+            assert!(
+                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")),
+                "{reply:?}"
+            );
+        }
+
+        let create = request(declared("Declared follow-up", &repository_work, false));
         ws.send(Message::Text(create.to_string().into())).await.unwrap();
         let reply = tokio::time::timeout(Duration::from_secs(5), ws.next())
             .await.unwrap().unwrap().unwrap();
         let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
         assert!(matches!(&reply, ServerMessage::Response { result, .. } if result["task"]["title"] == "Declared follow-up"), "{reply:?}");
 
-        // `task.steer` saves the steer on the Task and returns `delivery.sentence`.
+        // `steer.send` saves the steer on the Task and returns `delivery.sentence`.
         let steer_msg = serde_json::json!({
             "type": "request",
             "id": "steer-1",
             "operation": {
-                "kind": "task.steer",
-                "directory": repository,
-                "issue": issue,
-                "message": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
+                "kind": "steer.send",
+                "target": {"kind": "work", "work_id": task_id},
+                "delivery": "immediate",
+                "work_id": null,
+                "machine": null,
+                "body": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
             },
             "select": null,
             "sender": null,
-            "request_id": "req-page-steer-1"
+            "idempotency_key": "req-page-steer-1"
         });
         ws.send(Message::Text(steer_msg.to_string().into()))
             .await
@@ -343,12 +418,12 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         };
         let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
         let ServerMessage::Response { id, result, .. } = parsed else {
-            panic!("expected task.steer response, got: {parsed:?}");
+            panic!("expected steer.send response, got: {parsed:?}");
         };
         assert_eq!(id, "steer-1");
         let sentence = result["delivery"]["sentence"]
             .as_str()
-            .expect("task.steer returns delivery.sentence");
+            .expect("steer.send returns delivery.sentence");
         assert!(!sentence.is_empty(), "delivery.sentence must be non-empty");
         let _ = ws.close(None).await;
     });
@@ -800,7 +875,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 </div>
 <div data-question="q1"><textarea></textarea></div>
 
-<button data-lf='{{"kind":"task.create","title":"Prune retry log"}}'>File Task now</button>
+<button data-lf='{{"kind":"work.create","title":"Prune retry log"}}'>File Task now</button>
 "#
         ),
     )
@@ -888,12 +963,12 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     // Strict expanded `data-lf` operation JSON.
     assert!(
-        html.contains("__LF_REQUEST_ID__"),
-        "missing request_id sentinel"
+        html.contains("__LF_CREATION_ID__"),
+        "missing creation_id sentinel"
     );
     assert!(
-        html.contains("\"kind\":\"task.create\""),
-        "missing task.create kind"
+        html.contains("\"kind\":\"work.create\""),
+        "missing work.create kind"
     );
     assert!(
         html.contains("\"run\":false"),
@@ -916,9 +991,9 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     assert_eq!(stamp["protocol"]["revision"], REVISION);
     assert_eq!(stamp["protocol"]["min_revision"], MIN_REVISION);
     assert_eq!(stamp["operations"].as_array().unwrap().len(), 1);
-    assert_eq!(stamp["operations"][0]["kind"], "task.create");
+    assert_eq!(stamp["operations"][0]["kind"], "work.create");
     assert_eq!(stamp["operations"][0]["title"], "Prune retry log");
-    assert_eq!(stamp["operations"][0]["request_id"], "__LF_REQUEST_ID__");
+    assert_eq!(stamp["operations"][0]["creation_id"], "__LF_CREATION_ID__");
     assert_eq!(
         stamp["controls"],
         serde_json::json!([
@@ -988,7 +1063,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
         ),
         (
             "invalid-op",
-            "<h1>T</h1>\n<button data-lf='{\"kind\":\"task.create\",\"bogus\":true}'>Go</button>\n",
+            "<h1>T</h1>\n<button data-lf='{\"kind\":\"work.create\",\"bogus\":true}'>Go</button>\n",
             "<button",
             "line 2",
         ),

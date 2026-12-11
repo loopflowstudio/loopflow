@@ -712,15 +712,12 @@ impl Connection {
             let message = self
                 .wait(ErrorCode::Unavailable, None, |message| {
                     matches!(message,
-                        ServerMessage::Event { id: of, .. }
-                        | ServerMessage::Reading { id: of, .. }
+                        ServerMessage::Reading { id: of, .. }
                         | ServerMessage::Ended { id: of } if of == id
                     ) || answers(message, id)
                 })
                 .map_err(RequestError::into_error)?;
             match message {
-                // Reading-only consumers must not accumulate an unused event queue.
-                ServerMessage::Event { .. } => continue,
                 ServerMessage::Reading { frame, .. } => return Ok(Some(frame)),
                 ServerMessage::Ended { .. } => return Ok(None),
                 ServerMessage::Error {

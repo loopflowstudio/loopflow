@@ -12,6 +12,8 @@ mod maintenance;
 pub mod mobile;
 mod outbox;
 pub(crate) mod page_grant;
+#[cfg(test)]
+mod pauses;
 mod peers;
 pub(crate) mod plan_sync;
 mod recovery;

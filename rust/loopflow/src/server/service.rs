@@ -1000,7 +1000,6 @@ pub(super) async fn session<C: Carrier>(
     let outgoing = listed.outbox.clone();
     let open = listed.open.clone();
     let writes = Arc::new(Semaphore::new(MAX_WRITES));
-    let mut event_seq = 0u64;
     // Requests that arrived on a ticketed connection join this session's.
     let (uploads, mut uploaded) = mpsc::channel::<(UploadedRequest, Arc<Reservation>)>(QUEUE);
     // Dropping the set aborts every answer still pending; admitted blocking
@@ -1060,8 +1059,7 @@ pub(super) async fn session<C: Carrier>(
             Some(frame) = queue.recv() => {
                 let Some(entry) = inflight.get(&frame.id).filter(|entry| Some(entry.task.id()) == frame.task) else { continue; };
                 let complete = frame.complete || (frame.response && entry.checkpoints.is_none());
-                let line = frame.payload.into_line(&mut event_seq)?;
-                deliver_or_spill(lines, &frame.id, line, &admission, tickets, frame.reservation).await?;
+                deliver_or_spill(lines, &frame.id, frame.line, &admission, tickets, frame.reservation).await?;
                 let _ = frame.delivered.send(());
                 if complete { inflight.remove(&frame.id); }
                 continue;
@@ -5079,7 +5077,7 @@ mod tests {
             create_store();
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
-            let pause = super::subscription_measurement::pause("terminal", "terminal-delivery");
+            let pause = crate::server::pauses::pause("terminal", "terminal-delivery");
             client
                 .send(&ClientMessage::Subscribe {
                     resume: None,
@@ -5174,7 +5172,7 @@ mod tests {
                 };
                 let mut client = Client::peer(&shared);
                 client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
-                let cancelled = super::subscription_measurement::pause("placing", "placement");
+                let cancelled = crate::server::pauses::pause("placing", "placement");
                 client.send(&subscribe).await;
                 cancelled.entered.await.unwrap();
 
@@ -5205,7 +5203,7 @@ mod tests {
                 cancelled.release.send(()).unwrap();
                 cancelled.finished.await.unwrap();
 
-                let disconnected = super::subscription_measurement::pause("placing", "placement");
+                let disconnected = crate::server::pauses::pause("placing", "placement");
                 client.send(&subscribe).await;
                 disconnected.entered.await.unwrap();
                 client.disconnect().await;
@@ -5281,7 +5279,7 @@ mod tests {
             with_empty_home(async {
                 let mut client = Client::connect();
                 client.hello(REVISION, REVISION).await;
-                let pause = super::subscription_measurement::pause("slow", stage);
+                let pause = crate::server::pauses::pause("slow", stage);
                 client
                     .send(&ClientMessage::Subscribe {
                         resume: None,
@@ -5358,16 +5356,15 @@ mod tests {
 
     #[test]
     fn identical_subscriptions_share_one_reader_across_connections() {
-        use loopflow_execution::performance::subscription_measurement as meter;
+        use loopflow_execution::performance::stages;
         with_empty_home(async {
             let shared = Server::fixture();
             let mut first = Client::connect_to(&shared);
             let mut second = Client::connect_to(&shared);
             first.hello(REVISION, REVISION).await;
             second.hello(REVISION, REVISION).await;
-            meter::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
-            let before = meter::snapshot();
-            let setup = super::subscription_measurement::pause("shared", "setup");
+            let before = stages::snapshot();
+            let setup = crate::server::pauses::pause("shared", "setup");
             first
                 .send(&ClientMessage::Subscribe {
                     resume: None,
@@ -5418,11 +5415,8 @@ mod tests {
             }
             assert_eq!(bodies.len(), 3);
             assert!(bodies.iter().all(|body| *body == bodies[0]));
-            let work = meter::snapshot().since(before);
-            meter::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
-            assert_eq!(work.stages.get("runtime_build").map_or(0, |c| c.count), 0);
-            assert_eq!(work.stages["reader_setup"].count, 1);
-            assert_eq!(work.stages["projection"].count, 1);
+            assert_eq!(stages::since(&before, "reader_setup"), 1);
+            assert_eq!(stages::since(&before, "projection"), 1);
             drop(first.writer);
             first.server.await.unwrap().unwrap();
             second
@@ -5454,9 +5448,8 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        use loopflow_execution::performance::subscription_measurement as meter;
-        meter::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
-        let before = meter::snapshot();
+        use loopflow_execution::performance::stages;
+        let before = stages::snapshot();
         runtime.block_on(async {
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
@@ -5472,7 +5465,7 @@ mod tests {
                 }));
                 began.await.unwrap();
             }
-            let pause = super::subscription_measurement::pause("queued", "setup");
+            let pause = crate::server::pauses::pause("queued", "setup");
             client
                 .send(&ClientMessage::Subscribe {
                     resume: None,
@@ -5512,12 +5505,8 @@ mod tests {
             client.disconnect().await;
         });
         drop(runtime);
-        let work = meter::snapshot().since(before);
-        meter::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(
-            work.stages
-                .get("reader_setup")
-                .map_or(0, |count| count.count),
+            stages::since(&before, "reader_setup"),
             0,
             "canceled queued subscription constructed a reader"
         );
@@ -6126,7 +6115,3 @@ mod tests {
         assert_eq!(reason, ShutdownReason::Idle);
     }
 }
-
-#[cfg(test)]
-#[path = "subscription_measurement.rs"]
-pub(super) mod subscription_measurement;

@@ -19,7 +19,7 @@ to `attended` with crash-safe `work.attend` receipts and `MachineState.read_at`
 owner fences, `run.answer` makes `generation` optional (atomic CAS by default,
 exact-generation fence when passed; `addressee` is routing-only and
 `answered_by` is provenance-only), and a single checked operation catalog drives
-dispatch authority, routing (`x-runs`), and `lf server describe --json`
+dispatch authority and `lf server describe --json`
 metadata. One additive SQLite migration adds `work_attend_receipts`; no manual
 data cleanup is required.
 
@@ -39,6 +39,10 @@ Custom clients must move off removed legacy operations:
 - `checkout.commit` and `checkout.sync` are `workspace.commit` and `workspace.sync`.
 - `work.tree`, `work.get`, `work.open`, `checkpoint.reply`, `run.get`, and `session.get` are `work.ls`, `work.show`, `work.attend`, `run.answer`, `run.show`, and `session.show`.
 - `config.scope` and `config.promote` replace `wave` with `work_id`; `config.settings`, `desktop.*`, `view.select`, `wave.*`, `plan.list`, `plan.board`, `sync.status`, `machine.self`, `machine.status`, and legacy `session.{list,card,history*,usage,retention,resume,new,move,switch}` are removed.
+
+Subscriptions send no `event` messages: `task.shipped`, `task.steer` and
+`graph.step_finished` are removed. Read the current state from the subscribed
+reading.
 
 A request with a property its operation does not take (including `select` or
 `sender` on `request` / `subscribe`), or missing a required-nullable property,

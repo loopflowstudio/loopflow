@@ -98,5 +98,25 @@ fn record(file: &mut File, event: &str, started: Instant) -> std::io::Result<()>
     writeln!(file, "{value}")
 }
 
+/// How often subscription readers did their work, for server tests.
 #[cfg(any(test, feature = "test-support"))]
-pub mod subscription_measurement;
+pub mod stages {
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    static COUNTS: Mutex<BTreeMap<&'static str, u64>> = Mutex::new(BTreeMap::new());
+
+    pub fn count(stage: &'static str) {
+        *COUNTS.lock().unwrap().entry(stage).or_default() += 1;
+    }
+
+    pub fn snapshot() -> BTreeMap<&'static str, u64> {
+        COUNTS.lock().unwrap().clone()
+    }
+
+    /// How often `stage` ran after `before` was taken.
+    pub fn since(before: &BTreeMap<&'static str, u64>, stage: &str) -> u64 {
+        let read = |counts: &BTreeMap<&'static str, u64>| counts.get(stage).copied().unwrap_or(0);
+        read(&snapshot()) - read(before)
+    }
+}

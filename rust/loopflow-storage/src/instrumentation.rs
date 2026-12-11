@@ -41,14 +41,6 @@ pub(crate) fn rearm_sqlite(connection: &rusqlite::Connection) {
 }
 
 fn attach_trace(connection: &rusqlite::Connection, count_open: bool) {
-    #[cfg(any(test, feature = "test-support"))]
-    if subscription::observe(connection, count_open) {
-        assert!(
-            !ENABLED.load(Ordering::Relaxed),
-            "measurement tracers must not overlap"
-        );
-        return;
-    }
     if !ENABLED.load(Ordering::Relaxed) && !REQUEST_TRACING.load(Ordering::Relaxed) {
         return;
     }
@@ -61,9 +53,6 @@ fn attach_trace(connection: &rusqlite::Connection, count_open: bool) {
     }
     connection.trace_v2(events, Some(count_sqlite));
 }
-
-#[cfg(any(test, feature = "test-support"))]
-mod subscription;
 
 fn count_sqlite(event: TraceEvent<'_>) {
     SCOPED.with(|slot| {
@@ -99,11 +88,6 @@ fn count_sqlite(event: TraceEvent<'_>) {
         _ => {}
     }
 }
-
-#[cfg(any(test, feature = "test-support"))]
-pub static SUBSCRIPTION_ENABLED: AtomicBool = AtomicBool::new(false);
-#[cfg(any(test, feature = "test-support"))]
-pub use subscription::snapshot as subscription_snapshot;
 
 #[cfg(any(test, feature = "test-support"))]
 /// Synchronous reads on the calling thread. CLI receipts cover worker-thread APIs.

@@ -1432,7 +1432,6 @@ impl Read {
     ) -> anyhow::Result<Subscription> {
         let transport = Transport::Pull {
             wake: Box::new(wake),
-            events: false,
             clock: self.reading_clock(),
         };
         let subscription = match self {

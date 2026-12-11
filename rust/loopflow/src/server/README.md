@@ -22,15 +22,14 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 One checked table in `catalog.rs` (`CATALOG: &[OperationSpec]`, one row per wire
-`kind`, zero legacy rows) declares every operation's dispatch metadata and
-routing: `effect` (`Read | Write | Inner`), `subscribable`, `callers` (`Client |
-Local | Peer`), `audience` (`Public | Internal`), `replay` (`IdempotencyKey |
-Body | Never`), `settings`, and `runs` (`Here | AllMachines | OnMachine | OnWork
-| OnPinnedWork | OnWorkspace | OnSession | OnHub`; `Effect::Inner` wrappers take
-the wrapped kind's `runs`). Dispatch reads `runs` directly as the sole routing
-table. `lf server describe --json` publishes exact-match revision 32
-(`x-revision: 32`, `x-min-revision: 32`), emits `x-effect`, `x-subscribable`,
-`x-callers`, `x-audience`, `x-replay`, and `x-runs` directly from those rows,
+`kind`, zero legacy rows) declares every operation's dispatch metadata:
+`effect` (`Read | Write | Inner`), `subscribable`, `callers` (`Client | Local |
+Peer`), `audience` (`Public | Internal`), `replay` (`IdempotencyKey | Body |
+Never`), `settings` and `all_machines`. Where a kind runs is matched per
+operation in `lf/commands/{read,write}.rs`. `lf server describe --json`
+publishes exact-match revision 32 (`x-revision: 32`, `x-min-revision: 32`),
+emits `x-effect`, `x-subscribable`, `x-callers`, `x-audience` and `x-replay`
+from those rows,
 and verifies strict `additionalProperties: false` schema/decoder parity.
 
 ## Work read, attendance, and Run admission

@@ -745,8 +745,6 @@ pub struct SessionAttached {
     pub expires_in_ms: u64,
 }
 
-pub use crate::read_stream::events::SubscriptionEvent;
-
 /// One message from the server.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -793,12 +791,6 @@ pub enum ServerMessage {
     },
     /// A ticketed connection's answer; what follows is what the ticket names.
     Admitted,
-    /// Connection-local ordering; never a replay or reading checkpoint.
-    Event {
-        id: String,
-        seq: u64,
-        event: SubscriptionEvent,
-    },
     /// The subscription's last reading was its answer (`task.wait` reached
     /// its state); nothing follows for `id`.
     Ended {
@@ -893,14 +885,6 @@ impl ServerMessage {
 mod tests {
     use super::ServerMessage;
     #[test]
-    fn unknown_events_keep_their_subscription_envelope() {
-        let message: ServerMessage = serde_json::from_str(r#"{"type":"event","id":"task","seq":2,"event":{"kind":"future.event","payload":true}}"#).unwrap();
-        assert!(
-            matches!(message, ServerMessage::Event { id, seq:2, event: super::SubscriptionEvent::Unknown } if id == "task")
-        );
-    }
-
-    #[test]
     fn shared_server_fixtures_decode_and_round_trip_without_defaults() {
         for raw in [
             include_str!("../../tests/fixtures/dto/server/welcome.json"),
@@ -911,9 +895,6 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/session_started.json"),
             include_str!("../../tests/fixtures/dto/server/session_progress.json"),
             include_str!("../../tests/fixtures/dto/server/reading.json"),
-            include_str!("../../tests/fixtures/dto/server/event_shipped.json"),
-            include_str!("../../tests/fixtures/dto/server/event_steer.json"),
-            include_str!("../../tests/fixtures/dto/server/event_step_finished.json"),
             include_str!("../../tests/fixtures/dto/server/error.json"),
             include_str!("../../tests/fixtures/dto/server/error_written.json"),
             include_str!("../../tests/fixtures/dto/server/not_found.json"),

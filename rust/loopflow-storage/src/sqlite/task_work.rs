@@ -2,7 +2,7 @@
 //! its Graph runs; each records its Task once, when it starts
 //! ([`starting_task_in`]), and reads follow that column, never a path.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::OptionalExtension;
@@ -153,32 +153,6 @@ pub(super) fn graphs_of_task(
     task: &TaskId,
 ) -> StoreResult<Vec<crate::graph_process::GraphExecution>> {
     super::graph_inventory::graphs_in(conn, "g.task_id=?1", &[&task.as_str()])
-}
-
-/// Each of `tasks`' completed Graph steps, by step process, for all of them in
-/// one reading.
-fn completed_graph_steps(
-    conn: &rusqlite::Connection,
-    tasks: &[&TaskId],
-) -> StoreResult<HashMap<TaskId, HashSet<LfProcessId>>> {
-    let mut query = conn.prepare_cached(
-        "SELECT g.task_id, gs.lf_process_id FROM run_attempts g
-         JOIN run_steps gs ON gs.graph_lf_process_id=g.lf_process_id
-         WHERE g.task_id IN (SELECT value FROM json_each(?1)) AND gs.ended_at IS NOT NULL",
-    )?;
-    let ids = super::children::ids_json(tasks.iter().map(|id| id.as_str()));
-    let mut completed = HashMap::<TaskId, HashSet<LfProcessId>>::new();
-    for row in query.query_map([&ids], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })? {
-        let (task, step) = row?;
-        let invalid =
-            |error: &dyn std::fmt::Display| crate::StoreError::InvalidData(error.to_string());
-        let task = TaskId::parse(&task).map_err(|error| invalid(&error))?;
-        let step = LfProcessId::parse(&step).map_err(|error| invalid(&error))?;
-        completed.entry(task).or_default().insert(step);
-    }
-    Ok(completed)
 }
 
 /// Cleanup can outlive the worker that originally held the Graph cursor.
@@ -1131,15 +1105,6 @@ impl SqliteStore {
         task: &TaskId,
     ) -> StoreResult<Option<crate::graph_process::GraphExecution>> {
         Ok(self.latest_task_graphs(&[task])?.remove(task))
-    }
-
-    /// Each of `tasks`' completed Graph steps, read for all of them at once.
-    pub fn completed_graph_steps(
-        &self,
-        tasks: &[&TaskId],
-    ) -> StoreResult<HashMap<TaskId, HashSet<LfProcessId>>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        completed_graph_steps(&conn, tasks)
     }
 
     /// Every Graph among the Task's work, oldest first.

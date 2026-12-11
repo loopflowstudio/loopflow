@@ -391,50 +391,6 @@ public struct ConfigurationFileValue: Decodable, Sendable {
     }
 }
 
-/// An occurrence beside a complete reading. Unknown kinds stay subscription-local.
-public enum SubscriptionEvent: Decodable, Sendable {
-    case taskShipped(taskID: String, prID: String, number: UInt32, url: String, mergeCommit: String)
-    case taskSteer(taskID: String, steer: DeliveredSteer, comment: TaskComment?)
-    case graphStepFinished(taskID: String, graphProcessID: String, step: GraphStepProcess)
-    case unknown(kind: String)
-
-    private enum Keys: String, CodingKey {
-        case kind, number, url, steer, step, comment
-        case taskID = "task_id", prID = "pr_id", mergeCommit = "merge_commit", graphProcessID = "graph_process_id"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: Keys.self)
-        let kind = try box.decode(String.self, forKey: .kind)
-        switch kind {
-        case "task.shipped":
-            self = .taskShipped(taskID: try box.decode(String.self, forKey: .taskID),
-                                prID: try box.decode(String.self, forKey: .prID),
-                                number: try box.decode(UInt32.self, forKey: .number),
-                                url: try box.decode(String.self, forKey: .url),
-                                mergeCommit: try box.decode(String.self, forKey: .mergeCommit))
-        case "task.steer":
-            self = .taskSteer(taskID: try box.decode(String.self, forKey: .taskID),
-                              steer: try box.decode(DeliveredSteer.self, forKey: .steer),
-                              comment: try box.decode(TaskComment?.self, forKey: .comment))
-        case "graph.step_finished":
-            self = .graphStepFinished(taskID: try box.decode(String.self, forKey: .taskID),
-                                      graphProcessID: try box.decode(String.self, forKey: .graphProcessID),
-                                      step: try box.decode(GraphStepProcess.self, forKey: .step))
-        default: self = .unknown(kind: kind)
-        }
-    }
-}
-
-public struct DeliveredSteer: Decodable, Sendable {
-    public let id: String
-    public let sequence: Int64
-    public let source: String
-    public let revision: String
-    public let author: WorkAuthor
-    public let text: String
-}
-
 /// One message from the server. Answers keep their bytes: the caller who asked
 /// knows their type and decodes them once.
 public enum ServerMessage: Sendable {
@@ -453,7 +409,6 @@ public enum ServerMessage: Sendable {
     case bulk(id: String, ticket: String, bytes: Int)
     /// A ticketed connection's answer; what follows is what the ticket names.
     case admitted
-    case event(id: String, seq: UInt64, event: SubscriptionEvent)
     /// The subscription's last reading was its answer (`task.wait` reached
     /// its state); nothing follows for `id`.
     case ended(id: String)
@@ -497,9 +452,6 @@ public enum ServerMessage: Sendable {
         case "reading": self = .reading(id: try text("id"), resume: try text("resume"), frame: try field("frame"))
         case "bulk": self = .bulk(id: try text("id"), ticket: try text("ticket"), bytes: try field("bytes").decode(Int.self))
         case "admitted": self = .admitted
-        case "event":
-            self = .event(id: try text("id"), seq: try field("seq").decode(UInt64.self),
-                          event: try field("event").decode(SubscriptionEvent.self))
         case "ended": self = .ended(id: try text("id"))
         case "error":
             self = .error(id: try fields["id"].flatMap { $0.isNull ? nil : try text("id") }, code: try text("code"),

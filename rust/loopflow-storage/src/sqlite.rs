@@ -25,7 +25,6 @@ pub mod durable;
 mod graph_inventory;
 pub mod linear_events;
 mod linear_issue_state;
-mod subscription_events;
 mod task_started;
 
 mod machine_records;

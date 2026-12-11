@@ -6,21 +6,15 @@ public struct ServerMessageOrder {
     private var waiting: [String: [(ServerMessage, Int)]] = [:]
     private var bytes = 0
     private var count = 0
-    private var eventSequence: UInt64 = 0
 
     public init() {}
 
     public mutating func receive(_ line: Data) throws -> ServerMessage? {
         let message = try ServerMessage(line: line)
-        if case .event(_, let sequence, _) = message {
-            let expected = eventSequence.addingReportingOverflow(1)
-            eventSequence = sequence
-            guard !expected.overflow, sequence == expected.partialValue else { throw ServerEventSequenceGap() }
-        }
         return try route(message, bytes: line.count)
     }
 
-    /// Queued messages have already passed the connection-wide sequence check.
+    /// Route a message that a large one held back.
     public mutating func resume(_ message: ServerMessage, bytes size: Int) throws -> ServerMessage? {
         try route(message, bytes: size)
     }
@@ -73,14 +67,9 @@ private extension ServerMessage {
     var requestID: String? {
         switch self {
         case .response(let id, _, _, _), .reading(let id, _, _), .bulk(let id, _, _), .ended(let id): id
-        case .event(let id, _, _), .progress(let id, _): id
+        case .progress(let id, _): id
         case .error(let id, _, _, _, _): id
         case .welcome, .status, .admitted, .bridged: nil
         }
     }
-}
-
-/// A missing occurrence requires a new event baseline; ordinary reads remain useful.
-public struct ServerEventSequenceGap: Error, Sendable {
-    public init() {}
 }

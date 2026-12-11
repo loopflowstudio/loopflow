@@ -86,12 +86,6 @@ enum ServerClient {
         ServerLink.watchReadings(query, as: type, retry: retry) { try await links.link(for: location) }
     }
 
-    /// Readings and occurrences share one stream so the consumer applies its
-    /// baseline before events. Reconnect replaces state without replaying events.
-    static func subscribeEvents(_ query: ServedRead, location: ServerLocation = .shared) -> ServerWatch<ServerSubscriptionUpdate> {
-        ServerLink.subscribe(query, events: true, connect: { try await links.link(for: location) }) { $0 }
-    }
-
     private static let links = ServerLinks()
 }
 

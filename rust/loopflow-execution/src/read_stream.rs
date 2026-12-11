@@ -17,10 +17,9 @@
 //! and coalesces a burst into one frame. The app reads exactly what the `lf`
 //! command would print. A subscription's arguments are fixed; it takes only
 //! checkpoints.
-pub mod events;
 
 #[cfg(any(test, feature = "test-support"))]
-use crate::performance::subscription_measurement::Stage;
+use crate::performance::stages;
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -36,7 +35,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::machine::wire::SubscriptionEvent;
 use crate::observe::{Cache, Dependencies, FactWatcher};
 use crate::store::{SharedStore, StorageConfig};
 use loopflow_storage::changes::{StoreChanges, StoreWaker};
@@ -215,7 +213,7 @@ where
     let mut stdout = std::io::stdout().lock();
     loop {
         let step = reader.step()?;
-        if let Some(frame) = step.update.frame {
+        if let Some(frame) = step.frame {
             if stdout
                 .write_all(&frame)
                 .and_then(|()| stdout.flush())
@@ -240,8 +238,6 @@ pub enum Transport {
     /// from any thread and carrying nothing, that a pull may find a frame.
     Pull {
         wake: Box<dyn Fn() + Send + Sync>,
-        /// Collect Task occurrences alongside the same snapshot.
-        events: bool,
         clock: ReadingClock,
     },
 }
@@ -271,17 +267,13 @@ where
 {
     match transport {
         Transport::Stdio => run(watch, args, read).map(|()| None),
-        Transport::Pull {
-            wake,
-            events,
-            clock,
-        } => start_pull(watch, args, read, wake, events, clock).map(Some),
+        Transport::Pull { wake, clock } => start_pull(watch, args, read, wake, clock).map(Some),
     }
 }
 
 /// A subscription served inside this process. It takes checkpoints, never argument
 /// changes: a client with new arguments subscribes again. [`Subscription::pull`] reads on
-/// the caller's thread and returns the reading with its occurrences.
+/// the caller's thread and returns the reading.
 /// Dropping it ends the subscription.
 pub struct Subscription {
     inbox: Arc<dyn Inbox>,
@@ -289,14 +281,7 @@ pub struct Subscription {
     ended: Arc<AtomicBool>,
 }
 
-type Pull = dyn FnMut(Option<u64>) -> SubscriptionUpdate + Send;
-
-/// A reading and its occurrences leave the pinned snapshot together.
-#[derive(Debug, Default)]
-pub struct SubscriptionUpdate {
-    pub frame: Option<Vec<u8>>,
-    pub events: Vec<SubscriptionEvent>,
-}
+type Pull = dyn FnMut(Option<u64>) -> Option<Vec<u8>> + Send;
 
 impl std::fmt::Debug for Subscription {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -311,19 +296,18 @@ impl Subscription {
         self.inbox.checkpoint(checkpoint);
     }
 
-    /// The newest changed frame and observed occurrences; either can be empty.
-    /// Any read snapshot is released before this returns. A subscription that
+    /// The newest frame, when it changed. Any read snapshot is released before this returns. A subscription that
     /// fails or panics returns its error as a last frame.
-    pub fn pull(&self) -> SubscriptionUpdate {
+    pub fn pull(&self) -> Option<Vec<u8>> {
         self.read(None)
     }
 
     /// Request and pull a fresh reading together, without scheduling a second pull.
-    pub fn refresh(&self, checkpoint: u64) -> SubscriptionUpdate {
+    pub fn refresh(&self, checkpoint: u64) -> Option<Vec<u8>> {
         self.read(Some(checkpoint))
     }
 
-    fn read(&self, checkpoint: Option<u64>) -> SubscriptionUpdate {
+    fn read(&self, checkpoint: Option<u64>) -> Option<Vec<u8>> {
         let mut pull = self
             .pull
             .lock()
@@ -423,8 +407,6 @@ impl<A: Send> PullTarget for RegisteredPull<A> {
     }
 
     fn fire(&self) {
-        #[cfg(any(test, feature = "test-support"))]
-        let _wake = Stage::new("wake_callback");
         (self.wake)();
     }
 }
@@ -464,8 +446,6 @@ fn register_pull_waker(target: Weak<dyn PullTarget>) {
 }
 
 fn run_pull_waker_loop() {
-    #[cfg(any(test, feature = "test-support"))]
-    let _waker = Stage::new("wake_thread_lifetime");
     let (lock, cv) = &*PULL_WAKERS;
     loop {
         let (before_gen, targets) = {
@@ -526,7 +506,6 @@ fn start_pull<A, T, F, Fut>(
     args: A,
     read: F,
     wake: Box<dyn Fn() + Send + Sync>,
-    events: bool,
     clock: ReadingClock,
 ) -> Result<Subscription>
 where
@@ -539,7 +518,6 @@ where
     let inbox: Arc<dyn Inbox> = shared.clone();
     let mut reader = Reader::new(shared.clone(), None, watch, args, read, None)?;
     reader.clock = clock;
-    reader.observer = events.then(crate::read_stream::events::Observer::default);
     lock(&shared).pull_at = Some(Instant::now());
     let target: Arc<dyn PullTarget> = Arc::new(RegisteredPull {
         shared: shared.clone(),
@@ -548,10 +526,10 @@ where
     register_pull_waker(Arc::downgrade(&target));
     let ended = Arc::new(AtomicBool::new(false));
     let failed = ended.clone();
-    let pull = move |checkpoint| -> SubscriptionUpdate {
+    let pull = move |checkpoint| -> Option<Vec<u8>> {
         let _keep_target = &target;
         if failed.load(Ordering::Acquire) {
-            return SubscriptionUpdate::default();
+            return None;
         }
         if let Some(id) = checkpoint {
             lock(&shared).requests.push(Request { id, args: None });
@@ -562,23 +540,20 @@ where
                 lock(&shared).pull_at = Some(step.wake);
                 shared.1.notify_all();
                 notify_pull_wakers();
-                return step.update;
+                return step.frame;
             }
             Ok(Err(error)) => format!("{error:#}"),
             Err(panic) => format!("subscription panicked: {}", panic_message(&panic)),
         };
         failed.store(true, Ordering::Release);
-        SubscriptionUpdate {
-            frame: encode(&SubscriptionFrame::<()> {
-                answers: None,
-                unavailable: Some(error),
-                body: None,
-                work: None,
-                read_at: None,
-            })
-            .ok(),
-            events: Vec::new(),
-        }
+        encode(&SubscriptionFrame::<()> {
+            answers: None,
+            unavailable: Some(error),
+            body: None,
+            work: None,
+            read_at: None,
+        })
+        .ok()
     };
     Ok(Subscription {
         inbox,
@@ -628,7 +603,7 @@ fn wait<A>(shared: &Shared<A>, wake: Instant) {
 
 /// What one step of a subscription did.
 struct Step {
-    update: SubscriptionUpdate,
+    frame: Option<Vec<u8>>,
     /// The subscription has answered what it was asked and ends.
     closing: bool,
     /// When to step again unless the mailbox has a reason sooner.
@@ -659,13 +634,12 @@ struct Reader<A, F> {
     clock: ReadingClock,
     /// The dotted paths each body keeps; none keeps it whole.
     select: Option<Vec<String>>,
-    observer: Option<crate::read_stream::events::Observer>,
 }
 
 impl<A, F> Drop for Reader<A, F> {
     fn drop(&mut self) {
         #[cfg(any(test, feature = "test-support"))]
-        let _drop = Stage::new("reader_drop");
+        stages::count("reader_drop");
         if let Some(waker) = &self.commit_waker {
             lock(&self.shared).closed = true;
             waker.wake();
@@ -691,7 +665,7 @@ where
         select: Option<Vec<String>>,
     ) -> Result<Self> {
         #[cfg(any(test, feature = "test-support"))]
-        let _setup = Stage::new("reader_setup");
+        stages::count("reader_setup");
         let database = crate::store::database_path_from_env()?;
         let inbox: Arc<dyn Inbox> = shared.clone();
         let watcher: Arc<dyn FactWatcher> = Arc::new(InboxWatcher(Arc::downgrade(&inbox)));
@@ -704,7 +678,6 @@ where
             watch,
             args,
             select,
-            observer: None,
             observations: Cache::shared(),
             dependencies: Dependencies::default(),
             refused: None,
@@ -724,8 +697,6 @@ where
     /// Take requests, read when the result may have changed, and say what to
     /// send and when to step again.
     fn step(&mut self) -> Result<Step> {
-        #[cfg(any(test, feature = "test-support"))]
-        let _step = Stage::new("reader_step");
         // A closed subscription still answers what it was asked, then stops.
         let closing = {
             let mut mailbox = lock(&self.shared);
@@ -746,8 +717,6 @@ where
             mailbox.closed
         };
         let store = if self.watch != Watch::Files && self.database.exists() {
-            #[cfg(any(test, feature = "test-support"))]
-            let _open = Stage::new("reader_store_open");
             let config = StorageConfig::sqlite(self.database.clone());
             match crate::store::open_read_only_store(&config) {
                 Ok(opened) => {
@@ -787,10 +756,10 @@ where
                 }
             }
         };
-        let mut update = SubscriptionUpdate::default();
+        let mut frame = None;
         if due {
             #[cfg(any(test, feature = "test-support"))]
-            let _projection = Stage::new("projection");
+            stages::count("projection");
             // The first revision query pins the snapshot the whole reading uses.
             let snapshot = store
                 .as_ref()
@@ -814,10 +783,6 @@ where
                     });
             self.dependencies = dependencies;
             let reading = reading.and_then(|body| Ok(serde_json::to_value(body)?));
-            if let (Some(observer), Some(store), Ok(body)) = (&mut self.observer, &store, &reading)
-            {
-                update.events = observer.read(&store.sqlite, body)?;
-            }
             let (unavailable, body) = match reading.map(|body| match &self.select {
                 Some(paths) if !body.is_null() => crate::engine::select::select(&body, paths),
                 _ => body,
@@ -828,7 +793,7 @@ where
             drop(snapshot);
             let identity = self.clock.identity(unavailable.as_deref(), body.as_ref())?;
             if self.force || self.sent != Some(identity) {
-                update.frame = Some(encode(&SubscriptionFrame {
+                frame = Some(encode(&SubscriptionFrame {
                     answers: self.answers,
                     unavailable,
                     body: body.as_ref(),
@@ -859,7 +824,7 @@ where
             Instant::now() + CHECK
         };
         Ok(Step {
-            update,
+            frame,
             closing,
             wake,
         })
@@ -1219,8 +1184,6 @@ impl CommitObserver {
 /// one whose parent exited: a descendant that inherited the pipe can hold
 /// stdin open long after the parent is gone. Ends with its last subscription.
 fn observe(database: &Path, mut store: StoreChanges) {
-    #[cfg(any(test, feature = "test-support"))]
-    let _observer = Stage::new("observer_lifetime");
     let mut commits = None;
     loop {
         let (wait_timeout, watch_history) = {
@@ -1370,7 +1333,7 @@ mod tests {
             wakes
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .unwrap();
-            if let Some(frame) = subscription.pull().frame {
+            if let Some(frame) = subscription.pull() {
                 return serde_json::from_slice(&frame).unwrap();
             }
         }
@@ -1401,7 +1364,6 @@ mod tests {
                 Box::new(move || {
                     let _ = sender.send(());
                 }),
-                false,
                 ReadingClock::Default,
             )
             .unwrap();
@@ -1438,7 +1400,7 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(reader.step().unwrap().update.frame.is_some());
+        assert!(reader.step().unwrap().frame.is_some());
         crate::config::files::atomic_write(&path, "chrome: false").unwrap();
         assert!(super::lock(&mailbox).look.is_some());
     }
@@ -1495,7 +1457,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            false,
             ReadingClock::Default,
         )
         .unwrap();
@@ -1548,7 +1509,7 @@ mod tests {
         while Instant::now() < until {
             let remaining = until.saturating_duration_since(Instant::now());
             if wakes.recv_timeout(remaining).is_ok() {
-                assert!(subscription.pull().frame.is_none());
+                assert!(subscription.pull().is_none());
             }
         }
         assert_eq!(reads.load(Ordering::Relaxed), before);
@@ -1592,7 +1553,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            false,
             ReadingClock::Default,
         )
         .unwrap();
@@ -1740,7 +1700,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            false,
             ReadingClock::Default,
         )
         .unwrap();
@@ -1783,7 +1742,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            false,
             ReadingClock::Default,
         )
         .unwrap();
@@ -1833,7 +1791,6 @@ mod tests {
                 Box::new(move || {
                     let _ = sender.send(());
                 }),
-                false,
                 ReadingClock::Default,
             )
             .unwrap();
@@ -1849,7 +1806,7 @@ mod tests {
 
         // The same commit wakes both readers, but only the first answer changed.
         second_wakes.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(second_read.pull().frame.is_none());
+        assert!(second_read.pull().is_none());
         store.deliver_session_steers(session, &[second.id]).unwrap();
         assert_eq!(next_frame(&second_read, &second_wakes)["body"], true);
     }
@@ -1920,14 +1877,14 @@ mod tests {
             )
             .unwrap();
             reader.clock = clock;
-            assert!(reader.step().unwrap().update.frame.is_some());
+            assert!(reader.step().unwrap().frame.is_some());
             reader.cost = Duration::ZERO;
             reader.commit_pending = true;
-            assert!(reader.step().unwrap().update.frame.is_none());
+            assert!(reader.step().unwrap().frame.is_none());
             reader.cost = Duration::ZERO;
             reader.commit_pending = true;
             let frame: Value =
-                serde_json::from_slice(&reader.step().unwrap().update.frame.unwrap()).unwrap();
+                serde_json::from_slice(&reader.step().unwrap().frame.unwrap()).unwrap();
             let state = match clock {
                 ReadingClock::Machine => &frame["body"],
                 _ => &frame["body"][0]["reading"]["value"],
@@ -1967,7 +1924,7 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(reader.step().unwrap().update.frame.is_some());
+        assert!(reader.step().unwrap().frame.is_some());
         let begin = Instant::now();
         reader.read_on = Some(begin);
         reader.cost = Duration::from_millis(30);
@@ -1998,7 +1955,7 @@ mod tests {
         shared.checkpoint(7);
         assert_eq!(target.poll_due(begin), Some(begin));
         let frame: serde_json::Value =
-            serde_json::from_slice(&reader.step().unwrap().update.frame.unwrap()).unwrap();
+            serde_json::from_slice(&reader.step().unwrap().frame.unwrap()).unwrap();
         assert_eq!(frame["answers"], 7);
         assert_eq!(
             frame["read_at"]["sessions"],
@@ -2026,7 +1983,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            false,
             ReadingClock::Default,
         )
         .unwrap();
@@ -2061,7 +2017,6 @@ mod tests {
             Box::new(move || {
                 let _ = state_tx.send(());
             }),
-            false,
             ReadingClock::Default,
         )
         .unwrap();
@@ -2076,7 +2031,6 @@ mod tests {
             Box::new(move || {
                 let _ = hist_tx.send(());
             }),
-            false,
             ReadingClock::Default,
         )
         .unwrap();

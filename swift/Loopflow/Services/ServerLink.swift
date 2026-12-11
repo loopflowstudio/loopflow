@@ -323,17 +323,17 @@ public actor ServerLink {
 
     // MARK: Subscriptions
 
-    /// `query`'s readings, and its events when `events`, mapped by `map`; nil
+    /// `query`'s readings, mapped by `map`; nil
     /// skips an update. Persistent watches also deliver transport unavailability
     /// and recover before their first reading. `checkpoint(n)` asks for a reading whose
     /// `answers` is `n`; `cancel` ends it.
     public nonisolated static func subscribe<Output: Sendable>(
-        _ query: ServedRead, events: Bool = false, buffer: Int = 8, retry: ServerWatchRetry = .afterBaseline,
+        _ query: ServedRead, buffer: Int = 8, retry: ServerWatchRetry = .afterBaseline,
         connect: @escaping @Sendable () async throws -> ServerLink,
         map: @escaping @Sendable (ServerSubscriptionUpdate) throws -> Output?
     ) -> ServerWatch<Output> {
         let (updates, continuation) = AsyncThrowingStream<Output, any Error>.makeStream(bufferingPolicy: .bufferingOldest(buffer))
-        let subscription = ServerSubscription(continuation, query: query, events: events, retry: retry, encode: map, connect: connect)
+        let subscription = ServerSubscription(continuation, query: query, retry: retry, encode: map, connect: connect)
         subscription.begin()
         return ServerWatch(updates: updates, checkpoint: subscription.checkpoint, cancel: subscription.cancel)
     }
@@ -346,7 +346,6 @@ public actor ServerLink {
             switch update {
             case .reading(let frame): try frame.decode(SubscriptionFrame<Value>.self)
             case .unavailable(let reason): SubscriptionFrame(unavailable: reason)
-            case .event: nil
             }
         }
     }
@@ -421,11 +420,7 @@ public actor ServerLink {
 
     private func dispatch(_ line: Data) throws {
         guard failure == nil else { return }
-        do {
-            if let message = try order.receive(line) { try deliver(message) }
-        } catch is ServerEventSequenceGap {
-            for subscription in subscriptions.values { subscription.eventGap(from: self) }
-        }
+        if let message = try order.receive(line) { try deliver(message) }
     }
 
     private func deliver(_ message: ServerMessage) throws {
@@ -451,8 +446,6 @@ public actor ServerLink {
                     try await completeBulk(id, payload: payload)
                 } catch { settle(id, throwing: error) }
             }
-        case .event(let id, _, let event):
-            subscriptions[id]?.receive(event, from: self)
         case .ended(let id):
             subscriptions.removeValue(forKey: id)?.end(from: self)
         case .error(let id?, let code, let message, let data, let revisions):
@@ -587,7 +580,6 @@ extension RegistryQuery {
 
 public enum ServerSubscriptionUpdate: Sendable {
     case reading(RawJSON)
-    case event(SubscriptionEvent)
     case unavailable(String)
 }
 
@@ -620,14 +612,12 @@ final class ServerSubscription: @unchecked Sendable {
     /// The server coalesces confirmations: the newest reading answers earlier ones too.
     private var pending: UInt64?
     private var resumeToken: String?
-    private var eventBaseline = false
     private var recovery: Task<Void, Never>?
     private var baselineTimer: Task<Void, Never>?
     private var attempt: UInt64 = 0
     private var retryDelay = Duration.milliseconds(100)
     private var unavailability: String?
     private let query: ServedRead
-    private let consumesEvents: Bool
     private let retry: ServerWatchRetry
     private let connect: @Sendable () async throws -> ServerLink
     private var stopped = false
@@ -635,11 +625,10 @@ final class ServerSubscription: @unchecked Sendable {
     private var initialReceipt = true
 
     init<Output: Sendable>(_ continuation: AsyncThrowingStream<Output, any Error>.Continuation,
-                           query: ServedRead, events: Bool, retry: ServerWatchRetry,
+                           query: ServedRead, retry: ServerWatchRetry,
                            encode: @escaping @Sendable (ServerSubscriptionUpdate) throws -> Output?,
                            connect: @escaping @Sendable () async throws -> ServerLink) {
         self.query = query
-        self.consumesEvents = events
         self.retry = retry
         self.connect = connect
         self.work = InteractionTrace.current?.work
@@ -675,7 +664,6 @@ final class ServerSubscription: @unchecked Sendable {
         attempt += 1
         let id = attempt
         registered = false
-        eventBaseline = false
         recovery = Task { [self] in
             await stale?.recycleStalledWatch()
             do {
@@ -703,7 +691,7 @@ final class ServerSubscription: @unchecked Sendable {
     private func start(attempt id: UInt64) async throws {
         let link = try await connect()
         try Task.checkCancellation()
-        let resume = lock.withLock { consumesEvents ? nil : resumeToken }
+        let resume = lock.withLock { resumeToken }
         try await link.register(self, query: query, resume: resume, attempt: id)
         let checkpoint: UInt64? = lock.withLock {
             guard !stopped, attempt == id else { return nil }
@@ -780,7 +768,7 @@ final class ServerSubscription: @unchecked Sendable {
         Task { [id] in try? await target.checkpoint(id, checkpoint) }
     }
 
-    /// From the link's reader: one complete reading, ordered before its events.
+    /// From the link's reader: one complete reading.
     func receive(_ frame: RawJSON, resume: String, from link: ServerLink) {
         do {
             let delivered = try lock.withLock {
@@ -794,7 +782,6 @@ final class ServerSubscription: @unchecked Sendable {
                 }
                 guard try deliver(.reading(frame)) else { return false }
                 resumeToken = resume
-                eventBaseline = true
                 baselineTimer?.cancel()
                 baselineTimer = nil
                 retryDelay = .milliseconds(100)
@@ -808,26 +795,6 @@ final class ServerSubscription: @unchecked Sendable {
         } catch is DecodingError {
             finish(throwing: RegistryQueryError(link.unreadable), from: link)
         } catch { finish(throwing: error, from: link) }
-    }
-
-    func receive(_ event: SubscriptionEvent, from link: ServerLink) {
-        guard consumesEvents else { return }
-        if case .unknown(let kind) = event {
-            finish(throwing: RegistryQueryError("Unknown subscription event \(kind); subscribe again for current Work"), from: link)
-            return
-        }
-        do {
-            let delivered = try lock.withLock {
-                guard !stopped, self.link === link, eventBaseline else { return true }
-                return try deliver(.event(event))
-            }
-            if !delivered { finish(throwing: RegistryQueryError("Server event consumer fell behind; subscribe again for current Work"), from: link) }
-        } catch { finish(throwing: error, from: link) }
-    }
-
-    func eventGap(from link: ServerLink) {
-        guard consumesEvents else { return }
-        finish(throwing: RegistryQueryError("Server event sequence has a gap; subscribe again for current Work"), from: link)
     }
 
     /// The server ended this subscription, or the connection failed.

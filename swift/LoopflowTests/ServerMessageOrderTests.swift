@@ -59,23 +59,4 @@ struct ServerMessageOrderTests {
         _ = try order.receive(bulk("again"))
         #expect(try order.receive(reading("again", "room")) == nil)
     }
-    @Test func eventsAreSequencedBeforeLargeReadingsDeferTheirDelivery() throws {
-        var order = ServerMessageOrder()
-        _ = try order.receive(bulk("slow"))
-        let event: (String, Int) throws -> Data = { id, seq in
-            try line(["type": "event", "id": id, "seq": seq, "event": ["kind": "future-event"]])
-        }
-        #expect(try order.receive(event("slow", 1)) == nil)
-        guard case .event("fast", 2, _) = try order.receive(event("fast", 2)) else {
-            Issue.record("Unrelated events must keep flowing"); return
-        }
-        let completed = try order.complete("slow", payload: reading("slow", "baseline"))
-        let (_, queued) = try #require(completed)
-        guard case .event("slow", 1, _) = try order.resume(queued[0].0, bytes: queued[0].1) else {
-            Issue.record("Deferred event lost its baseline order"); return
-        }
-        #expect(try order.receive(event("fast", 3)) != nil)
-        #expect(throws: ServerEventSequenceGap.self) { try order.receive(event("fast", 5)) }
-    }
-
 }

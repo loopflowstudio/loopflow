@@ -9,47 +9,24 @@ public enum PendingCommand: Equatable, Sendable {
     /// Gone from every list; the next row is selected.
     case complete(task: String)
     case abandon(task: String)
-    /// Working if it was started, else Backlog.
     case reopen(task: String)
-    /// `owner` is the repository reading's `viewer`: who the Machine names. Working
-    /// if it was started; with no viewer, the section moves only.
+    /// `owner` is who the Machine will name.
     case claim(task: String, owner: TaskOwner?)
     case pause(task: String)
-    /// The switch shows `on`; a Working row with auto on is Shipping.
     case auto(task: String, on: Bool)
     /// The workflow control says the run is starting or the step is stopping;
     /// rows wait for the Machine.
     case run(task: String)
     case interrupt(task: String)
-    /// Backlog.
     case unassign(task: String)
-    /// Leaves every list filtered to another Wave; nil leaves it in none.
-    case move(task: String, wave: String?)
-    /// The side chosen in the displayed order. A source missing from the grid
-    /// has no preview, but the Machine can still resolve its drop.
-    case reorder(machine: String?, member: WorkWorkspaceKey, target: String, side: DropSide?)
-    case renameSession(session: String, title: String)
     case memory(id: String?, retiring: Bool)
 
     public var task: String? {
         switch self {
         case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task, _), .unassign(let task),
-             .move(let task, _), .pause(let task), .auto(let task, _), .run(let task),
-             .interrupt(let task): task
-        case .renameSession, .reorder, .memory: nil
+             .pause(let task), .auto(let task, _), .run(let task), .interrupt(let task): task
+        case .memory: nil
         }
-    }
-}
-
-private struct WorkingTaskOrder: Hashable {
-    let machine: String?
-    let repository: String
-}
-
-private extension PendingCommand {
-    var workingOrder: WorkingTaskOrder? {
-        guard case let .reorder(machine, member, _, _) = self else { return nil }
-        return WorkingTaskOrder(machine: machine, repository: member.repository)
     }
 }
 
@@ -83,8 +60,6 @@ public final class PendingChanges {
     /// Whether change controls are enabled: not while the Machine is away.
     public var acceptsChanges: Bool { link != .away }
 
-    // Drags of one list reach the Machine in click order, even across a lost link.
-    @ObservationIgnored private var orderWrites: [WorkingTaskOrder: (id: String, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private let send: Send
     @ObservationIgnored private let describe: ((any Error) -> String)?
     @ObservationIgnored private let transportReportsLink: Bool
@@ -120,20 +95,6 @@ public final class PendingChanges {
         return nil
     }
 
-    /// The auto setting the switch shows until a reading covers its change.
-    public func autoRequest(for issue: String) -> Bool? {
-        for change in changes.reversed() {
-            if case .auto(issue, let on) = change.command { return on }
-        }
-        return nil
-    }
-
-    public func pause(issue: String, directory: String, notices: NoticeCenter,
-                      show: Notice.Action?, answered: @escaping @MainActor () async -> Void) {
-        make(.pause(task: issue), subject: issue, verb: "paused",
-             write: .taskPause(directory: directory, issue: issue), notices: notices, show: show, answered: answered)
-    }
-
     /// Show `command` on every list now and send `write` under its request ID,
     /// again while the link is lost. The change stays until a reading covers what
     /// the answer advanced. A refusal says "LOO-4 couldn't be completed: … · Show",
@@ -146,13 +107,7 @@ public final class PendingChanges {
                      refused: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
         let requestID = UUID().uuidString
         changes.append(Change(requestID: requestID, command: command, answer: nil))
-        let order = command.workingOrder
-        let previous = order.flatMap { orderWrites[$0]?.task }
-        let task = Task {
-            await previous?.value
-            defer {
-                if let order, orderWrites[order]?.id == requestID { orderWrites.removeValue(forKey: order) }
-            }
+        return Task {
             let revisions: Revisions?
             do {
                 revisions = try await deliver(write, requestID: requestID)
@@ -161,14 +116,8 @@ public final class PendingChanges {
                 notices.post(notice)
                 refused()
                 let failure = error as? ServerError
-                if order != nil {
-                    // Order edits commit atomically. Revisions on a definite refusal came from another write.
-                    recordAnswer(failure?.mayHaveHappened == true ? failure?.revisions : nil, for: requestID)
-                    await notices.reread(keeping: notice) { try? await answered() }
-                } else {
-                    recordAnswer(failure?.revisions, for: requestID)
-                    if failure?.revisions != nil { try? await answered() }
-                }
+                recordAnswer(failure?.revisions, for: requestID)
+                if failure?.revisions != nil { try? await answered() }
                 return
             }
             if let revisions { recordAnswer(revisions, for: requestID) }
@@ -177,8 +126,6 @@ public final class PendingChanges {
             // A one-shot transport has no revisions. Keep the preview through its reread.
             if revisions == nil { recordAnswer(nil, for: requestID) }
         }
-        if let order { orderWrites[order] = (requestID, task) }
-        return task
     }
 
     /// A request with nothing to show on a row, such as answering a tracker: the
@@ -300,156 +247,6 @@ public final class PendingChanges {
         return nil
     }
 
-    /// `reading` as it looks with this Machine's changes made. `wave` is the
-    /// Wave the list is filtered to; nil lists every Wave. `identifier` names a
-    /// row's Task as commands do, for rows the reading left unnamed.
-    public func apply(to reading: Reading<WorkViewPlan>, wave: String? = nil,
-                      identifier: (WorkViewPlan.Content) -> String? = \.identifier) -> WorkViewPlan? {
-        guard var plan = reading.value else { return nil }
-        let gone = patch(&plan.contents, readAt: reading.readAt, wave: wave, identifier: identifier)
-        if !gone.isEmpty {
-            plan.projection.visible.removeAll { gone.contains($0.work) }
-            plan.resolution.members.removeAll { gone.contains($0.work) }
-        }
-        return plan
-    }
-
-    /// The repository's Working members in drop order until this reading covers the write.
-    public func workingOrder(_ plan: WorkViewPlan?, machine: String?, readAt: Revisions?) -> WorkViewPlan? {
-        guard var plan, !changes.isEmpty else { return plan }
-        for change in uncovered(at: readAt) {
-            guard case .reorder(let origin, let member, let target, let side?) = change.command,
-                  origin == machine, member.repository == plan.repository else { continue }
-            let members = plan.resolution.members
-            guard let from = members.firstIndex(where: { $0.work == member }),
-                  let to = members.firstIndex(where: { $0.work.kind == .task && $0.work.id == target }) else { continue }
-            plan.resolution.members.move(fromOffsets: IndexSet(integer: from), toOffset: side == .after ? to + 1 : to)
-        }
-        return plan
-    }
-
-    /// Patches `contents` in place; answers the rows it removed.
-    private func patch(_ contents: inout [WorkViewPlan.Content], readAt: Revisions?, wave: String?,
-                       identifier: (WorkViewPlan.Content) -> String?) -> Set<WorkWorkspaceKey> {
-        var gone = Set<WorkWorkspaceKey>()
-        for change in uncovered(at: readAt) {
-            guard let task = change.command.task else { continue }
-            let matches = Set(contents.filter { $0.work.kind == .task && ($0.work.id == task || identifier($0) == task) }.map(\.work))
-            guard !matches.isEmpty else { continue }
-            switch change.command {
-            case .complete, .abandon:
-                gone.formUnion(matches)
-            case .move(_, let target):
-                if let wave, wave != target { gone.formUnion(matches) }
-            case .reopen:
-                contents.updateStates(of: matches) { states in
-                    states.inSection(Self.started(states) ? .working : .backlog).union([.open])
-                }
-            case .pause:
-                contents.updateStates(of: matches) { $0.holding() }
-                for index in contents.indices where matches.contains(contents[index].work) {
-                    contents[index].workingGroup = .active
-                }
-            case .claim:
-                contents.updateStates(of: matches) { states in
-                    Self.started(states) ? states.inSection(.working) : states
-                }
-            case .unassign:
-                contents.updateStates(of: matches) { states in
-                    states.inSection(.backlog)
-                }
-            case .auto(_, let on):
-                contents.updateStates(of: matches) { on ? $0.union([.auto]) : $0.subtracting([.auto]) }
-                for index in contents.indices where matches.contains(contents[index].work) && on
-                    && contents[index].workingGroup == .active {
-                    contents[index].workingGroup = .shipping
-                }
-            case .run, .interrupt, .renameSession, .reorder, .memory:
-                break
-            }
-            contents.removeAll { gone.contains($0.work) }
-        }
-        return gone
-    }
-
-    /// Planning rows read at `readAt` with this Machine's changes made, for every
-    /// command in the table. `wave` is the Wave the rows are filtered to; a Task
-    /// moved into it comes from `inventory`.
-    public func apply(to tasks: [RoadmapTask], readAt: Revisions?, wave: String? = nil,
-                      inventory: [RoadmapTask] = []) -> [RoadmapTask] {
-        let shown = uncovered(at: readAt)
-        guard !shown.isEmpty else { return tasks }
-        var tasks = tasks
-        for change in shown {
-            guard let issue = change.command.task else { continue }
-            if case .move(_, let target) = change.command, let wave, wave == target,
-               !tasks.contains(where: { $0.task.identifier == issue }),
-               let moved = inventory.first(where: { $0.task.identifier == issue }) {
-                tasks.append(moved)
-            }
-            guard let index = tasks.firstIndex(where: { $0.task.identifier == issue }) else { continue }
-            switch change.command {
-            case .complete:
-                tasks[index].workingGroup = nil
-                tasks[index].lifecycle = .done
-                tasks[index].section = .done
-            case .abandon:
-                tasks.remove(at: index)
-            case .reopen:
-                // A finished Task was started when it has a checkout.
-                let checkedOut = tasks[index].reference.workspace != nil
-                tasks[index].lifecycle = checkedOut ? .idle : .unstarted
-                tasks[index].section = checkedOut && tasks[index].runtime?.owner != nil ? .working : .backlog
-            case .pause:
-                tasks[index].lifecycle = .idle
-                tasks[index].selectionStates = tasks[index].selectionStates.holding()
-                tasks[index].workingGroup = .active
-                tasks[index].section = .working
-                tasks[index].runControl.held = true
-            case .claim(_, let owner):
-                if let owner { tasks[index].runtime?.owner = owner }
-                if tasks[index].lifecycle.isWorking {
-                    tasks[index].section = .working
-                }
-            case .unassign:
-                tasks[index].runControl.held = false
-                tasks[index].workingGroup = nil
-                tasks[index].runtime?.owner = nil
-                tasks[index].section = .backlog
-            case .move(_, let target):
-                tasks[index].task.area = target.map(WorkId.init)
-                tasks[index].task.parentId = target ?? tasks[index].task.repositoryId
-                if let wave, wave != target { tasks.remove(at: index) }
-            case .auto(_, let on):
-                if on { tasks[index].selectionStates.insert(.auto) } else { tasks[index].selectionStates.remove(.auto) }
-                if on, tasks[index].workingGroup == .active { tasks[index].workingGroup = .shipping }
-            case .run, .interrupt, .renameSession, .reorder, .memory:
-                break
-            }
-        }
-        return tasks
-    }
-
-    /// `sessions` with pending renames made.
-    public func apply(to sessions: [SessionRecord], readAt: Revisions?) -> [SessionRecord] {
-        let renames = uncovered(at: readAt).compactMap { change -> (String, String)? in
-            guard case .renameSession(let session, let title) = change.command else { return nil }
-            return (session, title)
-        }
-        guard !renames.isEmpty else { return sessions }
-        let titles = Dictionary(renames, uniquingKeysWith: { _, newer in newer })
-        return sessions.map { session in
-            guard let title = titles[session.id] else { return session }
-            var renamed = session
-            renamed.title = title
-            return renamed
-        }
-    }
-
-    private static func started(_ states: Set<WorkSelectionState>) -> Bool {
-        !states.isDisjoint(with: [.idle, .active, .moving])
-    }
-
     private func prune() {
         guard !readings.isEmpty else { return }
         changes.removeAll { change in
@@ -461,28 +258,4 @@ public final class PendingChanges {
 
 private struct WeakNoticeCenter {
     weak var center: NoticeCenter?
-}
-
-private extension Set<WorkSelectionState> {
-    func holding() -> Self {
-        subtracting([.moving, .active, .breakpoint]).union([.idle]).inSection(.working)
-    }
-
-    func inSection(_ section: WorkSelectionState) -> Self {
-        subtracting([.backlog, .working, .done]).union([section])
-    }
-}
-
-private extension [WorkViewPlan.Content] {
-    mutating func updateStates(of members: Set<WorkWorkspaceKey>,
-                               _ update: (Set<WorkSelectionState>) -> Set<WorkSelectionState>) {
-        for index in indices where members.contains(self[index].work) {
-            let next = update(Set(self[index].states))
-            if !next.contains(.working) { self[index].workingGroup = nil }
-            else if self[index].workingGroup == nil {
-                self[index].workingGroup = next.contains(.auto) ? .shipping : .active
-            }
-            self[index].states = WorkSelectionState.allCases.filter(next.contains)
-        }
-    }
 }

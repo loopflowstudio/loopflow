@@ -30,7 +30,6 @@ public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?)
 /// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
 public enum ServedRead: Equatable, Sendable, Encodable {
     case harnessCatalog(task: String?, machine: String?, refresh: Bool)
-    case sessionHistoryGet(id: String)
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
@@ -41,8 +40,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case steerGet(steer: String, task: String?, machine: String? = nil)
     case creationGet(requestID: String, task: String?, machine: String? = nil)
     case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
-    case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
-    case taskGet(directory: String, issue: String)
     case workShow(work: String)
     /// What the Work's checkout changed, without patches.
     case workChanges(work: WorkId, base: String, head: String?, machine: String?)
@@ -57,42 +54,19 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case runShow(RunId, task: String?, machine: String? = nil)
     /// One page of a Work's unfinished Sessions, on the Machine that runs it.
     case sessionLs(work: WorkId?, headless: Bool, machine: String?, limit: Int)
-    case syncStatus
     case usageReport(work: WorkId?, from: String, before: String)
     case configExplain(destination: JSONValue, key: String)
-    case taskDetail(directory: String, issue: String)
-    case taskChanges(issue: String, base: String, head: String?)
-    case taskDiff(issue: String, path: String?, base: String, head: String?, draft: String?)
-    case taskFile(issue: String, path: String, at: String?, maxBytes: UInt64? = nil)
-    case taskFilesSymbols(issue: String, name: String, path: String?)
-    case taskFilesGrep(issue: String, query: String, wholeWord: Bool)
-    case taskFilesFind(issue: String, query: String?, limit: UInt?)
-    case taskFiles(issue: String, path: String, cursor: String?, showIgnored: Bool)
-    case waveList
-    case machineSelf
     case configScope(directory: String?, workId: WorkId?, target: ConfigurationTarget)
     case configShow(directory: String, skill: String?, flow: String?, step: String?)
-    case configSettings(directory: String, wave: String?, skill: String?, graph: String?, step: String?)
     case flowLs(directory: String)
-    case taskContext(task: String)
-    case wavePlan(directory: String, wave: String)
-    case taskList(directory: String, wave: String, after: String?)
     case machineLs
-    case machineStatus(machine: String)
-    case sessionHistory(since: String, limit: Int, wave: String?, project: String?, task: String?)
-    case planList(directory: String, wave: String?, task: String?, all: Bool)
     case repoTracker(directory: String)
     case memoryLs(directory: String, args: MemoryListArgs)
     case workLinkResolve(directory: String, url: String)
     case repoPath(id: String)
-    case waveGraph(directory: String, wave: String?)
-    case sessionUsage(days: Int, wave: String?, project: String?, task: String?)
     case machineDoctor
     /// The discoverable commands, Skills, Flows and Waves under `path`.
     case skillLs(directory: String, path: [String])
-    /// A whole-tree revision of the Task's checkout after each change there,
-    /// wherever the Task runs; subscribed only.
-    case taskFilesWatch(issue: String)
 
     /// The last 30 UTC days, today included.
     public static func recentUsage(work: WorkId?) -> ServedRead {
@@ -104,32 +78,15 @@ public enum ServedRead: Equatable, Sendable, Encodable {
                             before: today.addingTimeInterval(86_400).formatted(format))
     }
 
-    /// `lf plan list --all`: every repository's Waves and Tasks.
-    public static let allPlans = ServedRead.planList(directory: "/", wave: nil, task: nil, all: true)
-
     /// The equivalent `lf` command where one exists, `--json` included.
     public var argv: [String]? {
         switch self {
-        case .sessionHistoryGet(let id): return ["session", "show", id, "--history"]
         case .sessionTranscript(let id, let task, let before, let machine):
             return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
             return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
         case .creationGet(let requestID, let task, let machine):
             return ["server", "receipt", requestID] + argument("--task", task) + argument("--origin-machine", machine) + ["--json"]
-        case .sessionList(_, let headless, let after, let limit, let task):
-            if let limit {
-                var argv = ["session", "list", "--json", "--page"]
-                if headless { argv.append("--headless") }
-                argv += ["--limit", String(limit)]
-                return argv + argument("--after", after) + argument("--task", task)
-            }
-            return ["session", "list"] + (headless ? ["--headless"] : [])
-                + (task.map { ["--task", $0] } ?? []) + ["--json", "--limit", "0"]
-        case .taskDetail(_, let issue):
-            return ["task", "detail", issue, "--json"]
-        case .taskGet(_, let issue):
-            return ["task", "pane", issue, "--json"]
         case .workShow(let work):
             return ["work", "show", work, "--json"]
         case .workLs: return nil
@@ -138,35 +95,12 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workspaceLs(nil, nil): return ["worktree", "ls", "--json"]
         case .workspaceLs: return nil
         case .runShow(let id, _, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "show", id.rawValue, "--json"]
-        case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
-        case .taskChanges(let issue, let base, let head):
-            return ["work", "diff", issue, "--files", "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
-        case .taskDiff(let issue, let path, let base, let head, let draft):
-            var argv = ["work", "diff", issue] + argument(nil, path)
-            argv += ["--base", base, "--json"] + argument("--head", head)
-            if draft != nil { argv.append("--draft") }
-            return argv
-        case .taskFile(let issue, let path, let at, let maxBytes):
-            return ["task", "file", issue, path, "--json"] + argument("--at", at)
-                + argument("--max-bytes", maxBytes.map(String.init))
-        case .taskFilesSymbols(let issue, let name, let path):
-            return ["task", "symbols", issue, "--json"] + argument("--path", path) + ["--", name]
-        case .taskFilesGrep(let issue, let query, let wholeWord):
-            return ["task", "grep", issue, "--json"] + (wholeWord ? ["--whole-word"] : []) + ["--", query]
-        case .taskFilesFind(let issue, let query, let limit):
-            return ["task", "find", issue, "--json"] + argument("--limit", limit.map(String.init))
-                + (query.map { ["--", $0] } ?? [])
-        case .taskFiles(let issue, let path, let cursor, let showIgnored):
-            return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
-                + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity,
+        case .steerGet, .sessionContinuity,
              .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet, .workChanges,
              .workDiff, .workspaceFileRead, .workspaceFilesFind,
              .workspaceFilesLs, .workspaceFilesWatch, .sessionLs:
             return nil
-        case .machineSelf:
-            return ["machine", "self", "--json"]
         case .configShow(_, let skill, let flow, let step):
             var argv = ["config", "show", "--json"] + argument("--skill", skill)
             argv += argument("--flow", flow)
@@ -174,26 +108,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .configScope(let directory, let workId, let target):
             return argument("--work", workId?.rawValue) + ["config", "scope", "--json"] + target.arguments
                 + (directory == nil ? ["--global"] : [])
-        case .configSettings(_, let wave, let skill, let graph, let step):
-            var argv = argument("--work", wave) + ["config", "settings", "--json"]
-            argv += argument("--skill", skill) + argument("--graph", graph)
-            return argv + argument("--step", step)
         case .flowLs:
             return ["flow", "ls", "--json"]
-        case .taskContext(let task):
-            return ["usage", task, "--context", "--days", "0", "--json"]
-        case .taskList(_, let wave, let after):
-            return ["work", "closed-tasks", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
-        case .machineStatus(let machine): return ["machine", "status", machine, "--json"]
         case .machineLs:
             return ["machine", "list", "--json"]
-        case .sessionHistory(let since, let limit, let wave, let project, let task):
-            return ["session", "ls", "--finished", "--since", since, "--limit", String(limit)]
-                + Self.work(wave: wave, project: project, task: task) + ["--json"]
-        case .planList(_, let wave, let task, let all):
-            var argv = ["plan", "list"] + argument(nil, wave) + argument("--task", task)
-            if all { argv.append("--all") }
-            return argv + ["--json"]
         case .memoryLs(_, let args):
             return ["memory", "list", "--json"] + args.target.flags
                 + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
@@ -203,23 +121,11 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["open", url, "--link", "--json"]
         case .repoPath(let id):
             return ["repo", "path", id]
-        case .sessionUsage(let days, let wave, let project, let task):
-            // One Work names the scope; a Task is narrower than its Wave.
-            let scope = Self.work(wave: nil, project: project, task: nil)
-            return ["usage", "--days", String(days)] + argument("--work", task ?? wave) + scope + ["--json"]
         case .machineDoctor:
             return ["machine", "doctor", "--json"]
         case .skillLs:
             return nil
-        case .taskFilesWatch(let issue):
-            // No command streams it; this is the read each revision repeats.
-            return ["task", "files", issue, ".", "--json"]
         }
-    }
-
-    private static func work(wave: String?, project: String?, task: String?) -> [String] {
-        (wave.map { ["--wave", $0] } ?? []) + (project.map { ["--project", $0] } ?? [])
-            + (task.map { ["--task", $0] } ?? [])
     }
 
     /// The directory `argv` reads from; Rust's `--cwd`.
@@ -227,16 +133,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         tagged.fields.first { $0.key == "directory" }?.value as? String
     }
 
-    public var input: String? {
-        if case .taskDiff(_, _, _, _, let draft) = self { return draft }
-        return nil
-    }
-
     private var tagged: TaggedFields {
         switch self {
         case .harnessCatalog(let task, let machine, let refresh):
             TaggedFields("harness.catalog", ["work_id": task, "machine": machine, "refresh": refresh])
-        case .sessionHistoryGet(let id): TaggedFields("session.history.get", ["id": id])
         case .sessionTranscript(let id, let task, let before, let machine):
             TaggedFields("session.transcript", ["session_id": id, "work_id": task, "machine": machine, "before": before])
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
@@ -255,12 +155,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["creation_id": requestID, "work_id": task, "machine": machine])
         case .checkpointGet(let step, let generation, let work, let machine):
             TaggedFields("checkpoint.get", ["run_step_id": step, "generation": generation, "work_id": work, "machine": machine])
-        case .sessionList(let directory, let headless, let after, let limit, let task):
-            TaggedFields("session.list", ["directory": directory, "headless": headless, "after": after, "limit": limit, "task": task])
-        case .taskDetail(let directory, let issue):
-            TaggedFields("task.detail", ["directory": directory, "issue": issue])
-        case .taskGet(let directory, let issue):
-            TaggedFields("task.get", ["directory": directory, "issue": issue])
         case .workChanges(let work, let base, let head, let machine):
             TaggedFields("work.changes", ["work_id": work, "base": base, "head": head, "machine": machine])
         case .workDiff(let work, let path, let base, let head, let draft, let machine):
@@ -288,58 +182,24 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .sessionLs(let work, let headless, let machine, let limit):
             TaggedFields("session.ls", ["work_id": work, "machine": machine, "headless": headless, "finished": false,
                                         "since": String?.none, "after": String?.none, "limit": limit])
-        case .syncStatus: TaggedFields("sync.status")
         case .usageReport(let work, let from, let before):
             TaggedFields("usage.report", ["work_id": work, "from": from, "before": before])
         case .configExplain(let destination, let key):
             TaggedFields("config.explain", ["destination": destination, "key": key])
-        case .taskChanges(let issue, let base, let head):
-            TaggedFields("task.changes", ["issue": issue, "base": base, "head": head])
-        case .taskDiff(let issue, let path, let base, let head, let draft):
-            TaggedFields("task.diff", ["issue": issue, "path": path, "base": base, "head": head, "draft": draft])
-        case .taskFile(let issue, let path, let at, let maxBytes):
-            TaggedFields("task.file", ["issue": issue, "path": path, "at": at, "max_bytes": maxBytes])
-        case .taskFilesSymbols(let issue, let name, let path):
-            TaggedFields("task.files.symbols", ["issue": issue, "name": name, "path": path])
-        case .taskFilesGrep(let issue, let query, let wholeWord):
-            TaggedFields("task.files.grep", ["issue": issue, "query": query, "whole_word": wholeWord])
-        case .taskFilesFind(let issue, let query, let limit):
-            TaggedFields("task.files.find", ["issue": issue, "query": query, "limit": limit])
-        case .taskFiles(let issue, let path, let cursor, let showIgnored):
-            TaggedFields("task.files", ["issue": issue, "path": path, "cursor": cursor, "show_ignored": showIgnored])
-        case .waveList: TaggedFields("wave.list")
-        case .machineSelf: TaggedFields("machine.self")
         case .configScope(let directory, let workId, let target):
             TaggedFields("config.scope", ["directory": directory, "work_id": workId, "target": target])
         case .configShow(let directory, let skill, let flow, let step):
             TaggedFields("config.show", ["directory": directory, "skill": skill, "flow": flow, "step": step])
-        case .configSettings(let directory, let wave, let skill, let graph, let step):
-            TaggedFields("config.settings", ["directory": directory, "wave": wave, "skill": skill, "flow": graph, "step": step])
         case .flowLs(let directory): TaggedFields("flow.ls", ["directory": directory])
-        case .taskContext(let task): TaggedFields("task.context", ["task": task])
-        case .wavePlan(let directory, let wave):
-            TaggedFields("wave.plan", ["directory": directory, "wave": wave])
-        case .taskList(let directory, let wave, let after):
-            TaggedFields("task.list", ["directory": directory, "wave": wave, "after": after, "closed": true])
-        case .machineStatus(let machine): TaggedFields("machine.status", ["machine": machine])
         case .machineLs: TaggedFields("machine.ls")
-        case .sessionHistory(let since, let limit, let wave, let project, let task):
-            TaggedFields("session.history", ["since": since, "limit": limit, "wave": wave, "project": project, "task": task])
-        case .planList(let directory, let wave, let task, let all):
-            TaggedFields("plan.list", ["directory": directory, "wave": wave, "task": task, "all": all])
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
         case .memoryLs(let directory, let args):
             TaggedFields("memory.ls", ["directory": directory, "args": args])
         case .workLinkResolve(let directory, let url):
             TaggedFields("work.link.resolve", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
-        case .waveGraph(let directory, let wave):
-            TaggedFields("wave.graph", ["directory": directory, "wave": wave])
-        case .sessionUsage(let days, let wave, let project, let task):
-            TaggedFields("session.usage", ["days": days, "wave": wave, "project": project, "task": task])
         case .machineDoctor: TaggedFields("machine.doctor")
         case .skillLs(let directory, let path): TaggedFields("skill.ls", ["directory": directory, "path": path])
-        case .taskFilesWatch(let issue): TaggedFields("task.files.watch", ["issue": issue])
         }
     }
 
@@ -370,16 +230,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// `.ambient` moves the note one step up.
     case memoryPromote(directory: String, id: String, target: MemoryTarget)
     case memoryRetire(directory: String, id: String)
-    case taskCreate(directory: String, requestID: String, title: String?, request: String?, wave: String?, parent: String?, graph: String?, session: String?, run: Bool)
     /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
     case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool)
-    /// `children` nil refuses while the Task has open children.
-    case taskComplete(directory: String, issue: String, children: TaskChildPolicy?)
-    case taskReopen(directory: String, issue: String)
-    case taskAbandon(directory: String, issue: String)
-    case taskUpdate(directory: String, issue: String, notes: String?, rank: Int?)
-    case taskClaim(directory: String, issue: String)
-    case taskUnassign(directory: String, issue: String)
     case workComplete(work: WorkId, children: TaskChildPolicy?)
     case workReopen(work: WorkId)
     case workAbandon(work: WorkId)
@@ -396,15 +248,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case runAnswer(work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
     case steerRetract(steer: String, task: String?, machine: String? = nil)
     case workspaceSync(workspace: String)
-    /// Start the Task run. Batch accepts breakpoint defaults for this run.
-    case taskRun(directory: String, issue: String, graph: String?, from: String?, agent: String?, approve: Bool, atArrival: String?, decision: String?, reason: String?)
-    case taskAutoOn(directory: String, issue: String)
-    /// `lf task auto off <issue>`: turns the Task's auto setting off. `taskAutoOn` turns it on.
-    case taskAutoOff(directory: String, issue: String)
-    case taskPause(directory: String, issue: String)
-    case taskInterrupt(directory: String, issue: String)
-    case taskMove(directory: String, issue: String, wave: String?, machine: String?)
-    case taskSave(directory: String, issue: String, path: String, revision: String, content: String)
     case sessionRename(id: String, name: String, work: String?, machine: String?)
     /// `work` is a Session target's Work, so the server finds where it runs.
     case steerSend(target: SteerTarget, body: String, delivery: SteerDeliveryMode, work: String?, machine: String? = nil)
@@ -416,16 +259,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case sessionBind(id: String, task: String, preview: Bool, work: String?, machine: String?)
     /// Fork the turn ending at capture `afterOID` into a child Work whose checkout holds that turn's tree.
     case sessionTurnFork(session: String, afterOID: String, task: String?, machine: String?)
-    /// Start the Session's provider process as its own `lf` process, assigning nothing.
-    /// The repository's conversation when it names no Session, Task or Wave.
-    case sessionResume(directory: String, id: String?, task: String?, wave: String?, agent: String?)
-    /// `task` names the Task the conversation belongs to; it is prepared where that Task runs.
-    case sessionNew(directory: String, requestID: String, id: String, task: String?, agent: String?)
-    case waveRename(directory: String, wave: String, name: String)
-    case waveRemove(directory: String, wave: String, preview: Bool)
-    case waveMachine(directory: String, wave: String, machine: String)
-    case waveCreate(directory: String, wave: String, objective: String?)
-    case waveSync(directory: String, wave: String)
     case flowCustomize(directory: String, name: String)
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
@@ -435,7 +268,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// identity or precondition, and the server refuses a key on them.
     func idempotencyKey(_ requestID: String) -> String? {
         switch self {
-        case .taskCreate, .workCreate, .sessionNew, .taskSave, .runAnswer, .runAdmit: nil
+        case .workCreate, .runAnswer, .runAdmit: nil
         default: requestID
         }
     }
@@ -459,26 +292,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                 return launch + ["--", name] + argument(nil, message)
             }
             return launch + [name] + (message.map { ["--", $0] } ?? [])
-        case .taskCreate(_, let requestID, let title, let request, let wave, let parent, let graph, let session, let run):
-            var argv = ["task", "create", "--request-id", requestID]
-            argv += argument("--title", title)
-            argv += argument("--wave", wave)
-            argv += argument("--parent", parent)
-            argv += argument("--graph", graph)
-            argv += argument("--session", session)
-            if run { argv.append("--run") }
-            argv.append("--json")
-            if let request { argv += ["--", request] }
-            return argv
-        case .taskComplete(_, let issue, let children):
-            return ["task", "complete", issue] + (children.map { ["--children", $0.rawValue] } ?? []) + ["--json"]
-        case .taskReopen(_, let issue): return ["task", "reopen", issue, "--json"]
-        case .taskAbandon(_, let issue): return ["task", "abandon", issue, "--json"]
-        case .taskUpdate(_, let issue, let notes, let rank):
-            return ["task", "update", issue] + (notes.map { ["--notes=\($0)"] } ?? [])
-                + (rank.map { ["--rank=\($0)"] } ?? []) + ["--json"]
-        case .taskClaim(_, let issue): return ["task", "claim", issue, "--json"]
-        case .taskUnassign(_, let issue): return ["task", "unassign", issue, "--json"]
         case .workComplete(let work, let children):
             return ["work", "complete", work.rawValue] + (children.map { ["--children", $0.rawValue] } ?? []) + ["--json"]
         case .workReopen(let work): return ["work", "reopen", work.rawValue, "--json"]
@@ -498,35 +311,12 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             case nil:
                 return argv + ["--", request.workId]
             }
-        case .taskRun(_, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
-            var argv = (approve ? ["--batch"] : []) + argument("--agent", agent) + ["task", "run", issue]
-            if let graph { argv.append(graph) }
-            argv += argument("--from", from) + argument("--at-arrival", arrival)
-            return argv + argument("--decision", decision) + argument("--reason", reason) + ["--json"]
-        case .taskAutoOn(_, let issue): return ["--work", issue, "task", "auto", "on", "--json"]
-        case .taskAutoOff(_, let issue): return ["task", "auto", "off", issue, "--json"]
-        case .taskPause(_, let issue): return ["task", "pause", issue, "--json"]
-        case .taskInterrupt(_, let issue): return ["task", "interrupt", issue, "--json"]
-        case .taskMove(_, let issue, let wave, let machine):
-            if let machine { return ["work", "move", issue, "--machine", machine, "--json"] }
-            return ["work", "update", issue, "--parent", wave ?? "none", "--json"]
-        case .taskSave(_, let issue, let path, let revision, _):
-            return ["task", "save", issue, path, "--revision", revision, "--json"]
         case .sessionRename(let id, let name, _, _): return ["session", "rename", "--json", "--", id, name]
         case .sessionStatus(let id, let terminal, let agentProcess, let stream, let sequence, _):
             return ["session", "observe-status", "--json", id, "--terminal", terminal, "--stream", stream,
                     "--sequence", String(sequence)] + argument("--agent-process", agentProcess)
         case .sessionBind(let id, let task, let preview, _, _):
             return ["session", "bind", "--json", "--task", task] + (preview ? ["--dry-run"] : []) + ["--", id]
-        case .sessionResume(_, let id, let task, let wave, let agent):
-            var argv = argument("--agent", agent) + ["session", "resume"]
-            if let id { argv.append(id) }
-            argv += argument("--work", task ?? wave)
-            if id == nil && task == nil && wave == nil { argv.append("--repository") }
-            return argv + ["--prepare", "--json"]
-        case .sessionNew(_, let requestID, let id, _, let agent):
-            return argument("--agent", agent) + ["session", "restart", id, "--request-id", requestID, "--prepare", "--json"]
-        case .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .flowCustomize(_, let name): return ["flow", "customize", name, "--json"]
         }
     }
@@ -539,7 +329,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     public var input: String? {
         switch self {
         case .memoryAdd(_, _, let body), .memoryEdit(_, _, let body): body
-        case .taskSave(_, _, _, _, let content): content
         case .sessionStatus(_, _, _, _, _, let records):
             (try? JSONEncoder().encode(records)).map { String(decoding: $0, as: UTF8.self) }
         default: nil
@@ -571,24 +360,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("memory.promote", ["directory": directory, "id": id, "target": target])
         case .memoryRetire(let directory, let id):
             TaggedFields("memory.retire", ["directory": directory, "id": id])
-        case .taskCreate(let directory, let requestID, let title, let request, let wave, let parent, let graph, let session, let run):
-            TaggedFields("task.create", ["directory": directory, "request_id": requestID, "title": title,
-                "request": request, "wave": wave, "parent": parent, "graph": graph, "session": session, "run": run])
         case .workCreate(let creationID, let parent, let title, let request, let flow, let session, let run):
             TaggedFields("work.create", ["creation_id": creationID, "parent_id": parent, "title": title,
                 "request": request, "flow": flow, "session_id": session, "run": run])
-        case .taskComplete(let directory, let issue, let children):
-            TaggedFields("task.complete", ["directory": directory, "issue": issue, "children": children?.rawValue])
-        case .taskReopen(let directory, let issue):
-            TaggedFields("task.reopen", ["directory": directory, "issue": issue])
-        case .taskAbandon(let directory, let issue):
-            TaggedFields("task.abandon", ["directory": directory, "issue": issue])
-        case .taskUpdate(let directory, let issue, let notes, let rank):
-            TaggedFields("task.update", ["directory": directory, "issue": issue, "notes": notes, "rank": rank])
-        case .taskClaim(let directory, let issue):
-            TaggedFields("task.claim", ["directory": directory, "issue": issue])
-        case .taskUnassign(let directory, let issue):
-            TaggedFields("task.unassign", ["directory": directory, "issue": issue])
         case .workComplete(let work, let children):
             TaggedFields("work.complete", ["work_id": work, "children": children?.rawValue])
         case .workReopen(let work):
@@ -609,22 +383,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("run.admit", ["creation_id": request.creationId,
                 "work_id": request.workId, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,
                 "approve": request.approve])
-        case .taskRun(let directory, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
-            TaggedFields("task.run", ["directory": directory, "issue": issue, "graph": graph, "from": from, "agent": agent,
-                                      "approve": approve, "at_arrival": arrival, "decision": decision, "reason": reason])
-        case .taskAutoOn(let directory, let issue):
-            TaggedFields("task.auto.on", ["directory": directory, "issue": issue])
-        case .taskAutoOff(let directory, let issue):
-            TaggedFields("task.auto.off", ["directory": directory, "issue": issue, "reason": String?.none])
-        case .taskPause(let directory, let issue):
-            TaggedFields("task.pause", ["directory": directory, "issue": issue])
-        case .taskInterrupt(let directory, let issue):
-            TaggedFields("task.interrupt", ["directory": directory, "issue": issue])
-        case .taskMove(let directory, let issue, let wave, let machine):
-            TaggedFields("task.move", ["directory": directory, "issue": issue, "wave": wave, "machine": machine])
-        case .taskSave(let directory, let issue, let path, let revision, let content):
-            TaggedFields("task.save", ["directory": directory, "issue": issue, "path": path,
-                                       "revision": revision, "content": content])
         case .sessionRename(let id, let name, let work, let machine):
             TaggedFields("session.rename", ["session_id": id, "work_id": work, "machine": machine, "name": name])
         case .sessionStatus(let id, let terminal, let agentProcess, let stream, let sequence, let records):
@@ -635,21 +393,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("session.bind", ["session_id": id, "work_id": work, "machine": machine, "task": task, "preview": preview])
         case .sessionTurnFork(let session, let afterOID, let task, let machine):
             TaggedFields("session.turn_fork", ["session_id": session, "work_id": task, "machine": machine, "after_oid": afterOID])
-        case .sessionResume(let directory, let id, let task, let wave, let agent):
-            TaggedFields("session.resume", ["directory": directory, "id": id, "task": task, "wave": wave,
-                                            "agent": agent])
-        case .sessionNew(let directory, let requestID, let id, let task, let agent):
-            TaggedFields("session.new", ["directory": directory, "request_id": requestID, "id": id, "task": task, "agent": agent])
-        case .waveRename(let directory, let wave, let name):
-            TaggedFields("wave.rename", ["directory": directory, "wave": wave, "name": name])
-        case .waveRemove(let directory, let wave, let preview):
-            TaggedFields("wave.remove", ["directory": directory, "wave": wave, "preview": preview])
-        case .waveMachine(let directory, let wave, let machine):
-            TaggedFields("wave.machine", ["directory": directory, "wave": wave, "machine": machine])
-        case .waveCreate(let directory, let wave, let objective):
-            TaggedFields("wave.create", ["directory": directory, "wave": wave, "objective": objective])
-        case .waveSync(let directory, let wave):
-            TaggedFields("wave.sync", ["directory": directory, "wave": wave])
         case .flowCustomize(let directory, let name):
             TaggedFields("flow.customize", ["directory": directory, "name": name])
         case .skillRun(let directory, let name, let message, let agent):
@@ -752,15 +495,12 @@ public struct RegistryQuery: Sendable {
         self.runWithInput = runWithInput
         self.serve = serve ?? { query in
             guard let argv = query.argv else { throw RegistryQueryError("This read requires a Machine server") }
-            if let input = query.input { return ReadOutput(try await runWithInput(argv, query.cwd, input)) }
             let output = try await run(argv, query.cwd)
             // These CLI commands print bare text. Their served reads return JSON strings.
             switch query {
             case .repoPath:
                 let path = output.hasSuffix("\n") ? String(output.dropLast()) : output
                 return ReadOutput(RawJSON(try JSONEncoder().encode(path)))
-            case .sessionHistoryGet:
-                return ReadOutput(RawJSON(try JSONEncoder().encode(output)))
             default:
                 return ReadOutput(output)
             }
@@ -812,55 +552,6 @@ public struct RegistryQuery: Sendable {
         try await serve(.repoPath(id: id)).decode(String.self)
     }
 
-    /// Current Waves across the machine. The shared
-    /// reader excludes historical registrations; callers only slice by repo.
-    public func allWaves() async throws -> [Wave] {
-        let stdout = try await serve(.waveList)
-        let snapshots = try stdout.decode([WaveSnapshot].self)
-        return snapshots.map { $0.toWave() }
-    }
-
-    /// One page of a Wave's closed Tasks, most recently closed first. The
-    /// Wave's status carries only its open Tasks.
-    public func closedTasks(wave: String, after: String? = nil, cwd: String) async throws -> ClosedTaskPage {
-        try await serve(.taskList(directory: cwd, wave: wave, after: after)).decode(ClosedTaskPage.self)
-    }
-
-    /// One Wave's Project/Task work and recorded execution state.
-    public func status(wave: String, cwd: String?) async throws
-        -> WaveDetailSnapshot {
-        // Without a repository the Wave resolves from `/`, where the app runs.
-        try await serve(.wavePlan(directory: cwd ?? "/", wave: wave)).decode(WaveDetailSnapshot.self)
-    }
-
-    /// Refresh one Wave's planning from its tracker, or the repository's plan
-    /// from its hub, retrying pending deliveries.
-    public func syncPlanning(wave: String, cwd: String) async throws {
-        _ = try await write(.waveSync(directory: cwd, wave: wave))
-    }
-
-    /// Register a named area and save its objective.
-    public func addWave(name: String, objective: String? = nil, cwd: String) async throws -> WaveAdded {
-        let objective = objective.flatMap { $0.isEmpty ? nil : $0 }
-        return try Self.decode(WaveAdded.self, from: await write(.waveCreate(directory: cwd, wave: name, objective: objective)))
-    }
-
-    /// Rename a Wave while retaining its ID, Tasks and tracker links.
-    /// The receipt's `summary` names anything left to finish.
-    public func renameWave(wave: String, newName: String, cwd: String) async throws -> WaveRenamed {
-        try Self.decode(WaveRenamed.self, from: await write(.waveRename(directory: cwd, wave: wave, name: newName)))
-    }
-
-    /// Remove a Wave, or preview the consequences.
-    public func removeWave(name: String, preview: Bool, cwd: String) async throws -> WaveRemoval {
-        try Self.decode(WaveRemoval.self, from: await write(.waveRemove(directory: cwd, wave: name, preview: preview)))
-    }
-
-    public func roadmap(wave: String? = nil) async throws -> RoadmapSnapshot {
-        try await serve(
-            .planList(directory: "/", wave: wave, task: nil, all: wave == nil)).decode(RoadmapSnapshot.self)
-    }
-
     /// Resolve a public Work address through Rust's repository and Work owners.
     /// Reads only: no checkout, Session or window is prepared.
     public func workLink(_ url: URL) async throws -> WorkLink {
@@ -871,48 +562,8 @@ public struct RegistryQuery: Sendable {
         return link
     }
 
-    /// Without a repository the Task resolves across every repository.
-    public func taskDestination(issue: String, repo: String?) async throws -> RoadmapSnapshot {
-        try await serve(
-            .planList(directory: repo ?? "/", wave: nil, task: issue, all: repo == nil)).decode(RoadmapSnapshot.self)
-    }
-
-    public func repositoryPlan(cwd: String) async throws -> RepositoryPlan {
-        try await serve(.repoTracker(directory: cwd)).decode(RepositoryPlan.self)
-    }
-
-    public func localMachineId() async throws -> String {
-        struct MachineIdentity: Decodable { let id: String }
-        return try await serve(.machineSelf).decode(MachineIdentity.self).id
-    }
-
-    /// Durable Work facts across creation, Session history, PR lifecycle, and Steers.
-    /// Filters are composed by `lf` before its bounded presentation window.
-    public func workActivity(
-        since: String = "7d",
-        limit: Int = 50,
-        wave: String? = nil,
-        project: String? = nil,
-        task: String? = nil
-    ) async throws -> WorkActivitySnapshot {
-        try await serve(
-            .sessionHistory(since: since, limit: limit, wave: wave, project: project, task: task)).decode(WorkActivitySnapshot.self)
-    }
-
     // Task content reads and saves address the Task by issue and run outside its
     // checkout, so a Desktop poll is never counted as the Task's execution.
-
-    /// Files changed by one Task, classified across commits, index, worktree,
-    /// and untracked state relative to the Task's recorded base.
-    public func taskChanges(issue: String, base: String = "parent", head: String? = nil) async throws -> TaskChangesSnapshot {
-        try await serve(.taskChanges(issue: issue, base: base, head: head)).decode(TaskChangesSnapshot.self)
-    }
-
-    /// One Task's screen, from wherever the Task runs: there its current
-    /// Session is the Task's saved primary.
-    public func taskDetail(issue: String) async throws -> TaskDetail {
-        try await serve(.taskDetail(directory: "/", issue: issue)).decode(TaskDetail.self)
-    }
 
     /// Planning and local spend, without the Machine's Workspace or Run.
     public func workDetail(_ work: String) async throws -> WorkDetail {
@@ -934,10 +585,6 @@ public struct RegistryQuery: Sendable {
     /// The body identifies the admission. Its answer describes the Run now.
     public func admitRun(_ request: RunAdmitRequest) async throws -> RunAdmitResult {
         try await Self.decode(RunAdmitResult.self, from: write(.runAdmit(request)))
-    }
-
-    public func sessionHistoryText(id: String) async throws -> String {
-        try await serve(.sessionHistoryGet(id: id)).decode(String.self)
     }
 
     public func harnessCatalog(task: String? = nil, machine: String? = nil, refresh: Bool = false) async throws -> HarnessCatalog {
@@ -1011,17 +658,6 @@ public struct RegistryQuery: Sendable {
                                                  machine: machine, draft: draft, expectedDraftRevision: expectedDraftRevision)).decode()
     }
 
-    /// One store-driven reading keeps position, readiness and run history
-    /// together, from wherever the Task runs.
-    public func subscribeTask(task: String) throws -> LineSubscription {
-        try subscribe(.taskGet(directory: "/", issue: task))
-    }
-
-    /// The Task's checkout revision after each change, wherever the Task runs.
-    public func watchTaskFiles(issue: String) throws -> LineSubscription {
-        try subscribe(.taskFilesWatch(issue: issue))
-    }
-
     public func watchMemory(directory: String, args: MemoryListArgs) throws -> LineSubscription {
         try subscribe(.memoryLs(directory: directory, args: args))
     }
@@ -1050,22 +686,6 @@ public struct RegistryQuery: Sendable {
         return try Self.decode(Launched.self, from: await write(.skillRun(directory: checkout, name: name, message: nil, agent: nil))).log
     }
 
-    /// New Task: Rust files the request in `wave` (nil files it in the
-    /// repository). With `run` it also admits its conversation with the request
-    /// as the first turn and returns once both are recorded; the conversation
-    /// makes the checkout and starts the Graph. Without, the Task is filed
-    /// unstarted and nothing runs.
-    public func createTask(request: String, wave: String?, graph: String?, run: Bool, cwd: String?, requestID: String = UUID().uuidString) async throws -> TaskCreated {
-        try Self.decode(TaskCreated.self, from: await write(.taskCreate(directory: cwd ?? "/", requestID: requestID,
-            title: nil, request: request, wave: wave, parent: nil, graph: graph, session: nil, run: run)))
-    }
-
-    /// The graph a new Task in `wave`, or the repository when nil, would take up.
-    public func waveGraph(wave: String?, cwd: String?) async throws -> WaveGraph {
-        try await serve(.waveGraph(directory: cwd ?? "/", wave: wave)).decode(WaveGraph.self)
-    }
-
-
     /// Send `change` under `requestID`; a repeat under it gets the first answer.
     /// Returns the revisions observed across the write. A Machine failure
     /// carries its code and revisions in `ServerError`.
@@ -1092,38 +712,6 @@ public struct RegistryQuery: Sendable {
     /// Your registered Machines. This Machine appears only when a default names it.
     public func machines() async throws -> [Machine] {
         try await serve(.machineLs).decode([Machine].self)
-    }
-
-    /// Move a Task to `machine` through `lf task move --machine`, or set your
-    /// Machine for a Wave through `lf set machine`.
-    public func useMachine(_ machine: String, for target: WorkMachineTarget, cwd: String?) async throws {
-        switch target {
-        case .task(let issue): _ = try await write(.taskMove(directory: cwd ?? "/", issue: issue, wave: nil, machine: machine))
-        case .wave(let id): _ = try await write(.waveMachine(directory: cwd ?? "/", wave: id, machine: machine))
-        }
-    }
-
-
-    /// Complete Task-attributed Session input/provider history. Read-only; querying
-    /// an unstarted Task neither prepares nor starts it.
-    public func taskHistory(task: String) async throws -> [SessionHistory] {
-        try await serve(.sessionUsage(days: 0, wave: nil, project: nil, task: task)).decode([SessionHistory].self)
-    }
-
-    /// What each recorded step's submitted input was made of, oldest first,
-    /// with Task totals. Read-only, from retained local captures.
-    public func taskContext(task: String) async throws -> ContextReport {
-        try await serve(.taskContext(task: task)).decode(ContextReport.self)
-    }
-
-    public func updateTaskDirective(id: String, text: String, cwd: String) async throws {
-        _ = try await write(.taskUpdate(directory: cwd, issue: id, notes: text, rank: nil))
-    }
-
-    /// `lf task update <issue> --rank=<rank>`: the Task's position in its Project,
-    /// from 0; Rust renumbers its siblings and moves it in Linear.
-    public func rankTask(issue: String, rank: Int, cwd: String) async throws {
-        _ = try await write(.taskUpdate(directory: cwd, issue: issue, notes: nil, rank: rank))
     }
 
     /// What the Work's checkout changed, without patches, from wherever the Work runs.
@@ -1167,125 +755,6 @@ public struct RegistryQuery: Sendable {
             .decode(TaskFileInventory.self)
     }
 
-    /// One Task's complete patch, or the patch for a selected changed file.
-    public func taskDiff(
-        issue: String,
-        path: String?,
-        base: String = "parent",
-        head: String? = nil,
-        draft: String? = nil
-    ) async throws -> TaskDiffSnapshot {
-        try await serve(.taskDiff(issue: issue, path: path, base: base, head: head, draft: draft)).decode(TaskDiffSnapshot.self)
-    }
-
-    public func taskSymbols(issue: String, name: String, path: String? = nil) async throws -> TaskSymbols {
-        try await serve(.taskFilesSymbols(issue: issue, name: name, path: path)).decode(TaskSymbols.self)
-    }
-
-    public func taskGrep(issue: String, query: String, wholeWord: Bool) async throws -> TaskGrepResults {
-        try await serve(.taskFilesGrep(issue: issue, query: query, wholeWord: wholeWord)).decode(TaskGrepResults.self)
-    }
-
-    public func taskFind(issue: String, query: String? = nil, limit: UInt? = nil) async throws -> TaskFileInventory {
-        try await serve(.taskFilesFind(issue: issue, query: query, limit: limit)).decode(TaskFileInventory.self)
-    }
-
-    /// One page of a checkout directory's immediate entries, directories first;
-    /// `cursor` is the previous page's `nextCursor`. The empty path is the root.
-    public func taskFiles(issue: String, directory: String, cursor: String? = nil, showIgnored: Bool = false) async throws -> TaskDirectory {
-        try await serve(.taskFiles(issue: issue, path: directory.isEmpty ? "." : directory,
-                                   cursor: cursor, showIgnored: showIgnored)).decode(TaskDirectory.self)
-    }
-
-    /// One file of the Task worktree, or its read-only version at commit `at`
-    /// (`parent`, `head` or a resolved SHA). With `maxBytes`, larger files
-    /// return size and state without their content.
-    public func taskFile(
-        issue: String,
-        path: String,
-        at: String? = nil,
-        maxBytes: UInt64? = nil
-    ) async throws -> TaskFileSnapshot {
-        try await serve(.taskFile(issue: issue, path: path, at: at, maxBytes: maxBytes)).decode(TaskFileSnapshot.self)
-    }
-
-    public func saveTaskFile(issue: String, path: String, revision: String,
-                             content: String) async throws -> TaskFileSave {
-        let stdout = try await write(.taskSave(directory: "/", issue: issue, path: path,
-                                               revision: revision, content: content))
-        return try Self.decode(TaskFileSave.self, from: stdout)
-    }
-
-    /// One bounded page, ordered by stable Session identity; naming a Task
-    /// reads its Sessions wherever it runs.
-    public func sessionPage(includingHeadless: Bool = false, after: String? = nil,
-                            cwd: String? = nil, task: String? = nil) async throws -> SessionPage {
-        try await serve(
-            .sessionList(directory: cwd ?? "/", headless: includingHeadless, after: after, limit: 100, task: task)).decode(SessionPage.self)
-    }
-
-    /// The repository or Wave's retained conversation, created when missing.
-    public func ensurePrimarySession(wave: String? = nil, cwd: String) async throws -> SessionRecord {
-        try Self.decode(SessionRecord.self, from: await write(
-            .sessionResume(directory: cwd, id: nil, task: nil, wave: wave, agent: nil)))
-    }
-
-    /// The Task's ongoing conversation, created when missing.
-    public func prepareTaskSession(issue: String, cwd: String?) async throws -> SessionRecord {
-        try Self.decode(SessionRecord.self, from: await write(
-            .sessionResume(directory: cwd ?? "/", id: nil, task: issue, wave: nil, agent: nil)))
-    }
-
-    /// Prepare without launching; `open_argv` views a held terminal, resumes an
-    /// ended Session, or takes over a native client. Naming the Session's Task or
-    /// Wave as `work` makes its `open_argv` resume managed.
-    public func prepareSession(
-        id: String,
-        work: WorkReference? = nil,
-        cwd: String? = nil
-    ) async throws -> SessionRecord {
-        try Self.decode(SessionRecord.self, from: await write(
-            .sessionResume(directory: cwd ?? "/", id: id,
-                           task: work?.kind == .task ? work?.id : nil,
-                           wave: work?.kind == .wave ? work?.id : nil,
-                           agent: nil)))
-    }
-
-    /// Give one Session a human-assigned name and return the authoritative
-    /// record. The durable Session ID selects the conversation or Graph boundary.
-    public func renameSession(
-        id: String,
-        name: String
-    ) async throws -> SessionRecord {
-        let stdout = try await write(.sessionRename(id: id, name: name, work: nil, machine: nil))
-        return try Self.decode(SessionRecord.self, from: stdout)
-    }
-
-    /// Restart the conversation on a fresh provider thread seeded with what the
-    /// last thread knew; the same Session keeps its history. A Task as `work`
-    /// restarts it where that Task runs.
-    public func resetSession(
-        _ session: SessionRecord,
-        work: WorkReference?,
-        agent: String?,
-        cwd: String?,
-        requestID: String = UUID().uuidString
-    ) async throws -> SessionRecord {
-        try Self.decode(SessionRecord.self, from: await write(
-            .sessionNew(directory: cwd ?? "/", requestID: requestID, id: session.id,
-                        task: work?.kind == .task ? work?.id : nil, agent: agent)))
-    }
-
-    /// Create a Task around the selected conversation without launching work.
-    public func createTaskFromSession(id: String, title: String, cwd: String?, requestID: String = UUID().uuidString) async throws -> TaskCreateReceipt.CreatedTask {
-        try Self.decode(TaskCreateReceipt.self, from: await write(
-            .taskCreate(directory: cwd ?? "/", requestID: requestID, title: title, request: nil, wave: nil, parent: nil, graph: nil, session: id, run: false))).task
-    }
-
-    public func previewSessionBinding(id: String, task: String) async throws -> SessionBindingPreview {
-        try Self.decode(SessionBindingPreview.self, from: await write(.sessionBind(id: id, task: task, preview: true, work: nil, machine: nil)))
-    }
-
     public func forkTurn(session: String, task: String?, machine: String?, afterOID: String) async throws -> TurnFork {
         try Self.decode(TurnFork.self, from: await write(
             .sessionTurnFork(session: session, afterOID: afterOID, task: task, machine: machine)))
@@ -1295,7 +764,6 @@ public struct RegistryQuery: Sendable {
         let stdout = try await write(.sessionBind(id: id, task: taskId, preview: false, work: nil, machine: nil))
         return try Self.decode(SessionRecord.self, from: stdout)
     }
-
 
     public func usageReport() async throws -> UsageReport {
         try await serve(.recentUsage(work: nil)).decode(UsageReport.self)
@@ -1372,25 +840,6 @@ public struct TaskCreated: Decodable, Sendable {
     }
 }
 
-/// The graph a scope's new Tasks take up, resolved
-/// in Rust through your, the Wave's and the repository's `graph:`, then `code`.
-/// The repository scope has no Wave.
-public struct WaveGraph: Decodable, Sendable, Hashable {
-    public struct Default: Decodable, Sendable, Hashable {
-        public let name: String
-        /// `builtin`, `repository`, `personal`, `environment` or `command_line`
-        public let source: String
-    }
-    public let waveId: String?
-    public let wave: String?
-    public let `default`: Default
-
-    enum CodingKeys: String, CodingKey {
-        case wave, `default`
-        case waveId = "wave_id"
-    }
-}
-
 /// Durable execution authority and its mutable observed route.
 public struct Machine: Decodable, Sendable, Hashable {
     public let label: String?
@@ -1404,12 +853,6 @@ public struct Machine: Decodable, Sendable, Hashable {
         case createdAt = "created_at"
         case observedAt = "observed_at"
     }
-}
-
-/// The Work a Machine control reads and sets: a started Task or a Wave.
-public enum WorkMachineTarget: Sendable, Hashable {
-    case task(issue: String)
-    case wave(id: String)
 }
 
 /// `WaveSnapshot` (`lf/commands/waves.rs`) — every field present, Optionals
@@ -1454,37 +897,6 @@ public struct WaveSnapshot: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// `lf task list --done --json`: closed Tasks and the Task to continue after.
-public struct ClosedTaskPage: Decodable, Sendable, Hashable {
-    public let tasks: [RoadmapTask]
-    public let next: String?
-}
-
-public struct RoadmapSnapshot: Decodable, Sendable, Hashable {
-    public let generatedAt: String
-    public let waves: [WaveRoadmap]
-    /// Every Task once; each names its Wave.
-    public let tasks: WorkEvidence<RoadmapTask>
-
-    enum CodingKeys: String, CodingKey {
-        case waves, tasks
-        case generatedAt = "generated_at"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        generatedAt = try container.decode(String.self, forKey: .generatedAt)
-        let tasks = try container.decode(WorkEvidence<RoadmapTask>.self, forKey: .tasks)
-        self.tasks = tasks
-        var list = try container.nestedUnkeyedContainer(forKey: .waves)
-        var waves: [WaveRoadmap] = []
-        while !list.isAtEnd {
-            waves.append(try WaveRoadmap(from: list.superDecoder(), roadmapTasks: tasks))
-        }
-        self.waves = waves
-    }
-}
-
 public struct WaveRoadmap: Sendable, Hashable {
     /// The graph the Wave's Tasks take up by default.
     public let graph: String?
@@ -1510,252 +922,6 @@ public struct WaveRoadmap: Sendable, Hashable {
         project = try container.decode(WorkReading<ProjectPlanningSnapshot?>.self, forKey: .project)
         tasks = roadmapTasks.filter { $0.task.areaId == wave.id }
     }
-}
-
-/// Desktop Wave plan. Mirrors Rust `WaveDetailSnapshot` without
-/// reshaping or dropping fields, so every Wave surface starts from one reading.
-public struct WaveDetailSnapshot: Decodable, Sendable {
-    public let wave: WaveSnapshot
-    /// The Wave's one Project; nil when the Wave has made none yet.
-    public let project: WorkReading<ProjectPlanningSnapshot?>
-    public let tasks: WorkEvidence<RoadmapTask>
-    public let history: WorkEvidence<SessionHistory>
-
-    public var workMap: WaveWorkMap {
-        WaveWorkMap(objective: wave.goal, project: project, tasks: tasks)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case wave, project, tasks, history
-    }
-}
-
-public struct SessionOrigin: Decodable, Sendable, Hashable {
-    public let machineId: String
-    public let label: String?
-    public var name: String { label ?? machineId }
-
-    enum CodingKeys: String, CodingKey {
-        case machineId = "machine_id", label
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        machineId = try c.decode(String.self, forKey: .machineId)
-        label = try c.decode(String?.self, forKey: .label)
-    }
-}
-
-/// Read-only history beneath a conversation's captured input; not a resumable Run.
-public struct SessionHistory: Decodable, Sendable, Identifiable, Hashable {
-    public var id: String {
-        let source = origin.map { "\($0.machineId):" } ?? ""
-        if let captured { return "\(source)\(sessionId):\(captured)" }
-        if case .nativeTurn(let thread, let turn, _, _) = providers.first?.reference {
-            return "\(source)\(sessionId):\(thread.rawValue):\(turn)"
-        }
-        return source + sessionId
-    }
-    public let origin: SessionOrigin?
-    public let sessionId: String
-    public let captured: Int?
-    public let artifactKey: String?
-    public let callerArtifactKey: String?
-    public let taskPrId: String?
-    public let repo: String?
-    public let worktree: String?
-    public let taskId: String?
-    public let waveId: String?
-    public let taskIdentifier: String?
-    public let workSource: String?
-    public let waveName: String?
-    public let skill: String?
-    /// SHA-256 of the resolved skill text the run launched with.
-    public let skillVersion: String?
-    public let observedAt: Int
-    public let firstProviderAttemptAt: Int?
-    public let recordedOutcome: String?
-    public let recordedAt: Int?
-    public let providers: [ProviderHistory]
-    public let usage: SessionUsage
-    public let evidenceGaps: Int
-    public let harness: String
-    public let model: String?
-    public let surface: String
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        origin = try c.decode(SessionOrigin?.self, forKey: .origin)
-        sessionId = try c.decode(String.self, forKey: .sessionId)
-        captured = try c.decodeIfPresent(Int.self, forKey: .captured)
-        artifactKey = try c.decodeIfPresent(String.self, forKey: .artifactKey)
-        callerArtifactKey = try c.decodeIfPresent(String.self, forKey: .callerArtifactKey)
-        taskPrId = try c.decodeIfPresent(String.self, forKey: .taskPrId)
-        repo = try c.decodeIfPresent(String.self, forKey: .repo)
-        worktree = try c.decodeIfPresent(String.self, forKey: .worktree)
-        taskId = try c.decodeIfPresent(String.self, forKey: .taskId)
-        waveId = try c.decodeIfPresent(String.self, forKey: .waveId)
-        taskIdentifier = try c.decodeIfPresent(String.self, forKey: .taskIdentifier)
-        workSource = try c.decodeIfPresent(String.self, forKey: .workSource)
-        waveName = try c.decodeIfPresent(String.self, forKey: .waveName)
-        skill = try c.decodeIfPresent(String.self, forKey: .skill)
-        skillVersion = try c.decodeIfPresent(String.self, forKey: .skillVersion)
-        observedAt = try c.decode(Int.self, forKey: .observedAt)
-        firstProviderAttemptAt = try c.decodeIfPresent(Int.self, forKey: .firstProviderAttemptAt)
-        recordedOutcome = try c.decodeIfPresent(String.self, forKey: .recordedOutcome)
-        recordedAt = try c.decodeIfPresent(Int.self, forKey: .recordedAt)
-        providers = try c.decode([ProviderHistory].self, forKey: .providers)
-        usage = try c.decode(SessionUsage.self, forKey: .usage)
-        evidenceGaps = try c.decode(Int.self, forKey: .evidenceGaps)
-        harness = try c.decode(String.self, forKey: .harness)
-        model = try c.decodeIfPresent(String.self, forKey: .model)
-        surface = try c.decode(String.self, forKey: .surface)
-    }
-
-    public var status: String {
-        if !providers.isEmpty {
-            return providers.map { record in
-                switch record.reference {
-                case .nativeTurn: return record.outcome ?? "Unknown"
-                case .recordedAttempt: return "Recorded \(record.outcome ?? "unknown")"
-                }
-            }.joined(separator: " → ")
-        }
-        return recordedOutcome.map { "Recorded \($0)" } ?? "Unknown"
-    }
-
-    public var workLabel: String {
-        if providers.contains(where: { $0.taskId != taskId || $0.waveId != waveId }) {
-            return "Mixed/unknown · see provider history"
-        }
-        if let taskId { return "task/\(taskIdentifier ?? taskId)" }
-        if let waveId { return "wave/\(waveName ?? waveId)" }
-        return "—"
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case origin, repo, worktree, skill, providers, usage, harness, model, surface
-        case captured
-        case sessionId = "session_id", artifactKey = "artifact_key", callerArtifactKey = "caller_artifact_key"
-        case taskPrId = "task_pr_id", taskId = "task_id", waveId = "wave_id"
-        case taskIdentifier = "task_identifier", waveName = "wave_name", workSource = "work_source"
-        case skillVersion = "skill_version"
-        case observedAt = "observed_at", firstProviderAttemptAt = "first_provider_attempt_at"
-        case recordedOutcome = "recorded_outcome", recordedAt = "recorded_at", evidenceGaps = "evidence_gaps"
-    }
-}
-
-public struct ProviderHistory: Decodable, Sendable, Hashable {
-    public let reference: ProviderHistoryReference
-    public let lfProcessId: String?
-    public let taskId: String?
-    public let waveId: String?
-    public let startedAt: Int?
-    public let completedAt: Int?
-    public let outcome: String?
-    public let usage: SessionUsage
-    enum CodingKeys: String, CodingKey {
-        case reference, outcome, usage
-        case lfProcessId = "lf_process_id", taskId = "task_id", waveId = "wave_id"
-        case startedAt = "started_at", completedAt = "completed_at"
-    }
-}
-
-public enum ProviderHistoryReference: Decodable, Sendable, Hashable {
-    case nativeTurn(thread: AgentSessionId, turn: String, startSeq: Int?, completionSeq: Int?)
-    case recordedAttempt(captured: Int, attemptKey: String)
-    private enum Keys: String, CodingKey {
-        case kind, thread, turn
-        case startSeq = "start_seq", completionSeq = "completion_seq"
-        case captured, attemptKey = "attempt_key"
-    }
-    private enum Kind: String, Decodable { case nativeTurn = "native_turn", recordedAttempt = "recorded_attempt" }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Keys.self)
-        switch try c.decode(Kind.self, forKey: .kind) {
-        case .nativeTurn:
-            self = .nativeTurn(thread: try c.decode(AgentSessionId.self, forKey: .thread),
-                turn: try c.decode(String.self, forKey: .turn),
-                startSeq: try c.decodeIfPresent(Int.self, forKey: .startSeq),
-                completionSeq: try c.decodeIfPresent(Int.self, forKey: .completionSeq))
-        case .recordedAttempt:
-            self = .recordedAttempt(captured: try c.decode(Int.self, forKey: .captured),
-                attemptKey: try c.decode(String.self, forKey: .attemptKey))
-        }
-    }
-}
-
-public struct SessionUsage: Decodable, Sendable, Hashable {
-    public let streams: Int
-    public let finalStreams: Int
-    public let gaps: Int
-    public let inputTokens: Int?
-    public let outputTokens: Int?
-    public let totalInputTokens: Int?
-    public let peakInputTokens: Int?
-    public let contextWindowTokens: Int?
-    public let reasoningTokens: Int?
-    public let cacheReadTokens: Int?
-    public let cacheWriteTokens: Int?
-    public let costUsd: Double?
-
-    enum CodingKeys: String, CodingKey {
-        case streams, gaps
-        case finalStreams = "final_streams"
-        case inputTokens = "input_tokens"
-        case outputTokens = "output_tokens"
-        case totalInputTokens = "total_input_tokens"
-        case peakInputTokens = "peak_input_tokens"
-        case contextWindowTokens = "context_window_tokens"
-        case reasoningTokens = "reasoning_tokens"
-        case cacheReadTokens = "cache_read_tokens"
-        case cacheWriteTokens = "cache_write_tokens"
-        case costUsd = "cost_usd"
-    }
-}
-
-/// One source of a step's submitted input. `tokens` is nil when the record
-/// cannot measure it; that is never zero.
-public struct ContextSourceUsage: Decodable, Sendable, Hashable {
-    public let source: String
-    public let tokens: Int?
-    public let count: Int?
-    public let authors: [String]
-    public let budgetTokens: Int?
-    public let overBudget: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case source, tokens, count, authors
-        case budgetTokens = "budget_tokens"
-        case overBudget = "over_budget"
-    }
-}
-
-public struct StepContext: Decodable, Sendable, Hashable {
-    public let input: String
-    public let sessionId: String
-    public let skill: String?
-    public let harness: String
-    public let observedAt: Int
-    public let sources: [ContextSourceUsage]
-    public let assembledTokens: Int?
-    public let firstRequestTokens: Int?
-    public let peakRequestTokens: Int?
-    public let gaps: [String]
-
-    enum CodingKeys: String, CodingKey {
-        case input, skill, harness, sources, gaps
-        case sessionId = "session_id"
-        case observedAt = "observed_at"
-        case assembledTokens = "assembled_tokens"
-        case firstRequestTokens = "first_request_tokens"
-        case peakRequestTokens = "peak_request_tokens"
-    }
-}
-
-public struct ContextReport: Decodable, Sendable, Hashable {
-    public let steps: [StepContext]
-    public let totals: [ContextSourceUsage]
 }
 
 public struct DoctorReport: Decodable, Sendable {

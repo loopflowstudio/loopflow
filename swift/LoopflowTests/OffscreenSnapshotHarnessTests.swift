@@ -15,7 +15,7 @@ struct OffscreenSnapshotHarnessTests {
         case workArea = "LoopflowMac.WorkWindowView · Area"
         case chat = "Loopflow.SessionChatView"
         case picker = "Loopflow.HarnessModelPicker"
-        case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
+        case taskRows = "Loopflow.TaskRow + Loopflow.StateView"
         case checkpoint = "Loopflow.SessionChatView · Checkpoint"
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
@@ -271,23 +271,10 @@ struct OffscreenSnapshotHarnessTests {
 
     @MainActor
     private struct Fixtures {
-        let roadmap: RoadmapSnapshot
-        let tasks: [RoadmapTask]
-        let work: TaskOverview
-        let active: RoadmapTask
-
         private static let liveTail = [
             "Test Case 'TaskRowStatusTests.testWaiting' started.",
             "Checking the waiting reason on the Task row…",
         ]
-
-        init() async throws {
-            let decoder = JSONDecoder()
-            roadmap = try decoder.decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
-            tasks = roadmap.tasks.items.filter { !$0.isCompleted }
-            active = try #require(tasks.first { $0.lifecycle == .moving })
-            work = try decoder.decode(TaskOverview.self, from: loadFixtureData("task_work.json"))
-        }
 
         // The offscreen render samples the Session panes before SwiftUI's view task runs.
         func openWorkTranscripts(_ workStore: WorkStore, deck: WorkSessionDeckStore) async {
@@ -506,19 +493,12 @@ struct OffscreenSnapshotHarnessTests {
 
         private func mobileTaskRows() -> some View {
             VStack(alignment: .leading, spacing: Spacing.lg) {
-                ForEach(tasks) { task in
-                    let program: TaskRowStatus? = switch task.id {
-                    case active.id: .program(.working)
-                    case "issue-available": .program(.idle)
-                    default: nil
-                    }
-                    TaskRow(id: task.id, title: task.task.title, identifier: task.task.identifier,
-                            status: TaskRowStatus(task: task, program: program), auto: task.selectionStates.contains(.auto)) {
-                        EmptyView()
-                    }
-                }
-                TaskWorkflowControls(task: active, actions: TaskActions(work: work, row: active, execution: nil),
-                    pending: nil, run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {})
+                TaskRow(id: "running", title: "Show why a Task is waiting", identifier: "LOO-1",
+                        status: .execution(.running, sentence: nil), auto: true)
+                TaskRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
+                        identifier: "LOO-2", status: .execution(.ready, sentence: nil))
+                TaskRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
+                        status: .unavailable(["Its Machine is unreachable"]))
                 Divider()
                 StateView("No sessions yet", sentence: "Start a conversation to work through this Task.")
             }

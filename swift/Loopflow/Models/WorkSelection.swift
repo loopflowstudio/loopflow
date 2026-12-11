@@ -1,10 +1,5 @@
 import Foundation
 
-/// Where a dragged member lands relative to its target in the Machine's current order.
-public enum DropSide: String, Encodable, Sendable {
-    case before, after
-}
-
 /// Authored identity and expression, evaluated only by the shared Rust Work reader.
 public struct WorkSelection: Codable, Equatable, Sendable {
     public let id: String
@@ -146,22 +141,6 @@ public struct DashboardSlotLayout: Codable, Equatable, Sendable {
     }
     public let root: Node
     public init(root: Node) { self.root = root }
-}
-
-public struct Dashboard: Codable, Equatable, Sendable {
-    public let repository: String
-    public let id: String
-    public let revision: Int64
-    public let name: String?
-    public let pinned: Bool
-    /// Nil keeps the default slot layout.
-    public let slots: DashboardSlotLayout?
-    public let selection: WorkSelection
-    public let arrangement: WorkArrangement
-
-    enum CodingKeys: String, CodingKey {
-        case repository = "repo", id, revision, name, pinned, slots, selection, arrangement
-    }
 }
 
 /// A plan carries observations and intent. It makes no native readiness claim.
@@ -445,7 +424,6 @@ public struct WorkFileTab: Codable, Equatable, Sendable, Identifiable {
         self.id = id; self.path = path
     }
 }
-
 
 public enum ChangeComparison: Codable, Hashable, Sendable {
     case workingTree(base: String)

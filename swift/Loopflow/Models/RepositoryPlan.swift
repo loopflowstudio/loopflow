@@ -1,30 +1,5 @@
 import Foundation
 
-/// How a repository's work travels, as `lf repo tracker --json` answers it.
-public struct RepositoryPlan: Decodable, Sendable, Equatable {
-    public let tracker: TrackerKind?
-    public let hub: HubCarrier?
-
-    enum CodingKeys: String, CodingKey { case tracker, hub }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        tracker = try values.decode(TrackerKind?.self, forKey: .tracker)
-        hub = try values.decode(HubCarrier?.self, forKey: .hub)
-    }
-
-    /// The line `lf repo tracker` starts with: `Tracker: linear.`,
-    /// `Hub mini.` or `Hub this Machine.`
-    public var line: String {
-        if let tracker { return "Tracker: \(tracker.rawValue)." }
-        return hubLine
-    }
-
-    public var hubLine: String {
-        hub?.line ?? "Hub status unavailable."
-    }
-}
-
 /// The hub's line: `Hub mini, failing since 14:02, 2 unsent.`
 public struct HubCarrier: Decodable, Sendable, Equatable {
     public let machine: String

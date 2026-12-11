@@ -55,25 +55,6 @@ public struct TaskRowStatus: Equatable, Sendable {
     }
 }
 
-extension TaskRowStatus {
-    /// Where a Task stands: what its program reports when one does, else what
-    /// it needs, else its lifecycle. Whatever the word, a Task that needs
-    /// someone keeps the reason as its line.
-    public init(task: RoadmapTask, program: TaskRowStatus? = nil) {
-        let need = task.need
-        if let program {
-            self = program
-        } else if let need, need != .unknown {
-            self.init(source: .condition, word: need.title, tone: .warning, detail: task.condition.reason, ask: nil)
-        } else if task.lifecycle == .done && task.task.endedAt == nil {
-            self.init(source: .lifecycle, word: "Done, date unavailable", tone: nil, detail: nil, ask: nil)
-        } else {
-            self = .lifecycle(task.lifecycle)
-        }
-        if need != nil, !task.condition.reason.isEmpty { reason = task.condition.reason }
-    }
-}
-
 /// The one Task row: the title in full, then the ID and the status word (what
 /// its conversation reports, else its condition or lifecycle). A Task that needs
 /// someone adds one line saying why. No stripe, no border, no summary; selection is the
@@ -238,28 +219,5 @@ extension ProgramStatusState {
         case .idle: .available
         case .clear: .neutral
         }
-    }
-}
-
-extension Array where Element == WorkSelectionState {
-    public var programState: ProgramStatusState? {
-        if contains(.blocked) { return .blocked }
-        if contains(.error) { return .error }
-        if contains(.busy) { return .working }
-        if contains(.available) { return .idle }
-        return nil
-    }
-}
-
-extension WorkViewPlan.Content {
-    /// A Task's status from the states its list reading carries: what its
-    /// conversation reports, else its lifecycle. The reading carries no time
-    /// the status began and no ask, so neither is shown. `unavailable` says why
-    /// no conversation opens from here, which every Task without one lists, so
-    /// it is the word only when the reading gives no other.
-    public var status: TaskRowStatus? {
-        if let state = states.programState { return .program(state) }
-        if let state = states.lazy.compactMap({ TaskState(rawValue: $0.rawValue) }).first { return .lifecycle(state) }
-        return unavailable.isEmpty ? nil : .unavailable(unavailable)
     }
 }

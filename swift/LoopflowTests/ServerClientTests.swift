@@ -249,7 +249,7 @@ struct ServerClientTests {
             case "creation":
                 try await Self.submission(peer: peer)
             default:
-                try await ServerClient.read(.machineSelf, location: peer.location).text
+                try await ServerClient.read(.machineLs, location: peer.location).text
             }
         }
         #expect(try JSONDecoder().decode(JSONValue.self, from: Data(value.utf8)) == .object(["id": .string("home_fixture")]))
@@ -262,8 +262,8 @@ struct ServerClientTests {
 
     private static func submission(peer: ServerPeer) async throws -> String {
         let link = try await ServerLink.open(.unix(path: peer.path))
-        let change = ServedWrite.taskCreate(directory: "/repo", requestID: "creation-one", title: nil,
-            request: "A bounded request", wave: nil, parent: nil, graph: nil, session: nil, run: true)
+        let change = ServedWrite.workCreate(creationID: "creation-one", parent: WorkId("repo_fixture"), title: nil,
+            request: "A bounded request", flow: nil, session: nil, run: true)
         let payload = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(change))
         let result = try await link.request(.submittedCreation(payload))
         await link.close()
@@ -353,7 +353,7 @@ struct ServerClientTests {
             }
             return true
         }
-        let request = Task { try await ServerClient.read(.machineSelf, location: peer.location) }
+        let request = Task { try await ServerClient.read(.machineLs, location: peer.location) }
         peer.waitForMessage { $0["type"] as? String == "request" }
         request.cancel()
         do {
@@ -361,7 +361,7 @@ struct ServerClientTests {
             Issue.record("A cancelled read returned a reading")
         } catch { #expect(error is CancellationError) }
         // The connection stays open; the dropped late answer does not corrupt it.
-        let reading = try await ServerClient.read(.machineSelf, location: peer.location)
+        let reading = try await ServerClient.read(.machineLs, location: peer.location)
         #expect(reading.text.contains("home_fixture"))
         #expect(!reading.text.contains("late"))
     }
@@ -374,12 +374,12 @@ struct ServerClientTests {
             }
             return true // Reads are never answered.
         }
-        let subscription = ServerClient.subscribe(.allPlans, location: peer.location)
+        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
         var frames = subscription.lines.makeAsyncIterator()
         peer.waitForMessage { $0["type"] as? String == "subscribe" }
         for _ in 0..<ServerLink.stalledReads {
             do {
-                _ = try await ServerClient.read(.machineSelf, location: peer.location, deadline: .milliseconds(20))
+                _ = try await ServerClient.read(.machineLs, location: peer.location, deadline: .milliseconds(20))
                 Issue.record("An unanswered read returned")
             } catch {
                 #expect(error.localizedDescription.contains("did not answer in time"))
@@ -433,7 +433,7 @@ struct ServerClientTests {
         let link = try await ServerLink.open(.unix(path: peer.path))
         let query = RegistryQuery.served(readDeadline: .milliseconds(20)) { link }
         do {
-            _ = try await query.localMachineId()
+            _ = try await query.repositoryPath(id: "repo_fixture")
             Issue.record("An unanswered read returned")
         } catch {
             #expect(error.localizedDescription == ServerLink.unanswered)
@@ -449,8 +449,8 @@ struct ServerClientTests {
         peer.serve { message, _ in
             message["type"] as? String != "request" || seen.increment() < 2
         }
-        let first = Task { try await ServerClient.read(.machineSelf, location: peer.location) }
-        let second = Task { try await ServerClient.read(.waveList, location: peer.location) }
+        let first = Task { try await ServerClient.read(.machineLs, location: peer.location) }
+        let second = Task { try await ServerClient.read(.machinesState(), location: peer.location) }
         for pending in [first, second] {
             do {
                 _ = try await pending.value
@@ -482,7 +482,7 @@ struct ServerClientTests {
                      "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline"]])
             return true
         }
-        let subscription = ServerClient.subscribe(.allPlans, location: peer.location)
+        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
         var frames = subscription.lines.makeAsyncIterator()
         defer { Task { await subscription.cancel() } }
         let baseline = try #require(try await frames.next())
@@ -524,7 +524,7 @@ struct ServerClientTests {
                      "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline"]])
             return false
         }
-        let subscription = ServerClient.subscribe(.allPlans, location: peer.location)
+        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
         defer { Task { await subscription.cancel() } }
         peer.waitForMessage { $0["type"] as? String == "subscribe" }
         let resumed = Mutex(false)
@@ -565,7 +565,7 @@ struct ServerClientTests {
         peer.stall()
         let started = Date()
         do {
-            _ = try await ServerClient.read(.machineSelf, location: peer.location)
+            _ = try await ServerClient.read(.machineLs, location: peer.location)
             Issue.record("A stalled handshake produced a reading")
         } catch {
             #expect(error.localizedDescription == "Loopflow server did not answer within 10s; check `lf server status`")
@@ -605,10 +605,10 @@ struct ServerClientTests {
             }
             return true
         }
-        let subscription = ServerClient.subscribe(.allPlans, location: peer.location)
+        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
         defer { Task { await subscription.cancel() } }
         peer.waitForMessage { $0["type"] as? String == "subscribe" }
-        #expect(try await ServerClient.read(.machineSelf, location: peer.location).decode(String.self) == "independent")
+        #expect(try await ServerClient.read(.machineLs, location: peer.location).decode(String.self) == "independent")
         release.signal()
         var frames = subscription.lines.makeAsyncIterator()
         let first = try await frames.next()
@@ -668,7 +668,7 @@ struct ServerClientTests {
             }
             return true
         }
-        let subscription = ServerClient.subscribeEvents(.allPlans, location: peer.location)
+        let subscription = ServerClient.subscribeEvents(.workLs(), location: peer.location)
         var updates = subscription.updates.makeAsyncIterator()
         guard case .reading = try await updates.next() else { Issue.record("Missing initial baseline"); return }
         peer.serve { message, respond in
@@ -712,7 +712,7 @@ struct ServerClientTests {
             }
             return true
         }
-        let subscription = ServerClient.subscribeEvents(.allPlans, location: peer.location)
+        let subscription = ServerClient.subscribeEvents(.workLs(), location: peer.location)
         var frames = subscription.updates.makeAsyncIterator()
         guard case .reading = try await frames.next() else { Issue.record("Missing baseline"); return }
         subscription.checkpoint(7)
@@ -726,8 +726,8 @@ struct ServerClientTests {
         } catch {
             #expect(error.localizedDescription.contains("subscribe again"))
         }
-        #expect(try await ServerClient.read(.machineSelf, location: peer.location).decode(String.self) == "still here")
-        let fresh = ServerClient.subscribe(.allPlans, location: peer.location)
+        #expect(try await ServerClient.read(.machineLs, location: peer.location).decode(String.self) == "still here")
+        let fresh = ServerClient.subscribe(.workLs(), location: peer.location)
         var readings = fresh.lines.makeAsyncIterator()
         #expect(try await readings.next() != nil)
         await fresh.cancel()
@@ -740,9 +740,9 @@ struct ServerClientTests {
                   let kind = operation["kind"] as? String else { return true }
             let result: Any
             switch kind {
-            case "machine.self": result = ["id": "home_fixture", "older_field": true] as [String: Any]
-            case "task.list": result = ["next": NSNull()]
-            case "session.history.get": result = "First line\nSecond line"
+            case "machine.ls": result = ["id": "home_fixture", "older_field": true] as [String: Any]
+            case "work.ls": result = [String: Any]()
+            case "repo.path": result = "/repo"
             case "flow.customize": result = ["path": "/repo/code.yaml"]
             default:
                 respond(["type": "error", "id": id, "code": "invalid", "message": "Unknown operation: \(kind)",
@@ -757,21 +757,20 @@ struct ServerClientTests {
             throw RegistryQueryError("Unexpected CLI call")
         }
         do {
-            _ = try await query.closedTasks(wave: "desktop", cwd: "/repo")
-            Issue.record("A Task page without tasks decoded")
+            _ = try await query.works()
+            Issue.record("A Work list without works decoded")
         } catch {
             let client = "\(LaunchJournal.appVersion)+\(DesktopLog.sourceRevision)"
-            #expect(error.localizedDescription == "This Loopflow (\(client)) can't read what the server (test) sent. (missing tasks at root)")
+            #expect(error.localizedDescription == "This Loopflow (\(client)) can't read what the server (test) sent. (missing works at root)")
         }
         do {
-            try await query.rankTask(issue: "task_fixture", rank: 1, cwd: "/repo")
+            _ = try await query.workProof(work: "task_fixture")
             Issue.record("The older peer accepted an unknown operation")
         } catch let error as ServerError {
             #expect(error.code == .invalid)
-            #expect(error.message.contains("task.update"))
+            #expect(error.message.contains("work.proof"))
         }
-        #expect(try await query.localMachineId() == "home_fixture")
-        #expect(try await query.sessionHistoryText(id: "session_fixture") == "First line\nSecond line")
+        #expect(try await query.repositoryPath(id: "repo_fixture") == "/repo")
         #expect(try await query.customizeGraph("code", cwd: "/repo") == "/repo/code.yaml")
     }
 
@@ -797,7 +796,7 @@ struct ServerClientTests {
             }
             return true
         }
-        let subscription = ServerClient.subscribe(.allPlans, location: peer.location)
+        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
         var frames = subscription.lines.makeAsyncIterator()
         let first = try #require(try await frames.next())
         #expect((try JSONSerialization.jsonObject(with: first) as? [String: Any])?["answers"] as? Int == 1)
@@ -864,7 +863,7 @@ struct ServerClientTests {
         """.write(to: installer, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: installer.path)
         let location = ServerLocation(startsServer: true) { try await lf.run($0, executable: installer.path) }
-        let query = ServedRead.planList(directory: root.path, wave: nil, task: nil, all: true)
+        let query = ServedRead.workLs()
         do {
             _ = try await ServerClient.read(query, location: location)
             Issue.record("Initial setup must report its failure")

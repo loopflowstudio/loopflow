@@ -170,11 +170,6 @@ struct ServerProtocolTests {
             == value("session_turn_forked")["result"])
     }
 
-    @Test func cappedTaskFileRequestMatchesTheWire() throws {
-        let read = ServedRead.taskFile(issue: "FIX-1", path: ".lf/scratch/explore.html", at: nil, maxBytes: 262_144)
-        #expect(try encoded(.request(id: "inline-page-1", operation: .read(read), idempotencyKey: nil))
-                == value("task_file_capped"))
-    }
 
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
         let read = ServedRead.workProof(work: "task_00000000000040008000000000000001")
@@ -445,7 +440,7 @@ struct ServerProtocolTests {
     }
 
     @Test func measuredReadsShareTheRustReceiptContract() throws {
-        #expect(try encoded(.request(id: "measured", operation: .measuredRead(.machineSelf), idempotencyKey: nil)) == value("performance_read"))
+        #expect(try encoded(.request(id: "measured", operation: .measuredRead(.machineLs), idempotencyKey: nil)) == value("performance_read"))
     }
 
     @Test func measuredWritesShareTheRustReceiptContract() throws {
@@ -477,7 +472,7 @@ struct ServerProtocolTests {
 
     @Test func subscriptionsCarryTheirRequestId() throws {
         let request = ServerClientMessage.subscribe(id: "tasks-1", operation:
-            .planList(directory: "/", wave: nil, task: nil, all: true), resume: "fixture-checkpoint")
+            .workLs(includeEnded: true), resume: "fixture-checkpoint")
         #expect(try encoded(request) == value("subscribe"))
         guard case .reading(let id, let checkpoint, let frame) = try answer("reading") else { Issue.record("Missing reading"); return }
         #expect(id == "tasks-1")
@@ -549,10 +544,6 @@ struct ServerProtocolTests {
     }
 
     @Test func mobileOperationsUseTheSharedFixtures() throws {
-        let task = ServedWrite.taskCreate(directory: "/repo", requestID: "00000000-0000-4000-8000-000000000001", title: nil, request: "Fix the retry test", wave: nil, parent: nil, graph: nil, session: nil, run: true)
-        #expect(try encoded(.request(id: "create-1", operation: .command(task), idempotencyKey: nil)) == value("task_create"))
-        #expect(try encoded(.request(id: "sessions-1", operation: .read(.sessionList(
-            directory: "/repo", headless: false, after: nil, limit: 100, task: "task_00000000000000000000000000000001")), idempotencyKey: nil)) == value("session_page"))
         #expect(try encoded(.request(id: "open-1", operation: .sessionOpen(
             session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
             rows: 40, cols: 60, task: "task_00000000000000000000000000000001"), idempotencyKey: nil)) == value("session_open"))
@@ -617,11 +608,6 @@ struct ServerProtocolTests {
         }
     }
 
-    @Test func sessionAdoptionSharesTheRustWriteContract() throws {
-        let request = ServerClientMessage.request(id: "adopt-1", operation: .command(
-            .taskCreate(directory: "/repo", requestID: "fixture-creation", title: "Keep the conversation", request: nil, wave: nil, parent: nil, graph: nil, session: "session_5e55105e000040008000000000000001", run: false)), idempotencyKey: nil)
-        #expect(try encoded(request) == value("task_from_session"))
-    }
 
     @Test func workReadAndRunAdmissionMatchTheRustRequests() throws {
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
@@ -642,20 +628,6 @@ struct ServerProtocolTests {
         #expect(ephemeral.argv?.contains("--flow=\(flow)") == true)
     }
 
-    @Test func taskCompletionNamesWhatHappensToOpenChildren() throws {
-        let cases: [(TaskChildPolicy?, String, [String])] = [
-            (nil, "null", ["task", "complete", "LOO-2", "--json"]),
-            (.rehome, #""rehome""#, ["task", "complete", "LOO-2", "--children", "rehome", "--json"]),
-            (.abandon, #""abandon""#, ["task", "complete", "LOO-2", "--children", "abandon", "--json"]),
-        ]
-        for (children, wire, argv) in cases {
-            let write = ServedWrite.taskComplete(directory: "/repo", issue: "LOO-2", children: children)
-            let json = #"{"kind":"task.complete","directory":"/repo","issue":"LOO-2","children":"# + wire + "}"
-            #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(write))
-                == JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)))
-            #expect(write.argv == argv)
-        }
-    }
 
     @Test func workCreationCarriesItsIdentityInTheBody() throws {
         let write = ServedWrite.workCreate(creationID: "00000000-0000-4000-8000-000000000002",
@@ -680,13 +652,8 @@ struct ServerProtocolTests {
         }
     }
 
-    @Test func coreLoopWritesShareTheRustWriteContract() throws {
+    @Test func localWritesShareTheRustWriteContract() throws {
         let writes: [(String, String, ServedWrite)] = [
-            ("task_run", "run-1", .taskRun(directory: "/repo", issue: "LOO-1", graph: nil, from: "implement", agent: "claude", approve: false, atArrival: nil, decision: nil, reason: nil)),
-            ("task_auto_on", "auto-on-1", .taskAutoOn(directory: "/repo", issue: "LOO-1")),
-            ("task_auto_off", "auto-1", .taskAutoOff(directory: "/repo", issue: "LOO-1")),
-            ("task_pause", "pause-1", .taskPause(directory: "/repo", issue: "LOO-1")),
-            ("task_interrupt", "interrupt-1", .taskInterrupt(directory: "/repo", issue: "LOO-1")),
             ("session_status", "status-1", .sessionStatus(
                 id: "session_5e55105e000040008000000000000001", terminal: "pane-1",
                 agentProcess: "5e55105e-0000-4000-8000-000000000007", stream: "5e55105e-0000-4000-8000-000000000008",
@@ -697,29 +664,9 @@ struct ServerProtocolTests {
         ]
         for (name, id, write) in writes {
             do {
-                // `task.auto.on` names itself so a repeat after a lost reply runs once.
-                let requestID = name == "task_auto_on" ? "5d0f7f5e-1c1a-4a53-9d39-2f7c7a1b0e01" : nil
-                #expect(try encoded(.request(id: id, operation: .command(write), idempotencyKey: requestID)) == value(name), "\(name)")
+                #expect(try encoded(.request(id: id, operation: .command(write), idempotencyKey: nil)) == value(name), "\(name)")
             } catch { Issue.record("\(name): \(error)") }
         }
-        #expect(ServedWrite.taskRun(directory: "/repo", issue: "LOO-1", graph: nil, from: nil, agent: nil, approve: true, atArrival: nil, decision: nil, reason: nil).argv
-            == ["--batch", "task", "run", "LOO-1", "--json"])
-        guard case .response(_, _, .object(let running)) = try answer("task_running") else {
-            Issue.record("Missing task.run result"); return
-        }
-        #expect(running["state"] == .string("running"))
-        #expect(running["run_id"] == .string("run_12345678901234567890123456789012"))
-        #expect(running["graph_process"] == .string("85c31c1e-850c-4821-878d-55527b6dba46"))
-        guard case .response(_, _, .object(let autoOn)) = try answer("task_auto_on_answer") else {
-            Issue.record("Missing task.auto.on result"); return
-        }
-        // `task.auto.on` returns the run, as `task.run` does.
-        #expect(autoOn["state"] == .string("running"))
-        #expect(autoOn["merges"] == .bool(true))
-        guard case .response(_, _, .object(let autoOff)) = try answer("task_auto_off_answer") else {
-            Issue.record("Missing task.auto.off result"); return
-        }
-        #expect(autoOff["was_on"] == .bool(true))
         let list = ServerClientMessage.request(id: "list-1", operation: .read(.skillLs(directory: "/repo", path: [])), idempotencyKey: nil)
         #expect(try encoded(list) == value("skill_list"))
         guard case .response(_, _, .array(let entries)) = try answer("skill_entries") else {
@@ -834,7 +781,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workLs(), .workspaceLs(), .syncStatus, .sessionShow(session: "session_fixture", task: nil),
+        for read in [ServedRead.workLs(), .workspaceLs(), .sessionShow(session: "session_fixture", task: nil),
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), idempotencyKey: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

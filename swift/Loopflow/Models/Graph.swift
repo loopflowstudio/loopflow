@@ -140,35 +140,6 @@ public struct GraphProcessDetail: Decodable, Sendable, Hashable {
     }
 }
 
-/// Contiguous steps at one complete nested loop position. Returning to an earlier
-/// position starts another group, so repeated occurrences never disappear.
-public struct GraphStepGroup: Identifiable, Sendable {
-    public private(set) var steps: [GraphStepProcess]
-    public var id: String { steps[0].id }
-    public var iterations: [[UInt32]] { steps[0].iterations }
-
-    public var label: String {
-        let levels = iterations.enumerated().compactMap { depth, counts -> String? in
-            guard !counts.isEmpty else { return nil }
-            let passes = counts.enumerated().map { "loop \($0.offset + 1) pass \(UInt64($0.element) + 1)" }
-            return "level \(depth + 1): " + passes.joined(separator: ", ")
-        }
-        return levels.isEmpty ? "Steps" : levels.joined(separator: " · ")
-    }
-
-    public static func groups(_ steps: [GraphStepProcess]) -> [Self] {
-        var result: [Self] = []
-        for step in steps {
-            if result.last?.iterations == step.iterations {
-                result[result.count - 1].steps.append(step)
-            } else {
-                result.append(Self(steps: [step]))
-            }
-        }
-        return result
-    }
-}
-
 public struct TaskRunControl: Codable, Sendable, Hashable {
     public internal(set) var held: Bool
     public let pausing: Bool
@@ -316,53 +287,5 @@ public indirect enum GraphCompositionItem: Decodable, Sendable, Hashable, Identi
         case .node(let key, let paths): [key] + paths.keys.sorted().flatMap { paths[$0]!.flatMap(\.nodeKeys) }
         case .group(_, _, let items): items.flatMap(\.nodeKeys)
         }
-    }
-}
-
-/// Presentation maps hidden endpoints onto their visible composition boundary.
-public struct GraphCompositionProjection {
-    public let compiled: CompiledGraph
-    public let visibleKeys: [UInt32: UInt32]
-    public let groups: [UInt32: String]
-
-    public init(compiled: CompiledGraph, items: [GraphCompositionItem], expanded: Set<String>) {
-        var visible: [UInt32: UInt32] = [:]
-        var groups: [UInt32: String] = [:]
-        var sourceNodes: [UInt32: GraphNode] = [:]
-        func index(_ nodes: [GraphNode]) {
-            for node in nodes {
-                sourceNodes[node.key] = node
-                for path in node.paths { index(path.steps) }
-            }
-        }
-        index(compiled.steps)
-        var next = (sourceNodes.keys.max() ?? 0) + 1
-        func nodes(_ items: [GraphCompositionItem]) -> [GraphNode] {
-            items.flatMap { item -> [GraphNode] in
-                switch item {
-                case .group(let id, let name, let children):
-                    if expanded.contains(id) { return nodes(children) }
-                    let groupKey = next
-                    next += 1
-                    groups[groupKey] = id
-                    let keys = item.nodeKeys
-                    for key in keys { visible[key] = groupKey }
-                    return [GraphNode(key: groupKey, id: nil, label: "▸ \(name) · \(keys.count)",
-                                     kind: .op, returnsTo: nil, sources: [], paths: [])]
-                case .node(let key, let paths):
-                    guard let node = sourceNodes[key] else { return [] }
-                    visible[key] = key
-                    return [GraphNode(key: key, id: node.id, label: node.label, kind: node.kind,
-                                     returnsTo: node.returnsTo, sources: node.sources,
-                                     paths: node.paths.map { path in
-                        CompiledGraphPath(name: path.name, description: path.description,
-                                      steps: nodes(paths[path.name] ?? []))
-                    })]
-                }
-            }
-        }
-        self.compiled = CompiledGraph(name: compiled.name, steps: nodes(items))
-        visibleKeys = visible
-        self.groups = groups
     }
 }

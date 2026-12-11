@@ -5412,7 +5412,7 @@
             {
               "kind": "performance.read",
               "query": {
-                "kind": "machine.self"
+                "kind": "machine.ls"
               }
             }
           ],

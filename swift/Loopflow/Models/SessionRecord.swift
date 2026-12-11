@@ -446,20 +446,6 @@ public struct SessionTurn: Codable, Sendable, Hashable {
     }
 }
 
-/// A Task's open conversations as its page orders them: the ones available for a
-/// person first, its primary leading either group. Closed ones are not listed.
-public struct TaskSessionGroups: Sendable, Equatable {
-    public let available: [SessionRecord]
-    public let working: [SessionRecord]
-
-    public init(_ sessions: [SessionRecord]) {
-        let open = sessions.filter { $0.state != .closed }
-        let primaryFirst = open.filter(\.taskPrimary) + open.filter { !$0.taskPrimary }
-        available = primaryFirst.filter { $0.availability == .available }
-        working = primaryFirst.filter { $0.availability != .available }
-    }
-}
-
 /// A bounded inventory page; nil next marks a complete enumeration.
 public struct SessionPage: Codable, Sendable, Hashable {
     public let entries: [SessionRecord]

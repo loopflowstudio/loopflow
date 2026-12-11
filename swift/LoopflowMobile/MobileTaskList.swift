@@ -231,7 +231,7 @@ extension PendingChanges {
                     for placement in rows[index].placements.indices {
                         rows[index].placements[placement].execution.status = .held
                     }
-                case .move, .run, .interrupt, .renameSession, .reorder, .memory: break
+                case .run, .interrupt, .memory: break
                 }
             }
         }

@@ -2337,10 +2337,13 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     repo.create_file(".lf/scratch/notes.md", "");
     repo.create_file(".lf/scratch/page.HTML", "");
     let stamp = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(123);
-    for name in [".lf/scratch/notes.md", ".lf/scratch/page.HTML"] {
-        fs::File::open(repo.path().join(name))
+    for (name, modified) in [
+        ("notes.md", stamp),
+        ("page.HTML", stamp + Duration::from_secs(1)),
+    ] {
+        fs::File::open(repo.path().join(".lf/scratch").join(name))
             .unwrap()
-            .set_modified(stamp)
+            .set_modified(modified)
             .unwrap();
     }
     repo.create_file("z/nested/Reader.swift", "struct Reader {}");
@@ -2349,6 +2352,10 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     symlink(home.path().join("outside.txt"), repo.path().join("outside")).unwrap();
     symlink("z/nested/Reader.swift", repo.path().join("linked")).unwrap();
 
+    // Build the whole checkout before the watcher takes its first inventory.
+    for i in 0..2_100 {
+        repo.create_file(&format!("src/file-{i:04}"), "");
+    }
     let _server = Server::start(repo.path(), home.path());
     let workspace: String = rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
@@ -2363,9 +2370,9 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
             limit,
         })
     };
-    let inventory = find(None, None);
+    let inventory = find(None, Some(2_200));
     assert_eq!(inventory["truncated"], false);
-    assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/notes.md");
+    assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/page.HTML");
     assert_eq!(
         inventory["scratch"],
         serde_json::json!([".lf/scratch/notes.md", ".lf/scratch/page.HTML"])
@@ -2382,17 +2389,11 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     for path in ["deleted", "outside", "ignored/build"] {
         assert!(!paths.contains(&Value::from(path)));
     }
-    fs::File::open(repo.path().join(".lf/scratch/page.HTML"))
-        .unwrap()
-        .set_modified(stamp + Duration::from_secs(1))
-        .unwrap();
-    for i in 0..2_100 {
-        repo.create_file(&format!("src/file-{i:04}"), "");
-    }
     let page = find(None, None);
-    assert_eq!(page["paths"].as_array().unwrap().len(), 2_000);
+    let paths = page["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 2_000);
+    assert!(!paths.contains(&Value::from("z/nested/Reader.swift")));
     assert_eq!(page["truncated"], true);
-    assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
     let found = find(Some("nstrdr"), None);
     assert_eq!(found["paths"], serde_json::json!(["z/nested/Reader.swift"]));
     assert_eq!(found["truncated"], false);

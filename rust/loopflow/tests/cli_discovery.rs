@@ -1137,10 +1137,7 @@ fn structured_help_describes_desktop_shell_as_private_runtime() {
     ));
     let runtime: serde_json::Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(runtime["definition"]["command"], "lf desktop shell");
-    assert_eq!(
-        runtime["definition"].get("result_schema"),
-        Some(&serde_json::Value::Null)
-    );
+    assert!(runtime["definition"].get("result_schema").is_none());
     assert!(!home.path().join(".lf").exists());
     for recursive in [false, true] {
         let desktop = describe_command(&["desktop".into()], recursive).unwrap();

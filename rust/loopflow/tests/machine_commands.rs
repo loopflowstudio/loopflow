@@ -8094,6 +8094,7 @@ fn live_workspace(
 #[test]
 fn server_routed_task_workspace() {
     use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::write::Write;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
 
@@ -8161,10 +8162,10 @@ fn server_routed_task_workspace() {
     fs::write(plan.remote_path.join(file), "from mini\n").unwrap();
     git(&plan.remote_path, &["add", file]);
     git(&plan.remote_path, &["commit", "-qm", "File on mini"]);
-    let held = workspaces(&mut client).remove(0).id;
+    let remote_workspace = workspaces(&mut client).remove(0).id;
     let tree = client
         .request(Read::WorkspaceFiles {
-            workspace_id: held.clone(),
+            workspace_id: remote_workspace.clone(),
             machine: Some(mini.id.clone()),
             path: String::new(),
             cursor: None,
@@ -8177,7 +8178,7 @@ fn server_routed_task_workspace() {
         .unwrap()
         .iter()
         .any(|entry| entry["path"] == file));
-    let read_file = file_of(held, Some(mini.id.clone()));
+    let read_file = file_of(remote_workspace.clone(), Some(mini.id.clone()));
     let original = client.request(&read_file).unwrap().result;
     assert_eq!(original["content"], "from mini\n");
     support::record_graph(
@@ -8289,32 +8290,23 @@ fn server_routed_task_workspace() {
     assert_eq!(routed["session_id"], "session_1");
     assert_eq!(peer_client(), (connection_id.clone(), requests + 3));
 
-    // `lf task save` here runs on mini, with the draft on its stdin.
-    let save = |base: &Value| {
-        let mut child = fixture
-            .command(&["task", "save", task.as_str(), file, "--revision"])
-            .arg(base["revision"].as_str().unwrap())
-            .arg("--json")
-            .current_dir(&plan.local_path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
+    // Both saves go to mini's Workspace. The laptop's revision must conflict there.
+    let save = |client: &mut Connection, base: &Value| {
+        client
+            .request(Write::WorkspaceFileSave {
+                workspace_id: remote_workspace.clone(),
+                machine: Some(mini.id.clone()),
+                path: file.into(),
+                revision: base["revision"].as_str().unwrap().into(),
+                content: "edited on mini\n".into(),
+            })
             .unwrap()
-            .write_all(b"edited on mini\n")
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert_success(&output);
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+            .result
     };
-    let conflict = save(&before_move);
+    let conflict = save(&mut client, &before_move);
     assert_eq!(conflict["published"], false);
     assert_eq!(conflict["file"]["content"], "from mini\n");
-    assert_eq!(save(&original)["published"], true);
+    assert_eq!(save(&mut client, &original)["published"], true);
     assert_eq!(
         fs::read_to_string(plan.remote_path.join(file)).unwrap(),
         "edited on mini\n"
@@ -8323,7 +8315,7 @@ fn server_routed_task_workspace() {
         fs::read_to_string(plan.local_path.join(file)).unwrap(),
         "old laptop copy"
     );
-    assert_eq!(peer_client(), (connection_id, requests + 3));
+    assert_eq!(peer_client(), (connection_id, requests + 5));
     let changes = client
         .request(Read::WorkChanges {
             work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
@@ -8698,7 +8690,7 @@ exit 1
     drop(restarted);
     let restarted = served_mini(&fixture);
     fs::remove_file(&offline).unwrap();
-    assert_eq!(save(&original)["published"], false);
+    assert_eq!(save(&mut client, &original)["published"], false);
     fs::write(offline, "").unwrap();
     drop(restarted);
     let offline = client

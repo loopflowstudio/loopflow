@@ -3393,12 +3393,7 @@ async fn effect(
                 tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
             }
             tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
-            result.map_err(|error| {
-                match crate::lf::commands::desktop::DesktopError::refusal(&error) {
-                    Some(code) => Error::new(code, format!("{error:#}")),
-                    None => Error::written(&error),
-                }
-            })
+            result.map_err(|error| Error::written(&error))
         })
     })
     .await
@@ -6091,15 +6086,11 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_watch_refreshes_and_a_task_view_resolves_its_primary_session() {
+    fn a_plan_watch_refreshes_when_a_task_changes() {
         with_empty_home(async {
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
             let task = create_task(&store, &repo, "Subscribed");
-            let session = store.test_session(
-                "primary",
-                &loopflow_execution::session_record::new_artifact_key(),
-            );
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
             let plans = Read::PlanList {
@@ -6116,8 +6107,7 @@ mod tests {
             );
             assert_eq!(confirmed(&mut client, "plans", 17).await["answers"], 17);
 
-            // A changed Task reaches the watch through the shared invalidation
-            // path, and a read on the same connection resolves its primary Session.
+            // A changed Task reaches the watch through the shared invalidation path.
             {
                 let mut conn = store.conn.lock().unwrap();
                 let tx = conn.transaction().unwrap();
@@ -6126,32 +6116,8 @@ mod tests {
                     [task.id.as_str()],
                 )
                 .unwrap();
-                tx.execute(
-                    "UPDATE agent_sessions SET task_id=?1,wave_id=(SELECT p.wave_id FROM tasks t LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?1) WHERE id=?2",
-                    [task.id.as_str(), session.id.as_str()],
-                )
-                .unwrap();
-                tx.execute(
-                    "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
-                    [task.id.as_str(), session.id.as_str()],
-                )
-                .unwrap();
                 tx.commit().unwrap();
             }
-            let view = request(
-                &mut client,
-                "view",
-                Read::DesktopViewGet {
-                    directory: repo.path().to_path_buf(),
-                    expression: Some(format!("task:{}", task.identifier)),
-                },
-            )
-            .await;
-            assert_eq!(
-                view["contents"][0]["primary_session"],
-                session.id.as_str(),
-                "{view}"
-            );
             let changed = confirmed(&mut client, "plans", 18).await;
             assert!(
                 changed["body"]
@@ -6294,81 +6260,6 @@ mod tests {
             }
             other => panic!("expected a saved note: {other:?}"),
         }
-    }
-
-    #[test]
-    fn a_task_watch_follows_renames_and_the_portfolio_across_repositories() {
-        with_empty_home(async {
-            use loopflow_execution::portfolio::PortfolioCommand;
-            // Portfolio changes run their own runtime.
-            let change = |command: PortfolioCommand| async move {
-                tokio::task::spawn_blocking(move || {
-                    loopflow_execution::portfolio::change(
-                        &command,
-                        &loopflow_execution::store::lf_home_dir(),
-                    )
-                })
-                .await
-                .unwrap()
-                .unwrap();
-            };
-            let store = home_store();
-            let (first, second) = (
-                loopflow_test_support::TestRepo::new(),
-                loopflow_test_support::TestRepo::new(),
-            );
-            change(PortfolioCommand::Manual).await;
-            change(PortfolioCommand::Add {
-                paths: vec![first.path().to_path_buf()],
-            })
-            .await;
-            let task = create_task(&store, &first, "Watched");
-            let query = Read::ViewSelect {
-                expression: Some("kind:task state:open".into()),
-            };
-            let contents = |frame: &serde_json::Value| -> Vec<serde_json::Value> {
-                frame["body"]
-                    .as_array()
-                    .unwrap_or_else(|| panic!("expected a complete Task reading: {frame}"))
-                    .iter()
-                    .flat_map(|plan| plan["contents"].as_array().unwrap().clone())
-                    .collect()
-            };
-            let mut watch = Client::connect();
-            watch.hello(REVISION, REVISION).await;
-            let initial = subscribe(&mut watch, "tasks", query.clone()).await;
-            assert_eq!(contents(&initial).len(), 1, "{initial}");
-
-            store
-                .conn
-                .lock()
-                .unwrap()
-                .execute(
-                    "UPDATE tasks SET issue_title='Renamed on Desktop' WHERE id=?1",
-                    [task.id.as_str()],
-                )
-                .unwrap();
-            assert_eq!(
-                contents(&reading(&mut watch, "tasks").await)[0]["title"],
-                "Renamed on Desktop"
-            );
-
-            // A Task outside the portfolio is absent, as from Desktop's sidebar.
-            create_task(&store, &second, "Elsewhere");
-            assert_eq!(contents(&confirmed(&mut watch, "tasks", 11).await).len(), 1);
-            change(PortfolioCommand::Add {
-                paths: vec![second.path().to_path_buf()],
-            })
-            .await;
-            while contents(&reading(&mut watch, "tasks").await).len() != 2 {}
-            assert_eq!(contents(&confirmed(&mut watch, "tasks", 12).await).len(), 2);
-
-            // The one-shot read shares the subscription's query and projection.
-            let mut once = Client::connect();
-            once.hello(REVISION, REVISION).await;
-            let plans = request(&mut once, "once", query).await;
-            assert_eq!(plans.as_array().unwrap().len(), 2, "{plans}");
-        });
     }
 
     #[test]

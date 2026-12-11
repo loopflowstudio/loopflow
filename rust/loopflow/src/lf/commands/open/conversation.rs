@@ -10,7 +10,6 @@ use super::{
     conversation_view, fallback_text, focus_destination, open_desktop, route, workspace, OpenArgs,
     OpenHost, OpenReceipt, OpenRoute, OpenStatus, Opening, Resolved,
 };
-use crate::lf::commands::desktop::{self, DesktopOpeningStatus};
 use loopflow_execution::machine::client::Connection;
 use loopflow_execution::ops::session::{existing_connection, select_connection, SessionTarget};
 use loopflow_model::id::LfSessionId;
@@ -130,12 +129,7 @@ fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<Op
     resolve(target, false)?;
     if let Some(view) = conversation_view(target)? {
         let destination = view.placement.as_deref().and_then(super::placement_host);
-        let focus_existing = mode == Mode::Focus
-            || (mode == Mode::Desktop
-                && focus_new
-                && view.attachment == DesktopOpeningStatus::Usable
-                && destination.is_some_and(|(host, _)| host == OpenHost::Desktop));
-        if focus_existing {
+        if mode == Mode::Focus {
             let (host, destination) = destination.context(
                 "Not open in a view lf can focus; lf open without --focus adds a view here",
             )?;
@@ -152,11 +146,11 @@ fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<Op
         // can't share.
         let own = loopflow_execution::journal::agent_caller()
             .is_some_and(|caller| target.conversation() == Some(caller.session_id.as_str()));
-        if ((mode == Mode::Desktop && view.in_desktop) || own) && view.retains_attachment() {
+        if (mode == Mode::Desktop && view.in_desktop && !focus_new) || own {
             return Ok(target.receipt(
                 destination.map(|(host, _)| host),
                 view.placement.clone(),
-                view.status(),
+                view.status,
                 Some(view.reason),
             ));
         }
@@ -401,43 +395,11 @@ fn routed_task_session(
     }
 }
 
+/// Launch Services acceptance is opening; Desktop attaches from the link.
 fn desktop_open(target: &mut Resolved, focus: bool) -> Result<OpenReceipt> {
     target.url.session = target.session.clone();
-    let url = target.url.to_string();
-    let previous = desktop::conversation_opening(&url)?;
-    open_desktop(&url, focus)?;
-    let deadline = SystemTime::now() + Duration::from_secs(30);
-    loop {
-        if let Some(opening) = desktop::conversation_opening(&url)?.filter(|opening| {
-            previous
-                .as_ref()
-                .is_none_or(|old| old.revision != opening.revision)
-        }) {
-            match opening.status {
-                DesktopOpeningStatus::Usable => {
-                    return Ok(target.receipt(
-                        Some(OpenHost::Desktop),
-                        None,
-                        OpenStatus::Usable,
-                        None,
-                    ))
-                }
-                DesktopOpeningStatus::Failed => anyhow::bail!(
-                    "{}",
-                    opening
-                        .reason
-                        .as_deref()
-                        .unwrap_or("Desktop could not attach the conversation")
-                ),
-                DesktopOpeningStatus::Opening => {}
-            }
-        }
-        anyhow::ensure!(
-            SystemTime::now() < deadline,
-            "Desktop attachment was not confirmed; see the destination and retry"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    open_desktop(&target.url.to_string(), focus)?;
+    Ok(target.receipt(Some(OpenHost::Desktop), None, OpenStatus::Opening, None))
 }
 
 /// Use the connection owner's resolver for every scope. Resolution never launches

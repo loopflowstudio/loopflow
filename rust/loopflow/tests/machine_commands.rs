@@ -9645,8 +9645,8 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
     let (hello, request) = entry_input(&record);
     assert_eq!(hello["client"]["kind"], "machine");
     assert_eq!(request["sender"]["repository"], plan.repository.as_str());
-    assert_eq!(request["operation"]["kind"], "task.auto.off");
-    assert_eq!(request["operation"]["issue"], task.as_str());
+    assert_eq!(request["operation"]["kind"], "work.auto");
+    assert_eq!(request["operation"]["work_id"], task.as_str());
 }
 
 /// `lf task status --subscribe` for a Task mini runs prints the readings of

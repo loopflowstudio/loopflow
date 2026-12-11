@@ -40,7 +40,6 @@ servers on the Machines you connect to together so they speak revision 32
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server diagnostics --json` |
 | Install or update Loopflow and its server | `lf install` |
-| Focus a Desktop window or script its panes | `lf desktop` |
 
 Machine commands choose **where work runs**. The client server lets local
 clients (Desktop, `lf open`, `lf resume`, browser review pages from

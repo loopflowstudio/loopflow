@@ -184,31 +184,6 @@ struct RegistryQueryTests {
         #expect(ServedRead.workspaceLs().argv == ["worktree", "ls", "--json"])
     }
 
-    @Test("A Graph log subscribes to the Task alone; the server reads it wherever the Task runs")
-    func taskRoutedGraphLog() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let detail = try String(contentsOf: root.appendingPathComponent("tests/fixtures/dto/graph_detail.json"), encoding: .utf8)
-        let expected = try JSONDecoder().decode(GraphProcessDetail.self, from: Data(detail.utf8))
-        let overview = "{\"sessions\":[],\"graph_processes\":[],\"graph\":{\"name\":\"feature\",\"control\":{\"action\":\"continue\",\"label\":\"Continue\"},\"breakpoints\":[\"after-demo\"],\"position\":{\"kind\":\"breakpoint\",\"step\":\"after-demo\",\"arrival\":\"11111111-1111-4111-8111-111111111111\",\"blocker\":null},\"steps\":[{\"name\":\"after-demo\",\"kind\":\"breakpoint\"}],\"current_step\":0,\"sentence\":\"At breakpoint after-demo.\"}}"
-        let query = RegistryQuery(subscribeRead: { read in
-            #expect(read == .taskGet(directory: "/", issue: "task"))
-            let body = "{\"overview\":\(overview),\"graph_processes\":[\(detail)],\"comments\":{\"identifier\":\"task\",\"comments\":[],\"pending_sync\":[],\"conflicts\":{},\"refresh_error\":null},\"execution\":null,\"row\":null}"
-            let lines = AsyncThrowingStream<Data, any Error> { continuation in
-                continuation.yield(Data("{\"answers\":null,\"unavailable\":null,\"body\":\(body),\"read_at\":{\"planning\":7}}".utf8))
-                continuation.finish()
-            }
-            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
-        }) { _, _ in throw RegistryQueryError("Unexpected one-shot read") }
-        let subscription = try query.subscribeTask(task: "task")
-        var iterator = subscription.lines.makeAsyncIterator()
-        let line = try #require(await iterator.next())
-        let frame = try WorkFrame.decode(part: .task,
-            scope: WorkScope(repo: nil, headless: false, task: "task", activity: nil, taskListWave: nil), sequence: 0, line: line)
-        #expect(frame.readAt == Revisions(["planning": 7]))
-        guard case .task(let reading?) = frame.content else { Issue.record("Missing Task reading"); return }
-        #expect(reading.graphProcesses == [expected])
-        #expect(reading.work.graph?.position == .breakpoint(step: "after-demo", arrival: "11111111-1111-4111-8111-111111111111", blocker: nil))
-    }
 
     /// The JSON `read::tests::desktop_encodings_name_their_reads` decodes in Rust.
     @Test("Served reads encode as Rust's Read")
@@ -229,9 +204,6 @@ struct RegistryQueryTests {
         #expect(page.argv == ["session", "list", "--json", "--page", "--headless", "--limit", "100", "--after", "cursor"])
         #expect(try object(ServedRead.taskDiff(issue: "FIX-1", path: nil, base: "parent", head: nil, draft: nil))
             == object(#"{"kind":"task.diff","issue":"FIX-1","path":null,"base":"parent","head":null,"draft":null}"#))
-        let view = ServedRead.desktopViewGet(directory: "/r", expression: "state:backlog")
-        #expect(try object(view) == object(#"{"kind":"desktop.view.get","directory":"/r","expression":"state:backlog"}"#))
-        #expect(view.cwd == "/r")
         #expect(ServedRead.waveList.cwd == nil)
         #expect(try object(ServedRead.taskFilesWatch(issue: "FIX-1"))
             == object(#"{"kind":"task.files.watch","issue":"FIX-1"}"#))
@@ -273,14 +245,6 @@ struct RegistryQueryTests {
         #expect(try object(save) == object(
             #"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#))
         #expect(save.input == "text")
-        let query = ServedWrite.desktopDashboardQuery(directory: "/r", id: "picked", expression: "-state:done", revision: nil)
-        #expect(try object(query) == object(
-            #"{"kind":"desktop.dashboard.query","directory":"/r","id":"picked","expression":"-state:done","revision":null}"#))
-        #expect(query.argv == ["desktop", "dashboard", "query", "--", "picked", "-state:done"])
-        let portfolio = ServedWrite.desktopPortfolioSet(change: ["remove", "/r"])
-        #expect(try object(portfolio) == object(#"{"kind":"desktop.portfolio.set","change":{"action":"remove","path":"/r"}}"#))
-        #expect(portfolio.argv == ["desktop", "portfolio", "remove", "/r", "--json"])
-        #expect(portfolio.cwd == "/")
         let primary = ServedWrite.sessionResume(directory: "/r", id: nil, task: nil, wave: nil, agent: nil)
         #expect(try object(primary) == object(
             #"{"kind":"session.resume","directory":"/r","id":null,"task":null,"wave":null,"agent":null}"#))
@@ -295,21 +259,13 @@ struct RegistryQueryTests {
         #expect(restart.argv == ["--agent", "codex", "session", "restart", "session_1", "--request-id", "fixture-thread", "--prepare", "--json"])
     }
 
-    @Test("Paired task and dashboard actions keep distinct wire kinds")
+    @Test("Paired task actions keep distinct wire kinds")
     func pairedWriteEncodings() throws {
         let writes: [(ServedWrite, String, [String], String)] = [
             (.taskClaim(directory: "/r", issue: "FIX-1"), "task.claim",
              ["task", "claim", "FIX-1", "--json"], #"{"directory":"/r","issue":"FIX-1"}"#),
             (.taskUnassign(directory: "/r", issue: "FIX-1"), "task.unassign",
              ["task", "unassign", "FIX-1", "--json"], #"{"directory":"/r","issue":"FIX-1"}"#),
-            (.desktopDashboardPin(directory: "/r", id: "picked", revision: 3), "desktop.dashboard.pin",
-             ["desktop", "dashboard", "pin", "--revision=3", "--", "picked"], #"{"directory":"/r","id":"picked","revision":3}"#),
-            (.desktopDashboardUnpin(directory: "/r", id: "picked", revision: 3), "desktop.dashboard.unpin",
-             ["desktop", "dashboard", "unpin", "--revision=3", "--", "picked"], #"{"directory":"/r","id":"picked","revision":3}"#),
-            (.desktopDashboardHide(directory: "/r", id: "picked", member: "task:FIX-1"), "desktop.dashboard.hide",
-             ["desktop", "dashboard", "hide", "query:picked/task:FIX-1"], #"{"directory":"/r","id":"picked","member":"task:FIX-1"}"#),
-            (.desktopDashboardShow(directory: "/r", id: "picked", member: "task:FIX-1"), "desktop.dashboard.show",
-             ["desktop", "dashboard", "show", "query:picked/task:FIX-1"], #"{"directory":"/r","id":"picked","member":"task:FIX-1"}"#),
         ]
         for (write, kind, argv, fields) in writes {
             var expected = try #require(JSONSerialization.jsonObject(with: Data(fields.utf8)) as? [String: Any])
@@ -807,7 +763,6 @@ extension RegistryQuery {
     /// Supply the typed Wave inventory in fixtures whose other queries use a CLI runner.
     init(
         waveInventory: @escaping @Sendable () async throws -> String,
-        subscribeWork: (@Sendable () async throws -> WorkObservation)? = nil,
         run: @escaping RegistryRunner
     ) {
         self.init(serve: { read in
@@ -820,6 +775,6 @@ extension RegistryQuery {
             default:
                 return ReadOutput(response)
             }
-        }, subscribeWork: subscribeWork, run: run)
+        }, run: run)
     }
 }

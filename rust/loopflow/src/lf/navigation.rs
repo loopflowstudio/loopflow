@@ -557,7 +557,6 @@ pub fn describe_command(path: &[String], recursive: bool) -> Result<serde_json::
             "usage": command.clone().render_usage().to_string(),
             "arguments": arguments,
             "commands": children,
-            "result_schema": crate::lf::commands::desktop::result_schema(canonical),
         })
     }
     let tree = command_tree();

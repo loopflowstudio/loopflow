@@ -6,7 +6,6 @@
 
 use std::path::{Path, PathBuf};
 
-use super::desktop::TileEdit;
 use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -47,8 +46,7 @@ macro_rules! writes {
     ),* $(,)?) => {
         /// A typed mutation with the same defaults and effects as its CLI spelling.
         /// On the wire each write is a resource-named `kind` (`task.complete`);
-        /// `desktop.*` writes are Desktop's own arrangement state.
-        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+                #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
         #[serde(tag = "kind", deny_unknown_fields)]
         // Exhaustive on purpose: the equivalence test matches every variant.
         pub enum Write {
@@ -1027,171 +1025,6 @@ writes! {
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
-    /// `lf desktop portfolio <change> --json`, run from `/`: which
-    /// repositories the app shows.
-    #[serde(rename = "desktop.portfolio.set")]
-    DesktopPortfolioSet {
-        change: loopflow_execution::portfolio::PortfolioCommand,
-    } => loopflow_execution::portfolio::Portfolio;
-    { change } => loopflow_execution::portfolio::change(change, directory)?,
-
-    /// `lf desktop dashboard query [--revision <revision>] -- <id> <expression>`.
-    #[serde(rename = "desktop.dashboard.query")]
-    DesktopDashboardQuery {
-        directory: PathBuf,
-        id: String,
-        expression: String,
-        revision: Option<i64>,
-    } => loopflow_storage::work::selection::Dashboard;
-    {
-        id,
-        expression,
-        revision,
-        ..
-    } => super::desktop::save_dashboard(
-        None,
-        directory,
-        &crate::lf::DashboardCommand::Query {
-            container: id.clone(),
-            expression: expression.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
-    )?,
-
-    /// `lf desktop dashboard pin <id> --revision <revision>`.
-    #[serde(rename = "desktop.dashboard.pin")]
-    DesktopDashboardPin {
-        directory: PathBuf,
-        id: String,
-        revision: i64,
-    } => loopflow_storage::work::selection::Dashboard;
-    { id, revision, .. } => super::desktop::save_dashboard(
-        None,
-        directory,
-        &crate::lf::DashboardCommand::Pin {
-            query: id.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
-    )?,
-
-    /// `lf desktop dashboard unpin <id> --revision <revision>`.
-    #[serde(rename = "desktop.dashboard.unpin")]
-    DesktopDashboardUnpin {
-        directory: PathBuf,
-        id: String,
-        revision: i64,
-    } => loopflow_storage::work::selection::Dashboard;
-    { id, revision, .. } => super::desktop::save_dashboard(
-        None,
-        directory,
-        &crate::lf::DashboardCommand::Unpin {
-            query: id.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
-    )?,
-
-    /// `lf desktop dashboard rename --revision <revision> -- query:<id> <name>`.
-    #[serde(rename = "desktop.dashboard.rename")]
-    DesktopDashboardRename {
-        directory: PathBuf,
-        id: String,
-        name: String,
-        revision: i64,
-    } => loopflow_storage::work::selection::Dashboard;
-    {
-        id, name, revision, ..
-    } => super::desktop::save_dashboard(
-        None,
-        directory,
-        &crate::lf::DashboardCommand::Rename {
-            target: format!("query:{id}"),
-            name: name.clone(),
-            revision: u64::try_from(*revision)?,
-        },
-        &mut std::io::empty(),
-    )?,
-
-    /// `lf desktop dashboard hide query:<id>/<member>`.
-    #[serde(rename = "desktop.dashboard.hide")]
-    DesktopDashboardHide {
-        directory: PathBuf,
-        id: String,
-        member: String,
-    } => crate::lf::commands::desktop::DesktopTileRecord;
-    { id, member, .. } => super::desktop::save_tile(
-        None,
-        directory,
-        &format!("query:{id}"),
-        member,
-        TileEdit::Hide,
-    )?,
-
-    /// `lf desktop dashboard show query:<id>/<member>`.
-    #[serde(rename = "desktop.dashboard.show")]
-    DesktopDashboardShow {
-        directory: PathBuf,
-        id: String,
-        member: String,
-    } => crate::lf::commands::desktop::DesktopTileRecord;
-    { id, member, .. } => super::desktop::save_tile(
-        None,
-        directory,
-        &format!("query:{id}"),
-        member,
-        TileEdit::Show,
-    )?,
-
-    /// `lf desktop dashboard slots query:<id> --revision <revision>`, with
-    /// `slots` (JSON) on stdin.
-    #[serde(rename = "desktop.dashboard.slots")]
-    DesktopDashboardSlots {
-        directory: PathBuf,
-        id: String,
-        revision: i64,
-        slots: String,
-    } => loopflow_storage::work::selection::Dashboard;
-    {
-        id,
-        revision,
-        slots,
-        ..
-    } => super::desktop::save_dashboard(
-        None,
-        directory,
-        &crate::lf::DashboardCommand::Slots {
-            query: format!("query:{id}"),
-            revision: *revision,
-        },
-        &mut slots.as_bytes(),
-    )?,
-
-    /// `lf desktop dashboard move <board>/<member> --destination <destination>`:
-    /// move to the target's slot, or place the member on its chosen side with `--side before|after`.
-    #[serde(rename = "desktop.dashboard.move")]
-    DesktopDashboardMove {
-        directory: PathBuf,
-        board: String,
-        member: String,
-        destination: String,
-        side: Option<loopflow_storage::work::selection::DropSide>,
-    } => crate::lf::commands::desktop::DesktopTileRecord;
-    {
-        board,
-        member,
-        destination,
-        side,
-        ..
-    } => super::desktop::save_tile(
-        None,
-        directory,
-        board,
-        member,
-        TileEdit::Move { to: destination, side: *side },
-    )?,
-
     /// `lf config set <key> <value> <destination flags> --json`: declare a
     /// setting at the destination. The value is YAML.
     #[serde(rename = "config.set")]
@@ -1300,15 +1133,7 @@ macro_rules! directory_of {
             | Write::SkillCustomize { directory, .. }
             | Write::CheckoutCreate { directory, .. }
             | Write::FlowRun { directory, .. }
-            | Write::SkillRun { directory, .. }
-            | Write::DesktopDashboardQuery { directory, .. }
-            | Write::DesktopDashboardPin { directory, .. }
-            | Write::DesktopDashboardUnpin { directory, .. }
-            | Write::DesktopDashboardRename { directory, .. }
-            | Write::DesktopDashboardHide { directory, .. }
-            | Write::DesktopDashboardShow { directory, .. }
-            | Write::DesktopDashboardSlots { directory, .. }
-            | Write::DesktopDashboardMove { directory, .. } => Some(directory),
+            | Write::SkillRun { directory, .. } => Some(directory),
             Write::WorkCreate { .. }
             | Write::WorkAttend { .. }
             | Write::WorkAuto { .. }
@@ -1335,7 +1160,6 @@ macro_rules! directory_of {
             | Write::SessionTurnFork { .. }
             | Write::SessionBind { .. }
             | Write::SessionStatus { .. }
-            | Write::DesktopPortfolioSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
             | Write::ConfigPreview { .. }
@@ -1876,7 +1700,6 @@ impl Write {
     pub fn input(&self) -> Option<&str> {
         match self {
             Self::TaskSave { content, .. } => Some(content),
-            Self::DesktopDashboardSlots { slots, .. } => Some(slots),
             _ => None,
         }
     }
@@ -2715,38 +2538,5 @@ mod tests {
         result["$defs"] = schema["$defs"].clone();
         let validator = jsonschema::draft202012::new(&result).unwrap();
         assert!(validator.is_valid(actual), "{kind}: {actual}");
-    }
-
-    /// The JSON `RegistryQueryTests.servedWriteEncodings` encodes in Swift.
-    #[test]
-    fn desktop_encodings_name_their_writes() {
-        for json in [
-            r#"{"kind":"task.move","directory":"/r","issue":"FIX-1","wave":null,"machine":null}"#,
-            r#"{"kind":"desktop.dashboard.unpin","directory":"/r","id":"picked","revision":3}"#,
-            r#"{"kind":"desktop.dashboard.query","directory":"/r","id":"picked","expression":"-state:done","revision":null}"#,
-            r#"{"kind":"task.auto.off","directory":"/r","issue":"FIX-1","reason":null}"#,
-            r#"{"kind":"desktop.portfolio.set","change":{"action":"remove","path":"/r"}}"#,
-            r#"{"kind":"session.resume","directory":"/r","id":null,"task":null,"wave":null,"agent":null}"#,
-            r#"{"kind":"session.new","directory":"/r","request_id":"new-thread","id":"session_1","task":"FIX-1","agent":"codex"}"#,
-            r#"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#,
-            r#"{"kind":"task.run","directory":"/r","issue":"FIX-1","graph":null,"from":"implement","agent":"claude","approve":false,"at_arrival":null,"decision":null,"reason":null}"#,
-            r#"{"kind":"task.auto.on","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"steer.send","target":{"kind":"work","work_id":"task_00000000000040008000000000000001"},"body":"ship by Friday","delivery":"after_turn","work_id":null,"machine":null}"#,
-            r#"{"kind":"steer.retract","machine":null,"steer_id":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
-            r#"{"kind":"run.answer","work_id":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session_id":null}"#,
-            r#"{"kind":"work.attend","work_id":"task_00000000000040008000000000000001","attended":true,"machine":null}"#,
-            r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
-            r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
-            r#"{"kind":"checkout.create","directory":"/r","name":"spike","preview":false,"persistent":false,"stack":false}"#,
-            r#"{"kind":"flow.run","directory":"/r","name":"code","message":null,"agent":null}"#,
-            r#"{"kind":"skill.run","directory":"/r","name":"debug","message":"the failing test","agent":"claude"}"#,
-        ] {
-            let write: Write = serde_json::from_str(json).unwrap();
-            assert_eq!(
-                serde_json::to_value(&write).unwrap(),
-                serde_json::from_str::<serde_json::Value>(json).unwrap()
-            );
-        }
     }
 }

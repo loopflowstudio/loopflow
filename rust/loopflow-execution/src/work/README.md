@@ -1,6 +1,6 @@
 # Work Queries & Dashboards
 
-Query syntax lives in `lf desktop view --help` and `docs/surfaces.md`; promotion lives in `docs/work.md`.
+Promotion lives in `docs/work.md`.
 
 ## Ownership invariants
 

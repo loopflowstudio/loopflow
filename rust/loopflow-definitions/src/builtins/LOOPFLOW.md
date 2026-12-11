@@ -74,7 +74,7 @@ Put reusable definitions in `.lf/flows/` and read `lf help orchestration --docs`
 
 - **Scratch (`.lf/scratch/`):** holds this checkout's working `.lf/scratch/plan.md`, `.lf/scratch/questions.md`, and ephemeral run observations. Every run receives `plan.md` first plus an index of other notes. Old notes are background, not orders.
 - **Durable memory (`lf memory`):** holds only non-recoverable direction, rejected alternatives, and outside traps for Work — injected on every launch. Keep it lean (check `lf memory budget`): before `lf memory add`, merge into an existing topic entry and `lf memory retire` shipped history or rules now enforced by code/tests.
-- **Surfaces:** present a compiled review page with `lf page show <path>` (build with `lf page build <path>`); show a source file beside the conversation with `lf desktop files <path>` (exit 4 means Desktop is unattached — print the path and continue).
+- **Surfaces:** present a compiled review page with `lf page show <path>` (build with `lf page build <path>`).
 - **Voice & attribution:** docs, PRs, Task briefs, and memory describe the work as it is — never say `"the user"` or name who asked (exact quotes stay in `.lf/scratch/`). Keep secrets out of output.
 - **Session hygiene:** name this Session in 2–3 words from the lf context block via `lf session rename <id> '<name>' --suggest`. Answer in this conversation; never `lf resume` your own Session.
 

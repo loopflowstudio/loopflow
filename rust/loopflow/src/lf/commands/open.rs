@@ -887,17 +887,6 @@ use loopflow_execution::terminal_host::{
     HOST_TIMEOUT,
 };
 
-/// The Desktop a caller runs in, else the installed app.
-pub(crate) fn desktop_bundle() -> String {
-    named_bundle(desktop_context().0.as_deref()).to_owned()
-}
-
-pub(super) fn named_bundle(desktop: Option<&str>) -> &str {
-    desktop
-        .filter(|value| !value.is_empty())
-        .unwrap_or(DESKTOP_BUNDLE)
-}
-
 /// The Desktop bundle and pane addressed by this invocation.
 pub(super) fn desktop_context() -> (Option<String>, Option<String>) {
     if let Some(caller) = loopflow_execution::journal::agent_caller() {
@@ -1035,65 +1024,22 @@ impl Opening {
 struct ConversationView {
     reason: String,
     placement: Option<String>,
-    attachment: super::desktop::DesktopOpeningStatus,
-    /// Desktop shows it, even before its pane exists.
+    status: OpenStatus,
+    /// Recorded in a Loopflow Desktop pane.
     in_desktop: bool,
-}
-
-impl ConversationView {
-    fn retains_attachment(&self) -> bool {
-        self.attachment != super::desktop::DesktopOpeningStatus::Failed
-    }
-
-    fn status(&self) -> OpenStatus {
-        if self.attachment == super::desktop::DesktopOpeningStatus::Opening {
-            OpenStatus::Opening
-        } else {
-            OpenStatus::Usable
-        }
-    }
 }
 
 /// Location and attachment come from the existing view and transport owners.
 fn conversation_view(target: &Resolved) -> Result<Option<ConversationView>> {
-    use super::desktop::DesktopOpeningStatus;
     let Some(id) = target.conversation() else {
         return Ok(None);
     };
-    let desktop = super::desktop::conversation_view(id)?
-        .map(|(view, attachment)| -> Result<_> {
-            let Some(view) = view else {
-                return Ok(ConversationView {
-                    reason: "Still opening in Desktop; no conversation pane exists yet".into(),
-                    placement: None,
-                    attachment,
-                    in_desktop: true,
-                });
-            };
-            let description = match attachment {
-                DesktopOpeningStatus::Opening => "Still opening",
-                DesktopOpeningStatus::Usable => "Already open",
-                DesktopOpeningStatus::Failed => "Attachment failed or ended; view retained",
-            };
-            Ok(ConversationView {
-                reason: format!("{description} in Desktop (window {}, pane {}); reveal it with `lf open --session {id} --focus`", view.window, view.pane),
-                placement: Some(format!("desktop:{}", serde_json::to_string(&view)?)),
-                attachment,
-                in_desktop: true,
-            })
-        }).transpose()?;
-    if desktop
-        .as_ref()
-        .is_some_and(ConversationView::retains_attachment)
-    {
-        return Ok(desktop);
-    }
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
-        return Ok(desktop);
+        return Ok(None);
     };
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let Some(summary) = session_projection::session_summary(&store.sqlite, id, now)? else {
-        return Ok(desktop);
+        return Ok(None);
     };
     // The terminal's stored viewer flag can lag the attachment handshake.
     // Ask the live terminal before using that flag to decide whether to attach.
@@ -1110,37 +1056,50 @@ fn conversation_view(target: &Resolved) -> Result<Option<ConversationView>> {
         )
     };
     if !viewed {
-        return Ok(desktop);
+        return Ok(None);
     }
     let description = if ready {
         "Already open"
     } else {
         "Still opening"
     };
+    let in_desktop = summary
+        .terminal_id
+        .as_deref()
+        .and_then(placement_host)
+        .is_some_and(|(host, _)| host == OpenHost::Desktop);
     Ok(Some(ConversationView {
         reason: format!(
             "{description} at {}; reveal it with `lf open --session {id} --focus`",
             summary.terminal_id.as_deref().unwrap_or("another client")
         ),
         placement: summary.terminal_id,
-        attachment: if ready {
-            DesktopOpeningStatus::Usable
+        status: if ready {
+            OpenStatus::Usable
         } else {
-            DesktopOpeningStatus::Opening
+            OpenStatus::Opening
         },
-        in_desktop: false,
+        in_desktop,
     }))
 }
 
 fn focus_destination(host: OpenHost, destination: &str) -> Result<()> {
     match host {
         OpenHost::Tmux => tmux::focus(destination),
-        OpenHost::Desktop => super::desktop::focus_conversation(destination),
+        OpenHost::Desktop => focus_desktop(destination),
         OpenHost::Rex => rex::focus_view(destination),
         OpenHost::Herdr => herdr::Herdr::focus_view(destination),
         OpenHost::Cmux => cmux::Cmux::focus_view(destination),
         _ => bail!("This view cannot be focused"),
     }
+}
+
+/// Bring forward the Desktop that holds the recorded pane.
+fn focus_desktop(destination: &str) -> Result<()> {
+    let location = serde_json::from_str::<DesktopLocation>(destination)?;
+    let mut command = Command::new("open");
+    command.args(["-b", &location.bundle]);
+    run_host(command, "Launch Services").map(drop)
 }
 
 /// Send one conversation or arrangement address without changing hosts.
@@ -1626,7 +1585,7 @@ fn print_unknown(unknown: &[String]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{named_bundle, DesktopApp, Resolved, DESKTOP_BUNDLE};
+    use super::{DesktopApp, Resolved, DESKTOP_BUNDLE};
     use loopflow_execution::work::link::{WorkTarget, WorkUrl};
     use std::path::PathBuf;
 
@@ -1703,17 +1662,6 @@ mod tests {
             "head -c 131072 /dev/zero; head -c 131072 /dev/zero >&2",
         ]);
         assert_eq!(super::run_host(command, "fixture").unwrap().len(), 131072);
-    }
-
-    #[test]
-    fn desktop_bundle_defaults_to_the_release_id() {
-        for desktop in [None, Some("")] {
-            assert_eq!(named_bundle(desktop), DESKTOP_BUNDLE, "{desktop:?}");
-        }
-        assert_eq!(
-            named_bundle(Some("com.loopflow.mac.dev")),
-            "com.loopflow.mac.dev"
-        );
     }
 
     #[test]

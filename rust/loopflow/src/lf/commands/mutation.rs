@@ -35,7 +35,9 @@ pub fn accepts(cli: &Cli) -> bool {
         Some(Commands::Flow {
             cmd: crate::lf::FlowCommand::Customize { .. },
         }) => true,
-        Some(Commands::Desktop { cmd }) => super::desktop::is_saved_mutation(cmd),
+        Some(Commands::Desktop {
+            cmd: crate::lf::DesktopCommand::Portfolio { .. },
+        }) => true,
         _ => false,
     }
 }
@@ -165,13 +167,6 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
             } else {
                 writeln!(io.output, "{}", customized.path.display())?;
             }
-            Ok(())
-        }
-        Commands::Desktop { cmd } => {
-            let saved =
-                super::desktop::save_arrangement(cli.repository.as_ref(), directory, cmd, io.input)
-                    .map_err(super::desktop::exit_status)?;
-            writeln!(io.output, "{}", serde_json::to_string(&saved)?)?;
             Ok(())
         }
         _ => anyhow::bail!("not a shared mutation"),

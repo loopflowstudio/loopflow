@@ -254,7 +254,7 @@ work offline. `lf machine state` and `lf ready` add live registered
 peers (bounded to 3 seconds per unreachable peer).
 
 `--subscribe --json` also works on `lf work show <id>`, `lf memory ls`, `lf session ls`,
-`lf repo tracker`, and `lf desktop` reads. Each line is `{"answers", "unavailable", "body"}`,
+and `lf repo tracker` reads. Each line is `{"answers", "unavailable", "body"}`,
 where `body` matches `--json`. Write `{"id": 1, "args": {"query": "parser"}}`
 to stdin to change parameters or `{"id": 2}` to request a refresh; close stdin
 to stop.

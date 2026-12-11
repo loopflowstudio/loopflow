@@ -18,8 +18,6 @@ enum RegistryQueryLocal {
         try await ServerClient.request(operation)
     }, subscribeRead: { read in
         ServerClient.subscribe(read)
-    }, subscribeWork: {
-        try WorkSubscriptions.observe { ServerClient.subscribe($0) }
     }) { args, cwd in
         try await Perf.measure(Perf.lf, args.prefix(2).joined(separator: " ")) {
             let started = ContinuousClock.now

@@ -261,128 +261,9 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test func desktopOpeningDoesNotConfuseLaunchWithUsability() throws {
-        let data = try loadFixtureData("desktop_openings.json")
-        let readings = try JSONDecoder().decode([DesktopOpening].self, from: data)
-        #expect(readings.map(\.status) == [.opening, .usable, .failed])
-        #expect(readings[0].reason == nil)
-        #expect(readings[2].reason != nil)
-        #expect(try JSONDecoder().decode([DesktopOpening].self, from: JSONEncoder().encode(readings)) == readings)
-    }
 
-    @Test func desktopTextDistinguishesEmptyAndUnavailable() throws {
-        let data = try loadFixtureData("desktop_text_readings.json")
-        let readings = try JSONDecoder().decode([DesktopTextReading].self, from: data)
-        #expect(readings[0].result == .available(text: "", truncated: false))
-        #expect(readings[1].result == .available(text: "héλ🙂", truncated: true))
-        #expect(readings[2].result == .unavailable(reason: .missingSurface))
-        let original = try #require(JSONSerialization.jsonObject(with: data) as? NSArray)
-        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(readings)) as? NSArray)
-        #expect(original == encoded)
-        for reading in readings {
-            let wire = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(reading)) as? [String: Any])
-            for owner in ["request", "result"] {
-                let payload = try #require(wire[owner] as? [String: Any])
-                for field in payload.keys {
-                    var missing = wire, value = payload
-                    value.removeValue(forKey: field)
-                    missing[owner] = value
-                    #expect(throws: DecodingError.self) {
-                        try JSONDecoder().decode(DesktopTextReading.self, from: JSONSerialization.data(withJSONObject: missing))
-                    }
-                }
-            }
-        }
-    }
 
-    @Test func desktopActionRequestsAndReceiptRoundTrip() throws {
-        let data = try loadFixtureData("desktop_action.json")
-        let wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let requestsData = try JSONSerialization.data(withJSONObject: try #require(wire["requests"]))
-        let requests = try JSONDecoder().decode([DesktopActionRequest].self, from: requestsData)
-        #expect(requests[0].action == "goto")
-        #expect(requests[0].pane == nil)
-        #expect(requests[2].pane?.tab == "shell-tab")
-        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(requests)) as? NSArray)
-        #expect(encoded == (wire["requests"] as? NSArray))
-        let request = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(requests[2])) as? [String: Any])
-        for field in ["repository", "window", "action", "args"] {
-            var missing = request
-            missing.removeValue(forKey: field)
-            #expect(throws: DecodingError.self) {
-                try JSONDecoder().decode(DesktopActionRequest.self, from: JSONSerialization.data(withJSONObject: missing))
-            }
-        }
-        let receiptData = try JSONSerialization.data(withJSONObject: try #require(wire["receipt"]))
-        let receipt = try JSONDecoder().decode(DesktopActionReceipt.self, from: receiptData)
-        #expect(receipt.workspace?.layout.children.last?.children.last?.tabs.last?.url == "http://localhost:5173")
-        #expect(receipt.appliesTo == .window)
-        #expect(try JSONDecoder().decode(DesktopActionReceipt.self, from: JSONEncoder().encode(receipt)) == receipt)
-        var missingScope = try #require(wire["receipt"] as? [String: Any])
-        missingScope.removeValue(forKey: "applies_to")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(DesktopActionReceipt.self, from: JSONSerialization.data(withJSONObject: missingScope))
-        }
-    }
 
-    @Test func desktopInspectionRetainsUnavailableWorkAndExactPanes() throws {
-        let data = try loadFixtureData("desktop_inspection.json")
-        let report = try JSONDecoder().decode(DesktopInspection.self, from: data)
-        #expect(report.openings.first?.status == .failed)
-        #expect(report.openings.first?.reason == "Repository path is unavailable")
-        var missingOpenings = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        missingOpenings.removeValue(forKey: "openings")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(DesktopInspection.self, from: JSONSerialization.data(withJSONObject: missingOpenings))
-        }
-        let window = try #require(report.windows.first)
-        #expect(window.destination == .entered(from: .dashboard("attention"), work: try #require(window.workspaces.first).work))
-        #expect(window.history == DesktopHistory(back: 1, forward: 0))
-        #expect(report.windows[1].destination == .workingTasks)
-        #expect(window.reading == "unavailable")
-        #expect(window.openWork == [try #require(window.workspaces.first).work])
-        #expect(window.task?.actions == nil)
-        #expect(window.task?.roadmapGeneratedAt == "2026-10-08T19:00:00Z")
-        #expect(window.task?.conditionObservedAt == "2026-10-08T18:59:58Z")
-        #expect(window.session?.id == "session-one")
-        #expect(window.session?.action?.label == "Take over")
-        #expect(window.session?.observedAt == nil)
-        #expect(report.windows[1].task?.actions?.recommended == .run)
-        #expect(report.windows[1].task?.runControl?.pausing == false)
-        #expect(report.windows[1].task?.runControl?.unavailable == "Task checkout is on another Machine")
-        #expect(window.workspaces.first?.hiddenPanes == ["files-pane"])
-        #expect(window.viewParts.isEmpty)
-        #expect(report.windows[1].viewParts.map(\.name) == ["backlog", "session", "tiles"])
-        #expect(report.windows[1].viewParts[0].text?.contains("All 0 · Mine 0") == true)
-        #expect(report.windows[1].viewParts[2].ratio == 0.382)
-        #expect(report.windows[1].viewParts.map(\.zoomed) == [false, false, true])
-        #expect(report.windows[1].viewParts[2].page == 2 && report.windows[1].viewParts[2].pages == 3)
-        #expect(report.windows[1].viewParts.map(\.hidden) == [false, true, false])
-        #expect(window.workspaces.first?.layout.children.first?.subject == "session-one")
-        #expect(window.workspaces.first?.layout.children.first?.surface == "native-surface-incarnation")
-        #expect(window.workspaces.first?.layout.children.first?.attachment == .usable)
-        #expect(window.workspaces.first?.layout.children.last?.surface == nil)
-        #expect(window.list.first?.identifier == "LOO-519")
-        #expect(window.actions.map(\.name) == ["back", "forward"])
-        #expect(try JSONDecoder().decode(DesktopInspection.self, from: JSONEncoder().encode(report)) == report)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        var windows = try #require(wire["windows"] as? [[String: Any]])
-        var session = try #require(windows[0]["session"] as? [String: Any])
-        session.removeValue(forKey: "action")
-        windows[0]["session"] = session
-        wire["windows"] = windows
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(DesktopInspection.self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-        let originalWire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let originalWindows = try #require(originalWire["windows"] as? [[String: Any]])
-        windows[0]["session"] = originalWindows[0]["session"]
-        windows[0].removeValue(forKey: "reading")
-        wire["windows"] = windows
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(DesktopInspection.self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-    }
 
     @Test("Direction preserves named and historical authors")
     func workAuthors() throws {
@@ -391,35 +272,6 @@ struct DTOFixtureTests {
         #expect(try JSONDecoder().decode([WorkAuthor].self, from: JSONEncoder().encode(authors)) == authors)
     }
 
-    @Test("Composed delivery ends the standing Run and retains carrier history")
-    func composedTaskLifecycle() throws {
-        let snapshots = try TaskLifecycleCapture.load(loadFixtureData("task_lifecycle.json"))
-        let merged = try #require(snapshots["merged"])
-        let completed = try #require(snapshots["completed"])
-        let arrived = try #require(snapshots["arrived"])
-        #expect(merged.row.runtime?.status != .done)
-        #expect(completed.row.runtime?.status == .done)
-        #expect(arrived.row.runtime?.status == .done)
-        let before = try merged.taskPart()
-        let during = try completed.taskPart()
-        let after = try arrived.taskPart()
-        guard case .run(_, _, _, true) = before.work.graph?.position else {
-            Issue.record("Expected a running Graph before completion")
-            return
-        }
-        #expect(during.work.graph == nil)
-        #expect(after.work.graph == nil)
-        let carrier = try #require(before.graphProcesses.first)
-        #expect(during.graphProcesses.map(\.entry.id) == [carrier.entry.id])
-        #expect(after.graphProcesses.map(\.entry.id) == [carrier.entry.id])
-        #expect(during.graphProcesses.first?.entry.state == .current)
-        let finished = try #require(after.graphProcesses.first)
-        #expect(finished.entry.state == .completed)
-        #expect(finished.steps.allSatisfy { $0.outcome == "succeeded" })
-        for capture in [merged, completed, arrived] {
-            #expect(capture.row.pr?.id == merged.row.pr?.id)
-        }
-    }
 
     @Test("Task completion preserves execution and dated unstarted Tasks")
     func taskDeliveryFixture() throws {
@@ -1010,64 +862,6 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test("Watch frames decode through their part and keep the wire text a saved workspace needs")
-    func subscribeFramesDecode() throws {
-        let entries = try #require(JSONSerialization.jsonObject(with: loadFixtureData("subscribe_frames.json"))
-            as? [[String: Any]])
-        let scope = WorkScope(repo: "/src/loopflow", headless: false, task: "LOO-1",
-                              activity: WorkActivityScope(wave: nil, project: nil, task: "LOO-1"), taskListWave: nil)
-        let lines = try entries.map { try JSONSerialization.data(withJSONObject: try #require($0["frame"])) }
-        let parts = try entries.map { try #require(WorkPart(rawValue: $0["part"] as? String ?? "")) }
-        let frames = try zip(parts, lines).enumerated().map { index, entry in
-            try WorkFrame.decode(part: entry.0, scope: scope, sequence: index + 1, line: entry.1)
-        }
-        #expect(frames.map(\.content.part) == ["planning", "selections", "sessions", "task", "work_activity",
-                                                "task", "plan_home"])
-        #expect(frames[0].answers == nil)
-        #expect(frames[2].answers == 7)
-        guard case .planning(let planning?) = frames[0].content,
-              case .selections(let plans?) = frames[1].content,
-              case .sessions(let sessions?) = frames[2].content,
-              case .workActivity(let activity?) = frames[4].content,
-              case .planHome(let reading?) = frames[6].content else {
-            Issue.record("fixture parts changed shape")
-            return
-        }
-        #expect(planning.waves.isEmpty)
-        #expect(plans.first?.dashboardID == "picked")
-        #expect(sessions.repo == "/src/loopflow")
-        #expect(!sessions.includesHeadless)
-        #expect(activity.scope.task == "LOO-1")
-        #expect(reading.repo == "/src/loopflow")
-        #expect(reading.plan.hub?.machine == "mini")
-        guard case .task(nil) = frames[3].content else {
-            Issue.record("a failed reading has no body")
-            return
-        }
-        #expect(frames[3].unavailable == "Task LOO-1 is not registered")
-        guard case .task(let read?) = frames[5].content else {
-            Issue.record("a read Task part carries its work and Graph processes")
-            return
-        }
-        #expect(read.task == "LOO-1")
-        #expect(read.graphProcesses.count == read.work.graphProcesses.count)
-        #expect(read.execution == nil)
-
-        // Saved text restores through the decoders one-shot reads use.
-        let roadmap = try #require(frames[0].wire?.roadmap)
-        #expect(try RegistryQuery.decode(RoadmapSnapshot.self, from: roadmap).waves.isEmpty)
-        let page = try #require(frames[2].wire?.sessionPage)
-        #expect(try RegistryQuery.decode(SessionPage.self, from: page).next == nil)
-
-        for field in ["answers", "unavailable", "body"] {
-            var missing = try #require(entries[0]["frame"] as? [String: Any])
-            missing.removeValue(forKey: field)
-            #expect(throws: (any Error).self) {
-                try WorkFrame.decode(part: .planning, scope: scope, sequence: 1,
-                                     line: JSONSerialization.data(withJSONObject: missing))
-            }
-        }
-    }
 
     @Test("Work status fixture preserves every status")
     func workStatusFixtureRoundTrips() throws {
@@ -1218,33 +1012,5 @@ func sessionInputHistoryFixture() throws {
     local.removeValue(forKey: "origin")
     #expect(throws: DecodingError.self) {
         try JSONDecoder().decode(SessionHistory.self, from: JSONSerialization.data(withJSONObject: local))
-    }
-}
-
-// Written by the Rust composed lifecycle test from one disposable Home.
-struct TaskLifecycleCapture {
-    let row: RoadmapTask
-    /// `lf task status FIX-1 --json` as its subscription would carry it.
-    let status: [String: Any]
-
-    static func load(_ data: Data) throws -> [String: TaskLifecycleCapture] {
-        let phases = try #require(JSONSerialization.jsonObject(with: data) as? [String: [String: Any]])
-        return try phases.mapValues { capture in
-            TaskLifecycleCapture(
-                row: try JSONDecoder().decode(RoadmapTask.self,
-                                              from: JSONSerialization.data(withJSONObject: try #require(capture["row"]))),
-                status: try #require(capture["status"] as? [String: Any]))
-        }
-    }
-
-    func taskPart() throws -> WorkFrame.TaskPart {
-        let line: [String: Any] = ["answers": NSNull(), "unavailable": NSNull(), "body": status, "read_at": NSNull()]
-        let frame = try WorkFrame.decode(
-            part: .task, scope: WorkScope(repo: nil, headless: false, task: "FIX-1", activity: nil, taskListWave: nil),
-            sequence: 1, line: JSONSerialization.data(withJSONObject: line))
-        guard case .task(let part?) = frame.content else {
-            throw CocoaError(.coderReadCorrupt)
-        }
-        return part
     }
 }

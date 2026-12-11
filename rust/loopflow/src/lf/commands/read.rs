@@ -106,8 +106,7 @@ fn at(directory: &Path, command: &[&str]) -> Vec<String> {
 
 /// A read an app serves inside its own process.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-/// On the wire each read is a resource-named `kind` (`task.get`); `desktop.*`
-/// reads are Desktop's own arrangement state.
+/// On the wire each read is a resource-named `kind` (`task.get`).
 #[serde(tag = "kind", deny_unknown_fields)]
 // Exhaustive on purpose: the equivalence test matches every variant.
 pub enum Read {
@@ -232,15 +231,6 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
-    /// `lf --cwd <directory> desktop view list`: the plans a repository window shows.
-    #[serde(rename = "desktop.view.list")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::work::selection::ViewPlan>>()))]
-    DesktopViewList { directory: PathBuf },
-    /// `lf desktop view list --all [--expression <expression>]`: one selection
-    /// across the portfolio repositories, as the phone lists open Tasks.
-    #[serde(rename = "view.select")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::work::selection::ViewPlan>>()))]
-    ViewSelect { expression: Option<String> },
     /// `lf --cwd <directory> session list`, with `--headless`
     /// when `headless` Sessions are shown too: every row, or with a `limit`
     /// one page (`--page --limit <limit> [--after <after>]`). Only the whole
@@ -548,10 +538,6 @@ pub enum Read {
     #[serde(rename = "machine.self")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
     MachineSelf,
-    /// `lf desktop portfolio`: the repositories this Machine's windows show.
-    #[serde(rename = "desktop.portfolio")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::portfolio::Portfolio>()))]
-    DesktopPortfolio,
     /// `lf config catalog --json`: every typed setting and its policies.
     #[serde(rename = "config.catalog")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::config::catalog::Definition>>()))]
@@ -636,19 +622,6 @@ pub enum Read {
     ConfigExplain {
         destination: loopflow_execution::config::files::Destination,
         key: String,
-    },
-    /// `lf --cwd <directory> desktop layout query:<id>`: a Dashboard's slots.
-    #[serde(rename = "desktop.layout")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::work::selection::Dashboard>()))]
-    DesktopLayout { directory: PathBuf, work: String },
-    /// `lf --cwd <directory> desktop view show [expression]`: what a view
-    /// shows; no expression is the repository's own.
-    #[serde(rename = "desktop.view.get")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::work::selection::ViewPlan>()))]
-    DesktopViewGet {
-        directory: PathBuf,
-        #[serde(deserialize_with = "Option::deserialize")]
-        expression: Option<String>,
     },
     /// `lf --cwd <directory> task runs <task> [--after <after>]`: one page of
     /// the Graphs that ran for a Task.
@@ -847,14 +820,6 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::DesktopViewList { directory } => {
-                at(directory, &["desktop", "view", "list", "--json"])
-            }
-            Self::ViewSelect { expression } => {
-                let mut argv = words(&["desktop", "view", "list", "--all", "--json"]);
-                argv.extend(optional("--expression", expression.as_ref()));
-                argv
-            }
             Self::SessionList { directory, .. } => {
                 let mut argv = at(directory, &["session", "list", "--json"]);
                 argv.extend(self.session_list_flags());
@@ -1004,7 +969,6 @@ impl Read {
             | Self::WorkspaceSymbols { .. }
             | Self::WorkspaceFilesWatch { .. } => return None,
             Self::RunShow { run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
-            Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog {} => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
                 directory,
@@ -1050,16 +1014,6 @@ impl Read {
                 argv
             }
             // `desktop layout` always prints JSON.
-            Self::DesktopLayout { directory, work } => at(directory, &["desktop", "layout", work]),
-            Self::DesktopViewGet {
-                directory,
-                expression,
-            } => {
-                let mut argv = at(directory, &["desktop", "view", "show"]);
-                argv.extend(expression.clone());
-                argv.push("--json".into());
-                argv
-            }
             Self::TaskRuns {
                 directory,
                 task,
@@ -1734,12 +1688,6 @@ impl Read {
                 value(&super::screens::task_detail(directory, issue)?)
             }
             Self::SessionCard { id } => value(&super::screens::session_card(id)?),
-            Self::DesktopViewList { directory } => {
-                value(&super::desktop::read_plans(None, directory)?)
-            }
-            Self::ViewSelect { expression } => {
-                value(&super::desktop::read_all_view_plans(expression.as_deref())?)
-            }
             Self::SessionList {
                 directory,
                 after,
@@ -1754,7 +1702,7 @@ impl Read {
                 )?)
             }
             Self::TaskGet { directory, issue } => {
-                value(&super::desktop::read_task_pane(directory, issue)?)
+                value(&super::waves::read_task_pane(directory, issue)?)
             }
             Self::WorkShow { work_id } => value(&super::work::detail(None, work_id.as_str())?),
             Self::WorkList {
@@ -1903,7 +1851,6 @@ impl Read {
                     ..Default::default()
                 })?)
             }
-            Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
                 directory,
                 wave,
@@ -1987,24 +1934,6 @@ impl Read {
             Self::ConfigExplain { destination, key } => value(
                 &loopflow_execution::engine::config::explain(destination, key)?,
             ),
-            Self::DesktopLayout { directory, work } => {
-                super::desktop::saved_layout(None, directory, work)
-            }
-            Self::DesktopViewGet {
-                directory,
-                expression,
-            } => {
-                let plan = super::desktop::plan_view(None, directory, expression.as_deref())?;
-                // The command prints this plan, then exits 3.
-                if plan.resolution.members.is_empty() && !plan.resolution.unavailable.is_empty() {
-                    return Err(not_found(
-                        plan.resolution.unavailable.join("; "),
-                        serde_json::json!({ "expression": expression }),
-                    )
-                    .into());
-                }
-                value(&plan)
-            }
             Self::TaskRuns {
                 directory,
                 task,
@@ -2137,20 +2066,17 @@ impl Read {
     /// sent names on that Machine.
     pub(crate) fn directory_mut(&mut self) -> Option<&mut PathBuf> {
         match self {
-            Self::DesktopViewList { directory }
-            | Self::SessionList { directory, .. }
+            Self::SessionList { directory, .. }
             | Self::PlanBoard { directory, .. }
             | Self::TaskDetail { directory, .. }
             | Self::TaskGet { directory, .. }
             | Self::TaskStatus { directory, .. }
             | Self::ConfigSettings { directory, .. }
-            | Self::DesktopLayout { directory, .. }
             | Self::ConfigShow { directory, .. }
             | Self::SkillShow { directory, .. }
             | Self::FlowList { directory }
             | Self::FlowShow { directory, .. }
             | Self::MemoryBudget { directory, .. }
-            | Self::DesktopViewGet { directory, .. }
             | Self::TaskRuns { directory, .. }
             | Self::WavePlan { directory, .. }
             | Self::TaskList { directory, .. }
@@ -2176,7 +2102,6 @@ impl Read {
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::CheckpointGet { .. }
-            | Self::ViewSelect { .. }
             | Self::SessionCard { .. }
             | Self::TaskChanges { .. }
             | Self::TaskDiff { .. }
@@ -2200,7 +2125,6 @@ impl Read {
             | Self::WorkspaceGrep { .. }
             | Self::WorkspaceSymbols { .. }
             | Self::WorkspaceFilesWatch { .. }
-            | Self::DesktopPortfolio
             | Self::ConfigCatalog {}
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
@@ -2238,7 +2162,6 @@ impl Read {
                 | Self::TaskStatus { .. }
                 | Self::TaskWait { .. }
                 | Self::PlanList { .. }
-                | Self::DesktopViewList { .. }
         );
         let transport = Transport::Pull {
             wake: Box::new(wake),
@@ -2257,16 +2180,6 @@ impl Read {
                 target,
                 transport,
             ),
-            Self::DesktopViewList { directory } => {
-                super::desktop::subscribe_plans(None, directory, transport)
-            }
-            Self::DesktopViewGet {
-                directory,
-                expression,
-            } => super::desktop::subscribe_view_plan(directory, expression, transport),
-            Self::ViewSelect { expression } => {
-                super::desktop::subscribe_all_view_plans(expression, transport)
-            }
             Self::SessionList {
                 ref directory,
                 limit: None,
@@ -2274,7 +2187,7 @@ impl Read {
                 ..
             } => super::session::subscribe_list(self.session_filter(directory)?, transport),
             Self::TaskGet { directory, issue } => {
-                super::desktop::subscribe_task_pane(&directory, &issue, transport)
+                super::waves::subscribe_issue_pane(&directory, &issue, transport)
             }
             Self::WorkList {
                 root,
@@ -2735,18 +2648,6 @@ mod tests {
                 r#"{"kind":"task.diff","issue":"FIX-1","path":null,"base":"parent","draft":null}"#
             ),
             ["work", "diff", "FIX-1", "--base", "parent", "--json"]
-        );
-        assert_eq!(
-            read(r#"{"kind":"desktop.view.get","directory":"/r","expression":"state:backlog"}"#),
-            [
-                "--cwd",
-                "/r",
-                "desktop",
-                "view",
-                "show",
-                "state:backlog",
-                "--json"
-            ]
         );
         assert_eq!(
             read(

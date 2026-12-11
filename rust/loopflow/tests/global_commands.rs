@@ -534,47 +534,6 @@ fn context_explanation_works_outside_git_and_preserves_unavailable_registry() {
     assert!(!home.path().join(".lf").exists());
 }
 
-#[cfg(not(target_os = "macos"))]
-#[test]
-fn local_desktop_rejects_linux_before_checkout_selection() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    for operation in [
-        "state", "ls", "actions", "events", "wait", "back", "hide", "show", "focus", "move",
-        "resize", "zoom", "run", "capture", "send", "send-key",
-    ] {
-        let output = command(
-            home.path(),
-            home.path(),
-            &["--cwd", "/nonexistent", "desktop", operation],
-        )
-        .args(match operation {
-            "state" | "ls" | "actions" | "events" | "back" => vec!["--json"],
-            "zoom" => vec!["-p", "absent", "--on"],
-            "send" => vec!["-p", "absent", "literal"],
-            "send-key" => vec!["-p", "absent", "enter"],
-            "move" => vec![
-                "-p",
-                "absent",
-                "--destination",
-                "absent",
-                "--axis",
-                "horizontal",
-            ],
-            "resize" => vec!["-p", "absent", "--toward", "absent", "--ratio", "0.6"],
-            _ => vec!["-p", "absent"],
-        })
-        .output()
-        .unwrap();
-        assert!(!output.status.success());
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("require macOS"), "{error}");
-        assert!(error.contains("lf work show"), "{error}");
-        assert!(error.contains("lf --work"), "{error}");
-        assert!(!home.path().join(".lf/loopflow.db").exists());
-    }
-}
-
 #[test]
 fn repo_selection_uses_machine_root_or_explicit_checkout_without_registration() {
     use std::os::unix::fs::symlink;

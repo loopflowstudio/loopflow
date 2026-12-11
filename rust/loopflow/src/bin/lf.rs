@@ -1118,7 +1118,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         }
         TaskCommand::Pane {
             issue, subscribe, ..
-        } => loopflow::lf::commands::desktop::task_pane(issue, *subscribe),
+        } => loopflow::lf::commands::waves::show_task_pane(issue, *subscribe),
         TaskCommand::Show {
             issue, subscribe, ..
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
@@ -1474,23 +1474,6 @@ fn reads_task_checkout(cli: &Cli) -> bool {
     )
 }
 
-fn desktop_intent_read(cli: &Cli) -> bool {
-    matches!(&cli.command, Some(Commands::Desktop { cmd }) if cmd.is_read())
-}
-
-fn validate_desktop_platform(cli: &Cli) -> anyhow::Result<()> {
-    // Desktop pane control refuses before repository lookup or preparation.
-    // Opening chooses its destination per platform in `lf open`.
-    if let Some(Commands::Desktop { cmd }) = &cli.command {
-        if !cli.explain && !loopflow::lf::commands::desktop::runs_without_desktop(cmd) {
-            loopflow::lf::commands::desktop::require_supported().inspect_err(|_| {
-                journal::mark_effect_free_read();
-            })?;
-        }
-    }
-    Ok(())
-}
-
 fn usage_exit(error: clap::Error) -> loopflow_execution::process::CommandExit {
     let code = u8::try_from(error.exit_code()).expect("Clap exit status fits a byte");
     let _ = error.print();
@@ -1607,7 +1590,7 @@ fn run() -> anyhow::Result<()> {
             ))?;
             cli.remote_repo.clone_from(&remote_repo);
             init_tracing(false); // The target owns --verbose.
-            if !desktop_intent_read(&cli) && !cli.explain && !reads_task_checkout(&cli) {
+            if !cli.explain && !reads_task_checkout(&cli) {
                 loopflow_execution::installation::canonicalize_selected_home()?;
                 journal::admit_process(&std::env::current_dir()?, &raw_args);
             }
@@ -1884,7 +1867,6 @@ fn run() -> anyhow::Result<()> {
     loopflow_execution::installation::canonicalize_selected_home()?;
     let _settings = loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
     loopflow_execution::read_stream::select_output(loopflow::lf::selected_paths(&args));
-    let desktop_read = desktop_intent_read(&cli);
     init_tracing(cli.verbose);
     // A turn or tool boundary binds no Work. A managed launch reports to
     // the Machine server. Steer checks open the store locally.
@@ -1901,7 +1883,6 @@ fn run() -> anyhow::Result<()> {
     {
         return loopflow::lf::commands::context::emit_block(delivery.as_deref(), *moment, *harness);
     }
-    validate_desktop_platform(&cli)?;
     let _selected_repo_cwd = cli
         .remote_repo
         .as_deref()
@@ -2027,7 +2008,6 @@ fn run() -> anyhow::Result<()> {
     if reads_work
         && !cli.explain
         && !reads_task_checkout(&cli)
-        && !desktop_read
         && !matches!(
             cli.command,
             Some(Commands::Config {
@@ -2041,9 +2021,6 @@ fn run() -> anyhow::Result<()> {
     loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
     if cli.explain {
         return preview_invocation(&cli);
-    }
-    if desktop_read {
-        return dispatch(cli, &args);
     }
     if let Some(Commands::Task {
         cmd:
@@ -2630,11 +2607,7 @@ fn dispatch_here(
             },
         );
     }
-    // Display location is not execution placement. Opening reads Work here;
-    // the retained Desktop owners prepare/connect only the requested view.
-    if let Some(Commands::Desktop { cmd }) = &cli.command {
-        return loopflow::lf::commands::desktop::run(&cli, cmd);
-    }
+    // Display location is not execution placement. Opening reads Work here.
     if let Some(Commands::Open(open)) = &cli.command {
         let _cwd = cli
             .ws

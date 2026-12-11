@@ -25,7 +25,6 @@ A state with no fixture (selection bar, empty sidebar) or a check against real R
 ```bash
 uv run python scripts/loopflow-dev.py build     # compile only
 uv run python scripts/loopflow-dev.py run       # replaces and launches ~/Applications/Loopflow Dev.app
-LF_DESKTOP=com.loopflow.mac.dev lf desktop state --json
 ```
 
 - Before `run`, check nobody is using Loopflow Dev and that the installed `lf` is at or past the branch's store frontier. A branch with a new migration would otherwise migrate the live `~/.lf` store from the Dev app.

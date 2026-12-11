@@ -2754,6 +2754,73 @@ fn unassigned(runtime: &TaskRuntimeSnapshot) -> bool {
         && runtime.status != TaskState::Unstarted
 }
 
+/// `lf task show`: what the Task pane shows, from the same reading as
+/// `lf task status`.
+pub fn show_task_pane(issue: &str, subscribe: bool) -> Result<()> {
+    if subscribe {
+        return subscribe_issue_pane(
+            &std::env::current_dir()?,
+            issue,
+            loopflow_execution::read_stream::Transport::Stdio,
+        )
+        .map(drop);
+    }
+    let pane = read_task_pane(&std::env::current_dir()?, issue)?;
+    println!(
+        "{}",
+        serde_json::to_string(&loopflow_execution::read_stream::selected_answer(&pane)?)?
+    );
+    Ok(())
+}
+
+/// What `lf task show <issue> --json` prints from `directory`.
+pub(crate) fn read_task_pane(directory: &std::path::Path, issue: &str) -> Result<DesktopTaskPane> {
+    let repo = loopflow_execution::ops::task::task_repository(
+        &loopflow_execution::repo::working_directory_in(directory)?,
+        Some(issue),
+    )?;
+    let (store, task) =
+        super::screens::registered_task(&repo, issue, super::screens::TaskScope::Repository)?;
+    loopflow_execution::runtime::block_on(async {
+        let status = loopflow_execution::ops::task::registered_task_status(
+            &store,
+            task,
+            crate::lf::navigation::command_merges,
+        )
+        .await?;
+        task_pane(&store, status).await
+    })
+}
+
+/// `lf task show --subscribe` for the Task `issue` names from `directory`.
+pub(crate) fn subscribe_issue_pane(
+    directory: &std::path::Path,
+    issue: &str,
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    let repo = loopflow_execution::ops::task::task_repository(directory, Some(issue))?;
+    let task_id = loopflow_execution::runtime::block_on(async {
+        let store = loopflow_execution::store::read_existing_registry()?
+            .map(std::sync::Arc::new)
+            .context("no Loopflow store exists on this Machine")?;
+        let status = loopflow_execution::ops::task::read_task_status(
+            &store,
+            &repo,
+            issue,
+            crate::lf::navigation::command_merges,
+        )
+        .await?;
+        anyhow::Ok(
+            status
+                .task
+                .context("only a registered Task can be subscribed")?
+                .id
+                .to_string(),
+        )
+    })?;
+    subscribe_task_pane(&repo, task_id, transport)
+}
+
 #[cfg(test)]
 mod tests {
     use loopflow_execution::process::attachment;

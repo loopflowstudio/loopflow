@@ -54,28 +54,6 @@ pub const MOVED: &[Moved] = &[
     moved(&["planning"], &[], &["repo", "tracker"]),
     moved(&["planning"], &["list"], &["plan", "list"]),
     moved(&["planning"], &["status"], &["repo", "tracker"]),
-    moved(&["desktop", "plans"], &[], &["desktop", "view", "list"]),
-    moved(
-        &["desktop", "view"],
-        &["--plan"],
-        &["desktop", "view", "show"],
-    ),
-    moved(
-        &["desktop", "query"],
-        &[],
-        &["desktop", "dashboard", "query"],
-    ),
-    moved(&["desktop", "pin"], &[], &["desktop", "dashboard", "pin"]),
-    moved(
-        &["desktop", "unpin"],
-        &[],
-        &["desktop", "dashboard", "unpin"],
-    ),
-    moved(
-        &["desktop", "rename"],
-        &[],
-        &["desktop", "dashboard", "rename"],
-    ),
     moved(&["comment"], &[], &["steer"]),
     moved(&["task", "comment"], &["--steer"], &["steer"]),
     moved(&["task", "steer"], &[], &["steer"]),

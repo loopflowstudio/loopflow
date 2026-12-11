@@ -3,10 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use loopflow_execution::terminal_host::desktop_environment;
 
-use crate::lf::commands::open::{session_placement, OpenHost};
-use crate::lf::{Cli, DesktopCommand, DesktopTargetArgs, PageCommand, PageHost};
+use crate::lf::{Cli, PageCommand, PageHost};
 use crate::server::wire::{Operation, PageUrl, ServerOperation};
 
 mod build;
@@ -25,13 +23,13 @@ pub fn run(cli: &Cli, cmd: &PageCommand) -> Result<()> {
             println!("{}", output.display());
             Ok(())
         }
-        PageCommand::Show { page, host, print } => open(cli, page, *host, *print),
+        PageCommand::Show { page, host, print } => open(page, *host, *print),
     }
 }
 
-/// Open a compiled HTML review page in Desktop Files or the browser, or print
+/// Open a compiled HTML review page in the browser, or print
 /// its loopback capability URL when headless or `--print` is passed.
-fn open(cli: &Cli, page: &Path, host: PageHost, print_only: bool) -> Result<()> {
+fn open(page: &Path, host: PageHost, print_only: bool) -> Result<()> {
     if is_page_source(page) {
         bail!(
             "{} is a page source; build it first:\n  lf page build {}",
@@ -46,9 +44,6 @@ fn open(cli: &Cli, page: &Path, host: PageHost, print_only: bool) -> Result<()> 
     } else {
         decide_open_route(host)
     };
-    if route == OpenRoute::Desktop {
-        return open_in_desktop(cli, page);
-    }
     let url = mint_loopback_url(&resolved)?;
     if route == OpenRoute::Browser {
         loopflow_execution::platform::open_url_checked(&url)
@@ -60,39 +55,22 @@ fn open(cli: &Cli, page: &Path, host: PageHost, print_only: bool) -> Result<()> 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OpenRoute {
-    Desktop,
     Browser,
     PrintQuiet,
 }
 
+/// A headless agent prints the URL; a person or an interactive conversation
+/// gets the browser.
 fn decide_open_route(host: PageHost) -> OpenRoute {
-    match host {
-        PageHost::Desktop => return OpenRoute::Desktop,
-        PageHost::Browser => return OpenRoute::Browser,
-        PageHost::Auto => {}
+    if host == PageHost::Browser {
+        return OpenRoute::Browser;
     }
     let Some(caller) = loopflow_execution::journal::agent_caller() else {
-        return if desktop_environment().is_some() {
-            OpenRoute::Desktop
-        } else {
-            OpenRoute::Browser
-        };
+        return OpenRoute::Browser;
     };
-    let session = load_session(&caller.session_id);
-    if session.as_ref().is_some_and(|session| !session.interactive) {
-        return OpenRoute::PrintQuiet;
-    }
-    let viewer = session_placement(&caller.session_id).map(|(host, _)| host);
-    viewer_route(viewer, session.is_some())
-}
-
-/// An interactive conversation in a plain terminal has no host placement.
-/// With neither a Session reading nor a viewer, just print the URL.
-fn viewer_route(viewer: Option<OpenHost>, interactive: bool) -> OpenRoute {
-    match viewer {
-        Some(OpenHost::Desktop) => OpenRoute::Desktop,
-        None if !interactive => OpenRoute::PrintQuiet,
-        _ => OpenRoute::Browser,
+    match load_session(&caller.session_id) {
+        Some(session) if session.interactive => OpenRoute::Browser,
+        _ => OpenRoute::PrintQuiet,
     }
 }
 
@@ -103,15 +81,6 @@ pub(super) fn load_session(
         .ok()
         .flatten()?;
     store.sqlite.session(session_id).ok().flatten()
-}
-
-fn open_in_desktop(cli: &Cli, page: &Path) -> Result<()> {
-    let command = DesktopCommand::Files {
-        path: Some(page.to_string_lossy().into_owned()),
-        mode: None,
-        target: DesktopTargetArgs::default(),
-    };
-    crate::lf::commands::desktop::run(cli, &command)
 }
 
 fn is_page_source(path: &Path) -> bool {
@@ -142,9 +111,7 @@ fn mint_loopback_url(path: &Path) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decide_open_route, is_page_source, viewer_route, OpenRoute};
-    use crate::lf::commands::open::OpenHost;
-    use crate::lf::PageHost;
+    use super::is_page_source;
     use std::path::Path;
 
     #[test]
@@ -152,32 +119,5 @@ mod tests {
         assert!(is_page_source(Path::new("scratch/ship-review.page.html")));
         assert!(is_page_source(Path::new("scratch/EXPLORE.PAGE.HTML")));
         assert!(!is_page_source(Path::new("scratch/ship-review.html")));
-    }
-
-    #[test]
-    fn direct_page_routing_respects_the_pane_and_host_override() {
-        let _lock = loopflow_test_support::env_lock().lock().unwrap();
-        let _env = crate::test_ambient::EnvGuard::clear(&["LF_AGENT_CALLER", "LF_DESKTOP"]);
-        assert_eq!(decide_open_route(PageHost::Auto), OpenRoute::Browser);
-        std::env::set_var("LF_DESKTOP", "com.loopflow.mac.dev");
-        assert_eq!(decide_open_route(PageHost::Auto), OpenRoute::Desktop);
-        assert_eq!(decide_open_route(PageHost::Desktop), OpenRoute::Desktop);
-        assert_eq!(decide_open_route(PageHost::Browser), OpenRoute::Browser);
-    }
-
-    #[test]
-    fn a_known_viewer_routes_even_without_a_session_reading() {
-        for interactive in [true, false] {
-            assert_eq!(
-                viewer_route(Some(OpenHost::Desktop), interactive),
-                OpenRoute::Desktop
-            );
-            assert_eq!(
-                viewer_route(Some(OpenHost::Tmux), interactive),
-                OpenRoute::Browser
-            );
-        }
-        assert_eq!(viewer_route(None, true), OpenRoute::Browser);
-        assert_eq!(viewer_route(None, false), OpenRoute::PrintQuiet);
     }
 }

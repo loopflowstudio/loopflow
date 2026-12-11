@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 pub type ClientMessage = loopflow_execution::machine::wire::ClientMessage<Operation, Read>;
 
 /// What a request asks for, named by its `kind`: a dotted resource and verb
-/// (`task.complete`, `plan.list`). `desktop.*` kinds are Desktop's own
-/// arrangement state, not part of what other clients are offered.
+/// (`task.complete`, `plan.list`).
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Operation {
@@ -219,7 +218,6 @@ mod tests {
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/subscribe.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_wait.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ticket.json"),
-            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_select.json"),
         ]) {
             let message: ClientMessage =
                 serde_json::from_str(raw).unwrap_or_else(|error| panic!("{error}: {raw}"));

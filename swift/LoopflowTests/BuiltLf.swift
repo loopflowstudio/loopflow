@@ -46,8 +46,6 @@ struct BuiltLf: Sendable {
         }, serve: { try await ServerClient.read($0, location: location)
         }, write: { try await ServerClient.write($0, location: location)
         }, subscribeRead: { ServerClient.subscribe($0, location: location)
-        }, subscribeWork: {
-            try WorkSubscriptions.observe { ServerClient.subscribe($0, location: location) }
         }) { args, cwd in
             try await run(args, cwd: cwd.map(URL.init(fileURLWithPath:)))
         }

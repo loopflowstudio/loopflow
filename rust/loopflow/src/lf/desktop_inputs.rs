@@ -23,7 +23,7 @@ pub struct ShellArgs {
     pub command: Vec<String>,
 }
 
-/// Desktop portfolio command arguments.
+/// Which repositories this Machine lists; adding one registers its authored Waves.
 #[derive(Debug, Clone, clap::Subcommand)]
 pub enum PortfolioArgs {
     /// Discover immediate main checkouts in a folder (defaults to the saved folder)

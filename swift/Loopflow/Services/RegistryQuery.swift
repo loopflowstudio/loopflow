@@ -41,7 +41,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case steerGet(steer: String, task: String?, machine: String? = nil)
     case creationGet(requestID: String, task: String?, machine: String? = nil)
     case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
-    case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
     case taskGet(directory: String, issue: String)
     case workShow(work: String)
@@ -61,7 +60,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case syncStatus
     case usageReport(work: WorkId?, from: String, before: String)
     case configExplain(destination: JSONValue, key: String)
-    case viewSelect(expression: String?)
     case taskDetail(directory: String, issue: String)
     case taskChanges(issue: String, base: String, head: String?)
     case taskDiff(issue: String, path: String?, base: String, head: String?, draft: String?)
@@ -72,12 +70,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case taskFiles(issue: String, path: String, cursor: String?, showIgnored: Bool)
     case waveList
     case machineSelf
-    case desktopPortfolio
     case configScope(directory: String?, workId: WorkId?, target: ConfigurationTarget)
     case configShow(directory: String, skill: String?, flow: String?, step: String?)
     case configSettings(directory: String, wave: String?, skill: String?, graph: String?, step: String?)
     case flowLs(directory: String)
-    case desktopViewGet(directory: String, expression: String?)
     case taskContext(task: String)
     case wavePlan(directory: String, wave: String)
     case taskList(directory: String, wave: String, after: String?)
@@ -121,8 +117,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
         case .creationGet(let requestID, let task, let machine):
             return ["server", "receipt", requestID] + argument("--task", task) + argument("--origin-machine", machine) + ["--json"]
-        case .desktopViewList:
-            return ["desktop", "view", "list", "--json"]
         case .sessionList(_, let headless, let after, let limit, let task):
             if let limit {
                 var argv = ["session", "list", "--json", "--page"]
@@ -173,10 +167,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
-        case .viewSelect(let expression):
-            return ["desktop", "view", "list", "--all", "--json"] + (expression.map { ["--expression", $0] } ?? [])
-        case .desktopPortfolio:
-            return ["desktop", "portfolio", "--json"]
         case .configShow(_, let skill, let flow, let step):
             var argv = ["config", "show", "--json"] + argument("--skill", skill)
             argv += argument("--flow", flow)
@@ -190,8 +180,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return argv + argument("--step", step)
         case .flowLs:
             return ["flow", "ls", "--json"]
-        case .desktopViewGet(_, let expression):
-            return ["desktop", "view", "show"] + (expression.map { [$0] } ?? []) + ["--json"]
         case .taskContext(let task):
             return ["usage", task, "--context", "--days", "0", "--json"]
         case .taskList(_, let wave, let after):
@@ -267,7 +255,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["creation_id": requestID, "work_id": task, "machine": machine])
         case .checkpointGet(let step, let generation, let work, let machine):
             TaggedFields("checkpoint.get", ["run_step_id": step, "generation": generation, "work_id": work, "machine": machine])
-        case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
             TaggedFields("session.list", ["directory": directory, "headless": headless, "after": after, "limit": limit, "task": task])
         case .taskDetail(let directory, let issue):
@@ -322,9 +309,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("task.files", ["issue": issue, "path": path, "cursor": cursor, "show_ignored": showIgnored])
         case .waveList: TaggedFields("wave.list")
         case .machineSelf: TaggedFields("machine.self")
-        case .viewSelect(let expression):
-            TaggedFields("view.select", ["expression": expression])
-        case .desktopPortfolio: TaggedFields("desktop.portfolio")
         case .configScope(let directory, let workId, let target):
             TaggedFields("config.scope", ["directory": directory, "work_id": workId, "target": target])
         case .configShow(let directory, let skill, let flow, let step):
@@ -332,8 +316,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .configSettings(let directory, let wave, let skill, let graph, let step):
             TaggedFields("config.settings", ["directory": directory, "wave": wave, "skill": skill, "flow": graph, "step": step])
         case .flowLs(let directory): TaggedFields("flow.ls", ["directory": directory])
-        case .desktopViewGet(let directory, let expression):
-            TaggedFields("desktop.view.get", ["directory": directory, "expression": expression])
         case .taskContext(let task): TaggedFields("task.context", ["task": task])
         case .wavePlan(let directory, let wave):
             TaggedFields("wave.plan", ["directory": directory, "wave": wave])
@@ -447,16 +429,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case flowCustomize(directory: String, name: String)
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
-    /// Run from `/`, as the app's `lf` ran it.
-    case desktopPortfolioSet(change: [String])
-    case desktopDashboardQuery(directory: String, id: String, expression: String, revision: Int64?)
-    case desktopDashboardPin(directory: String, id: String, revision: Int64)
-    case desktopDashboardUnpin(directory: String, id: String, revision: Int64)
-    case desktopDashboardRename(directory: String, id: String, name: String, revision: Int64)
-    case desktopDashboardHide(directory: String, id: String, member: String)
-    case desktopDashboardShow(directory: String, id: String, member: String)
-    case desktopDashboardSlots(directory: String, id: String, revision: Int64, slots: String)
-    case desktopDashboardMove(directory: String, board: String, member: String, destination: String, side: DropSide?)
 
     /// The envelope's `idempotency_key` for a change submitted under `requestID`.
     /// Creations, checkpoint answers and revision-checked saves carry their own
@@ -556,40 +528,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return argument("--agent", agent) + ["session", "restart", id, "--request-id", requestID, "--prepare", "--json"]
         case .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .flowCustomize(_, let name): return ["flow", "customize", name, "--json"]
-        case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
-        case .desktopDashboardQuery(_, let id, let expression, let revision):
-            return ["desktop", "dashboard", "query"] + (revision.map { ["--revision=\($0)"] } ?? []) + ["--", id, expression]
-        case .desktopDashboardPin(_, let id, let revision):
-            return ["desktop", "dashboard", "pin", "--revision=\(revision)", "--", id]
-        case .desktopDashboardUnpin(_, let id, let revision):
-            return ["desktop", "dashboard", "unpin", "--revision=\(revision)", "--", id]
-        case .desktopDashboardRename(_, let id, let name, let revision):
-            return ["desktop", "dashboard", "rename", "--revision=\(revision)", "--", "query:" + id, name]
-        case .desktopDashboardHide(_, let id, let member):
-            return ["desktop", "dashboard", "hide", "query:\(id)/\(member)"]
-        case .desktopDashboardShow(_, let id, let member):
-            return ["desktop", "dashboard", "show", "query:\(id)/\(member)"]
-        case .desktopDashboardSlots(_, let id, let revision, _):
-            return ["desktop", "dashboard", "slots", "query:" + id, "--revision=\(revision)"]
-        case .desktopDashboardMove(_, let board, let member, let destination, let side):
-            return ["desktop", "dashboard", "move", "\(board)/\(member)", "--destination", destination]
-                + argument("--side", side?.rawValue)
         }
-    }
-
-    /// `lf desktop portfolio <change>`'s words as Rust's `PortfolioCommand`, tagged by
-    /// `action`: `folder [path]`, `manual`, `add|import <paths…>`, `remove <path>`.
-    private static func portfolioChange(_ words: [String]) -> JSONValue {
-        let action = words.first ?? ""
-        let rest = Array(words.dropFirst())
-        var fields: [String: JSONValue] = ["action": .string(action)]
-        switch action {
-        case "folder": fields["path"] = rest.first.map(JSONValue.string) ?? .null
-        case "add", "import": fields["paths"] = .array(rest.map(JSONValue.string))
-        case "remove": fields["path"] = rest.first.map(JSONValue.string) ?? .null
-        default: break
-        }
-        return .object(fields)
     }
 
     /// The directory `argv` runs in; Rust's `--cwd`.
@@ -603,7 +542,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskSave(_, _, _, _, let content): content
         case .sessionStatus(_, _, _, _, _, let records):
             (try? JSONEncoder().encode(records)).map { String(decoding: $0, as: UTF8.self) }
-        case .desktopDashboardSlots(_, _, _, let slots): slots
         default: nil
         }
     }
@@ -716,26 +654,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("flow.customize", ["directory": directory, "name": name])
         case .skillRun(let directory, let name, let message, let agent):
             TaggedFields("skill.run", ["directory": directory, "name": name, "message": message, "agent": agent])
-        case .desktopPortfolioSet(let change):
-            TaggedFields("desktop.portfolio.set", ["change": Self.portfolioChange(change)])
-        case .desktopDashboardQuery(let directory, let id, let expression, let revision):
-            TaggedFields("desktop.dashboard.query", ["directory": directory, "id": id, "expression": expression,
-                                             "revision": revision])
-        case .desktopDashboardPin(let directory, let id, let revision):
-            TaggedFields("desktop.dashboard.pin", ["directory": directory, "id": id, "revision": revision])
-        case .desktopDashboardUnpin(let directory, let id, let revision):
-            TaggedFields("desktop.dashboard.unpin", ["directory": directory, "id": id, "revision": revision])
-        case .desktopDashboardRename(let directory, let id, let name, let revision):
-            TaggedFields("desktop.dashboard.rename", ["directory": directory, "id": id, "name": name, "revision": revision])
-        case .desktopDashboardHide(let directory, let id, let member):
-            TaggedFields("desktop.dashboard.hide", ["directory": directory, "id": id, "member": member])
-        case .desktopDashboardShow(let directory, let id, let member):
-            TaggedFields("desktop.dashboard.show", ["directory": directory, "id": id, "member": member])
-        case .desktopDashboardSlots(let directory, let id, let revision, let slots):
-            TaggedFields("desktop.dashboard.slots", ["directory": directory, "id": id, "revision": revision, "slots": slots])
-        case .desktopDashboardMove(let directory, let board, let member, let destination, let side):
-            TaggedFields("desktop.dashboard.move", ["directory": directory, "board": board, "member": member,
-                                       "destination": destination, "side": side])
         }
     }
 
@@ -817,7 +735,6 @@ public struct RegistryQuery: Sendable {
     private let operate: @Sendable (ServerOperation) async throws -> RawJSON
     /// A served subscription; nil where the transport has none (the CLI).
     private let observeRead: (@Sendable (ServedRead) -> LineSubscription)?
-    private let observeWork: (@Sendable () async throws -> WorkObservation)?
 
     public init(
         runWithInput: @escaping @Sendable ([String], String?, String) async throws -> String = { _, _, _ in
@@ -830,7 +747,6 @@ public struct RegistryQuery: Sendable {
             throw RegistryQueryError("This operation requires a Machine server")
         },
         subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
-        subscribeWork: (@Sendable () async throws -> WorkObservation)? = nil,
         run: @escaping RegistryRunner
     ) {
         self.runWithInput = runWithInput
@@ -861,53 +777,7 @@ public struct RegistryQuery: Sendable {
         }
         self.run = run
         self.operate = operate
-        self.observeWork = subscribeWork
         self.observeRead = subscribeRead
-    }
-
-    public func viewPlan(expression: String?, repoPath: String) async throws -> WorkViewPlan {
-        try await serve(.desktopViewGet(directory: repoPath, expression: expression)).decode(WorkViewPlan.self)
-    }
-
-    public func editDashboardQuery(id: String, expression: String, revision: Int64?, repoPath: String) async throws -> Dashboard {
-        try Self.decode(Dashboard.self, from: await write(
-            .desktopDashboardQuery(directory: repoPath, id: id, expression: expression, revision: revision)))
-    }
-
-    public func pinDashboard(id: String, pinned: Bool, revision: Int64, repoPath: String) async throws -> Dashboard {
-        try Self.decode(Dashboard.self, from: await write(
-            pinned ? .desktopDashboardPin(directory: repoPath, id: id, revision: revision)
-                : .desktopDashboardUnpin(directory: repoPath, id: id, revision: revision)))
-    }
-
-    public func renameDashboard(id: String, name: String, revision: Int64, repoPath: String) async throws -> Dashboard {
-        try Self.decode(Dashboard.self, from: await write(
-            .desktopDashboardRename(directory: repoPath, id: id, name: name, revision: revision)))
-    }
-
-    /// Hide or show a Dashboard tile in its shared record; hiding keeps its place and mode.
-    public func setDashboardTile(id: String, member: WorkWorkspaceKey, hidden: Bool, repoPath: String) async throws -> Dashboard {
-        try Self.decode(Dashboard.self, from: await write(
-            hidden ? .desktopDashboardHide(directory: repoPath, id: id, member: member.selector)
-                : .desktopDashboardShow(directory: repoPath, id: id, member: member.selector)))
-    }
-
-    /// Nil restores the default slot layout.
-    public func saveDashboardSlots(id: String, slots: DashboardSlotLayout?, revision: Int64, repoPath: String) async throws -> Dashboard {
-        let input = String(decoding: try JSONEncoder().encode(slots), as: UTF8.self)
-        return try Self.decode(Dashboard.self, from: await write(
-            .desktopDashboardSlots(directory: repoPath, id: id, revision: revision, slots: input)))
-    }
-
-    /// Move `member`'s tile into `target`'s place in a saved Dashboard's order.
-    public func reorderDashboard(id: String, member: WorkWorkspaceKey, to target: WorkWorkspaceKey, repoPath: String) async throws -> Dashboard {
-        try Self.decode(Dashboard.self, from: await write(
-            .desktopDashboardMove(directory: repoPath, board: "query:" + id, member: member.selector, destination: target.selector, side: nil)))
-    }
-
-    public func portfolio(_ arguments: [String] = []) async throws -> Portfolio {
-        if arguments.isEmpty { return try await serve(.desktopPortfolio).decode(Portfolio.self) }
-        return try Self.decode(Portfolio.self, from: await write(.desktopPortfolioSet(change: arguments)))
     }
 
     /// A copy that also reports each successful read's wire text, so a caller
@@ -1014,17 +884,6 @@ public struct RegistryQuery: Sendable {
     public func localMachineId() async throws -> String {
         struct MachineIdentity: Decodable { let id: String }
         return try await serve(.machineSelf).decode(MachineIdentity.self).id
-    }
-
-    /// Whether this transport keeps a workspace current by itself. Without one,
-    /// a caller reads once and shows that reading until it asks again.
-    public var streamsWork: Bool { observeWork != nil }
-
-    public func subscribeWork() async throws -> WorkObservation {
-        guard let observeWork else {
-            throw RegistryQueryError("Work observation is unavailable on this transport")
-        }
-        return try await observeWork()
     }
 
     /// Durable Work facts across creation, Session history, PR lifecycle, and Steers.

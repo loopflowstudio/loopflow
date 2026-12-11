@@ -504,7 +504,7 @@ pub fn reply_checkpoint(
     if args.reason.is_some() {
         return Err(clap::Error::raw(
             clap::error::ErrorKind::ArgumentConflict,
-            "--reason steers a parked standalone Run; steer a Work's Run with `lf steer <WORK>`\n",
+            "a fenced reply takes no --reason; drop the generation, or use `lf steer <WORK>`\n",
         )
         .into());
     }

@@ -579,6 +579,15 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         (run.status.state == RunState::Ended).then_some(run)
     });
     check_listing(&ended);
+    // The command `lf ready` printed, pasted again, reads the same answer.
+    assert_eq!(
+        json_cli(
+            path,
+            &home,
+            &["run", work, "--generation", &generation, "--json"]
+        )["kind"],
+        "already_answered"
+    );
     work_detail(checkout);
     let open_work = json_cli(path, &home, &["work", "ls", "--json"]);
     assert!(open_work

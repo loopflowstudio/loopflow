@@ -180,12 +180,31 @@ pub fn resolve(directory: &Path, target: &str, generation: Option<u64>) -> Resul
         return of_run(&run, generation);
     }
     let work = work_id(directory, head)?;
-    let waiting: Vec<Checkpoint> = works()?
+    let executions: Vec<WorkExecution> = works()?
         .into_iter()
         .filter(|execution| execution.work_id == work)
+        .collect();
+    let run = executions
+        .iter()
+        .find_map(|execution| execution.primary_run.as_ref())
+        .map(|run| run.id.clone());
+    let waiting: Vec<Checkpoint> = executions
+        .into_iter()
         .flat_map(|execution| execution.checkpoints)
         .filter(|checkpoint| checkpoint.answer.is_none())
         .collect();
+    // A fence on a stop already passed reads its winning answer, as `RUN_ID@N` does.
+    if let (Some(run), Some(generation)) = (&run, generation) {
+        if !waiting.iter().any(|c| c.generation == generation) {
+            if let Some(step) = local_store()?.run_checkpoint_step(run, generation)? {
+                return Ok(Resolved::Checkpoint {
+                    step,
+                    generation,
+                    work: Some(work),
+                });
+            }
+        }
+    }
     pick(waiting, generation, head).map(|checkpoint| Resolved::Checkpoint {
         step: checkpoint.run_step_id,
         generation: checkpoint.generation,

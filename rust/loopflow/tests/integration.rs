@@ -1,5 +1,4 @@
 // Link ordinary integration proofs once; nextest still isolates each test process.
-mod portfolio_cli_tests;
 mod support;
 
 mod agent_startup_tests;

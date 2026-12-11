@@ -175,7 +175,7 @@ fn foreground(batch: bool) -> bool {
 
 pub(crate) fn require_foreground(batch: bool) -> Result<()> {
     if !foreground(batch) {
-        bail!("a missing machine login needs a foreground terminal without --batch; run `lf machine login <provider> <machine>` there first");
+        bail!("a missing machine login needs a foreground terminal without --batch; run `lf machine auth login <provider> <machine>` there first");
     }
     Ok(())
 }
@@ -375,7 +375,7 @@ async fn install(store: &SharedStore, credential: Credential) -> Result<()> {
                 .stderr(Stdio::null())
                 .spawn()
                 .map_err(|error| match error.kind() {
-                    std::io::ErrorKind::NotFound => anyhow!("GitHub CLI (gh) is not installed on this machine; install it (https://cli.github.com) and run `lf machine login github` again"),
+                    std::io::ErrorKind::NotFound => anyhow!("GitHub CLI (gh) is not installed on this machine; install it (https://cli.github.com) and run `lf machine auth login github` again"),
                     _ => error.into(),
                 })?;
             child

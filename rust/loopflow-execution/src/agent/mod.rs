@@ -357,7 +357,7 @@ fn _run_signed_in(
     _run_harness_once(launch, process, kind, retry)
 }
 
-/// What signs this Machine in again: `lf machine login` for a provider it
+/// What signs this Machine in again: `lf machine auth login` for a provider it
 /// knows, else the harness's own client.
 fn _sign_in_advice(kind: loopflow_harness::HarnessKind) -> String {
     match kind.as_str().parse::<crate::provider_auth::Provider>() {
@@ -2228,7 +2228,7 @@ mod tests {
         assert!(
             result
                 .stderr
-                .ends_with("Please log in again; run `lf machine login claude`"),
+                .ends_with("Please log in again; run `lf machine auth login claude`"),
             "{}",
             result.stderr
         );

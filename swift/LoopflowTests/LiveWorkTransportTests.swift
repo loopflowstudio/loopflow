@@ -20,7 +20,9 @@ struct LiveWorkTransportTests {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await store.observe() }
                 defer { group.cancelAll() }
-                try await awaitWorkChange { store.projection.work(work) != nil && store.localMachineId != nil }
+                try await awaitWorkChange {
+                    store.projection.work(work) != nil && store.localMachineId.map(store.isLive) == true
+                }
                 try #require(await store.attend(work)?.value == true)
                 store.selectSidebarWork(work, ordered: store.sidebarEntries.map(\.id), extending: false, toggling: true)
                 await store.triage(.complete)

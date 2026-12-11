@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use clap::{Command, CommandFactory};
 
-use crate::lf::{Cli, Commands, FlowCommand, GraphCommand, SkillCommand};
+use crate::lf::{Cli, Commands, FlowCommand, SkillCommand};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 
 static COMMAND_TREE: LazyLock<Command> = LazyLock::new(|| {
@@ -56,28 +56,16 @@ pub fn resolve_child(
 ) -> Result<Option<Vec<String>>, clap::Error> {
     // Hidden callbacks are still exact commands; they never become shortcuts.
     if let Some(child) = command.find_subcommand(name) {
-        // Released Task aliases still name their owner in the compatibility table.
-        let owner = if child.get_name() == "work" && name == "task" {
-            name
-        } else {
-            child.get_name()
-        };
-        return Ok(Some(vec![owner.to_owned()]));
+        return Ok(Some(vec![child.get_name().to_owned()]));
     }
     // Run also has a Work positional. Only exact verbs take precedence over
-    // Work names, so `lf run a` does not turn into `lf run answer`. Skill and
+    // Work names, so `lf run s` does not turn into `lf run show`. Skill and
     // Flow owners likewise require the verb before a definition name.
     if matches!(prefix, [owner] if matches!(owner.as_str(), "run" | "skill" | "flow")) {
         return Ok(None);
     }
     // The retired PR group would otherwise abbreviate commands such as prune.
     if prefix.is_empty() && name == "pr" {
-        return Ok(None);
-    }
-    // An old spelling is not an abbreviation of its neighbor: `session steer`
-    // moved to `lf steer`; it never meant `session steers`.
-    let old: Vec<String> = prefix.iter().cloned().chain([name.to_string()]).collect();
-    if super::aliases::find(&old, &[]).is_some_and(|moved| moved.words.is_empty()) {
         return Ok(None);
     }
     let mut matches = Vec::new();
@@ -100,7 +88,9 @@ pub fn resolve_child(
     }
     descendants(command, name, &[], &mut matches, false);
     // Exact descendant names win over abbreviations, just as exact owners do.
-    if matches.is_empty() {
+    // A root command typed under another owner is that command misplaced, not an
+    // abbreviation of a neighbor: `session steer` never means `session steers`.
+    if matches.is_empty() && COMMAND_TREE.find_subcommand(name).is_none() {
         descendants(command, name, &[], &mut matches, true);
     }
     match matches.len() {
@@ -246,13 +236,9 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
     let mut current = tree;
     let mut path = Vec::new();
     let mut output = vec![args[0].clone()];
-    // Where each word of `path` sits in `output`.
-    let mut positions = Vec::new();
     let mut location = Vec::new();
     let mut index = 1;
     let mut boundary = false;
-    // Whether `path` ends in a word the tree does not know.
-    let mut unknown = false;
     let mut help = false;
     while index < args.len() {
         let value = &args[index];
@@ -262,7 +248,7 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
             if current.get_name() == "help"
                 && output
                     .last()
-                    .is_some_and(|owner| matches!(owner.as_str(), "skill" | "flow" | "graph"))
+                    .is_some_and(|owner| matches!(owner.as_str(), "skill" | "flow"))
             {
                 output.push("--".to_string());
             }
@@ -296,7 +282,6 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
                         .find_subcommand(owner)
                         .expect("resolved child exists");
                 }
-                positions.extend(output.len()..output.len() + expansion.len());
                 output.extend(expansion.clone());
                 path.extend(expansion);
                 if current.get_subcommands().next().is_none()
@@ -307,53 +292,14 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
             } else {
                 // Keep unknown owner children in help requests too: they must
                 // fail identically instead of becoming the owner's help page.
-                positions.push(output.len());
                 path.push(value.clone());
                 output.push(value.clone());
                 boundary = true;
-                unknown = true;
             }
         } else {
             output.push(value.clone());
         }
         index += 1;
-    }
-    if let Some(start) = positions.first().copied() {
-        // An old spelling is the resolved path, or that path less the unknown
-        // word after it: `desktop view <expression> --plan` names `--plan`
-        // after the expression the tree could not resolve.
-        let splits = if unknown {
-            vec![path.len(), path.len() - 1]
-        } else {
-            vec![path.len()]
-        };
-        for split in splits {
-            let kept = &positions[..split];
-            let rest: Vec<String> = (start..output.len())
-                .filter(|index| !kept.contains(index))
-                .map(|index| output[index].clone())
-                .collect();
-            let Some(entry) = super::aliases::find(&path[..split], &rest) else {
-                continue;
-            };
-            let mut moved = output[..start].to_vec();
-            moved.extend(entry.canonical.iter().map(|word| word.to_string()));
-            let mut dropped = entry.words.to_vec();
-            for (index, word) in output.iter().enumerate().skip(start) {
-                if kept.contains(&index) {
-                    continue;
-                }
-                if let Some(at) = dropped.iter().position(|old| old == word) {
-                    dropped.remove(at);
-                    continue;
-                }
-                moved.push(word.clone());
-            }
-            if help {
-                moved.push("--help".into());
-            }
-            return normalize_args(moved);
-        }
     }
     if help {
         let mut request = vec![args[0].clone()];
@@ -369,11 +315,6 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
 pub fn inspect(cli: &Cli) -> Option<Result<()>> {
     let json = cli.json;
     let command = cli.command.as_ref()?;
-    if matches!(command,
-        Commands::Graph { cmd: GraphCommand::List { inventory, .. } } if inventory.runs
-    ) {
-        return None;
-    }
     if !matches!(
         command,
         Commands::Help { .. }
@@ -381,9 +322,6 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                 cmd: FlowCommand::List {}
                     | FlowCommand::Show { .. }
                     | FlowCommand::Customize { .. }
-            }
-            | Commands::Graph {
-                cmd: GraphCommand::List { .. } | GraphCommand::Show { .. }
             }
             | Commands::Skill {
                 cmd: SkillCommand::List {}
@@ -411,28 +349,6 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
             Commands::Flow {
                 cmd: FlowCommand::Show { name },
             } => crate::lf::commands::graph::show(name, &repo, json)?,
-            Commands::Graph {
-                cmd: GraphCommand::List { inventory },
-            } => {
-                anyhow::ensure!(
-                    inventory.is_empty(),
-                    "filters over Graphs that ran require --runs"
-                );
-                crate::lf::commands::graph::list(&repo, json)?;
-            }
-            Commands::Graph {
-                cmd: GraphCommand::Show { name },
-            } => {
-                // A name no authored Graph has may be a run's id.
-                if matches!(
-                    loopflow_execution::graph::load_authored_graph(name, &repo),
-                    Err(loopflow_execution::error::LoadError::GraphNotFound(_))
-                ) && crate::lf::commands::graph_inventory::show_run(name, json)?
-                {
-                    return Ok(());
-                }
-                crate::lf::commands::graph::show(name, &repo, json)?;
-            }
             Commands::Flow {
                 cmd: FlowCommand::Customize { .. },
             } => {
@@ -475,31 +391,8 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
 pub fn resolve_path<'a>(tree: &'a Command, path: &[String]) -> Result<(&'a Command, Vec<String>)> {
     let mut current = tree;
     let mut canonical: Vec<String> = Vec::new();
-    for (index, name) in path.iter().enumerate() {
+    for name in path {
         let Some(expansion) = resolve_child(current, name, &canonical)? else {
-            // `lf help <old path>` explains the command it moved to: the old
-            // spelling is the canonical path so far plus the words after it.
-            for split in index..=path.len() {
-                let old = [canonical.as_slice(), &path[index..split]].concat();
-                let Some(entry) = super::aliases::find(&old, &path[split..]) else {
-                    continue;
-                };
-                let mut words: Vec<String> = entry
-                    .canonical
-                    .iter()
-                    .map(|word| word.to_string())
-                    .collect();
-                let mut dropped = entry.words.to_vec();
-                for word in &path[split..] {
-                    match dropped.iter().position(|old| old == word) {
-                        Some(at) => {
-                            dropped.remove(at);
-                        }
-                        None => words.push(word.clone()),
-                    }
-                }
-                return resolve_path(tree, &words);
-            }
             return Err(clap::Error::raw(
                 clap::error::ErrorKind::InvalidSubcommand,
                 format!(
@@ -579,7 +472,7 @@ fn show_help(path: &[String], repo: &Path, all: bool, json: bool) -> Result<()> 
     if let Some((owner, name, escaped)) = typed {
         let kind = match owner.as_str() {
             "skill" => Some(DefinitionKind::Skill),
-            "flow" | "graph" => Some(DefinitionKind::Graph),
+            "flow" => Some(DefinitionKind::Graph),
             _ => None,
         };
         if let Some(kind) = kind {
@@ -661,7 +554,7 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
                     .trim_end()
             ));
         }
-        output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf --machine <machine> <cmd…> (forward.agent in config forwards the SSH agent)\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
+        output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf --machine <machine> <cmd…> (forward.agent in config forwards the SSH agent)\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Flow steps; unrelated child work keeps its own preferences\n");
         output.push_str("\nOmit owners when a command is unique: lf land → lf ws land.\nCommands take precedence over bare Skill and Flow names.\n");
         return Ok(output);
     }
@@ -756,14 +649,20 @@ fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> R
         description,
         invocation,
     } = &shown;
+    // `--json` keeps the wire's `graph`; people read Flow.
+    let shown = if kind == DefinitionKind::Graph {
+        "flow"
+    } else {
+        label.as_str()
+    };
     let mut output =
-        format!("{name} — {label} ({source})\n{description}\n\n  {invocation} [message]\n");
+        format!("{name} — {shown} ({source})\n{description}\n\n  {invocation} [message]\n");
     match (kind, resolve_definition(repo, name, None)) {
         (_, Err(error)) => {
             output.push_str(&format!("\nUntyped lookup fails: {error}\n"));
         }
         (DefinitionKind::Skill, Ok(Target::Graph(_))) => {
-            output.push_str("\nUntyped lookup selects the same-named graph.\n");
+            output.push_str("\nUntyped lookup selects the same-named flow.\n");
         }
         _ => {
             if matches!(resolve_child(tree, name, &[]), Ok(None)) {
@@ -774,7 +673,7 @@ fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> R
     if kind == DefinitionKind::Graph {
         match resolve_definition(repo, name, Some(DefinitionKind::Skill)) {
             Ok(Target::Skill(skill)) => output.push_str(&format!(
-                "\nAlso available: skill {} (graph wins untyped lookup for {name})\n  {} [message]\n",
+                "\nAlso available: skill {} (flow wins untyped lookup for {name})\n  {} [message]\n",
                 skill.name,
                 definition_invocation(&skill.name, DefinitionKind::Skill)
             )),

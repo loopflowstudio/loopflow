@@ -40,7 +40,7 @@ Each Task carries:
 - **A Flow and its Runs.** Steps like `design`, `implement`, `qa`, `ship-review`,
   and `deliver`, each running on its configured agent in the Task's Workspace.
   At a `- checkpoint`, the Run parks until you answer it (`lf ready` →
-  `lf answer`) or reply in the Task conversation.
+  `lf run`) or reply in the Task conversation.
 - **Its own pull request, branch, and tracker issue,** kept together through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history and spend.** Every conversation, Run, step, and rollup cost
@@ -80,7 +80,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 lf design                                             # work on a design together in this terminal
 lf run <ID> ship-api                                  # run a named Flow on a Task
 lf run <ID> --flow .lf/scratch/custom-flow.yaml       # freeze an ephemeral Flow for one Run
-lf answer <run-id>@<n> continue                       # answer a parked checkpoint (or `lf answer <ID>` interactively)
+lf run <ID>                                           # continue past a waiting checkpoint
 ```
 
 Built-in Flows (`feature`, `code`, `quick`, `research`, `optimize`) work out of
@@ -176,7 +176,7 @@ Each page picks up where the previous one leaves off:
 
 ```text
 .lf/                      # Committed repo config and extensions
-  config.yaml             # Default flow/graph, tracker, context, merge method (read-only to lf)
+  config.yaml             # Default flow, tracker, context, merge method (read-only to lf)
   config.local.yaml       # Your private Machine-local repo overrides (auto-excluded from Git)
   skills/                 # Repo Skills (extend or replace builtins)
   flows/                  # Repo Flows (.lf/graphs/ stays readable until migrated)

@@ -172,9 +172,9 @@ synced on its own. Editing `skill.implement.agent` on one offline Machine and
 `lf config unset` records a clearing tombstone for that key on the Work so the
 removal reaches offline Machines and falls through to the next lower layer.
 
-Machine-local keys (`hub`, `repo_root`, `chrome`, `context.paste`,
-`scratch.backup`, `machine.jobs`, `logs.*`, `stream`, `session.*`,
-`approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
+Machine-local keys (`hub`, `repo_root`, `portfolio`, `chrome`, `context.paste`,
+`scratch.backup`, `machine.jobs`, `machine.public`, `logs.*`, `stream`,
+`session.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
 Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
 (`.lf/config.local.yaml`).
 
@@ -248,8 +248,6 @@ lf config show --skill implement --explain          # every candidate, file, and
 lf config show --skill implement --all              # include built-in defaults
 lf config show --graph release --step write-code --json
 lf config catalog --json                            # every supported key, type, and scope
-lf config scope --json                              # checkout settings and editable declarations
-lf --work frontend config scope --skill design --json
 lf memory budget --json                             # active memory and scratch against authoring budgets
 ```
 
@@ -332,7 +330,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 |---|---|---|
 | `My Work` & Org Area settings (`work_settings`, `lf set --global` for portable keys) | Personal global defaults and optional org areas above repositories | Syncs across your Machines (Personal channel) |
 | Work settings (`work_settings`, `lf set` / `--work`) | The repository root or selected Work and its descendants | Syncs across your Machines (Repository channel) |
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `chrome`, `machine.jobs`, `logs.*`, `approvers`, pools, rentals) | Machine file (never synced) |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `portfolio`, `chrome`, `machine.jobs`, `machine.public`, `logs.*`, `approvers`, pools, rentals) | Machine file (never synced) |
 | `.lf/config.local.yaml` (`--local`) | Machine-local repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
@@ -345,12 +343,12 @@ lowest:
 1. Command-line flags (`-a`, `--yolo`, `--docs`, `-c`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
-4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
+4. Repository config (`.lf/config.yaml`, Skill frontmatter, Flow step, and legacy Wave declarations before import)
 5. Ancestor Org Areas above the repository (nearest Org Area up toward `My Work`)
 6. Personal global defaults on `My Work` (`~/.lf/config.yaml` supplies Machine-local and not-yet-imported declarations)
 7. Built-in defaults
 
-Position comes first, then target: within one position, a Graph step wins over a
+Position comes first, then target: within one position, a Flow step wins over a
 Skill, which wins over the general setting. Clearing a key with `lf config unset`
 marks that layer `cleared` and falls through to the next lower layer. The same
 order applies across related keys (for example, a child's `machine.tasks` wins
@@ -382,7 +380,7 @@ on the repository or a Work inside it.
 |---|---|---|
 | Harness / model | `-a claude:opus` | `agent: claude:opus` · `default_agent` · `agents` |
 | Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
-| Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Graphs |
+| Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Flows |
 | Include docs | `--docs README.md,docs/` | `context: {docs: [README.md, docs/]}` |
 | Changed file paths | — | `context: {diff_files: true}` |
 | Changed paths, line counts and patch when it fits | — | `context: {diff: true}` |
@@ -392,7 +390,9 @@ on the repository or a Work inside it.
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
 | Claude Chrome tool | — | `chrome: false` (on by default) |
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
-| Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
+| Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
+| Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
+| Desktop portfolio | — | `portfolio` and `repo_root` (Machine-local in `~/.lf/config.yaml`; defaults to folder discovery under `~/src`) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
@@ -520,9 +520,9 @@ lf --yolo implement                       # no prompts for one launch, over a co
 
 `yolo: false` brings back each vendor's own config and prompts in a
 conversation you attend: `lf`, `lf <skill>`, `lf attend`, `lf resume`.
-Unattended runs (`lf -b`, Task steps, `lf work auto on`, commit and PR text)
+Unattended runs (`lf -b`, Task steps, `auto`, commit and PR text)
 never ask, whatever `yolo` says, because nobody is there to answer. A
-`yolo: false` on a skill or Graph step applies when someone opens that step.
+`yolo: false` on a skill or Flow step applies when someone opens that step.
 
 | | you attend | unattended |
 |---|---|---|
@@ -584,8 +584,7 @@ What enters a launch:
   uncommitted changes and lists untracked files for the agent to read directly.
 - Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
   `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
-  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf work files`, `lf work find`,
-  `lf work grep`, `lf page show`, and Desktop. Name `.lf/scratch/` in skill
+  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf page show`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
@@ -637,14 +636,14 @@ use `--approve`.
 Sync updates files marked `loopflow: true` and prunes stale ones, including
 copies of provider-managed and third-party skills. Use `--no-prune` to keep
 those copies. An original file at an export's destination stays in place and counts
-as skipped for that directory. When a Loopflow skill and Graph share a menu
-name, the skill wins. Graph exports carry `disable-model-invocation: true`, so
-Claude Code and Pi run a Graph only when you name it.
+as skipped for that directory. When a Loopflow skill and Flow share a menu
+name, the skill wins. Flow exports carry `disable-model-invocation: true`, so
+Claude Code and Pi run a Flow only when you name it.
 
 ## Concurrent build jobs
 
 ```bash
-lf set --global machine.jobs 4        # cap build jobs per Graph step on this Machine
+lf set --global machine.jobs 4        # cap build jobs per Flow step on this Machine
 lf unset --global machine.jobs        # return to automatic core sharing
 ```
 
@@ -654,10 +653,10 @@ machine:
   jobs: 4
 ```
 
-When a Task Graph starts an agent step, Loopflow divides this Machine's CPU
-cores across the Graph steps currently running here (`max(2, cores ÷ running
+When a Task Flow starts an agent step, Loopflow divides this Machine's CPU
+cores across the Flow steps currently running here (`max(2, cores ÷ running
 steps)`) and runs the step at lower scheduling priority (`nice 5`). On a 16-core
-Machine with 8 Graph steps running at once, each step gets `2` jobs instead of
+Machine with 8 Flow steps running at once, each step gets `2` jobs instead of
 competing for all 16 cores.
 
 Each step receives `CARGO_BUILD_JOBS`, `NEXTEST_TEST_THREADS`, `MAKEFLAGS=-jN`,
@@ -697,6 +696,8 @@ Existing checkouts keep their paths, and remote Machines use their own settings.
 
 ```bash
 lf set machine.tasks '<machine-id>'   # default Machine for new Tasks
+lf config set --global machine.public laptop   # optional display name in teammate ownership entries
+lf config unset --global machine.public        # make this Machine private again
 ```
 
 Work launched from your laptop onto a remote Machine carries your laptop's
@@ -704,7 +705,11 @@ personal preferences; work started directly on the remote uses the remote's
 saved preferences. Credentials never forward automatically; opt in per
 variable or home file with `forward.env` and `forward.files`; `forward.agent` lists the Machines `lf --machine` reaches with this Machine's SSH agent forwarded
 ([Per-run secrets](subscriptions.md#per-run-secrets)). Sign a Machine in with
-`lf machine login <provider> <machine>`.
+`lf machine auth login <provider> <machine>`.
+
+`machine.public` is declared only in `~/.lf/config.yaml`. When set, ownership
+entries include that display name for teammates; when unset, this Machine stays
+private and ownership entries carry only its ID.
 
 ### Sign-in approvers
 
@@ -715,7 +720,7 @@ approvers:
   github: {command: "my-approver"}
 ```
 
-`approvers.<provider>` says where `lf machine login` sends a provider's
+`approvers.<provider>` says where `lf machine auth login` sends a provider's
 approval page: unset opens the default browser, `chrome` a Chrome profile,
 `command` a program that approves on its own. It applies to Codex, GitHub,
 Linear, Asana and OpenCode, and is personal to this Machine.
@@ -749,13 +754,10 @@ Portable settings declared with `lf set` / `lf config set` (including `--global`
 defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 `~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
 repository defaults (`.lf/config.yaml`) and Machine-local settings
-(`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, Chrome, `machine.jobs`,
-`session.*`, pools, rentals, approvers). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`)
+(`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
+Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
+approvers). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`)
 also holds live state, Tasks, work memory, Sessions, turns, and usage rollups.
 Desktop pane layouts live locally on each Mac.
-
-**Migrating older preferences?**
-Run `lf config migrate` to inspect or apply legacy preference migrations, or
-`lf config retained` to reconcile remote-retained profiles.
 
 Next: [Native authentication](subscriptions.md) · [Security](security.md).

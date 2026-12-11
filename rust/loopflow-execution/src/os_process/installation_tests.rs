@@ -63,7 +63,7 @@ fn running_provider_uses_updated_install_for_commands_hooks_and_graph() {
     // The step is an execution command, so it re-enters through the gate.
     repo.create_file(
         ".lf/graphs/entry-proof.yaml",
-        "- cmd: graph inner --batch\n",
+        "- cmd: flow run inner --batch\n",
     );
     repo.create_file(".lf/graphs/inner.yaml", "- cmd: sync --plan\n");
     let delivery = crate::context_block::ContextDelivery {

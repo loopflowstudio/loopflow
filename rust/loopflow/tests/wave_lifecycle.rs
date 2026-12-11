@@ -62,6 +62,20 @@ impl Lab {
         self.lf_in(self.path(), args)
     }
 
+    fn join_portfolio(&self, repo: &Path) {
+        let portfolio = serde_json::json!({"mode": "manual", "paths": [repo]});
+        self.lf_in(
+            self.home.path(),
+            &[
+                "config",
+                "set",
+                "portfolio",
+                &portfolio.to_string(),
+                "--global",
+            ],
+        );
+    }
+
     fn create_wave(&self, name: &str) -> Value {
         let _env = crate::support::EnvGuard::with_lf_home(&[], self.home.path());
         let added = loopflow_execution::runtime::block_on(
@@ -300,10 +314,7 @@ fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_remov
         "a read registers nothing"
     );
 
-    lab.lf_in(
-        lab.home.path(),
-        &["portfolio", "add", clone.to_str().unwrap(), "--json"],
-    );
+    lab.join_portfolio(&clone);
     assert_eq!(lab.live_waves_in(&clone), ["research"]);
     let listing = lab.lf_in(&clone, &["work", "list", "--named", "--json"]);
     assert!(
@@ -342,7 +353,7 @@ fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_value
     assert_eq!(before["value"], "claude");
     assert!(lab.live_waves().is_empty());
 
-    lab.lf(&["portfolio", "add", lab.path().to_str().unwrap(), "--json"]);
+    lab.join_portfolio(lab.path());
     let platform = lab.lf(&["work", "status", "platform", "--json"]);
     let sync = lab.lf(&["work", "status", "platform/sync", "--json"]);
     assert_eq!(platform["task"]["id"], parent);
@@ -376,7 +387,7 @@ fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_value
     };
     assert_eq!(explain(), "codex");
     lab.lf(&["--work", "platform", "config", "unset", "agent"]);
-    lab.lf(&["portfolio", "add", lab.path().to_str().unwrap(), "--json"]);
+    lab.join_portfolio(lab.path());
     assert_eq!(explain(), "claude");
     assert_eq!(git(&lab, &["rev-parse", "HEAD"]), start);
     assert!(git(&lab, &["status", "--porcelain"]).is_empty());

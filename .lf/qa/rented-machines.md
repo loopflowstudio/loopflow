@@ -5,7 +5,7 @@ Read when the change rents a Machine or moves Work onto one.
 Renting runs the provider bridge as `uv run … python -c <bridge> <provider> <op>`
 and reaches the sandbox with `ssh`, both from `PATH`. Stand-ins on a private
 `PATH` drive `lf machine ondemand rent`, `lf task move --machine` and
-`lf machine end` with no account or cloud: `uv` answers `create` with a unique
+`lf machine ondemand end` with no account or cloud: `uv` answers `create` with a unique
 `id` and an SSH `route` (`qa@sandbox<n>.invalid`), `get` with the sandbox or
 `null`, and `delete` with `null`; `ssh` takes its last argument as the remote
 command and runs it under a separate `HOME`/`LF_HOME` per sandbox, with the
@@ -49,7 +49,7 @@ A copied Session's own views (`lf session show <id> --context`,
 `machines/<origin>/runs`; `--final` has no copy to read.
 
 `terminate()` returns before the sandbox is gone: `poll()` reads `None` at once
-and 137 a few seconds later. `lf machine end <label>` run in those seconds
+and 137 a few seconds later. `lf machine ondemand end <label>` run in those seconds
 already settles it without `--force`.
 
 A private `LF_HOME` last opened by an earlier branch build refuses to open

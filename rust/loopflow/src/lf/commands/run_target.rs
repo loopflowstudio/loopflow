@@ -1,7 +1,6 @@
 //! Naming a Run: `RUN_ID`, and the `RUN_ID@N` fence that names one of its
 //! checkpoints, resolved on this Machine first and then on the others.
 
-use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -12,7 +11,7 @@ use loopflow_model::id::{LfProcessId, RunId, RunStepId, WorkId};
 
 use super::read::Read;
 
-/// What `lf run answer` addresses.
+/// The stop a fenced `lf run` addresses.
 #[derive(Debug)]
 pub enum Resolved {
     /// One checkpoint of a primary Run, on this Machine or another.
@@ -20,8 +19,6 @@ pub enum Resolved {
         step: RunStepId,
         generation: u64,
         work: Option<WorkId>,
-        /// What the checkpoint asked and offered, when it still waits.
-        waiting: Option<Box<Checkpoint>>,
     },
     /// A standalone Run parked at its checkpoint, on this Machine.
     Standalone(LfProcessId),
@@ -96,8 +93,8 @@ fn current_run(work: &str) -> Result<Option<RunId>> {
         .map(|run| run.id))
 }
 
-/// The parked standalone attempt `lf run answer` continues, and the loop
-/// decision the answer picks. `None` when `args` names a primary Run's stop.
+/// The parked standalone attempt `lf run` continues, and its loop decision.
+/// `None` when `args` names a primary Run's stop.
 pub fn standalone_attempt(
     args: &crate::lf::CheckpointAnswerArgs,
 ) -> Result<
@@ -106,7 +103,6 @@ pub fn standalone_attempt(
         Option<loopflow_execution::graph::transitions::GraphDecision>,
     )>,
 > {
-    use clap::ValueEnum;
     let (head, fenced) = split_fence(&args.target)?;
     let Ok(run) = RunId::parse(head) else {
         return Ok(None);
@@ -115,8 +111,7 @@ pub fn standalone_attempt(
     let Some((attempt, generation, continued_by)) = store.latest_standalone_park(&run)? else {
         return Ok(None);
     };
-    let asked = fenced.or(args.generation);
-    if let Some(asked) = asked {
+    if let Some(asked) = fenced.or(args.generation) {
         if asked != generation {
             bail!(
                 "Run {run} is at stop {generation}, not {asked}: it was already answered or has moved on"
@@ -126,45 +121,7 @@ pub fn standalone_attempt(
     if let Some(next) = continued_by {
         bail!("Graph run {attempt} has already been continued by {next}");
     }
-    if asked.is_none() {
-        confirm_standalone(&run, generation, args.value.as_deref())?;
-    }
-    let decision = match args.value.as_deref() {
-        None | Some("continue") => None,
-        Some(value) => Some(
-            loopflow_execution::graph::transitions::GraphDecision::from_str(value, true).map_err(
-                |_| {
-                    usage(format!(
-                        "{value:?} is not continue, advance, iterate or blocked"
-                    ))
-                },
-            )?,
-        ),
-    };
-    Ok(Some((attempt, decision)))
-}
-
-/// A parked standalone Run answered without its fence: only a person at a
-/// terminal who confirms the exact stop may answer it.
-fn confirm_standalone(run: &RunId, generation: u64, value: Option<&str>) -> Result<()> {
-    let value = value.unwrap_or("continue");
-    if !interactive() {
-        return Err(usage(format!(
-            "Run {run} waits at stop {generation}: name it so the answer lands on this stop\n  lf answer {run}@{generation} {value}"
-        )));
-    }
-    let mut err = std::io::stderr().lock();
-    write!(
-        err,
-        "Run {run} waits at stop {generation}. Answer {value:?}? [y/N] "
-    )?;
-    err.flush()?;
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    if !matches!(line.trim(), "y" | "Y" | "yes") {
-        bail!("not answered");
-    }
-    Ok(())
+    Ok(Some((attempt, args.decision)))
 }
 
 fn local_store() -> Result<loopflow_storage::sqlite::SqliteStore> {
@@ -197,25 +154,12 @@ fn split_fence(target: &str) -> Result<(&str, Option<u64>)> {
 }
 
 fn fence(checkpoint: &Checkpoint) -> String {
-    let value = checkpoint
-        .options
-        .first()
-        .map_or("continue", |option| option.value.as_str());
-    format!(
-        "lf answer {}@{} {value}",
-        checkpoint.run_id, checkpoint.generation
-    )
+    format!("lf run {}@{}", checkpoint.run_id, checkpoint.generation)
 }
 
-/// Resolve `target` (`RUN_ID`, `RUN_ID@N`, a legacy step id, or a Work) and
-/// `--generation` to the one stop being answered. Off a terminal an answer must
-/// name its generation: the latest stop is never assumed.
-pub fn resolve(
-    directory: &Path,
-    target: &str,
-    generation: Option<u64>,
-    prompt: bool,
-) -> Result<Resolved> {
+/// Resolve `target` (`RUN_ID`, `RUN_ID@N`, a step id, or a Work) and
+/// `--generation` to the one stop being answered.
+pub fn resolve(directory: &Path, target: &str, generation: Option<u64>) -> Result<Resolved> {
     let (head, fenced) = split_fence(target)?;
     let generation = match (fenced, generation) {
         (Some(a), Some(b)) if a != b => {
@@ -230,28 +174,45 @@ pub fn resolve(
             step,
             generation,
             work: None,
-            waiting: None,
         });
     }
     if let Ok(run) = RunId::parse(head) {
-        return of_run(&run, generation, prompt);
+        return of_run(&run, generation);
     }
     let work = work_id(directory, head)?;
-    let waiting: Vec<Checkpoint> = works()?
+    let executions: Vec<WorkExecution> = works()?
         .into_iter()
         .filter(|execution| execution.work_id == work)
+        .collect();
+    let run = executions
+        .iter()
+        .find_map(|execution| execution.primary_run.as_ref())
+        .map(|run| run.id.clone());
+    let waiting: Vec<Checkpoint> = executions
+        .into_iter()
         .flat_map(|execution| execution.checkpoints)
         .filter(|checkpoint| checkpoint.answer.is_none())
         .collect();
-    pick(waiting, generation, prompt, head).map(|checkpoint| Resolved::Checkpoint {
-        step: checkpoint.run_step_id.clone(),
+    // A fence on a stop already passed reads its winning answer, as `RUN_ID@N` does.
+    if let (Some(run), Some(generation)) = (&run, generation) {
+        if !waiting.iter().any(|c| c.generation == generation) {
+            if let Some(step) = local_store()?.run_checkpoint_step(run, generation)? {
+                return Ok(Resolved::Checkpoint {
+                    step,
+                    generation,
+                    work: Some(work),
+                });
+            }
+        }
+    }
+    pick(waiting, generation, head).map(|checkpoint| Resolved::Checkpoint {
+        step: checkpoint.run_step_id,
         generation: checkpoint.generation,
         work: Some(work),
-        waiting: Some(Box::new(checkpoint)),
     })
 }
 
-fn of_run(run: &RunId, generation: Option<u64>, prompt: bool) -> Result<Resolved> {
+fn of_run(run: &RunId, generation: Option<u64>) -> Result<Resolved> {
     let store = local_store()?;
     if let Some(generation) = generation {
         if let Some(step) = store.run_checkpoint_step(run, generation)? {
@@ -260,7 +221,6 @@ fn of_run(run: &RunId, generation: Option<u64>, prompt: bool) -> Result<Resolved
                 step,
                 generation,
                 work,
-                waiting: None,
             });
         }
         if let Some((attempt, parked)) = store.parked_attempt_for_run(run)? {
@@ -268,8 +228,7 @@ fn of_run(run: &RunId, generation: Option<u64>, prompt: bool) -> Result<Resolved
                 return Ok(Resolved::Standalone(attempt));
             }
         }
-    } else if let Some((attempt, parked)) = store.parked_attempt_for_run(run)? {
-        confirm_standalone(run, parked, None)?;
+    } else if let Some((attempt, _)) = store.parked_attempt_for_run(run)? {
         return Ok(Resolved::Standalone(attempt));
     }
     let waiting: Vec<Checkpoint> = works()?
@@ -283,11 +242,10 @@ fn of_run(run: &RunId, generation: Option<u64>, prompt: bool) -> Result<Resolved
                 }
         })
         .collect();
-    pick(waiting, generation, prompt, run.as_str()).map(|checkpoint| Resolved::Checkpoint {
-        step: checkpoint.run_step_id.clone(),
+    pick(waiting, generation, run.as_str()).map(|checkpoint| Resolved::Checkpoint {
+        step: checkpoint.run_step_id,
         generation: checkpoint.generation,
-        work: checkpoint.work_id.clone(),
-        waiting: Some(Box::new(checkpoint)),
+        work: checkpoint.work_id,
     })
 }
 
@@ -301,15 +259,8 @@ fn work_id(directory: &Path, address: &str) -> Result<WorkId> {
     Ok(work.id)
 }
 
-/// The one checkpoint to answer. Without a generation it is answered only
-/// when a person at a terminal confirms the exact stop, so a script cannot
-/// answer one that arrived after it looked.
-fn pick(
-    mut waiting: Vec<Checkpoint>,
-    generation: Option<u64>,
-    prompt: bool,
-    target: &str,
-) -> Result<Checkpoint> {
+/// The one waiting checkpoint to answer.
+fn pick(mut waiting: Vec<Checkpoint>, generation: Option<u64>, target: &str) -> Result<Checkpoint> {
     if let Some(generation) = generation {
         waiting.retain(|checkpoint| checkpoint.generation == generation);
     }
@@ -321,17 +272,7 @@ fn pick(
                 None => String::new(),
             }
         ),
-        1 => {
-            let checkpoint = waiting.remove(0);
-            if generation.is_none() && !prompt {
-                return Err(usage(format!(
-                    "{target} waits at generation {}: name it so the answer lands on this stop\n  {}",
-                    checkpoint.generation,
-                    fence(&checkpoint)
-                )));
-            }
-            Ok(checkpoint)
-        }
+        1 => Ok(waiting.remove(0)),
         _ => Err(usage(format!(
             "{target} has {} waiting checkpoints; choose one:\n{}",
             waiting.len(),
@@ -342,47 +283,6 @@ fn pick(
                 .join("\n")
         ))),
     }
-}
-
-/// Whether a person is at this terminal to confirm.
-pub fn interactive() -> bool {
-    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
-}
-
-/// Show the exact stop and ask once. `Ok(None)` is a refusal.
-pub fn confirm(checkpoint: &Checkpoint, value: Option<String>) -> Result<Option<String>> {
-    let mut err = std::io::stderr().lock();
-    writeln!(err, "Run {}", checkpoint.run_id)?;
-    writeln!(
-        err,
-        "Checkpoint {}: {}",
-        checkpoint.generation, checkpoint.question
-    )?;
-    let mut input = std::io::stdin().lock();
-    let mut line = String::new();
-    let value = match value {
-        Some(value) => value,
-        None => {
-            let options = checkpoint
-                .options
-                .iter()
-                .map(|option| option.value.as_str())
-                .collect::<Vec<_>>();
-            write!(err, "Answer ({}): ", options.join(", "))?;
-            err.flush()?;
-            input.read_line(&mut line)?;
-            let value = line.trim().to_owned();
-            if value.is_empty() {
-                return Ok(None);
-            }
-            line.clear();
-            value
-        }
-    };
-    write!(err, "Answer {value:?}? [y/N] ")?;
-    err.flush()?;
-    input.read_line(&mut line)?;
-    Ok(matches!(line.trim(), "y" | "Y" | "yes").then_some(value))
 }
 
 #[cfg(test)]
@@ -403,14 +303,6 @@ mod tests {
             "addressee": {"kind": "person"},
         }))
         .expect("checkpoint fixture")
-    }
-
-    #[test]
-    fn an_unfenced_answer_off_a_terminal_is_refused_with_the_fence_to_use() {
-        let error = pick(vec![checkpoint(3)], None, false, "run_1").unwrap_err();
-        let clap = error.downcast_ref::<clap::Error>().expect("usage error");
-        assert_eq!(clap.exit_code(), 2);
-        assert!(error.to_string().contains("lf answer run_1@3 continue"));
     }
 
     #[test]
@@ -437,12 +329,12 @@ mod tests {
     #[test]
     fn a_fenced_answer_lands_only_on_that_generation() {
         assert_eq!(
-            pick(vec![checkpoint(3)], Some(3), false, "run_1")
+            pick(vec![checkpoint(3)], Some(3), "run_1")
                 .unwrap()
                 .generation,
             3
         );
-        let error = pick(vec![checkpoint(3)], Some(2), false, "run_1").unwrap_err();
+        let error = pick(vec![checkpoint(3)], Some(2), "run_1").unwrap_err();
         assert!(error.to_string().contains("no waiting checkpoint"));
     }
 }

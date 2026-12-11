@@ -109,7 +109,7 @@ repository. Turns started at or after the bind count toward the Task. Sessions
 launched without a Task or Wave count toward their repository.
 
 The server fills in missing Work attribution at startup and hourly. You can
-also run `lf machine prune` to fill it immediately. For older turns with no
+also run `lf machine doctor --prune` to fill it immediately. For older turns with no
 recorded start, reports use the saved usage time, then the completion time.
 
 ## Finished work
@@ -189,7 +189,7 @@ required-nullable `subject`, and required-nullable `duration_ms`:
 ```
 
 - **Session metadata.** `session` carries `interactive` (`false` for headless
-  Graph steps and batches), `title`, required-nullable `skill` (for example
+  Flow steps and batches), `title`, required-nullable `skill` (for example
   `"implement"`, or `null` when absent), required-nullable `ended_at` (Unix
   seconds of recorded Session completion, else the agent's recorded end, or
   `null` before either is recorded), and required-nullable `harness`, `model`,
@@ -267,7 +267,7 @@ required-nullable `subject`, and required-nullable `duration_ms`:
 Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
 Session history (retries, failures, provider switches), pruned hourly by the
-server or on demand with `lf machine prune`. Resumable Session inputs live in the main store separately from `history.db`, so
+server or on demand with `lf machine doctor --prune`. Resumable Session inputs live in the main store separately from `history.db`, so
 deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
 without blocking Session resume, Run admission, checkpoints, or steers, and
 recreating `history.db` preserves prior synced daily rollups under their earlier
@@ -307,7 +307,7 @@ processes left behind after a crash so you can inspect and stop them by PID.
 | `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--transcript`, `--instructions`) |
 | `lf session search TEXT [--since D] [--work SELECTOR]` | Search recorded and collected conversations |
 | `lf session ls`, `lf run ls` | Live Sessions and recent Runs |
-| `lf machine doctor [--plan]`, `lf machine prune` | Health audit (including provider retention) / prune expired history and compact DBs |
+| `lf machine doctor [--plan\|--retention\|--prune]` | Health audit, provider retention, or prune expired history and compact DBs |
 
 `lf doctor` resolves to `lf machine doctor`. Full flags:
 [`lf session`](lf-reference.md#lf-session).

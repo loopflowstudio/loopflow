@@ -1666,7 +1666,7 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
         };
         let output = if graph {
             command()
-                .args(["graph", "repair-proof", "--batch"])
+                .args(["flow", "run", "repair-proof", "--batch"])
                 .output()
                 .unwrap()
         } else {
@@ -1798,7 +1798,7 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
     repo.create_branch("waited-repair");
     let worktree = repo.path().canonicalize().unwrap();
     // The graph lands, then reaches a breakpoint or its end.
-    let mut graph = "- cmd: graph show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
+    let mut graph = "- cmd: flow show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
     if destination != "end" {
         graph.push_str("- breakpoint: review\n");
     }
@@ -2110,7 +2110,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         "the Graph must settle completion before returning, without a status command"
     );
     let status = command()
-        .args(["desktop", "task", "INF-123", "--json"])
+        .args(["work", "pane", "INF-123", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -2245,7 +2245,7 @@ esac
     };
     let pending = || {
         let output = command()
-            .args(["desktop", "task", "INF-123", "--json"])
+            .args(["work", "pane", "INF-123", "--json"])
             .output()
             .unwrap();
         assert!(

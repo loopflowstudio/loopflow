@@ -18,7 +18,6 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Unassign { .. }
                 | TaskCommand::Reopen { .. }
                 | TaskCommand::Complete { .. }
-                | TaskCommand::Save { .. }
                 | TaskCommand::Abandon { .. }
                 | TaskCommand::Update { .. }
                 | TaskCommand::Attend { .. }
@@ -27,16 +26,10 @@ pub fn accepts(cli: &Cli) -> bool {
                     cmd: crate::lf::LinkCommand::Add { .. } | crate::lf::LinkCommand::Rm { .. }
                 }
                 | TaskCommand::Move { .. }
-                | TaskCommand::Auto {
-                    cmd: crate::lf::AutoCommand::Off { .. }
-                }
         ),
         Some(Commands::Session { cmd }) => super::session::is_mutation(cmd),
         Some(Commands::Flow {
             cmd: crate::lf::FlowCommand::Customize { .. },
-        }) => true,
-        Some(Commands::Desktop {
-            cmd: crate::lf::DesktopCommand::Portfolio { .. },
         }) => true,
         _ => false,
     }
@@ -66,20 +59,10 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
             return forward.run(cli, directory, io);
         }
     }
-    // Session, auto and arrangement select their own Work. Other
+    // Sessions select their own Work. Other
     // commands retain the CLI's explicit Task placement without changing
     // process cwd.
-    let binding = if !machine_local
-        && !matches!(
-            cli.command,
-            Some(
-                Commands::Session { .. }
-                    | Commands::Desktop { .. }
-                    | Commands::Task {
-                        cmd: TaskCommand::Auto { .. }
-                    }
-            )
-        ) {
+    let binding = if !machine_local && !matches!(cli.command, Some(Commands::Session { .. })) {
         cli.task
             .as_deref()
             .map(|task| {
@@ -111,53 +94,11 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
 fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
     let json = cli.json;
     match cli.command.as_ref().context("missing mutation")? {
-        Commands::Task {
-            cmd:
-                TaskCommand::Auto {
-                    cmd: crate::lf::AutoCommand::Off { issue, reason },
-                },
-        } => {
-            let issue = issue
-                .as_deref()
-                .or(cli.task.as_deref())
-                .context("No Task selected")?;
-            // A Task another Machine runs is set there.
-            let work_id = super::work_route::addressed_work(issue)?;
-            let task = loopflow_model::durable::TaskId::from_raw(work_id.as_str());
-            let identifier = loopflow_execution::machine::task::read_registry()?
-                .context("Work registry is absent")?
-                .task(&task)?
-                .with_context(|| format!("Work {work_id} was not found"))?
-                .identifier;
-            let super::write::WriteResult::WorkAuto(change) = super::write::Write::WorkAuto {
-                work_id,
-                auto: false,
-                reason: reason.clone(),
-                machine: None,
-            }
-            .run()?
-            else {
-                unreachable!("work.auto answers with what it changed")
-            };
-            let off = loopflow_execution::engine::task::AutoOff {
-                issue: identifier,
-                was_on: change.was_on,
-            };
-            if json {
-                writeln!(io.output, "{}", serde_json::to_string(&off)?)?;
-            } else {
-                writeln!(io.output, "{}", off.render())?;
-            }
-            Ok(())
-        }
         Commands::Task { cmd } => {
             let repo = selected_task_repository(cli, directory, cmd.selector())?;
             task(&repo, cmd, io, json)
         }
         Commands::Session { cmd } => super::session::mutate(cli, directory, cmd, io),
-        Commands::Desktop {
-            cmd: crate::lf::DesktopCommand::Portfolio { cmd },
-        } => super::desktop::write_portfolio(cmd.as_ref(), json, directory, io),
         Commands::Flow {
             cmd: crate::lf::FlowCommand::Customize { name },
         } => {
@@ -240,20 +181,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             }
             Ok(())
         }
-        TaskCommand::Save {
-            issue,
-            path,
-            revision,
-        } => {
-            let content = read_task_draft(io.input)?;
-            let saved = loopflow_execution::ops::task::task_save(issue, path, revision, &content)?;
-            if json {
-                writeln!(io.output, "{}", serde_json::to_string_pretty(&saved)?)?;
-            } else {
-                writeln!(io.output, "{}", saved.message)?;
-            }
-            Ok(())
-        }
         TaskCommand::Abandon {
             issue,
             children,
@@ -327,6 +254,8 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             rank,
             assignee,
             parent,
+            auto,
+            reason,
         } => {
             use loopflow_model::plan::PlanField;
             let selected = super::work::lookup(repo, issue)?;
@@ -368,7 +297,52 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             if let Some(assignee) = assignee {
                 fields.push(PlanField::Assignee(Some(assignee.clone())));
             }
-            let work = super::work::update(repo, &id, fields, parent.as_deref(), *rank)?;
+            let edits = !fields.is_empty() || parent.is_some() || rank.is_some();
+            let said = match auto {
+                Some(crate::lf::AutoSwitch::On) => {
+                    let task =
+                        loopflow_execution::ops::task::auto::on(id.as_str(), reason.as_deref())?
+                            .with_context(|| format!("{issue} cannot run on its own"))?;
+                    Some(format!("{}: auto on", task.identifier))
+                }
+                // A Task another Machine runs is set there.
+                Some(crate::lf::AutoSwitch::Off) => {
+                    let task = loopflow_model::durable::TaskId::from_raw(id.as_str());
+                    let identifier = loopflow_execution::machine::task::read_registry()?
+                        .context("Work registry is absent")?
+                        .task(&task)?
+                        .with_context(|| format!("Work {id} was not found"))?
+                        .identifier;
+                    let super::write::WriteResult::WorkAuto(change) =
+                        super::write::Write::WorkAuto {
+                            work_id: id.clone(),
+                            auto: false,
+                            reason: reason.clone(),
+                            machine: None,
+                        }
+                        .run()?
+                    else {
+                        unreachable!("work.auto answers with what it changed")
+                    };
+                    let off = loopflow_execution::engine::task::AutoOff {
+                        issue: identifier,
+                        was_on: change.was_on,
+                    };
+                    Some(off.render())
+                }
+                None => None,
+            };
+            // Setting only auto answers with what changed; `--json` reads the Work.
+            let work = match said {
+                Some(said) if !edits && !json => {
+                    writeln!(io.output, "{said}")?;
+                    return Ok(());
+                }
+                Some(_) if !edits => {
+                    super::work::lookup(repo, id.as_str())?.context("unknown Work")?
+                }
+                _ => super::work::update(repo, &id, fields, parent.as_deref(), *rank)?,
+            };
             super::work::print(&work, json, io)
         }
         TaskCommand::Move { issue, machine, .. } => {

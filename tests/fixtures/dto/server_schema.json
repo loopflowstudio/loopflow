@@ -16384,7 +16384,7 @@
       "type": "object"
     },
     "TaskReferenceSnapshot": {
-      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`lf plan list`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
+      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`plan.list`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
       "properties": {
         "issue_url": {
           "type": [
@@ -19632,7 +19632,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Answer a waiting checkpoint once, by its exact step and generation:\nthe winner advances the Run, a late or concurrent reply reads the\nwinning answer, and a stale generation is a `conflict`.",
+          "description": "Answer a waiting checkpoint once, by its step and optional generation:\nthe winner advances the Run, a late or concurrent reply reads the\nwinning answer, and a stale generation is a `conflict`.",
           "examples": [
             {
               "generation": 2,
@@ -20257,7 +20257,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf work auto on|off`: turn the Task's auto setting on or off on the\nMachine that runs it, or on `machine`. Turning it on starts its Run.",
+          "description": "Turn the Task's auto setting on or off on the\nMachine that runs it, or on `machine`. Turning it on starts its Run.",
           "examples": [
             {
               "auto": false,

@@ -1243,3 +1243,40 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
     assert!(String::from_utf8_lossy(&missing.stderr)
         .contains("Work \"unknown-work\" is not registered"));
 }
+
+/// The portfolio is a Machine setting: `lf config` is its only CLI.
+#[test]
+fn portfolio_and_repo_root_round_trip_through_config() {
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
+            .env_clear()
+            .env("HOME", home.path())
+            .env("LF_HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(home.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for (key, value) in [
+        (
+            "portfolio",
+            "{mode: manual, paths: [/private/portfolio-repo]}",
+        ),
+        ("repo_root", "/private/portfolio-root"),
+    ] {
+        run(&["config", "set", key, value, "--global"]);
+        let read = run(&["config", "get", key, "--global", "--json"]);
+        assert!(read.contains("/private/portfolio-"), "{read}");
+        run(&["config", "unset", key, "--global"]);
+        let read = run(&["config", "get", key, "--global", "--json"]);
+        assert!(!read.contains("/private/portfolio-"), "{read}");
+    }
+}

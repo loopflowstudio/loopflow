@@ -53,8 +53,8 @@ qa_exec() {
     LF_USER_NAME="Pool QA" PATH="$qa/bin:/usr/bin:/bin" "$qa/bin/lf" "$@"
 }
 qa_lf() ( qa_exec "$@" )
-qa_lf worker machine self
-qa_lf caller machine self
+qa_lf worker machine id
+qa_lf caller machine id
 qa_exec worker server run > "$qa/worker.log" 2>&1 &
 worker_pid=$!
 qa_exec caller server run > "$qa/caller.log" 2>&1 &
@@ -67,9 +67,9 @@ readiness. In the caller's `repos/`, clone a private bare origin and push a
 `main` with `planning: {provider: git, personal: true}` in `.lf/config.yaml`.
 Clone the same origin into the worker's `repos/` with the same directory
 name. Set Git author name and email in both clones. From the caller clone,
-run `qa_lf caller config repo`, `qa_lf caller pool add lab`,
+run `qa_lf caller repo`, `qa_lf caller pool add lab`,
 `qa_lf caller machine add "$qa_route" --label mini --pool lab`, then
-`qa_lf caller machine hub mini` and `qa_lf caller work sync`.
+`qa_lf caller machine hub mini` and `qa_lf caller machine hub sync`.
 
 Use a command-only Graph with a named breakpoint to keep a Task unfinished
 without an agent login. Launch without `-b` to stop at the breakpoint. A

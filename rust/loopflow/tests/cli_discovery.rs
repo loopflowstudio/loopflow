@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use clap::{CommandFactory, Parser};
 use loopflow::lf::navigation::normalize_args;
-use loopflow::lf::{Cli, Commands, GraphCommand};
+use loopflow::lf::{Cli, Commands};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 use loopflow_execution::graph::compile_graph;
 use loopflow_execution::graph::load_graph;
@@ -15,7 +15,7 @@ fn fixture() -> TempDir {
     let repo = tempfile::tempdir().unwrap();
     fs::create_dir_all(repo.path().join(".lf/skills")).unwrap();
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
-    for name in ["solo", "paired", "rename", "land", "release-run"] {
+    for name in ["solo", "paired", "rm", "land", "release-run"] {
         fs::write(
             repo.path().join(format!(".lf/skills/{name}.md")),
             format!("Skill {name} body."),
@@ -40,7 +40,7 @@ fn global_agent_help_and_no_agent_diagnostic() {
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
     assert_eq!(help.matches("--agent").count(), 1);
-    assert!(help.contains("selects this invocation and its Graph steps; unrelated child work keeps its own preferences"));
+    assert!(help.contains("selects this invocation and its Flow steps; unrelated child work keeps its own preferences"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("does not start an agent"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -178,10 +178,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["debug", "--help"],
             vec!["skill", "show", "debug"],
         ],
-        vec![
-            vec!["help", "graph", "list"],
-            vec!["graph", "list", "--help"],
-        ],
+        vec![vec!["help", "flow", "ls"], vec!["flow", "ls", "--help"]],
         vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
         vec![vec!["help", "land"], vec!["land", "--help"]],
@@ -203,14 +200,10 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["install", "advance-switch", "--help"],
         ],
         vec![
-            vec!["help", "machine", "login"],
-            vec!["machine", "login", "--help"],
+            vec!["help", "machine", "auth", "login"],
+            vec!["machine", "auth", "login", "--help"],
         ],
-        vec![
-            vec!["help", "paired"],
-            vec!["paired", "--help"],
-            vec!["graph", "paired", "-a", "unused", "--help"],
-        ],
+        vec![vec!["help", "paired"], vec!["paired", "--help"]],
     ] {
         let expected = success(run(repo.path(), home.path(), &forms[0]));
         for form in &forms[1..] {
@@ -236,9 +229,9 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
     assert_eq!(unknown.stderr, unknown_flag.stderr);
     let collision = success(run(repo.path(), home.path(), &["help", "release-run"]));
     let collision = String::from_utf8(collision).unwrap();
-    assert!(collision.contains("graph (.lf/graphs/release-run.yaml)"));
+    assert!(collision.contains("flow (.lf/graphs/release-run.yaml)"));
     assert!(collision.contains("lf skill run release-run"));
-    assert!(collision.contains("graph wins untyped lookup"));
+    assert!(collision.contains("flow wins untyped lookup"));
     let skill = success(run(repo.path(), home.path(), &["help", "skill", "paired"]));
     assert!(String::from_utf8_lossy(&skill).contains("Skill paired body."));
     let overview = success(run(repo.path(), home.path(), &["--help"]));
@@ -287,7 +280,7 @@ fn retired_launch_flags_are_rejected() {
     for args in [
         vec!["lf", "--max-turns", "2", "skill", "debug"],
         vec!["lf", "--no-loopflow", "skill", "debug"],
-        vec!["lf", "--steers-after", "42", "graph", "proof"],
+        vec!["lf", "--steers-after", "42", "flow", "run", "proof"],
     ] {
         assert!(Cli::try_parse_from(args).is_err());
     }
@@ -300,7 +293,7 @@ fn run_help_shows_start_and_control_verbs_without_launching() {
     for args in [["run", "--help"], ["help", "run"]] {
         let help = String::from_utf8(success(run(repo.path(), home.path(), &args))).unwrap();
         assert!(help.contains("[WORK] [FLOW]"), "{help}");
-        for verb in ["ls", "show", "pause", "answer"] {
+        for verb in ["ls", "show", "pause"] {
             assert!(
                 help.lines()
                     .any(|line| line.split_whitespace().next() == Some(verb)),
@@ -361,13 +354,13 @@ fn typed_help_inspects_reserved_definitions_without_launching() {
         &["help", "flow", "--", "list"],
     ));
     let graph = String::from_utf8(graph).unwrap();
-    assert!(graph.contains("graph (.lf/graphs/list.yaml)"), "{graph}");
+    assert!(graph.contains("flow (.lf/graphs/list.yaml)"), "{graph}");
     assert!(graph.contains("lf flow run list"), "{graph}");
     for args in [["help", "skill", "list"], ["skill", "list", "--help"]] {
         let output = success(run(repo.path(), home.path(), &args));
         assert!(String::from_utf8_lossy(&output).contains("lf skill ls"));
     }
-    for args in [["skill", "rename"], ["flow", "paired"], ["flow", "r"]] {
+    for args in [["skill", "rm"], ["flow", "paired"], ["flow", "r"]] {
         let output = run(repo.path(), home.path(), &args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
@@ -493,15 +486,15 @@ fn skill_catalog_lists_literal_names_from_nested_sources() {
 fn ambiguous_commands_never_fall_back_to_installed_definitions() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    for args in [&["rename"][..], &["rename", "--help"], &["help", "rename"]] {
+    for args in [&["rm"][..], &["rm", "--help"], &["help", "rm"]] {
         let result = run(repo.path(), home.path(), args);
         assert_eq!(result.status.code(), Some(2));
         let message = String::from_utf8_lossy(&result.stderr);
-        assert!(message.contains("lf session rename"), "{message}");
-        assert!(message.contains("lf machine rename"), "{message}");
+        assert!(message.contains("lf worktree rm"), "{message}");
+        assert!(message.contains("lf machine rm"), "{message}");
     }
-    let selected = success(run(repo.path(), home.path(), &["skill", "show", "rename"]));
-    assert!(String::from_utf8_lossy(&selected).contains("Skill rename body."));
+    let selected = success(run(repo.path(), home.path(), &["skill", "show", "rm"]));
+    assert!(String::from_utf8_lossy(&selected).contains("Skill rm body."));
     assert!(!home.path().join(".lf").exists());
 }
 
@@ -592,7 +585,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
         |args: &[&str]| normalize_args(args.iter().map(|arg| arg.to_string()).collect()).unwrap();
     assert_eq!(
         normalized(&["lf", "machine", "logo"]),
-        ["lf", "machine", "logout"]
+        ["lf", "machine", "auth", "logout"]
     );
     assert_eq!(
         normalized(&["lf", "land", "--no-wait"]),
@@ -600,15 +593,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
     );
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
-        ["lf", "task", "frobnicate", "status"]
-    );
-    assert_eq!(
-        normalized(&["lf", "graph", "land", "--", "--help"]),
-        ["lf", "graph", "land", "--", "--help"]
-    );
-    let parsed = Cli::try_parse_from(normalized(&["lf", "graph", "--", "list"])).unwrap();
-    assert!(
-        matches!(parsed.command, Some(Commands::Graph { cmd: GraphCommand::External(args) }) if args == ["list"])
+        ["lf", "work", "frobnicate", "status"]
     );
 }
 
@@ -857,10 +842,10 @@ fn sign_in_has_one_owner_without_predecessor_aliases() {
     let help = String::from_utf8(success(run(
         repo.path(),
         home.path(),
-        &["machine", "logins", "--help"],
+        &["machine", "auth", "ls", "--help"],
     )))
     .unwrap();
-    assert!(help.contains("lf machine logins"));
+    assert!(help.contains("lf machine auth ls"));
     assert!(help.contains("--json"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -911,26 +896,9 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
         );
         assert!(String::from_utf8_lossy(&help).contains(&format!("lf {}", path.join(" "))));
     }
-    // `lf planning` is the plans namespace; its old repository spellings move.
-    for (old, path) in [
-        (vec!["planning"], vec!["repo", "tracker"]),
-        (vec!["desktop", "task"], vec!["work", "pane"]),
-    ] {
-        let help = success(run(
-            repo.path(),
-            home.path(),
-            &[path.clone(), vec!["--help"]].concat(),
-        ));
-        assert_eq!(
-            success(run(
-                repo.path(),
-                home.path(),
-                &[old.clone(), vec!["--help"]].concat()
-            )),
-            help,
-            "{old:?}"
-        );
-    }
+    // A root command typed under another owner is not an abbreviation there.
+    let misplaced = run(repo.path(), home.path(), &["session", "steer", "--help"]);
+    assert_eq!(misplaced.status.code(), Some(2), "{misplaced:?}");
     assert!(!home.path().join(".lf").exists());
 }
 
@@ -962,28 +930,19 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
         machine_commands,
         [
             "add",
+            "auth",
             "cleanup",
             "credentials",
             "doctor",
-            "end",
-            "forward",
             "hub",
-            "login",
-            "logins",
-            "logout",
+            "id",
             "ls",
             "ondemand",
             "pool",
-            "prune",
-            "public",
-            "ready",
-            "remove",
-            "rename",
+            "rm",
             "run",
             "runs",
-            "self",
-            "state",
-            "status"
+            "state"
         ]
     );
     let help =
@@ -993,6 +952,8 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
     }
     assert!(!help.contains("screenshot"));
     assert!(!help.contains("machine desktop"));
+    let update = help.lines().find(|line| line.contains("lf work update"));
+    assert!(update.is_some_and(|line| line.contains("auto")), "{help}");
     success(run(repo.path(), home.path(), &["help", "open"]));
     assert!(
         !run(repo.path(), home.path(), &["desktop", "open", "--help"])
@@ -1052,7 +1013,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
     let output = success(run(
         repo.path(),
         home.path(),
-        &["help", "graph", "inspection"],
+        &["help", "flow", "inspection"],
     ));
     assert!(String::from_utf8_lossy(&output).contains("solo → breakpoint"));
     for (definition, expected) in [
@@ -1061,7 +1022,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
         ("- interactive:\n    name: solo\n    id: review\n- interactive:\n    name: solo\n    id: review\n", "duplicate step id"),
     ] {
         fs::write(&graph, definition).unwrap();
-        let output = run(repo.path(), home.path(), &["help", "graph", "inspection"]);
+        let output = run(repo.path(), home.path(), &["help", "flow", "inspection"]);
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         let error = String::from_utf8_lossy(&output.stderr);
@@ -1077,11 +1038,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
         "- step: solo\n",
     )
     .unwrap();
-    let output = success(run(
-        repo.path(),
-        home.path(),
-        &["help", "graph", "validate"],
-    ));
+    let output = success(run(repo.path(), home.path(), &["help", "flow", "validate"]));
     assert!(String::from_utf8_lossy(&output).contains("solo"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -1156,16 +1113,16 @@ fn portable_help_describes_exact_kind_selection() {
     let help =
         |args: &[&str]| String::from_utf8(success(run(repo.path(), home.path(), args))).unwrap();
     let graph = help(&["help", "team/check"]);
-    assert!(graph.contains("team/check — graph"));
+    assert!(graph.contains("team/check — flow"));
     assert!(graph.contains("team-check"));
     let skill = help(&["help", "team-check"]);
     assert!(skill.contains("team-check — skill"));
-    assert!(!skill.contains("graph wins untyped lookup"));
+    assert!(!skill.contains("flow wins untyped lookup"));
     assert!(!skill.contains("Untyped lookup selects"));
     fs::write(repo.path().join(".lf/graphs/team-check.yaml"), "- solo\n").unwrap();
-    assert!(help(&["help", "team-check"]).contains("team-check — graph"));
+    assert!(help(&["help", "team-check"]).contains("team-check — flow"));
     assert!(help(&["help", "skill", "team-check"])
-        .contains("Untyped lookup selects the same-named graph"));
+        .contains("Untyped lookup selects the same-named flow"));
 }
 
 #[test]
@@ -1180,6 +1137,10 @@ fn structured_help_describes_desktop_shell_as_private_runtime() {
     ));
     let runtime: serde_json::Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(runtime["definition"]["command"], "lf desktop shell");
+    assert_eq!(
+        runtime["definition"].get("result_schema"),
+        Some(&serde_json::Value::Null)
+    );
     assert!(!home.path().join(".lf").exists());
     for recursive in [false, true] {
         let desktop = describe_command(&["desktop".into()], recursive).unwrap();
@@ -1383,7 +1344,6 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                         "task"
                             | "pr"
                             | "session"
-                            | "graph"
                             | "flow"
                             | "skill"
                             | "wave"
@@ -1494,10 +1454,6 @@ fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
         ("server", &["run", "connect", "describe", "receipt"]),
         ("session", &["observe-status", "send", "receive"]),
         ("machine", &["credentials"]),
-        (
-            "work",
-            &["symbols", "grep", "find", "files", "file", "save"],
-        ),
     ] {
         let mut parent = vec!["lf"];
         let children = if owner.is_empty() {
@@ -1595,4 +1551,85 @@ fn work_diff_files_parses_through_the_task_alias_and_worktree_create_drops_hando
             "{flag}"
         );
     }
+}
+
+#[test]
+fn public_help_says_work_flow_and_run_and_unique_verbs_stand_alone() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let spec: serde_json::Value = serde_json::from_slice(&success(run(
+        repo.path(),
+        home.path(),
+        &["help", "--all", "--json"],
+    )))
+    .unwrap();
+    let retired = regex::Regex::new(r"\b(Tasks?|Graphs?|Waves?|Dashboards?)\b").unwrap();
+    let mut pending = vec![&spec["definition"]];
+    let mut leaves = Vec::new();
+    let mut verbs = std::collections::HashMap::<String, usize>::new();
+    while let Some(command) = pending.pop() {
+        let path: Vec<String> = command["command"]
+            .as_str()
+            .unwrap()
+            .split_whitespace()
+            .skip(1)
+            .map(String::from)
+            .collect();
+        let arguments = command["arguments"].as_array().into_iter().flatten();
+        for described in std::iter::once(command).chain(arguments) {
+            let text = described["description"].as_str().unwrap_or_default();
+            assert!(!retired.is_match(text), "lf {}: {text}", path.join(" "));
+        }
+        let children: Vec<_> = command["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(verb) = path.last() {
+            *verbs.entry(verb.clone()).or_default() += 1;
+            if children.is_empty() {
+                leaves.push(path);
+            }
+        }
+        pending.extend(children);
+    }
+    let resolved = |verb: &str| {
+        normalize_args(vec!["lf".into(), verb.into()])
+            .unwrap_or_else(|error| panic!("lf {verb}: {error}"))[1..]
+            .join(" ")
+    };
+    for path in &leaves {
+        let verb = path.last().unwrap();
+        if verbs[verb] == 1 {
+            assert_eq!(resolved(verb), path.join(" "));
+        }
+    }
+    for (verb, owner) in [
+        ("ready", "ready"),
+        ("attend", "work attend"),
+        ("resume", "session resume"),
+        ("restart", "session restart"),
+        ("prune", "worktree prune"),
+        ("login", "machine auth login"),
+        ("logout", "machine auth logout"),
+        ("doctor", "machine doctor"),
+        ("land", "ws land"),
+    ] {
+        assert_eq!(resolved(verb), owner);
+    }
+    let top: Vec<&str> = spec["definition"]["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| command["command"].as_str().unwrap())
+        .map(|command| command.trim_start_matches("lf "))
+        .collect();
+    assert_eq!(
+        top,
+        [
+            "work", "run", "usage", "memory", "steer", "session", "open", "page", ":", "flow",
+            "skill", "desktop", "ws", "worktree", "server", "ready", "machine", "repo", "config",
+            "self", "help",
+        ]
+    );
 }

@@ -1,10 +1,9 @@
-//! A Task's auto setting. `lf task auto on` is an `lf work run` whose request asks
-//! for auto, and `auto: on` in configuration turns it on as a Task takes up
+//! A Task's auto setting. `lf work update <WORK> --auto on|off` sets it, and
+//! `auto: on` in configuration turns it on as a Task takes up
 //! its Graph. Auto is a setting on the Task, one `task_auto` row, held before
 //! and after it takes up a Graph. The run reads it at each breakpoint,
 //! passing on the default path while it is on, and at each step that merges,
-//! waiting there while it is off. `lf task auto off` turns
-//! it off; `lf task auto on` turns it on again.
+//! waiting there while it is off.
 
 use crate::durable::GraphProcessFilter;
 use crate::ops::error::OpsResult;
@@ -31,7 +30,7 @@ pub fn starter(
 /// lands it. The run prints it as it stops; `lf task status` reads it after.
 pub fn landing_wait(step: &str, off: &Auto, issue: &str) -> String {
     format!(
-        "Waiting at {step}: auto is off ({}). `lf task auto on {issue}` lands it.",
+        "Waiting at {step}: auto is off ({}). `lf work update {issue} --auto on` lands it.",
         off.by
     )
 }
@@ -69,10 +68,93 @@ fn set(
     Ok(before.is_some_and(|before| before.state == AutoState::On))
 }
 
-/// `lf task auto on` turns auto on, lifting an off.
-pub(in crate::ops) fn turn_on(store: &SharedStore, task: &Task) -> OpsResult<()> {
-    set(store, task, AutoState::On, caller(store, task)?, false)?;
-    Ok(())
+/// What the Task's run is already doing, when turning auto on calls for no new one.
+#[derive(Debug)]
+pub enum Settled {
+    Running {
+        task: Task,
+        run: String,
+        merges: bool,
+        graph_process: LfProcessId,
+    },
+    Ended(Task),
+}
+
+/// Turn auto on, lifting an off, and save `reason` as a comment on the Task.
+/// Starts nothing. `None` when there is no matching Work.
+pub fn on(issue: &str, reason: Option<&str>) -> OpsResult<Option<Task>> {
+    Ok(mark_on(issue, reason)?.map(|(_, task)| task))
+}
+
+fn mark_on(issue: &str, reason: Option<&str>) -> OpsResult<Option<(SharedStore, Task)>> {
+    block_on_task(async {
+        let store = task_store().await?;
+        let Some(task) = store.get_task_by_issue(issue).await.map_err(task_error)? else {
+            return Ok(None);
+        };
+        set(&store, &task, AutoState::On, caller(&store, &task)?, false)?;
+        if let Some(reason) = reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+            super::append_task_comment_async(&store, &task, reason, true).await?;
+        }
+        Ok(Some((store, task)))
+    })
+}
+
+/// Turn auto on for a Task that is about to be run, and say when its run needs
+/// no starting: it is live and carries on, or it already reached `end`. A plain
+/// `run` refuses both. `None` when there is no matching Work.
+pub fn on_before_run(
+    issue: &str,
+    merges: fn(&[String]) -> bool,
+) -> OpsResult<Option<Option<Settled>>> {
+    let Some((store, mut task)) = mark_on(issue, None)? else {
+        return Ok(None);
+    };
+    block_on_task(async {
+        let row = || -> OpsResult<_> {
+            store
+                .sqlite
+                .task_graph_row(&task.id)
+                .map_err(task_error)?
+                .map(crate::store::task_work::decode_row)
+                .transpose()
+                .map_err(task_error)
+        };
+        let mut primary = row()?;
+        if let Some((primary_row, (cursor, carrier))) = primary.as_ref().and_then(|primary| {
+            let run = primary.run.as_ref()?;
+            crate::store::task_work::carrier_may_run(&run.1).then_some((primary, run))
+        }) {
+            if let Some(graph_process) = running_graph(&store, &task, &carrier.id).await? {
+                let place = primary_row.graph.place_of(cursor);
+                let at = place
+                    .as_ref()
+                    .map(|place| primary_row.graph.step_name(place));
+                let run = format!(
+                    "{} at {}",
+                    primary_row.graph.name,
+                    at.as_deref().unwrap_or(&primary_row.step)
+                );
+                let merges = place
+                    .is_some_and(|place| primary_row.graph.reaches_landing(&place, true, merges));
+                return Ok(Some(Some(Settled::Running {
+                    task,
+                    run,
+                    merges,
+                    graph_process,
+                })));
+            }
+            // The carrier can stop while this waits for its registration.
+            primary = row()?;
+        }
+        if primary.is_some_and(|row| {
+            row.run.is_none() && row.pause.is_none() && row.step == crate::task_graph::END
+        }) {
+            super::settle_pending_completion(&store, &mut task).await?;
+            return Ok(Some(Some(Settled::Ended(task))));
+        }
+        Ok(Some(None))
+    })
 }
 
 /// A Task that just took up a Graph turns auto on when its configuration says
@@ -99,7 +181,7 @@ pub(super) fn configured_mark(
     })
 }
 
-/// How long `lf task auto on` waits for a run that just set out to register its Graph.
+/// How long turning auto on waits for a run that just set out to register its Graph.
 const GRAPH_REGISTERS: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The Graph process of the run `carrier` carries, waiting for one that just
@@ -139,7 +221,7 @@ pub(in crate::ops) async fn running_graph(
     }
 }
 
-/// `lf task auto off`: turn auto off and take back any merge request
+/// `lf work update <WORK> --auto off`: turn auto off and take back any merge request
 /// Loopflow armed on GitHub. Nothing is killed: the run carries on to its next
 /// breakpoint or merging step and waits there, until auto is on again.
 /// `reason` is saved as a comment on the Task. Returns its display identifier
@@ -165,42 +247,4 @@ pub fn off(issue: &str, reason: Option<&str>) -> OpsResult<Option<(String, bool)
         super::clear_task_pr_merge_before_head_mutation(worktree, true)?;
     }
     Ok(Some((task.identifier, was_on)))
-}
-
-/// Create a Task for the checkout's branch so auto can run it: it takes the
-/// branch, its checkout and any PR as its own, and is titled from the branch.
-pub fn branch_task(repo: &std::path::Path, wave: Option<&str>) -> OpsResult<Task> {
-    let branch = crate::git::current_branch(repo)
-        .map_err(task_error)?
-        .ok_or_else(|| task_error("lf task auto on needs a branch; this checkout is detached"))?;
-    if crate::git::get_default_branch(repo).map_err(task_error)? == branch {
-        return Err(task_error(format!(
-            "{branch} is the default branch; turn auto on for a Task or a branch of its own"
-        )));
-    }
-    let title = branch
-        .rsplit('/')
-        .next()
-        .unwrap_or(&branch)
-        .replace(['-', '_'], " ");
-    let task = super::task_create(
-        repo,
-        wave,
-        Some(title),
-        None,
-        Default::default(),
-        Default::default(),
-        None,
-    )?;
-    super::prepare_task(
-        repo,
-        &task.identifier,
-        super::TaskProcessOptions {
-            wave: wave.map(str::to_owned),
-            branch: Some(branch),
-            ..Default::default()
-        },
-        None,
-        super::remote::source_for_task(&task.identifier)?,
-    )
 }

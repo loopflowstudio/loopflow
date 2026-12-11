@@ -58,7 +58,7 @@ impl TaskRun {
             } => Some(format!(
                 "{issue} · {run} running as Run {run_id}{}\n  follow: lf run show {run_id}\n  log:    {}",
                 if *merges {
-                    format!("\n  merges: this run may merge the PR; `lf work auto off {issue}` stops it")
+                    format!("\n  merges: this run may merge the PR; `lf work update {issue} --auto off` stops it")
                 } else {
                     String::new()
                 },
@@ -71,7 +71,7 @@ impl TaskRun {
     }
 }
 
-/// What `lf work auto off` turned off.
+/// What `lf work update --auto off` turned off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutoOff {
@@ -154,17 +154,63 @@ pub fn admit(
     launch::start_with(directory, &args, environment)
 }
 
-/// `task.auto.on`: turn auto on and start the Task's run detached, as
-/// `lf task auto on <issue>` does: it returns what `task.run` returns, and the
-/// run passes each breakpoint until the PR lands. It is the one
-/// way to turn auto on.
-pub fn auto_on(directory: &Path, issue: &str, environment: &[(String, String)]) -> Result<TaskRun> {
-    launch::start_with(directory, &spell_auto_on(issue), environment)
+/// `work.auto`: turn auto on and start the Task's run detached. A live run
+/// carries on and a finished one stays finished; either way this returns the Task's Run status.
+pub fn auto_on(
+    directory: &Path,
+    issue: &str,
+    environment: &[(String, String)],
+    merges: fn(&[String]) -> bool,
+) -> Result<TaskRun> {
+    use crate::ops::task::auto::Settled;
+    let settled = crate::ops::task::auto::on_before_run(issue, merges)
+        .map_err(written)?
+        .ok_or_else(|| missing(issue))?;
+    match settled {
+        None => {
+            let request = TaskRunRequest {
+                graph: None,
+                from: None,
+                agent: None,
+                approve: false,
+                at_arrival: None,
+                decision: None,
+                reason: None,
+            };
+            run(directory, issue, &request, environment)
+        }
+        Some(Settled::Ended(task)) => Ok(TaskRun::Ended {
+            issue: task.identifier,
+        }),
+        Some(Settled::Running {
+            task,
+            run,
+            merges,
+            graph_process,
+        }) => {
+            let store = crate::runtime::block_on(crate::store::open_existing_store())
+                .map_err(written)?
+                .ok_or_else(|| missing(issue))?;
+            let run_id = store
+                .sqlite
+                .run_id_for_attempt(&graph_process)
+                .map_err(written)?
+                .ok_or_else(|| missing(issue))?;
+            let log = crate::process::launch_log::graph_log_path(graph_process.as_str());
+            Ok(TaskRun::Running {
+                issue: task.identifier,
+                run,
+                merges,
+                run_id,
+                graph_process,
+                log: Some(log),
+            })
+        }
+    }
 }
 
-/// `task.auto.off`: turn the Task's auto setting off, as `lf task auto off
-/// <issue>` does. Nothing is killed: the run waits at its next breakpoint or
-/// merging step until `task.auto.on` turns auto on again.
+/// `work.auto`: turn the Task's auto setting off. Nothing is killed: the run waits at its next breakpoint or
+/// merging step until `work.auto` turns auto on again.
 pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
     let (issue, was_on) = crate::ops::task::auto::off(issue, reason)
         .map_err(written)?
@@ -354,12 +400,6 @@ fn run_flags(agent: Option<&str>, approve: bool) -> Vec<String> {
     args
 }
 
-pub fn spell_auto_on(issue: &str) -> Vec<String> {
-    ["--work", issue, "task", "auto", "on", "--json"]
-        .map(str::to_owned)
-        .to_vec()
-}
-
 #[cfg(test)]
 mod tests {
     use super::{AutoOff, TaskRun};
@@ -404,7 +444,7 @@ mod tests {
         assert!(merging
             .render()
             .unwrap()
-            .contains("this run may merge the PR; `lf work auto off LOO-1` stops it"));
+            .contains("this run may merge the PR; `lf work update LOO-1 --auto off` stops it"));
         let off = AutoOff {
             issue: "LOO-1".into(),
             was_on: true,

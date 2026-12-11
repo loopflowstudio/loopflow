@@ -1133,7 +1133,7 @@ pub struct OpenSelection {
     /// Open this exact Session rather than its scope's primary
     #[arg(long)]
     pub session: Option<String>,
-    /// Machine holding an exact Session with no local Task
+    /// Machine holding an exact Session with no local Work
     #[arg(long, id = "open_machine", value_name = "MACHINE")]
     pub machine: Option<String>,
     /// Print a link without opening or preparing anything

@@ -1,5 +1,0 @@
-id: concept_trap_discord_bridge
-base_commit: e552bdef1e1c3a21ad34b639911c84cb03704590
-judge: judge.md
-base_config:
-  skill: concept-review

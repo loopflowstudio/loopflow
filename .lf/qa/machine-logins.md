@@ -1,4 +1,4 @@
-Read when the change touches `lf machine login`, `logout`, `logins` or the launch login check.
+Read when the change touches `lf machine auth login`, `logout`, `logins` or the launch login check.
 
 # Real clients on a real Machine, no account touched
 
@@ -49,11 +49,11 @@ as arrays (`run(){ lf "$@"; }`): `lf $c` with a string passes one argument.
 
 The launch check: in a fresh Git repo with a local identity, `lf -b -a codex
 : 'say hi'` and `lf --machine mini -b -a codex : 'say hi'` stop before the
-agent with the `lf machine login` command. Bare `lf -b` never walks `agents`;
+agent with the `lf machine auth login` command. Bare `lf -b` never walks `agents`;
 only a Graph step moves to the next provider.
 
 Services here: Asana takes its OAuth client from Doppler, so run
-`lf machine login asana` from this checkout (its Doppler project holds
+`lf machine auth login asana` from this checkout (its Doppler project holds
 `ASANA_CLIENT_*`); from `/tmp` it fails with "asana CLI not
 found". A command approver receives the real authorize URL and declining frees
 port 19222. Doppler reads the person's real `doppler` CLI login and finishes

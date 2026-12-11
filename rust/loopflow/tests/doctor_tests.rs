@@ -41,10 +41,10 @@ fn doctor_json_reports_the_build_revision_and_freshness_check() {
     loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let fetch_head = home.path().join(".git/FETCH_HEAD");
     let before = fs::read(&fetch_head).ok();
-    let output = run_lf(home.path(), &["self", "doctor", "--json"]);
+    let output = run_lf(home.path(), &["machine", "doctor", "--json"]);
     assert!(
         output.status.success(),
-        "lf self doctor failed: {}",
+        "lf machine doctor failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 
@@ -64,7 +64,7 @@ fn doctor_json_reports_the_build_revision_and_freshness_check() {
 #[test]
 fn doctor_does_not_initialize_a_missing_database() {
     let home = TestRepo::new();
-    let output = run_lf(home.path(), &["self", "doctor", "--json"]);
+    let output = run_lf(home.path(), &["machine", "doctor", "--json"]);
     assert!(!output.status.success());
     assert!(!home.path().join("loopflow.db").exists());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -89,7 +89,7 @@ fn reads_answer_from_a_store_a_newer_build_migrated() {
     let connection = rusqlite::Connection::open(&path).unwrap();
     connection.execute("INSERT INTO schema_migrations (version, applied_at) VALUES ('9.0.001_future', unixepoch() + 1)", []).unwrap();
 
-    let output = run_lf(home.path(), &["self", "doctor", "--json"]);
+    let output = run_lf(home.path(), &["machine", "doctor", "--json"]);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(report["store"]["migration_error"].is_null(), "{report}");
 
@@ -115,7 +115,7 @@ fn doctor_keeps_reporting_when_the_database_is_corrupt() {
     let home = TestRepo::new();
     let path = home.path().join("loopflow.db");
     fs::write(&path, b"not a sqlite database").unwrap();
-    let output = run_lf(home.path(), &["self", "doctor", "--json"]);
+    let output = run_lf(home.path(), &["machine", "doctor", "--json"]);
     assert!(!output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(report["store"]["migration_error"].is_string());
@@ -147,7 +147,7 @@ fn doctor_warns_about_a_cleaner_that_removed_nothing_and_still_succeeds() {
         ),
     )
     .unwrap();
-    let output = run_lf(home.path(), &["self", "doctor", "--json"]);
+    let output = run_lf(home.path(), &["machine", "doctor", "--json"]);
     assert!(
         output.status.success(),
         "{}",

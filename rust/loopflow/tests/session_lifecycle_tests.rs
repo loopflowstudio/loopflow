@@ -115,8 +115,13 @@ impl Fixture {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
+    /// `plan.list --all`, as the server reads it for this Machine.
+    fn planning(&self) -> Value {
+        support::plan_list(self.home.path(), self.repo.path(), None, None, true)
+    }
+
     fn sessions(&self) -> Vec<Value> {
-        serde_json::from_value(self.json(&["desktop", "sessions", "--all", "--json"])).unwrap()
+        serde_json::from_value(self.json(&["session", "ls", "--all", "--json"])).unwrap()
     }
 
     fn recorded_sessions(&self) -> Vec<Value> {
@@ -495,7 +500,7 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         .create_file(".lf/config.yaml", "agent: opencode:opencode/test-model\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Configure repository conversation");
-    let empty = fixture.json(&["desktop", "plan", "--all", "--json"]);
+    let empty = fixture.planning();
     let primary = fixture.json(&["session", "resume", "--prepare", "--json"]);
     let again = fixture.json(&["session", "resume", "--prepare", "--json"]);
     assert_eq!(primary["id"], again["id"]);
@@ -542,7 +547,7 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         "reopened": again,
         "task_primary": task_primary,
         "sessions": fixture.recorded_sessions(),
-        "roadmap": fixture.json(&["desktop", "plan", "--all", "--json"]),
+        "roadmap": fixture.planning(),
     });
     assert_eq!(fixture.count("agent_sessions"), 3);
     assert_eq!(fixture.count("run_attempts"), 0);
@@ -687,7 +692,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     assert!(run.status.success(), "{run:?}");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
-        let status = fixture.json(&["desktop", "task", task_id, "--json"]);
+        let status = fixture.json(&["work", "pane", task_id, "--json"]);
         let finished = support::recorded_graphs(fixture.home.path())
             .first()
             .is_some_and(|graph| graph.0.is_some());
@@ -1369,9 +1374,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     assert_eq!(members("INF-124").len(), 3);
     // The listing marks it, so a reader finds it without choosing one.
     let marked: Vec<String> = fixture
-        .json(&[
-            "desktop", "sessions", "--all", "--task", "INF-124", "--json",
-        ])
+        .json(&["session", "ls", "--all", "--task", "INF-124", "--json"])
         .as_array()
         .unwrap()
         .iter()
@@ -1719,7 +1722,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     };
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].0.as_deref(), Some("succeeded"));
-    let status = fixture.json(&["desktop", "task", "INF-123", "--json"]);
+    let status = fixture.json(&["work", "pane", "INF-123", "--json"]);
     assert_eq!(
         status["execution"]["work"]["graph"]["position"]["step"],
         "demo"
@@ -1875,7 +1878,8 @@ fn unavailable_store_starts_no_provider() {
         &[
             "--agent",
             "opencode",
-            "graph",
+            "flow",
+            "run",
             "work-then-decide",
             "--batch",
         ],
@@ -2001,7 +2005,8 @@ fn taskless_structured_output_correction_is_bounded_and_preserves_the_conversati
         let output = fixture.run(&[
             "--agent",
             "opencode",
-            "graph",
+            "flow",
+            "run",
             "work-then-decide",
             "--batch",
         ]);
@@ -2058,7 +2063,8 @@ fn failed_taskless_decision_stops_and_keeps_its_history() {
     let mut command = fixture.command(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2122,7 +2128,7 @@ fn custom_router_returns_a_captured_path_without_an_in_turn_command() {
         "- xor:\n    router: decide-proof\n    paths:\n      alpha:\n        description: Do the selected work\n        skill: work-proof\n      zeta:\n        description: Leave this path untouched\n        skill: review-proof\n").unwrap();
     fixture.repo.stage_all();
     fixture.repo.commit("Define the routed Graph");
-    let output = fixture.run(&["--agent", "opencode", "graph", "choose", "--batch"]);
+    let output = fixture.run(&["--agent", "opencode", "flow", "run", "choose", "--batch"]);
     assert!(
         output.status.success(),
         "{}",
@@ -2254,7 +2260,8 @@ fn public_taskless_graph_records_distinct_completed_loop_passes() {
     let output = fixture.run(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2337,7 +2344,8 @@ fn an_opencode_run_that_dies_after_a_tool_fails_its_turn_and_is_not_retried() {
     let output = fixture.run(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2383,7 +2391,8 @@ fn opencode_transient_failure_does_not_invent_a_continuation_or_accept_failed_ou
     let output = fixture.run(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2405,7 +2414,7 @@ fn opencode_transient_failure_does_not_invent_a_continuation_or_accept_failed_ou
 #[test]
 fn repository_upgrade_and_move_resume_the_same_native_conversation() {
     let fixture = Fixture::native_codex();
-    let identity = fixture.json(&["config", "repository", "--json"]);
+    let identity = fixture.json(&["repo", "--json"]);
     let task =
         fixture.json(&["task", "create", "--title", "Retained checkout", "--json"])["task"].clone();
     let task_id = task["id"].as_str().unwrap();
@@ -2466,7 +2475,7 @@ fn repository_upgrade_and_move_resume_the_same_native_conversation() {
     assert_eq!(fixture.count("agent_sessions"), 1);
     assert_eq!(native(), before);
     let output = fixture
-        .command(&["config", "repository", "--json"])
+        .command(&["repo", "--json"])
         .current_dir(&moved)
         .output()
         .unwrap();
@@ -2521,7 +2530,8 @@ fn pi_managed_graph_routes_one_branch_and_nested_lf_retains_task_and_checkout() 
             task.task.id.as_str(),
             "--agent",
             "pi:fixture/model",
-            "graph",
+            "flow",
+            "run",
             "choose",
             "--batch",
         ])

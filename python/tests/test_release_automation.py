@@ -215,7 +215,7 @@ def _cron_host(
         home / ".lf-machine/install/gates/1/lf",
         f"""case "$*" in
   --version) echo lf fixture ;;
-  "machine self") echo {LOCAL_MACHINE} ;;
+  "machine id") echo {LOCAL_MACHINE} ;;
   "--work infrastructure config explain machine.tasks --json") cat "$HOME/machine-tasks.json" ;;
   "--work infrastructure -b run standalone telemetry-daily") echo "$@" >> "$HOME/ran" ;;
   *) echo "unexpected lf arguments: $*" >&2; exit 2 ;;

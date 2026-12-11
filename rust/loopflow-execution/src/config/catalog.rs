@@ -357,7 +357,7 @@ definitions! {
     machines: BTreeMap<String, placement::MachineDeclaration> = "{}", Personal, Merge, Portable, NextRead, Machines, "Aliases for durable Machine identities";
     connections: HashMap<loopflow_model::durable::MachineId, String> = "{}", Personal, Merge, HostLocal, NextRead, Machines, "This host's connection address for each durable Machine ID";
     hub: Option<loopflow_model::durable::MachineId> = "null", Personal, Replace, HostLocal, NextRead, Machines, "The Machine that orders this Machine's plan. Unset uses this Machine as its own hub.", unset "This Machine";
-    approvers: BTreeMap<String, placement::Approver> = "{}", Personal, Merge, HostLocal, DomainAction, Accounts, "Where `lf machine login` sends each provider's approval page: a Chrome profile or a command; unset opens the default browser";
+    approvers: BTreeMap<String, placement::Approver> = "{}", Personal, Merge, HostLocal, DomainAction, Accounts, "Where `lf machine auth login` sends each provider's approval page: a Chrome profile or a command; unset opens the default browser";
     repo_root: Option<PathBuf> = "null", Personal, Replace, HostLocal, NextRead, Desktop, "Local repository discovery directory", unset "~/src";
     workspaces_dir: Option<PathBuf> = "null", Personal, Replace, HostLocal, NextRead, Desktop, "Directory for new managed worktrees", unset "~/.lf/workspaces";
     theme: Option<String> = "null", Personal, Replace, ReferencedAssets, NextRead, Desktop, "Appearance theme or light:name,dark:name pair";
@@ -424,6 +424,19 @@ pub static MACHINE_DEFINITIONS: &[Definition] = &[
         description:
             "Build job cap per Graph step on this Machine; unset divides cores across running steps",
         unset: Some("Automatic"),
+    },
+    Definition {
+        key: "machine.public",
+        schema: || schemars::schema_for!(Option<String>),
+        default: "null",
+        category: Category::Machines,
+        applicability: Applicability::Personal,
+        combination: Combination::Replace,
+        portability: Portability::HostLocal,
+        lifecycle: Lifecycle::NextRead,
+        description:
+            "Name teammates see on this Machine's ownership entries; unset keeps it private",
+        unset: Some("Private"),
     },
 ];
 

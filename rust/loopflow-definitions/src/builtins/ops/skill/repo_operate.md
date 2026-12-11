@@ -21,7 +21,7 @@ Never discard dirty files, unpushed commits, or live work; never use raw `git br
 
 ## Keep work moving & report
 
-Operate named areas with started work. Read their addresses with `lf work list --named --json` and use `lf --work <area> wave-operate '<direction>'`. Operate standalone work with `lf task-operate <issue>`, following the Graph and `auto` rules in `LOOPFLOW.md`. Interrupt misdirected Tasks with `lf work interrupt <issue>`.
+Operate named areas with started work. Read their addresses with `lf work list --named --json` and use `lf --work <area> wave-operate '<direction>'`. Operate standalone work with `lf task-operate <issue>`, following the Flow and `auto` rules in `LOOPFLOW.md`. Interrupt misdirected Tasks with `lf work interrupt <issue>`.
 
 Lead with what needs a person's eye, then what's moving, stuck, owned by others, finished, and backlog — linking every Task and PR plainly.
 
@@ -29,4 +29,4 @@ Lead with what needs a person's eye, then what's moving, stuck, owned by others,
 
 - **Sessions:** `lf session ls --available --json`; open via `lf resume <session-id> --prepare --json` (`open_argv`).
 - **Execution:** verify stuck work with `lf session ls --json` and `lf run ls --json`; inspect strays with `lf machine doctor` (never kill an unaccounted PID).
-- **Machines & logins:** choose the default Tasks Machine with `lf --work <area> config set machine.tasks <machine>` or `lf --cwd <repo> config set machine.tasks <machine>` (never committed); operate remote Tasks with `lf --machine <machine-id> <command>`; verify auth via `lf machine logins [<machine>] --json` before proposing `lf machine login <provider> [<machine>]` (never print credentials).
+- **Machines & logins:** choose the default Tasks Machine with `lf --work <area> config set machine.tasks <machine>` or `lf --cwd <repo> config set machine.tasks <machine>` (never committed); operate remote Tasks with `lf --machine <machine-id> <command>`; verify auth via `lf machine auth ls [<machine>] --json` before proposing `lf machine auth login <provider> [<machine>]` (never print credentials).

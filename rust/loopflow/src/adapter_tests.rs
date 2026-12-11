@@ -88,16 +88,6 @@ mod operation_spellings {
                 .and_then(Cli::checked)
                 .unwrap_or_else(|error| panic!("{args:?}: {error}"))
         };
-        let auto = parse(task::spell_auto_on("LOO-1"));
-        assert!(auto.json);
-        assert!(matches!(
-            auto.command,
-            Some(Commands::Task {
-                cmd: crate::lf::TaskCommand::Auto {
-                    cmd: crate::lf::AutoCommand::On { .. }
-                }
-            })
-        ));
         for populated in [false, true] {
             let optional = |value| populated.then_some(value);
             let cli = parse(

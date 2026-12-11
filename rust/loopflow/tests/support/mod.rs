@@ -300,3 +300,76 @@ pub fn request_on_machine(
             .result,
     )
 }
+
+/// Read the planning snapshot from `directory` for the Machine at `home`.
+///
+/// Takes the environment lock: a test already holding an [`EnvGuard`] reads
+/// the snapshot directly.
+#[allow(dead_code)] // Only some test binaries read the planning snapshot.
+pub fn plan_list(
+    home: &std::path::Path,
+    directory: &std::path::Path,
+    wave: Option<&str>,
+    task: Option<&str>,
+    all: bool,
+) -> serde_json::Value {
+    let _env = EnvGuard::with_lf_home(&[], home);
+    serde_json::to_value(
+        loopflow::lf::commands::waves::show_snapshot(directory, wave, task, all, false)
+            .expect("read the planning snapshot"),
+    )
+    .unwrap()
+}
+
+/// One page of the Graphs that ran in the store under `home`, as Desktop's
+/// inventory reads it. Reads the store by path, so a caller holding an
+/// [`EnvGuard`] can use it.
+#[allow(dead_code)] // Only some test binaries inspect past Graphs.
+pub fn graph_runs(
+    home: &std::path::Path,
+    for_task: Option<&str>,
+    state: Option<loopflow_execution::session::GraphProcessSummaryState>,
+) -> serde_json::Value {
+    loopflow_execution::runtime::block_on(async {
+        let store = open_home(home).await;
+        let filter = loopflow_execution::durable::GraphProcessFilter {
+            task_id: for_task.map(|task| {
+                loopflow_execution::store::children::resolve_task_id(&store.sqlite, task, None)
+                    .expect("resolve the Task")
+                    .expect("Task was not found")
+            }),
+            wave_id: None,
+            state,
+            repo: None,
+            taskless: false,
+            search: None,
+        };
+        let page = store
+            .graph_inventory(&filter, None, std::num::NonZeroU32::new(100).unwrap())
+            .await
+            .expect("list Graphs");
+        serde_json::to_value(page).unwrap()
+    })
+}
+
+/// One Graph that ran, with its steps.
+#[allow(dead_code)] // Only some test binaries inspect past Graphs.
+pub fn graph_run(home: &std::path::Path, id: &str) -> serde_json::Value {
+    loopflow_execution::runtime::block_on(async {
+        let detail = open_home(home)
+            .await
+            .graph_detail(id)
+            .await
+            .expect("read the Graph")
+            .expect("no Graph with that id");
+        serde_json::to_value(detail).unwrap()
+    })
+}
+
+async fn open_home(home: &std::path::Path) -> loopflow_execution::store::Store {
+    loopflow_execution::store::open_store(&loopflow_execution::store::StorageConfig::Sqlite {
+        path: home.join("loopflow.db"),
+    })
+    .await
+    .expect("open the store")
+}

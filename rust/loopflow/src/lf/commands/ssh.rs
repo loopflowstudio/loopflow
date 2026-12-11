@@ -101,19 +101,11 @@ pub(super) fn run_with_io(
             cmd: crate::lf::TaskCommand::Location { .. }
                 | crate::lf::TaskCommand::Claim { .. }
                 | crate::lf::TaskCommand::Unassign { .. }
-                | crate::lf::TaskCommand::Find { .. }
-                | crate::lf::TaskCommand::Grep { .. }
-                | crate::lf::TaskCommand::Symbols { .. }
-                | crate::lf::TaskCommand::Files { .. }
-                | crate::lf::TaskCommand::File { .. }
                 | crate::lf::TaskCommand::Diff { .. }
                 | crate::lf::TaskCommand::Show { .. }
                 | crate::lf::TaskCommand::Pane { .. }
                 | crate::lf::TaskCommand::Detail { .. }
-                | crate::lf::TaskCommand::Save { .. }
                 | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs { run: false, .. })
-        }) | Some(crate::lf::Commands::Plan {
-            cmd: crate::lf::PlanCommand::Board { .. }
         }) | Some(crate::lf::Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Shell { .. }
         })
@@ -363,12 +355,11 @@ pub(super) fn run_with_io(
             let reads_input = matches!(
                 &cli.command,
                 Some(crate::lf::Commands::Task {
-                    cmd: crate::lf::TaskCommand::Save { .. }
-                        | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
-                            request: None,
-                            notes: None,
-                            ..
-                        }),
+                    cmd: crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
+                        request: None,
+                        notes: None,
+                        ..
+                    }),
                 })
             );
             loopflow_execution::machine::ssh::run_ssh_io(

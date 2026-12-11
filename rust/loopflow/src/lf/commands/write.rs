@@ -282,7 +282,7 @@ writes! {
         task::admit(&work_repository(&request.work_id)?, request, environment)?
     },
 
-    /// Answer a waiting checkpoint once, by its exact step and generation:
+    /// Answer a waiting checkpoint once, by its step and optional generation:
     /// the winner advances the Run, a late or concurrent reply reads the
     /// winning answer, and a stale generation is a `conflict`.
     #[serde(rename = "run.answer")]
@@ -414,7 +414,7 @@ writes! {
         loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key)
     })?,
 
-    /// `lf work auto on|off`: turn the Task's auto setting on or off on the
+    /// Turn the Task's auto setting on or off on the
     /// Machine that runs it, or on `machine`. Turning it on starts its Run.
     #[serde(rename = "work.auto")]
     WorkAuto {
@@ -1206,20 +1206,17 @@ fn carry_checkpoint_reply(
         })
         .transpose()?;
     let (generation, directory) = answer_target(work, reply)?;
+    let decision = loopflow_execution::ops::run::checkpoint::decision(&reply.value)?;
     let args = [
         "run".into(),
-        "answer".into(),
         "--json".into(),
         format!("--generation={generation}"),
     ]
     .into_iter()
     .chain(work.map(|work| format!("--work={work}")))
     .chain(session.map(|session| format!("--session={session}")))
-    .chain([
-        "--".into(),
-        reply.run_step_id.to_string(),
-        reply.value.clone(),
-    ])
+    .chain(decision.map(|decision| format!("--decision={}", decision.as_str())))
+    .chain(["--".into(), reply.run_step_id.to_string()])
     .collect::<Vec<_>>();
     // A continuation uses the owner's settings. Only the answer's attribution
     // comes from the sender, even if the carrier inherits a caller's environment.

@@ -684,7 +684,7 @@ impl Read {
             Self::MachinesState { status }
                 if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
             {
-                words(&["machine", "ready", "--json"])
+                words(&["ready", "--json"])
             }
             Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
             Self::MachinesState { .. } => return None,
@@ -701,29 +701,7 @@ impl Read {
             | Self::WorkspaceFilesWatch { .. } => return None,
             Self::RunShow { run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::ConfigCatalog {} => words(&["config", "catalog", "--json"]),
-            Self::ConfigScope {
-                directory,
-                work_id,
-                target,
-            } => {
-                let mut argv = Vec::new();
-                if let Some(work_id) = work_id {
-                    argv.extend(words(&["--work", work_id.as_str()]));
-                }
-                argv.extend(directory.as_ref().map_or_else(
-                    || words(&["config", "scope", "--global", "--json"]),
-                    |dir| at(dir, &["config", "scope", "--json"]),
-                ));
-                use loopflow_execution::engine::config::ScopeTarget;
-                match target {
-                    ScopeTarget::General => {}
-                    ScopeTarget::Skill { name } => argv.extend(words(&["--skill", name])),
-                    ScopeTarget::Step { graph, step } => {
-                        argv.extend(words(&["--graph", graph, "--step", step]))
-                    }
-                }
-                argv
-            }
+            Self::ConfigScope { .. } => return None,
             Self::ConfigGet { destination, key } => {
                 destination_argv(destination, &["config", "get", key, "--json"])
             }
@@ -731,8 +709,7 @@ impl Read {
                 destination_argv(destination, &["config", "explain", key, "--json"])
             }
 
-            // `desktop layout` always prints JSON.
-            Self::MachineList {} => words(&["machine", "list", "--json"]),
+            Self::MachineList {} => words(&["machine", "ls", "--json"]),
 
             Self::RepoTracker { directory } => at(directory, &["repo", "tracker", "--json"]),
             Self::MemoryList { directory, args } => {

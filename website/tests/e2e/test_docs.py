@@ -74,7 +74,7 @@ def test_docs_subscriptions_page_owns_native_auth_and_retry_policy(page: Page, b
     assert content.is_visible()
     text = " ".join(content.inner_text().split())
     assert "Each launch uses the native client's authentication" in text
-    assert "Graph step, with or without a Task" in text
+    assert "Flow step, with or without a Task" in text
     assert "Other headless work" in text
     assert "Interactive, with or without a Task" in text
     assert "Waits 1, then 5 minutes" in text

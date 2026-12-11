@@ -1,4 +1,0 @@
-cache_paths:
-  - target
-symlink_paths:
-  - .venv

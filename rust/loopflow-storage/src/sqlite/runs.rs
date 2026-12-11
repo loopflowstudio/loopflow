@@ -215,8 +215,8 @@ impl SqliteStore {
             let text = format!(
                 "{identifier} {title:?}, which this conversation conducts, waits at checkpoint \
                  {:?} and is closed, so it is yours to answer. Read it with \
-                 lf work show {identifier}, then answer: lf answer {}@{} continue",
-                checkpoint.question, checkpoint.run_id, checkpoint.generation,
+                 lf work show {identifier}, then answer: lf run {identifier} --generation {}",
+                checkpoint.question, checkpoint.generation,
             );
             super::steers::save_in(
                 &tx,

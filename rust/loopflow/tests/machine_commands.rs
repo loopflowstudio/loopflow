@@ -298,7 +298,7 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
         approve.to_str().unwrap(),
     ]));
 
-    let before = login_states(&fixture, &["machine", "logins", "mini", "--json"]);
+    let before = login_states(&fixture, &["machine", "auth", "ls", "mini", "--json"]);
     assert_eq!(before[0].0, "claude");
     assert_ne!(before[0].1, "forwarded");
     assert_eq!(
@@ -309,7 +309,7 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
         .iter()
         .all(|(_, state, _)| state == "signed_out"));
 
-    let codex = fixture.run(&["machine", "login", "codex", "mini"]);
+    let codex = fixture.run(&["machine", "auth", "login", "codex", "mini"]);
     assert_success(&codex);
     assert_eq!(
         String::from_utf8_lossy(&codex.stdout).trim(),
@@ -328,14 +328,14 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
         "[CLAUDE_CODE_OAUTH_TOKEN]",
     ]));
     // Named without a value here, nothing would reach a launch.
-    let unset = login_states(&fixture, &["machine", "logins", "mini", "--json"]);
+    let unset = login_states(&fixture, &["machine", "auth", "ls", "mini", "--json"]);
     assert_eq!(unset[0].1, before[0].1);
     assert_eq!(
         unset[0].2,
         Value::from("CLAUDE_CODE_OAUTH_TOKEN has no value here")
     );
     let output = fixture
-        .command(&["machine", "logins", "mini", "--json"])
+        .command(&["machine", "auth", "ls", "mini", "--json"])
         .env("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture")
         .output()
         .unwrap();
@@ -348,16 +348,16 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
 
     // With no Machine named, the same login runs here.
     assert_eq!(
-        login_states(&fixture, &["machine", "logins", "--json"])[1].1,
+        login_states(&fixture, &["machine", "auth", "ls", "--json"])[1].1,
         "signed_out"
     );
-    let here = fixture.run(&["machine", "login", "codex"]);
+    let here = fixture.run(&["machine", "auth", "login", "codex"]);
     assert_success(&here);
     assert!(String::from_utf8_lossy(&here.stdout)
         .trim()
         .ends_with(": Codex signed in (ChatGPT)"));
     assert_eq!(
-        login_states(&fixture, &["machine", "logins", "--json"])[1].1,
+        login_states(&fixture, &["machine", "auth", "ls", "--json"])[1].1,
         "signed_in"
     );
 }
@@ -373,13 +373,13 @@ fn refused_signs_in_again_only_the_machines_that_signed_out_or_refused_a_launch(
     assert_success(&fixture.run(&["machine", "add", "mini"]));
     assert_success(&fixture.run(&["set", "--global", "approvers.codex.command", "exit 0"]));
     let refused = |fixture: &Machines| {
-        let output = fixture.run(&["machine", "login", "codex", "--refused"]);
+        let output = fixture.run(&["machine", "auth", "login", "codex", "--refused"]);
         assert_success(&output);
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     };
     assert_eq!(refused(&fixture), "No Machine needs a Codex login");
 
-    let logout = fixture.run(&["machine", "logout", "codex", "mini"]);
+    let logout = fixture.run(&["machine", "auth", "logout", "codex", "mini"]);
     assert_success(&logout);
     assert_eq!(
         String::from_utf8_lossy(&logout.stdout).trim(),
@@ -398,7 +398,7 @@ fn refused_signs_in_again_only_the_machines_that_signed_out_or_refused_a_launch(
              VALUES('step','codex','mini has no Codex login',1);",
         )
         .unwrap();
-    let rows = fixture.json(&["machine", "logins", "mini", "--json"]);
+    let rows = fixture.json(&["machine", "auth", "ls", "mini", "--json"]);
     let codex = rows
         .as_array()
         .unwrap()
@@ -419,17 +419,19 @@ fn services_that_sign_in_here_only_never_reach_another_machine() {
         &fixture.root.path().join("bin/ssh"),
         &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", reached.display()),
     );
-    let output = fixture.run(&["machine", "login", "asana", "mini"]);
+    let output = fixture.run(&["machine", "auth", "login", "asana", "mini"]);
     assert!(!output.status.success());
     let shown = String::from_utf8_lossy(&output.stderr);
     assert!(
-        shown.contains("Asana signs in on each Machine itself; run `lf machine login asana` there"),
+        shown.contains(
+            "Asana signs in on each Machine itself; run `lf machine auth login asana` there"
+        ),
         "{shown}"
     );
     assert!(!reached.exists());
 
     // Claude reaches other Machines only as a forwarded token.
-    let output = fixture.run(&["machine", "login", "claude", "mini"]);
+    let output = fixture.run(&["machine", "auth", "login", "claude", "mini"]);
     assert!(!output.status.success());
     let shown = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -439,7 +441,7 @@ fn services_that_sign_in_here_only_never_reach_another_machine() {
         ),
         "{shown}"
     );
-    let output = fixture.run(&["machine", "login", "claude", "--refused"]);
+    let output = fixture.run(&["machine", "auth", "login", "claude", "--refused"]);
     assert!(!output.status.success());
     assert!(!reached.exists());
 
@@ -479,7 +481,7 @@ fn a_refusing_approver_leaves_the_machine_signed_out() {
     fake_codex(&fixture.root.path().join("remote/.local/bin/codex"));
     assert_success(&fixture.run(&["machine", "add", "mini"]));
     assert_success(&fixture.run(&["set", "--global", "approvers.codex.command", "exit 7"]));
-    let output = fixture.run(&["machine", "login", "codex", "mini"]);
+    let output = fixture.run(&["machine", "auth", "login", "codex", "mini"]);
     assert!(!output.status.success());
     let shown = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -530,17 +532,7 @@ fn remote_file_input_reaches_the_command_without_replacing_the_transport_script(
         "#!/bin/sh\ncat\n",
     );
     let mut child = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "task",
-            "save",
-            "task_00000000000000000000000000000001",
-            "draft.txt",
-            "--revision",
-            "observed",
-            "--json",
-        ])
+        .command(&["--machine", "mini", "work", "create", "Draft", "--json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -576,7 +568,7 @@ fn forward_agent_follows_the_machine_id_through_renames() {
     let machine = fixture.json(&["machine", "add", "mini", "--forward-agent", "--json"]);
     let config = fs::read_to_string(fixture.root.path().join("local/config.yaml")).unwrap();
     assert!(config.contains(machine["id"].as_str().unwrap()), "{config}");
-    assert_success(&fixture.run(&["machine", "rename", "mini", "mini2"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--label", "mini2"]));
     let used = |name: &str| {
         fs::write(&log, "").unwrap();
         assert_success(&fixture.run(&["--machine", name, "work", "ls"]));
@@ -674,7 +666,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
     let repo = loopflow_test_support::TestRepo::new();
     let path = repo.path().canonicalize().unwrap();
     let identity = fixture
-        .command(&["config", "repository"])
+        .command(&["repo"])
         .current_dir(&path)
         .output()
         .unwrap();
@@ -736,13 +728,13 @@ fn add_alias_rename_connect_and_remove_preserve_identity() {
     // A Machine is the person's, across repositories: it names no checkout.
     assert!(added.get("repo").is_none());
     assert_eq!(
-        fixture.json(&["machine", "list", "mini", "--json"])[0]["id"],
+        fixture.json(&["machine", "ls", "mini", "--json"])[0]["id"],
         added["id"]
     );
     let repeated = fixture.json(&["machine", "add", "mini", "--json"]);
     assert_eq!(added["id"], repeated["id"]);
     assert_eq!(added["created_at"], repeated["created_at"]);
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
     assert_eq!(
         statuses[0]["remote_version"],
         loopflow::build_info::BUILD_VERSION
@@ -752,7 +744,7 @@ fn add_alias_rename_connect_and_remove_preserve_identity() {
         loopflow::build_info::BUILD_VERSION
     );
     assert!(statuses[0]["error"].is_null());
-    assert_success(&fixture.run(&["machine", "rename", "mini", "builder"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--label", "builder"]));
     let connected = fixture.run(&["--machine", "builder", "session", "list"]);
     assert_success(&connected);
     assert!(!String::from_utf8_lossy(&connected.stderr).contains("versions differ"));
@@ -762,8 +754,8 @@ fn add_alias_rename_connect_and_remove_preserve_identity() {
         fixture.run(&["--machine", "builder", "fail"]).status.code(),
         Some(42)
     );
-    assert_success(&fixture.run(&["machine", "remove", "builder"]));
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    assert_success(&fixture.run(&["machine", "rm", "builder"]));
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
     assert_eq!(listed[0]["hub"], true);
@@ -797,11 +789,11 @@ fn status_reads_the_same_build_as_the_same_version() {
         "home_11111111111111111111111111111111",
     );
     assert_success(&fixture.run(&["machine", "add", "mini"]));
-    let output = fixture.run(&["machine", "status", "mini"]);
+    let output = fixture.run(&["machine", "ls", "--check", "mini"]);
     assert_success(&output);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("versions differ"), "{stderr}");
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
     assert_eq!(
         statuses[0]["remote_version"],
         loopflow::build_info::BUILD_VERSION
@@ -815,14 +807,14 @@ fn status_reports_version_mismatch_and_unreachable_without_prompting() {
     let output = fixture.run(&["machine", "add", "ssh://jack@mini:2222"]);
     assert_success(&output);
     assert!(String::from_utf8_lossy(&output.stderr).contains("versions differ"));
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
     assert_eq!(statuses[0]["remote_version"], "0.0.1");
     assert!(statuses[0]["update_command"]
         .as_str()
         .unwrap()
         .contains("lf install"));
     executable(&fixture.root.path().join("remote/.local/bin/lf"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'lf 0.0.1'; else echo 'unknown machine command' >&2; exit 2; fi\n");
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
     assert_eq!(statuses[0]["remote_version"], "0.0.1");
     assert!(statuses[0]["error"]
         .as_str()
@@ -835,7 +827,7 @@ fn status_reports_version_mismatch_and_unreachable_without_prompting() {
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'key unavailable' >&2\nexit 255\n",
     );
-    let statuses = fixture.json(&["machine", "status", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "--json"]);
     assert!(statuses[0]["error"]
         .as_str()
         .unwrap()
@@ -873,7 +865,7 @@ fn failures_name_the_recovery_without_prompting_or_registering() {
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n",
     );
-    let status = fixture.json(&["machine", "status", "--json"]);
+    let status = fixture.json(&["machine", "ls", "--check", "--json"]);
     let error = status[0]["error"].as_str().unwrap();
     assert!(error.contains("needs-sign-in"), "{error}");
     assert!(error.contains("Permission denied (publickey)."), "{error}");
@@ -882,7 +874,7 @@ fn failures_name_the_recovery_without_prompting_or_registering() {
     assert!(String::from_utf8_lossy(&add.stderr).contains("needs-sign-in"));
     assert_eq!(
         fixture
-            .json(&["machine", "list", "--json"])
+            .json(&["machine", "ls", "--json"])
             .as_array()
             .unwrap()
             .len(),
@@ -895,7 +887,7 @@ fn missing_lf_never_installs_from_status_batch_json_or_nonterminal() {
     let fixture = Machines::new();
     assert_success(&fixture.run(&["machine", "add", "mini"]));
     fixture.missing_remote();
-    let status = fixture.json(&["machine", "status", "--json"]);
+    let status = fixture.json(&["machine", "ls", "--check", "--json"]);
     let error = status[0]["error"].as_str().unwrap();
     assert!(error.contains("no lf on the remote"), "{error}");
     assert!(error.contains("install.sh"), "{error}");
@@ -920,12 +912,12 @@ fn interactive_add_offers_install_defaults_yes_and_records_the_new_identity() {
         .status
         .success());
     assert!(!fixture.root.path().join("installed").exists());
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
     assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
     assert!(fixture.root.path().join("installed").exists());
-    let machines = fixture.json(&["machine", "list", "--json"]);
+    let machines = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(machines[0]["id"], "home_11111111111111111111111111111111");
     fs::remove_file(fixture.root.path().join("installed")).unwrap();
     assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
@@ -957,7 +949,7 @@ fn broken_existing_lf_and_failed_installer_do_not_register_a_machine() {
         .status
         .success());
     assert!(attempted.exists());
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
 }
@@ -989,7 +981,7 @@ fn remote_task_promotion_needs_no_provider_account() {
     let prefix = ["--machine", "mini"];
     for operation in [
         vec![
-            "task",
+            "work",
             "create",
             "--title",
             "Prototype",
@@ -1046,7 +1038,7 @@ fn machine_add_on_the_remote_updates_only_its_registry() {
     // The new alias belongs to the executor's saved profile. Direct remote work
     // sees it; a forwarded request continues using the origin's declarations.
     let output = fixture
-        .command(&["machine", "list", "--json"])
+        .command(&["machine", "ls", "--json"])
         .env("HOME", &remote)
         .env("LF_HOME", remote.join("store"))
         .output()
@@ -1060,7 +1052,7 @@ fn machine_add_on_the_remote_updates_only_its_registry() {
             .iter()
             .any(|machine| machine["label"] == label && &machine["id"] == id));
     }
-    let local = fixture.json(&["machine", "list", "--json"]);
+    let local = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(local.as_array().unwrap().len(), 2);
     assert_eq!(local[0]["label"], "mini");
 }
@@ -1263,11 +1255,11 @@ fn addressed_commands_validate_identity_before_reads_writes_and_forwarding() {
         vec!["--help"],
         vec!["--version"],
         vec!["work", "list", "--named", "--json"],
-        vec!["config", "scope", "--json"],
-        vec!["machine", "rename", "mini", "changed"],
-        vec!["self", "doctor", "--json"],
+        vec!["config", "show", "--json"],
+        vec!["machine", "add", "mini", "--label", "changed"],
+        vec!["machine", "doctor", "--json"],
         vec!["task", "run", "UNKNOWN-427"],
-        vec!["--machine", "mini", "machine", "list", "--json"],
+        vec!["--machine", "mini", "machine", "ls", "--json"],
     ] {
         let output = fixture
             .command(&args)
@@ -1683,7 +1675,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     assert!(connected["hub"]["error"]
         .as_str()
         .unwrap()
-        .contains("On mini, run `doppler run -- lf machine login linear`"));
+        .contains("On mini, run `doppler run -- lf machine auth login linear`"));
 
     let revision = "2026-11-20T11:00:00Z";
     let issue = TrackerItem {
@@ -1926,7 +1918,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/rental-check.yaml",
-        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- breakpoint: rental-review\n- cmd: graph show quick\n",
+        "- cmd: flow show no-such-graph\n- cmd: flow show rental-check\n- breakpoint: rental-review\n- cmd: flow show quick\n",
     );
     repo.stage_all();
     repo.commit("Add rental Graph");
@@ -2063,7 +2055,7 @@ esac
 export HOME="$home" LF_HOME="$home" LF_BIN='{lf}' PATH='/usr/bin:/bin'
 case "$2" in
   *'authorized_keys'*) exec /bin/sh -c "$2" ;;
-  *'lf config repo --bind'*|*'.lf/forward'*) exec /bin/sh -c "$2" ;;
+  *'lf repo --bind'*|*'.lf/forward'*) exec /bin/sh -c "$2" ;;
   "uname -m") echo x86_64 ;;
   *'candidate=$(mktemp'*) cat >/dev/null ;;
   *'lf install server --profile-stdin'*) cat >/dev/null; exec '{lf}' server status ;;
@@ -2119,7 +2111,7 @@ esac
             "1",
         ]));
     }
-    assert_success(&fixture.run(&["ondemand", "remove", "spare"]));
+    assert_success(&fixture.run(&["ondemand", "rm", "spare"]));
     assert_success(&fixture.run(&["ondemand", "max", "code", "2"]));
     let listings = fixture.json(&["ondemand", "list", "--json"]);
     assert_eq!(listings.as_array().unwrap().len(), 1);
@@ -2181,7 +2173,7 @@ esac
         .unwrap()
         .route;
     assert!(private_route.starts_with("lf-rental-"));
-    for args in [&["machine", "list"][..], &["machine", "list", "--json"][..]] {
+    for args in [&["machine", "ls"][..], &["machine", "ls", "--json"][..]] {
         let listing = mini_cli(args);
         assert_success(&listing);
         let listing = String::from_utf8(listing.stdout).unwrap();
@@ -2212,7 +2204,7 @@ esac
 
     let fail_lease = mini.join("fail-lease");
     fs::write(&fail_lease, "").unwrap();
-    let failed_status = mini_cli(&["machine", "status", "code-1", "--json"]);
+    let failed_status = mini_cli(&["machine", "ls", "--check", "code-1", "--json"]);
     assert_success(&failed_status);
     let output = String::from_utf8(failed_status.stdout).unwrap();
     assert!(output.contains("permission denied"), "{output}");
@@ -2243,7 +2235,7 @@ esac
     assert!(recorded["cost_usd"].is_string());
     recorded["cost_usd"] = receipt.get("cost_usd").unwrap().clone();
     assert_eq!(recorded, receipt);
-    let login = fixture.run(&["machine", "login", "github", "code-1"]);
+    let login = fixture.run(&["machine", "auth", "login", "github", "code-1"]);
     let refused = String::from_utf8_lossy(&login.stderr);
     assert!(!login.status.success());
     assert!(refused.contains("unreachable"), "{refused}");
@@ -2251,7 +2243,7 @@ esac
     assert!(!refused.contains("fixture-lease-token"));
 
     // The laptop gives back a rental only the hub holds.
-    assert_success(&fixture.run(&["machine", "end", "code-1"]));
+    assert_success(&fixture.run(&["machine", "ondemand", "end", "code-1"]));
     assert!(deleted_by_hand.exists());
     assert!(!hub
         .rental_for_machine(&by_hand_id)
@@ -2328,7 +2320,7 @@ esac
         "--rent",
         "modal",
         "--from",
-        "graph show rental-check",
+        "flow show rental-check",
     ]);
     assert_success(&placed);
     let said = String::from_utf8_lossy(&placed.stderr);
@@ -2476,7 +2468,7 @@ esac
         .env("HOME", &mini_home)
         .env("LF_HOME", &mini_home)
         .env("RENTAL_FIXTURE_FINAL_DRAIN", "1")
-        .args(["machine", "end", "modal-1"])
+        .args(["machine", "ondemand", "end", "modal-1"])
         .output()
         .unwrap();
     assert_success(&end);
@@ -2579,7 +2571,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
             hub(&["memory", "list", "--work", "local-first", "--json"]),
             tracker
         );
-        let listed = fixture.json(&["machine", "list", "--json"]);
+        let listed = fixture.json(&["machine", "ls", "--json"]);
         let marked = listed
             .as_array()
             .unwrap()
@@ -3022,7 +3014,7 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
     git(repo.path(), &["remote", "remove", "origin"]);
     let status = sync();
     assert!(status.contains("no origin"), "{status}");
-    assert!(status.contains("lf config repo --bind"), "{status}");
+    assert!(status.contains("lf repo --bind"), "{status}");
 }
 
 #[test]
@@ -3087,7 +3079,7 @@ cat >/dev/null
             "{stdout}"
         );
         let view: Value =
-            serde_json::from_str(&run(&["desktop", "task", task.as_str(), "--json"])).unwrap();
+            serde_json::from_str(&run(&["work", "pane", task.as_str(), "--json"])).unwrap();
         assert_eq!(
             view["execution"]["work"]["graph"]["position"]["step"],
             "end"
@@ -3113,7 +3105,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/offline-proof.yaml",
-        "- cmd: graph show offline-proof\n",
+        "- cmd: flow show offline-proof\n",
     );
     repo.stage_all();
     repo.commit("Add offline Graph");
@@ -3326,7 +3318,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     );
     ok(&["-b", "task", "run", offline_task, "offline-proof"]);
     let local_work: Value =
-        serde_json::from_str(&ok(&["desktop", "task", offline_task, "--json"])).unwrap();
+        serde_json::from_str(&ok(&["work", "pane", offline_task, "--json"])).unwrap();
     let execution = &local_work["execution"]["work"];
     assert_eq!(execution["graph"]["position"]["kind"], "at");
     assert_eq!(execution["graph"]["position"]["step"], "end");
@@ -3656,87 +3648,6 @@ fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
     );
 }
 
-#[test]
-fn search_reads_a_checkout_known_only_to_the_addressed_machine() {
-    let machines = preview_machines();
-    let repo = loopflow_test_support::TestRepo::new();
-    let remote = machines.root.path().join("remote/store");
-    let registered =
-        support::register_task_without_pr(&remote, repo.path(), "main", &repo.head_sha());
-    repo.create_file(
-        "nested/remote-only.swift",
-        "// peerReader\r\n😀 Reader\nstruct A {\n func read() {}\n}\n",
-    );
-    repo.create_file("src/B.swift", "struct B {\n func read() {}\n}");
-    let _server = loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), &remote);
-    let result = machines.json(&[
-        "--machine",
-        "mini",
-        "--cwd",
-        repo.path().to_str().unwrap(),
-        "task",
-        "find",
-        registered.task.id.as_str(),
-        "--json",
-        "--",
-        "rmt",
-    ]);
-    assert_eq!(
-        result["paths"],
-        serde_json::json!(["nested/remote-only.swift"])
-    );
-    assert_eq!(result["latest_scratch_page"], Value::Null);
-    let matches = machines.json(&[
-        "--machine",
-        "mini",
-        "--cwd",
-        repo.path().to_str().unwrap(),
-        "task",
-        "grep",
-        registered.task.id.as_str(),
-        "--json",
-        "--whole-word",
-        "--",
-        "Reader",
-    ]);
-    let hits = matches["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["path"], "nested/remote-only.swift");
-    assert_eq!(hits[0]["line"], 2);
-    assert_eq!(hits[0]["start"], 5);
-    assert_eq!(hits[0]["end"], 11);
-    assert_eq!(matches["truncated"], false);
-    let symbols = |path: Option<&str>| {
-        let mut args = vec![
-            "--machine",
-            "mini",
-            "--cwd",
-            repo.path().to_str().unwrap(),
-            "task",
-            "symbols",
-            registered.task.id.as_str(),
-            "read",
-            "--json",
-        ];
-        if let Some(path) = path {
-            args.extend(["--path", path]);
-        }
-        machines.json(&args)
-    };
-    let all = symbols(None);
-    let definitions = all["hits"].as_array().unwrap();
-    assert_eq!(definitions.len(), 2);
-    assert_eq!(definitions[0]["container"], "A");
-    assert_eq!(definitions[0]["line"], 4);
-    assert_eq!(definitions[1]["container"], "B");
-    assert_eq!(definitions[1]["line"], 2);
-    assert_eq!(all["truncated"], false);
-    assert_eq!(
-        symbols(Some("src/B.swift"))["hits"],
-        serde_json::json!([definitions[1]])
-    );
-}
-
 /// Claude's project directory for a checkout.
 fn claude_project(path: &Path) -> String {
     path.to_string_lossy()
@@ -3780,7 +3691,7 @@ fn move_session_to_mini(fixture: &Machines, worktree: &Path, id: &str) {
 #[test]
 fn explicitly_moved_session_resumes_on_its_new_machine() {
     let fixture = preview_machines();
-    let mini = fixture.json(&["machine", "list", "--json"])[0]["id"]
+    let mini = fixture.json(&["machine", "ls", "--json"])[0]["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -4441,7 +4352,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert!(status.contains(&format!("retry: {retry}")), "{status}");
     assert!(status.contains(&take_back), "{status}");
     // The lists read the move the same way, not as a Task that runs on mini.
-    for args in [&["task", "list"][..], &["machine", "list"][..]] {
+    for args in [&["task", "list"][..], &["machine", "ls"][..]] {
         let listed = fixture
             .command(args)
             .current_dir(&plan.local_path)
@@ -5040,12 +4951,12 @@ fn the_laptop_says_where_a_moved_task_runs_and_prunes_its_checkout() {
         .find(|line| line.trim_start().starts_with(&identifier))
         .unwrap_or_else(|| panic!("{identifier} missing from:\n{list}"));
     assert!(row.contains("Runs on mini since "), "{row}");
-    let machines = laptop(&["machine", "list"]);
+    let machines = laptop(&["machine", "ls"]);
     assert!(
         machines.contains(&format!("  {identifier} since ")),
         "{machines}"
     );
-    let listed = fixture.json(&["machine", "list", "mini", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "mini", "--json"]);
     assert_eq!(listed[0]["tasks"][0]["id"], task.as_str());
     assert!(
         listed[0]["tasks"][0]["since"].as_i64().unwrap() > 0,
@@ -9087,7 +8998,7 @@ fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
     let stale = publish("Old Machine checkout");
     git(&plan.remote_path, &["fetch", "-q", "origin", "main"]);
     git(&plan.remote_path, &["reset", "--hard", &stale]);
-    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    fs::write(plan.local_path.join(graph), "- cmd: flow show coverage\n").unwrap();
     fs::write(plan.local_path.join(config), "graph: coverage\n").unwrap();
     let current = publish("Current Task definitions");
 
@@ -9198,7 +9109,7 @@ fn pooled_tasks_reach_the_hub_before_launch() {
     let plan = SharedPlan::cloned(&fixture);
     let graph = ".lf/graphs/coverage.yaml";
     fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
-    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    fs::write(plan.local_path.join(graph), "- cmd: flow show coverage\n").unwrap();
     git(&plan.local_path, &["add", graph]);
     git(&plan.local_path, &["commit", "-qm", "Add coverage graph"]);
     git(&plan.local_path, &["push", "-q", "origin", "main"]);
@@ -9296,7 +9207,7 @@ fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     fs::create_dir_all(&graphs).unwrap();
     fs::write(
         graphs.join("fails.yaml"),
-        "- cmd: graph show no-such-graph\n",
+        "- cmd: flow show no-such-graph\n",
     )
     .unwrap();
     git(&plan.local_path, &["add", ".lf/graphs/fails.yaml"]);
@@ -9409,11 +9320,11 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
             remote = remote.display(),
         ),
     );
-    let held = fixture.json(&["task", "auto", "off", task.as_str(), "--json"]);
-    assert_eq!(
-        held,
-        serde_json::json!({"issue": plan.remote.task(&task).unwrap().unwrap().identifier, "was_on": false})
-    );
+    let held = fixture.run(&["work", "update", task.as_str(), "--auto", "off"]);
+    assert!(held.status.success(), "{held:?}");
+    let said = String::from_utf8_lossy(&held.stdout);
+    let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
+    assert!(said.contains(&format!("{identifier}: auto off")), "{said}");
 
     let commands = fs::read_to_string(record.join("commands")).unwrap();
     assert!(
@@ -9932,7 +9843,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
 }
 
 fn forget_mini_route(fixture: &Machines, owner: &loopflow_model::durable::MachineId) {
-    assert_success(&fixture.run(&["machine", "remove", "mini"]));
+    assert_success(&fixture.run(&["machine", "rm", "mini"]));
     let config = fixture.root.path().join("local/config.yaml");
     loopflow_execution::config::files::update(&config, |document| {
         document["connections"]
@@ -10018,7 +9929,7 @@ esac
             ran.display()
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -10042,7 +9953,7 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
             1,
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -10053,10 +9964,13 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
     );
 }
 
-/// `lf task file`, `files` and `save` on the laptop reach mini's checkout,
+/// File reads and saves asked of the laptop's server reach mini's checkout,
 /// never the one left on the laptop.
 #[test]
-fn task_file_commands_read_and_save_on_the_owning_machine() {
+fn served_workspace_files_read_and_save_on_the_owning_machine() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow_execution::machine::client::Connection;
+
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
     let local = fixture.root.path().join("local");
@@ -10082,38 +9996,58 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
     let _peer = served_mini(&fixture);
     let _ended = EndRecorded(vec![fixture.root.path().join("remote/store")]);
 
-    let listed = fixture.run(&["task", "files", task.as_str()]);
-    assert!(listed.status.success(), "{listed:?}");
-    assert!(String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .any(|path| path == "notes.txt"));
-    let read = fixture.run(&["task", "file", task.as_str(), "notes.txt", "--json"]);
-    assert!(read.status.success(), "{read:?}");
-    let read: Value = serde_json::from_slice(&read.stdout).unwrap();
-    assert_eq!(read["content"], "written on mini\n");
-
-    let mut save = fixture.command(&[
-        "task",
-        "save",
-        task.as_str(),
-        "notes.txt",
-        "--revision",
-        read["revision"].as_str().unwrap(),
-    ]);
-    let mut child = save
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    let remote = loopflow_execution::store::machines::local_machine(&plan.remote)
         .unwrap()
-        .write_all(b"saved from the laptop\n")
+        .id;
+    let list: loopflow_model::contract::WorkspaceList = serde_json::from_value(
+        client
+            .query(Read::WorkspaceList {
+                work_id: Some(work_id),
+                machine: Some(remote.clone()),
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let workspace_id = list.workspaces.into_iter().next().unwrap().id;
+    let listed = client
+        .query(Read::WorkspaceFiles {
+            workspace_id: workspace_id.clone(),
+            machine: Some(remote.clone()),
+            path: String::new(),
+            cursor: None,
+            show_ignored: false,
+        })
+        .unwrap()
+        .result;
+    assert!(listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["path"] == "notes.txt"));
+    let read = client
+        .query(Read::WorkspaceFile {
+            workspace_id: workspace_id.clone(),
+            machine: Some(remote.clone()),
+            path: "notes.txt".into(),
+            at: None,
+            max_bytes: None,
+        })
+        .unwrap()
+        .result;
+    assert_eq!(read["content"], "written on mini\n");
+    client
+        .request(Write::WorkspaceFileSave {
+            workspace_id,
+            machine: Some(remote),
+            path: "notes.txt".into(),
+            revision: read["revision"].as_str().unwrap().into(),
+            content: "saved from the laptop\n".into(),
+        })
         .unwrap();
-    let saved = child.wait_with_output().unwrap();
-    assert!(saved.status.success(), "{saved:?}");
     assert_eq!(
         fs::read_to_string(plan.remote_path.join("notes.txt")).unwrap(),
         "saved from the laptop\n"
@@ -10138,7 +10072,7 @@ fn an_unreachable_destination_names_the_ssh_check_not_its_server() {
             1,
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -10363,7 +10297,6 @@ read -r answer < /dev/tty
 fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listings() {
     use loopflow_execution::rental::{RentalId, RentalState};
     use loopflow_execution::store::{machines, open_sqlite};
-    use serde_json::json;
 
     let fixture = preview_machines();
     let root = fixture.root.path();
@@ -10414,7 +10347,7 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
         "#!/bin/sh\ncat >/dev/null\nprintf 'null\\n'\n",
     );
     let ended = fixture
-        .command(&["machine", "end", "mini"])
+        .command(&["machine", "ondemand", "end", "mini"])
         .env("MODAL_TOKEN_ID", "fixture")
         .env("MODAL_TOKEN_SECRET", "fixture")
         .output()
@@ -10428,20 +10361,25 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
 
     // The Machine list only shows the local hub; the ended rental's label still resolves.
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
     assert_eq!(listed[0]["hub"], true);
-    assert_eq!(fixture.json(&["machine", "status", "--json"]), json!([]));
-    let listed = fixture.command(&["machine", "list"]).output().unwrap();
+    let checked = fixture.json(&["machine", "ls", "--check", "--json"]);
+    let checked = checked.as_array().unwrap();
+    assert!(
+        checked.iter().all(|row| row["machine"]["route"] == "local"),
+        "{checked:?}"
+    );
+    let listed = fixture.command(&["machine", "ls"]).output().unwrap();
     assert_success(&listed);
     assert!(String::from_utf8_lossy(&listed.stdout).ends_with("  hub\n"));
     assert_eq!(
-        fixture.json(&["machine", "list", "mini", "--json"])[0]["label"],
+        fixture.json(&["machine", "ls", "mini", "--json"])[0]["label"],
         "mini"
     );
     assert_eq!(
-        fixture.json(&["machine", "status", "mini", "--json"])[0]["state"],
+        fixture.json(&["machine", "ls", "--check", "mini", "--json"])[0]["state"],
         "ended_rental"
     );
     let ondemands = fixture.json(&["ondemand", "list", "--json"]);
@@ -10528,7 +10466,7 @@ esac
     );
     let end = || {
         fixture
-            .command(&["machine", "end", "mini"])
+            .command(&["machine", "ondemand", "end", "mini"])
             .env("MODAL_TOKEN_ID", "fixture")
             .env("MODAL_TOKEN_SECRET", "fixture")
             .env("REVIEW_FILE", &review)
@@ -11006,7 +10944,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
          [ \"$op\" = get ] && echo '{\"id\":\"sb-fixture\",\"gone\":false,\"route\":null}' || echo null\n",
     );
     let ended = fixture
-        .command(&["machine", "end", "mini"])
+        .command(&["machine", "ondemand", "end", "mini"])
         .env("MODAL_TOKEN_ID", "fixture")
         .env("MODAL_TOKEN_SECRET", "fixture")
         .output()

@@ -1158,10 +1158,6 @@ fn task_planning_explanations_preserve_intent_and_effects() {
         matches!(&reports[5].action, Some(TaskPlanningAction::Move { wave, project, previous_project })
         if wave.as_deref() == Some("destination-wave") && project.as_deref() == Some("destination-project") && previous_project.as_deref() == Some("source-project"))
     );
-    assert!(
-        matches!(&reports[6].action, Some(TaskPlanningAction::Save { path, revision, draft_bytes: 42 })
-        if path == "scratch/note.md" && revision == "observed-file-revision")
-    );
     assert!(reports[4].action.is_none());
     assert!(!reports[4].impediments.is_empty());
     assert_eq!(

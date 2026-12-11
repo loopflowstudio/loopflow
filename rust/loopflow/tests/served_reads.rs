@@ -49,11 +49,7 @@ fn container_connects_share_one_server_and_restart_it_after_exit() {
     };
     // A first server waits out first-open migrations before it answers, which
     // a debug build can take longer than the readiness deadline to finish.
-    let migrated = lf()
-        .args(["desktop", "portfolio", "--json"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let migrated = lf().args(["ready"]).stdin(Stdio::null()).output().unwrap();
     assert!(
         migrated.status.success(),
         "{}",
@@ -165,14 +161,11 @@ fn a_dev_rental_keeps_its_stream_and_receives_the_callers_skill_routes() {
             assert_eq!(shown[0]["settings"]["agent"]["value"], model);
             let general = read(repo.path(), home.path(), &["config", "show"], None);
             assert!(general.contains("codex:general"), "{general}");
-            let records: Value = serde_json::from_str(&read(
-                repo.path(),
-                home.path(),
-                &["config", "retained"],
-                None,
-            ))
+            let records: std::collections::BTreeMap<String, Value> = serde_json::from_str(
+                &fs::read_to_string(home.path().join("profile-retention.json")).unwrap(),
+            )
             .unwrap();
-            let receipt = &records[0]["receipt"];
+            let receipt = records.values().next().unwrap();
             assert_eq!(receipt["applied"]["skills"]["probe"]["agents"][0], model);
             assert_eq!(
                 receipt["status"],
@@ -1523,7 +1516,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 }
 
 #[test]
-fn work_scoped_config_reads_match_their_cli_fallbacks() {
+fn config_scope_reads_the_selected_work_settings() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::engine::config::ScopeTarget;
 
@@ -1550,13 +1543,9 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
         directory: Some(directory.clone()),
         work_id: Some(work_id.clone()),
     };
-    let argv = scope.argv().unwrap();
-    let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
-    let printed: Value =
-        serde_json::from_str(&read(repo.path(), home.path(), &argv, None)).unwrap();
+    assert!(scope.argv().is_none());
     let served = scope.read().unwrap();
-    assert_eq!(served["settings"]["agent"]["value"], "codex", "{argv:?}");
-    assert_eq!(printed, served, "{argv:?}");
+    assert_eq!(served["settings"]["agent"]["value"], "codex");
 }
 
 #[test]
@@ -2360,12 +2349,21 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     symlink(home.path().join("outside.txt"), repo.path().join("outside")).unwrap();
     symlink("z/nested/Reader.swift", repo.path().join("linked")).unwrap();
 
-    let cli = |query: &[&str]| -> Value {
-        let mut args = vec!["task", "find", "INF-123", "--json"];
-        args.extend_from_slice(query);
-        serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap()
+    let _server = Server::start(repo.path(), home.path());
+    let workspace: String = rusqlite::Connection::open(home.path().join("loopflow.db"))
+        .unwrap()
+        .query_row("SELECT id FROM workspaces", [], |row| row.get(0))
+        .unwrap();
+    let workspace_id = loopflow_model::id::WorkspaceId::parse(&workspace).unwrap();
+    let find = |query: Option<&str>, limit| {
+        server_read(Read::WorkspaceFind {
+            workspace_id: workspace_id.clone(),
+            machine: None,
+            query: query.map(str::to_owned),
+            limit,
+        })
     };
-    let inventory = cli(&[]);
+    let inventory = find(None, None);
     assert_eq!(inventory["truncated"], false);
     assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/notes.md");
     assert_eq!(
@@ -2391,25 +2389,14 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     for i in 0..2_100 {
         repo.create_file(&format!("src/file-{i:04}"), "");
     }
-    let page = cli(&[]);
+    let page = find(None, None);
     assert_eq!(page["paths"].as_array().unwrap().len(), 2_000);
     assert_eq!(page["truncated"], true);
     assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
-    let _server = Server::start(repo.path(), home.path());
-    let workspace: String = rusqlite::Connection::open(home.path().join("loopflow.db"))
-        .unwrap()
-        .query_row("SELECT id FROM workspaces", [], |row| row.get(0))
-        .unwrap();
-    let found = server_read(Read::WorkspaceFind {
-        workspace_id: loopflow_model::id::WorkspaceId::parse(&workspace).unwrap(),
-        machine: None,
-        query: Some("nstrdr".into()),
-        limit: None,
-    });
-    assert_eq!(found, cli(&["--", "nstrdr"]));
+    let found = find(Some("nstrdr"), None);
     assert_eq!(found["paths"], serde_json::json!(["z/nested/Reader.swift"]));
     assert_eq!(found["truncated"], false);
-    let limited = cli(&["--limit", "3", "file"]);
+    let limited = find(Some("file"), Some(3));
     assert_eq!(limited["paths"].as_array().unwrap().len(), 3);
     assert_eq!(limited["truncated"], true);
 }
@@ -2445,13 +2432,8 @@ fn server_operations_match_their_lf_commands() {
         draft: draft.map(str::to_owned),
     };
     // Registration is a write: `lf` owns it, as at Desktop's workspace opening.
-    let repository: Value = serde_json::from_str(&read(
-        repo.path(),
-        home.path(),
-        &["config", "repository", "--json"],
-        None,
-    ))
-    .unwrap();
+    let repository: Value =
+        serde_json::from_str(&read(repo.path(), home.path(), &["repo", "--json"], None)).unwrap();
     // Prepared, not started: a Session a bind preview can name.
     let session: Value = serde_json::from_str(&read(
         repo.path(),
@@ -2554,11 +2536,6 @@ fn server_operations_match_their_lf_commands() {
                 task_diff(Some("edit.txt"), Some("draft\n")),
                 Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
 
-                Read::ConfigScope {
-                    target: loopflow_execution::engine::config::ScopeTarget::General,
-                    directory: Some(repo.path().to_owned()),
-                    work_id: None,
-                },
                 Read::ConfigCatalog {},
                 Read::ConfigGet {
                     destination: loopflow_execution::config::files::Destination::SharedRepository {

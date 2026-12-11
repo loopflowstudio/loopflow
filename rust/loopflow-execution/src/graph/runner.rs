@@ -311,6 +311,7 @@ impl ExecutionCursor {
                     .insert(format!("{prefix}{key}"), *count);
             }
             self.progress.direction = cursor.progress.direction.clone();
+            self.progress.handoff = cursor.progress.handoff.clone();
             self.child = None;
         } else if let Some(ConcreteStep::Xor(branch)) = steps.get(self.index) {
             let selected = self
@@ -1419,6 +1420,52 @@ mod tests {
             vec![
                 ("deliver".into(), Some("Note the follow-up in PR".into())),
                 ("verify".into(), None),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn breakpoint_handoff_carries_across_command_step_to_next_skill() {
+        let sync = ConcreteStep::Command(ConcreteCommand {
+            item: Command {
+                command: "sync".into(),
+                args: vec![],
+            },
+            sources: vec![],
+        });
+        let items = vec![
+            ConcreteStep::Breakpoint(crate::graph::Breakpoint {
+                name: "after-ship-review".into(),
+                returns: None,
+                sources: vec![],
+            }),
+            sync,
+            step("implement", None),
+            step("concept-review", None),
+        ];
+
+        let reply = Some("Collapse lf answer into lf run");
+        let mut cursor = ExecutionCursor::default()
+            .continue_from_breakpoint(&items, None, reply)
+            .unwrap();
+        let executor = RecordingExecutor::default();
+        let outcome = GraphRunner::new(executor.clone())
+            .run_with_cursor(&items, &mut cursor)
+            .await
+            .unwrap();
+        assert_eq!(outcome, GraphOutcome::Completed);
+        assert_eq!(
+            executor.directions(),
+            vec![
+                (
+                    "op:sync".into(),
+                    Some("Collapse lf answer into lf run".into())
+                ),
+                (
+                    "implement".into(),
+                    Some("Collapse lf answer into lf run".into())
+                ),
+                ("concept-review".into(), None),
             ]
         );
     }

@@ -294,16 +294,9 @@ In the primary Desktop window, every Session opens in **Chat** by default
 without attaching a terminal—including prepared or cached-while-waking
 Sessions. Click **TUI** in the pane strip (or press **⌘⇧G**) on a live
 interactive Session to attach its terminal lazily, and click **Chat** to
-return. In repository windows, an interactive Session with no saved mode opens
-in **Chat** when it has no terminal on this Mac (preparing a hidden Work does
-not connect a terminal or change that default), or restores its saved mode
-(initially **TUI**) when a terminal is ready to show, with **⌘⇧G** also working
-from a companion Shell or Browser pane. Selecting a Task whose conversation has
-never started or is dormant shows its brief, PR, Run status, and any saved
-transcript without starting a provider; boards can show existing Task chats
-without preparing new Sessions in the background, and sending a message from
-Chat (or switching to **TUI** in a repository window) starts or wakes the
-provider. Choosing **TUI** connects the terminal, hides the composer, and keeps
+return. Selecting a Work with a dormant conversation shows its brief, PR,
+Run status, and any saved transcript. Sending a message from **Chat** starts
+or wakes its provider. Choosing **TUI** connects the terminal, hides the composer, and keeps
 only a slim bottom dock for the harness and model switcher (under the **Waiting
 ↔ Working** slip in the primary window). Returning to **Chat** saves **Chat** as
 the pane's mode, restores your draft, syncs your reading place, and detaches
@@ -611,9 +604,9 @@ previous focus. Chat actions other than the bare `h` shortcut also appear in
 
 #### Headless Sessions
 
-Graph steps and standalone batches open directly in **Chat**. Find every
+Flow steps and standalone batches open directly in **Chat**. Find every
 headless Session in the Task detail page’s **Headless Sessions** section.
-The Task actions menu (**⌘/**), Dashboard menu, and Session pane switcher show
+The Task actions menu (**⌘/**) and Session pane switcher show
 all running headless Sessions and the five most recently ended.
 Split panes can show different transcripts side by side and restore them after
 a Desktop restart. Choose an interactive Session in the switcher to return to
@@ -710,7 +703,7 @@ shows the path to `config.yaml`. Once an edit creates the YAML file, Open shows 
 A dot beside the pane means the selected file declares a setting. Switching to
 a personal pane keeps the checkout and destination ready for your return.
 
-Expand **Skill or Graph step** to see launch settings for that target.
+Expand **Skill or Flow step** to see launch settings for that target.
 **Inspect general work** returns to all settings. A step needs an `id:` before you can save its
 preferences. Git & Release applies to the repository. While viewing a Wave,
 **Inspect repository settings** returns to its checkout. Opening a search result

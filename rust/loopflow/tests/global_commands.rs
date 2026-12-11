@@ -31,8 +31,7 @@ fn command(home: &Path, cwd: &Path, args: &[&str]) -> Command {
 fn success(output: Output) -> String {
     assert!(
         output.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
+        "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
@@ -223,7 +222,7 @@ fn explicit_home_ignores_retired_control_home_pins() {
     let output = command(
         home.path(),
         home.path(),
-        &["machine", "rename", "proof", "renamed"],
+        &["machine", "add", "proof", "--label", "renamed"],
     )
     .env("LF_RUN_DIR", source.path().join("runs/parent"))
     .env("LF_CAPTURE_KEY", "run_parent")
@@ -336,8 +335,8 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
         vec!["skill", "ls"],
         vec!["flow", "show", "pursue"],
         vec!["help", "flow", "pursue"],
-        vec!["machine", "logins"],
-        vec!["plan", "list", "--all", "--json"],
+        vec!["machine", "auth", "ls"],
+        vec!["work", "ls", "--all", "--json"],
     ] {
         let output = command(home.path(), cwd.path(), &args)
             .env("PATH", no_tools.path())
@@ -371,6 +370,25 @@ fn machine_hub_sync_exchanges_the_checkout_plan() {
             .unwrap(),
     );
     assert!(!exchanged.trim().is_empty());
+}
+
+#[test]
+fn work_show_prints_the_auto_mark() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let repo = TestRepo::new();
+    let run = |args: &[&str]| success(command(home.path(), repo.path(), args).output().unwrap());
+    let created = run(&["work", "create", "Hold me", "--json"]);
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let id = created["task"]["id"].as_str().unwrap();
+    assert!(!run(&["work", "show", id]).contains("auto:"));
+    for state in ["on", "off"] {
+        let answered = run(&["work", "update", id, "--auto", state, "--json"]);
+        let answered: serde_json::Value = serde_json::from_str(&answered).unwrap();
+        assert_eq!(answered["task"]["id"], id);
+    }
+    let shown = run(&["work", "show", id]);
+    assert!(shown.contains(" · auto: off"), "{shown}");
 }
 
 #[test]
@@ -441,13 +459,20 @@ fn named_work_and_repository_catalog_use_real_checkout_scope() {
         command(
             home.path(),
             outside.path(),
-            &["plan", "list", "--all", "--json"],
+            &["work", "ls", "--all", "--json"],
         )
         .output()
         .unwrap(),
     ))
     .unwrap();
-    assert_eq!(all["waves"].as_array().unwrap().len(), 2);
+    let mut names: Vec<_> = all["works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["short_name"].as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["first", "second"]);
     let catalog = |cwd: &Path| {
         success(
             command(home.path(), cwd, &["skill", "ls"])
@@ -626,7 +651,7 @@ fn repo_selection_rejects_another_tasks_identity_before_edit_or_checkout() {
         .clone();
     let id = created["id"].as_str().unwrap();
     for args in [
-        vec!["task", "edit", id, "--title", "Wrong repository"],
+        vec!["work", "update", id, "--title", "Wrong repository"],
         vec!["task", "checkout", id],
         vec!["--work", id, ":", "Must not launch"],
     ] {
@@ -643,13 +668,9 @@ fn repo_selection_rejects_another_tasks_identity_before_edit_or_checkout() {
         );
     }
     let status = success(
-        command(
-            home.path(),
-            other.path(),
-            &["desktop", "task", id, "--json"],
-        )
-        .output()
-        .unwrap(),
+        command(home.path(), other.path(), &["work", "pane", id, "--json"])
+            .output()
+            .unwrap(),
     );
     assert!(status.contains("Keep original"));
     assert!(!status.contains("Wrong repository"));
@@ -717,7 +738,7 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
         command(
             home.path(),
             selected.path(),
-            &["desktop", "task", "abcd", "--json"],
+            &["work", "pane", "abcd", "--json"],
         )
         .output()
         .unwrap(),
@@ -744,7 +765,7 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             command(
                 home.path(),
                 other.path(),
-                &["desktop", "task", "abcd", "--json"],
+                &["work", "pane", "abcd", "--json"],
             )
             .env(flag, value)
             .output()
@@ -756,7 +777,7 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             command(
                 home.path(),
                 other.path(),
-                &["task", "edit", "abcd", "--title", "Changed selected"],
+                &["work", "update", "abcd", "--title", "Changed selected"],
             )
             .env(flag, value)
             .output()
@@ -1787,7 +1808,7 @@ fn repository_move_keeps_identity_work_and_sibling_checkouts() {
     .unwrap();
     let identity = |path: &Path| -> serde_json::Value {
         serde_json::from_str(&success(
-            command(home.path(), path, &["config", "repository", "--json"])
+            command(home.path(), path, &["repo", "--json"])
                 .output()
                 .unwrap(),
         ))
@@ -1871,7 +1892,7 @@ fn repository_recovery_refuses_copies_and_reuses_verified_legacy_identity() {
             .output()
             .unwrap(),
     );
-    let rejected = command(home.path(), &copy, &["config", "repository", "--json"])
+    let rejected = command(home.path(), &copy, &["repo", "--json"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());
@@ -1896,7 +1917,7 @@ fn repository_recovery_refuses_copies_and_reuses_verified_legacy_identity() {
         command(
             home.path(),
             &moved,
-            &["config", "repository", "--relocate", id.as_str(), "--json"],
+            &["repo", "--relocate", id.as_str(), "--json"],
         )
         .output()
         .unwrap(),
@@ -1904,13 +1925,9 @@ fn repository_recovery_refuses_copies_and_reuses_verified_legacy_identity() {
     .unwrap();
     assert_eq!(recovered["id"], id.as_str());
     let repeated = success(
-        command(
-            home.path(),
-            &moved,
-            &["config", "repository", "--relocate", id.as_str()],
-        )
-        .output()
-        .unwrap(),
+        command(home.path(), &moved, &["repo", "--relocate", id.as_str()])
+            .output()
+            .unwrap(),
     );
     assert_eq!(repeated.trim(), id.as_str());
 }
@@ -1927,13 +1944,9 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         loopflow_execution::store::open_sqlite(&home.join(".lf/loopflow.db")).unwrap();
     }
     let identity: loopflow_execution::durable::RepositoryIdentity = serde_json::from_str(&success(
-        command(
-            source_home.path(),
-            source.path(),
-            &["config", "repository", "--json"],
-        )
-        .output()
-        .unwrap(),
+        command(source_home.path(), source.path(), &["repo", "--json"])
+            .output()
+            .unwrap(),
     ))
     .unwrap();
     let id = identity.id.to_string();
@@ -1942,7 +1955,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         command(
             target_home.path(),
             target.path(),
-            &["config", "repository", "--bind", &id, "--json"],
+            &["repo", "--bind", &id, "--json"],
         )
         .output()
         .unwrap(),
@@ -1994,7 +2007,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     let rebound = command(
         target_home.path(),
         target.path(),
-        &["config", "repository", "--bind", other.as_str()],
+        &["repo", "--bind", other.as_str()],
     )
     .output()
     .unwrap();
@@ -2014,7 +2027,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
             command(
                 target_home.path(),
                 target.path(),
-                &["--cwd", prior_path.trim(), "config", "repository", "--json"],
+                &["--cwd", prior_path.trim(), "repo", "--json"],
             )
             .output()
             .unwrap(),
@@ -2073,8 +2086,8 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
         .unwrap()
     };
     let edit = read(&[
-        "task",
-        "edit",
+        "work",
+        "update",
         "INF-123",
         "--title",
         "New title",
@@ -2097,7 +2110,7 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
         command(
             home.path(),
             repo.path(),
-            &["task", "edit", "INF-123", "--notes", "", "--explain"],
+            &["work", "update", "INF-123", "--notes", "", "--explain"],
         )
         .output()
         .unwrap(),
@@ -2107,13 +2120,13 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
     assert!(text.contains("Nothing was saved, fetched or synchronized."));
     for (args, expected) in [
         (
-            vec!["task", "edit", "INF-123", "--explain", "--json"],
+            vec!["work", "update", "INF-123", "--explain", "--json"],
             "an update needs a title",
         ),
         (
             vec![
-                "task",
-                "edit",
+                "work",
+                "update",
                 "INF-123",
                 "--title",
                 "  ",
@@ -2208,8 +2221,8 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
     let before = fs::read(&path).unwrap();
     for args in [
         vec![
-            "task",
-            "edit",
+            "work",
+            "update",
             "INF-123",
             "--title",
             "Changed",
@@ -2229,8 +2242,8 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
         );
     }
     let missing = read(&[
-        "task",
-        "edit",
+        "work",
+        "update",
         "INF-999",
         "--title",
         "Changed",
@@ -2485,101 +2498,6 @@ fn task_planning_explain_creation_provenance_follows_resolved_selection() {
     }
     db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     assert!(fs::read(&path).unwrap() == before);
-}
-
-#[test]
-fn task_planning_explain_save_validates_draft_without_changing_files_or_storage() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let repo = TestRepo::new();
-    support::bind_task_planning(&repo);
-    repo.create_branch("save-proof");
-    let registered = support::register_task_with_pr(
-        &home.path().join(".lf"),
-        &repo.path().canonicalize().unwrap(),
-        "save-proof",
-        &repo.head_sha(),
-    );
-    fs::write(repo.path().join("note.md"), "Original\r\n").unwrap();
-    fs::write(repo.path().join("binary"), [0, 255]).unwrap();
-    std::os::unix::fs::symlink("note.md", repo.path().join("link.md")).unwrap();
-    let snapshot: serde_json::Value = serde_json::from_str(&success(
-        command(
-            home.path(),
-            repo.path(),
-            &["task", "file", "INF-123", "note.md", "--json"],
-        )
-        .output()
-        .unwrap(),
-    ))
-    .unwrap();
-    let revision = snapshot["revision"].as_str().unwrap();
-    let path = home.path().join(".lf/loopflow.db");
-    let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    let before = fs::read(&path).unwrap();
-    let draft = tempfile::NamedTempFile::new().unwrap();
-    let read = |file: &str, revision: &str, content: &str, json: bool| -> String {
-        fs::write(draft.path(), content).unwrap();
-        let mut args = vec![
-            "task",
-            "save",
-            "INF-123",
-            file,
-            "--revision",
-            revision,
-            "--explain",
-        ];
-        if json {
-            args.push("--json");
-        }
-        success(
-            command(home.path(), repo.path(), &args)
-                .stdin(fs::File::open(draft.path()).unwrap())
-                .output()
-                .unwrap(),
-        )
-    };
-    let report: serde_json::Value =
-        serde_json::from_str(&read("./note.md", revision, "New 🦀\r\n", true)).unwrap();
-    assert_eq!(
-        report["resolution"]["task"]["value"],
-        registered.task.id.as_str()
-    );
-    assert_eq!(
-        report["action"],
-        serde_json::json!({"kind":"save", "path":"note.md", "revision":revision, "draft_bytes":10})
-    );
-    assert_eq!(report["impediments"], serde_json::json!([]), "{report}");
-    assert!(read("note.md", revision, "Draft", false).contains("Intended action: save \"note.md\""));
-    for (file, rev, content) in [
-        ("../escape", revision, "Draft"),
-        (".git/config", revision, "Draft"),
-        ("note.md", "stale", "Draft"),
-        ("note.md", revision, "Bad\0draft"),
-        ("link.md", revision, "Draft"),
-        ("binary", revision, "Draft"),
-        ("missing", revision, "Draft"),
-    ] {
-        let refused: serde_json::Value =
-            serde_json::from_str(&read(file, rev, content, true)).unwrap();
-        assert!(
-            !refused["impediments"].as_array().unwrap().is_empty(),
-            "{refused}"
-        );
-    }
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    assert!(
-        fs::read(&path).unwrap() == before,
-        "preview changed checkpointed storage"
-    );
-    assert_eq!(
-        fs::read(repo.path().join("note.md")).unwrap(),
-        b"Original\r\n"
-    );
-    assert_eq!(fs::read(repo.path().join("binary")).unwrap(), [0, 255]);
-    assert!(!repo.path().join(".git/loopflow-file-recovery").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
 }
 
 #[test]
@@ -2901,12 +2819,7 @@ fn repository_upgrade_enrolls_retained_linked_work_without_manual_binding() {
                 "keep me"
             );
             assert_eq!(
-                success(
-                    command(home.path(), &checkout, &["config", "repository"])
-                        .output()
-                        .unwrap()
-                )
-                .trim(),
+                success(command(home.path(), &checkout, &["repo"]).output().unwrap()).trim(),
                 id.as_str()
             );
         }
@@ -2919,11 +2832,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let old = original.path().canonicalize().unwrap();
-    let before = success(
-        command(home.path(), &old, &["config", "repository"])
-            .output()
-            .unwrap(),
-    );
+    let before = success(command(home.path(), &old, &["repo"]).output().unwrap());
     let root = tempfile::tempdir().unwrap();
     let moved = root.path().join("moved");
     fs::rename(&old, &moved).unwrap();
@@ -2935,9 +2844,7 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
             .output()
             .unwrap(),
     );
-    let rejected = command(home.path(), &old, &["config", "repository"])
-        .output()
-        .unwrap();
+    let rejected = command(home.path(), &old, &["repo"]).output().unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("--relocate"));
     let read = command(home.path(), &old, &["session", "list", "--json"])
@@ -2948,22 +2855,14 @@ fn repository_reuse_before_reopening_cannot_steal_work() {
     // Explicit recovery resolves the ambiguous reuse without enrolling it.
     assert_eq!(
         success(
-            command(
-                home.path(),
-                &moved,
-                &["config", "repository", "--relocate", before.trim()]
-            )
-            .output()
-            .unwrap()
+            command(home.path(), &moved, &["repo", "--relocate", before.trim()])
+                .output()
+                .unwrap()
         ),
         before
     );
     assert_ne!(
-        success(
-            command(home.path(), &old, &["config", "repository"])
-                .output()
-                .unwrap()
-        ),
+        success(command(home.path(), &old, &["repo"]).output().unwrap()),
         before
     );
 }
@@ -2974,13 +2873,8 @@ fn repository_locators_isolate_machines_and_collapse_symlink_aliases() {
     let production = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(production.path()));
     let experiment = tempfile::tempdir().unwrap();
-    let identify = |home: &Path, cwd: &Path| {
-        success(
-            command(home, cwd, &["config", "repository"])
-                .output()
-                .unwrap(),
-        )
-    };
+    let identify =
+        |home: &Path, cwd: &Path| success(command(home, cwd, &["repo"]).output().unwrap());
     let original = identify(production.path(), repo.path());
     let experimental = identify(experiment.path(), repo.path());
     assert_ne!(original, experimental);
@@ -3000,7 +2894,7 @@ fn repository_concurrent_reconciliation_retains_one_identity() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let original = success(
-        command(home.path(), repo.path(), &["config", "repository"])
+        command(home.path(), repo.path(), &["repo"])
             .output()
             .unwrap(),
     );
@@ -3009,7 +2903,7 @@ fn repository_concurrent_reconciliation_retains_one_identity() {
     fs::rename(repo.path(), &moved).unwrap();
     let children: Vec<_> = (0..4)
         .map(|_| {
-            command(home.path(), &moved, &["config", "repository"])
+            command(home.path(), &moved, &["repo"])
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
@@ -3036,11 +2930,7 @@ fn repository_move_with_a_separate_git_directory_keeps_work_readable() {
     );
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let identity = success(
-        command(home.path(), &before, &["config", "repository"])
-            .output()
-            .unwrap(),
-    );
+    let identity = success(command(home.path(), &before, &["repo"]).output().unwrap());
     let after = root.path().join("after");
     fs::rename(&before, &after).unwrap();
     success(
@@ -3049,11 +2939,7 @@ fn repository_move_with_a_separate_git_directory_keeps_work_readable() {
             .unwrap(),
     );
     assert_eq!(
-        success(
-            command(home.path(), &after, &["config", "repository"])
-                .output()
-                .unwrap()
-        ),
+        success(command(home.path(), &after, &["repo"]).output().unwrap()),
         identity
     );
 }
@@ -3068,4 +2954,33 @@ fn a_missing_skill_still_fails() {
         .output()
         .unwrap();
     assert!(!output.status.success());
+}
+
+#[test]
+fn the_public_machine_name_follows_the_global_setting_into_ownership_records() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let repo = TestRepo::new();
+    let run = |args: &[&str]| success(command(home.path(), repo.path(), args).output().unwrap());
+    run(&[
+        "work",
+        "create",
+        "--title",
+        "Initialize the store",
+        "--json",
+    ]);
+    let saved = || {
+        rusqlite::Connection::open(home.path().join(".lf/loopflow.db"))
+            .unwrap()
+            .query_row(
+                "SELECT public_name FROM machines WHERE is_local=1",
+                [],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+    };
+    run(&["config", "set", "machine.public", "studio", "--global"]);
+    assert_eq!(saved().as_deref(), Some("studio"));
+    run(&["config", "unset", "machine.public", "--global"]);
+    assert_eq!(saved(), None);
 }

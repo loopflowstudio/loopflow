@@ -25,7 +25,7 @@ pub struct CheckpointReply {
 }
 
 /// `continue` takes the step's own proposal; a loop decision overrides it.
-fn decision(value: &str) -> Result<Option<GraphDecision>, Error> {
+pub fn decision(value: &str) -> Result<Option<GraphDecision>, Error> {
     if value == CONTINUE {
         return Ok(None);
     }

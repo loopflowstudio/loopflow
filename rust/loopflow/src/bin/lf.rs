@@ -10,7 +10,7 @@ use tracing_subscriber::EnvFilter;
 
 use loopflow::lf::commands::mutation::{selected_task_repository, task_edit_update};
 use loopflow::lf::commands::read::Read;
-use loopflow::lf::{Cli, Commands, GraphCommand, SkillCommand, TaskCommand};
+use loopflow::lf::{Cli, Commands, SkillCommand, TaskCommand};
 use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
@@ -379,12 +379,6 @@ struct DefinitionInvocation<'a> {
 /// Read invocation syntax once for launch and preview, without loading definitions.
 fn definition_invocation(cli: &Cli) -> anyhow::Result<Option<DefinitionInvocation<'_>>> {
     let (name, messages, kind) = match &cli.command {
-        Some(Commands::Graph {
-            cmd: GraphCommand::External(rest),
-        }) => {
-            let (name, messages) = rest.split_first().context("no Flow specified")?;
-            (name, messages, Some(DefinitionKind::Graph))
-        }
         Some(Commands::Skill {
             cmd: SkillCommand::Run(run),
         }) => (
@@ -1102,9 +1096,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             loopflow::lf::commands::graph::reply_checkpoint(cli, repo, args)
         }
         TaskCommand::Run(_) => unreachable!("task run dispatches as an ordinary run"),
-        TaskCommand::Auto { .. } => {
-            unreachable!("auto on and shared mutation dispatch precede this command")
-        }
         TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print_answer(
             &loopflow_execution::ops::work::sync_status()?,
         ),
@@ -1191,115 +1182,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 *difftool,
             )
         }
-        TaskCommand::Symbols { issue, name, path } => {
-            let result =
-                loopflow_execution::ops::task::task_symbols(issue, name, path.as_deref(), &|| {
-                    false
-                })?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
-            } else {
-                for hit in result.hits {
-                    let enclosing = hit
-                        .container
-                        .map(|name| format!(" ({name})"))
-                        .unwrap_or_default();
-                    println!(
-                        "{}:{}:{} {}{}",
-                        hit.path, hit.line, hit.kind, hit.name, enclosing
-                    );
-                }
-                if result.truncated {
-                    eprintln!("Search results truncated.");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::Grep {
-            issue,
-            query,
-            whole_word,
-        } => {
-            let result =
-                loopflow_execution::ops::task::task_grep(issue, query, *whole_word, &|| false)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
-            } else {
-                for hit in result.hits {
-                    println!("{}:{}:{}", hit.path, hit.line, hit.excerpt);
-                }
-                if result.truncated {
-                    eprintln!("Search results truncated.");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::Find {
-            issue,
-            query,
-            limit,
-        } => {
-            let result = loopflow_execution::ops::task::task_find(issue, query.as_deref(), *limit)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
-            } else {
-                for path in result.paths {
-                    println!("{path}");
-                }
-                if result.truncated {
-                    eprintln!("File list truncated.");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::Files {
-            issue,
-            directory,
-            cursor,
-            show_ignored,
-        } => {
-            let snapshot = loopflow_execution::ops::task::task_files(
-                issue,
-                directory,
-                cursor.as_deref(),
-                *show_ignored,
-            )?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&snapshot)?);
-            } else {
-                for entry in snapshot.entries {
-                    println!("{}", entry.path);
-                }
-                if let Some(cursor) = snapshot.next_cursor {
-                    eprintln!("Next page: --cursor {cursor}");
-                }
-            }
-            Ok(())
-        }
-        TaskCommand::File {
-            issue,
-            path,
-            at,
-            max_bytes,
-            recoveries,
-        } => {
-            let snapshot = loopflow_execution::ops::task::task_file(
-                issue,
-                path,
-                at.as_deref(),
-                max_bytes.filter(|_| !*recoveries),
-                *recoveries,
-            )?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&snapshot)?);
-            } else if snapshot.state != loopflow_execution::ops::task::TaskFileState::Text {
-                anyhow::bail!("{}: {:?}", snapshot.path, snapshot.state);
-            } else {
-                print!("{}", snapshot.content.as_deref().unwrap_or_default());
-            }
-            Ok(())
-        }
-        TaskCommand::Save { .. } | TaskCommand::Abandon { .. } => {
+        TaskCommand::Abandon { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
         TaskCommand::Update { .. } | TaskCommand::Move { .. } => {
@@ -1454,14 +1337,6 @@ fn reads_task_checkout(cli: &Cli) -> bool {
         cli.command,
         Some(Commands::Task {
             cmd: TaskCommand::Location { .. }
-                | TaskCommand::Find { .. }
-                | TaskCommand::Grep { .. }
-                | TaskCommand::Symbols { .. }
-                | TaskCommand::Files { .. }
-                | TaskCommand::File {
-                    recoveries: false,
-                    ..
-                }
         })
     )
 }
@@ -1619,28 +1494,6 @@ fn run() -> anyhow::Result<()> {
                         cli.json,
                     );
                 }
-                Some(Commands::Config {
-                    cmd:
-                        Some(loopflow::lf::ConfigCommand::Import {
-                            path,
-                            pointer,
-                            global,
-                            replace,
-                        }),
-                    ..
-                }) => {
-                    let repo = configuration_directory(&cli)?;
-                    let saved = loopflow_execution::config::files::import(
-                        &repo,
-                        cli.wave.as_deref(),
-                        *global,
-                        path,
-                        pointer,
-                        *replace,
-                    )?;
-                    println!("Imported declarations into {}", saved.display());
-                    return Ok(());
-                }
                 Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration() => {
                     let _settings = loopflow_execution::config::settings::select_invocation(
                         cli.setting_values()?,
@@ -1658,31 +1511,11 @@ fn run() -> anyhow::Result<()> {
                     );
                 }
                 Some(Commands::Config {
-                    cmd: Some(loopflow::lf::ConfigCommand::Scope(scope)),
-                    ..
-                }) => {
-                    journal::mark_effect_free_read();
-                    return scope.run(cli.wave.as_deref(), cli.work.as_deref(), || {
-                        configuration_directory(&cli)
-                    });
-                }
-                Some(Commands::Config {
                     cmd: Some(loopflow::lf::ConfigCommand::Catalog {}),
                     ..
                 }) => {
                     journal::mark_effect_free_read();
                     return loopflow::lf::commands::config::catalog(cli.json);
-                }
-                Some(Commands::Config {
-                    cmd: Some(loopflow::lf::ConfigCommand::Migrate { accept }),
-                    ..
-                }) => return loopflow_execution::config::migrate::run(*accept),
-                Some(Commands::Config {
-                    cmd: Some(loopflow::lf::ConfigCommand::Retained { replace, keep }),
-                    ..
-                }) => {
-                    journal::mark_effect_free_read();
-                    return loopflow::lf::commands::config::retained(*replace, *keep);
                 }
                 Some(Commands::Config {
                     cmd:
@@ -1997,17 +1830,7 @@ fn run() -> anyhow::Result<()> {
             )
         )
         || matches!(&cli.command, Some(Commands::Session { .. }));
-    if reads_work
-        && !cli.explain
-        && !reads_task_checkout(&cli)
-        && !matches!(
-            cli.command,
-            Some(Commands::Config {
-                cmd: Some(loopflow::lf::ConfigCommand::Repo { .. }),
-                ..
-            })
-        )
-    {
+    if reads_work && !cli.explain && !reads_task_checkout(&cli) {
         loopflow_execution::repository::location::reconnect_current()?;
     }
     loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
@@ -2068,6 +1891,7 @@ fn run() -> anyhow::Result<()> {
         cmd:
             loopflow::lf::MachineCommand::Doctor {
                 planning: false,
+                prune: false,
                 retention,
             },
     }) = &cli.command
@@ -2183,7 +2007,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
                 branch: None,
                 start_at: None,
                 from_last_fetch: false,
-                auto_on: false,
             },
             cli.task_run_mode(),
         )?;
@@ -2233,7 +2056,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
         return Ok(());
     }
     let piped_notes;
-    let file_draft;
     let planning = match &cli.command {
         Some(Commands::Task {
             cmd:
@@ -2293,19 +2115,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
                 steer: true,
             },
         )),
-        Some(Commands::Task {
-            cmd: TaskCommand::Save { path, revision, .. },
-        }) => {
-            file_draft = read_task_draft()?;
-            Some((
-                cli.wave.as_deref(),
-                loopflow_execution::ops::task::TaskPlanningRequest::Save {
-                    path,
-                    revision,
-                    content: &file_draft,
-                },
-            ))
-        }
         _ => None,
     };
     if let Some((wave, request)) = planning {
@@ -2494,22 +2303,18 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
             | Some(Commands::Flow {
                 cmd: loopflow::lf::FlowCommand::Run(_)
             })
-            | Some(Commands::Graph {
-                cmd: GraphCommand::External(_)
-            })
             | Some(Commands::Session {
                 cmd: loopflow::lf::SessionCommand::Records(
                     loopflow::lf::commands::history::HistoryCommand::Replay { .. }
                 ),
             })
     );
-    if (matches!(
+    if matches!(
         cli.command,
         Some(Commands::Task {
             cmd: TaskCommand::Run(_)
         })
-    ) || cli.turns_auto_on())
-        && loopflow_execution::transport::detach_current()?
+    ) && loopflow_execution::transport::detach_current()?
     {
         return Ok(());
     }
@@ -2537,22 +2342,18 @@ fn dispatch_here(
     let json = cli.json;
     // Only the operation a launcher started reports; a held terminal in
     // between passes the handoff on untouched.
-    if cli.turns_auto_on()
-        || matches!(
-            cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply(_)
-            }) | Some(Commands::Ws {
-                cmd: loopflow::lf::WsCommand::Sync(_) | loopflow::lf::WsCommand::Land { .. }
-            }) | Some(Commands::Skill {
-                cmd: SkillCommand::Run(_)
-            }) | Some(Commands::Flow {
-                cmd: loopflow::lf::FlowCommand::Run(_)
-            }) | Some(Commands::Graph {
-                cmd: GraphCommand::External(_)
-            })
-        )
-    {
+    if matches!(
+        cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply(_)
+        }) | Some(Commands::Ws {
+            cmd: loopflow::lf::WsCommand::Sync(_) | loopflow::lf::WsCommand::Land { .. }
+        }) | Some(Commands::Skill {
+            cmd: SkillCommand::Run(_)
+        }) | Some(Commands::Flow {
+            cmd: loopflow::lf::FlowCommand::Run(_)
+        })
+    ) {
         loopflow_execution::engine::launch::expect();
     }
     if loopflow::lf::commands::mutation::accepts(&cli) {
@@ -2560,20 +2361,6 @@ fn dispatch_here(
             Some(name) => loopflow::lf::commands::ops::resolve_worktree(name)?,
             None => std::env::current_dir()?,
         };
-        if matches!(
-            &cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Auto {
-                    cmd: loopflow::lf::AutoCommand::Off { issue: None, .. }
-                }
-            })
-        ) && cli.task.is_none()
-        {
-            cli.task = Some(
-                checkout_task(&directory, cli.wave.as_deref())?
-                    .context("No Work selected. Name the Work or run from its checkout.")?,
-            );
-        }
         journal::admit_process(&directory, args);
         let mut stdin = std::io::stdin();
         let mut empty = std::io::empty();
@@ -2599,7 +2386,6 @@ fn dispatch_here(
             },
         );
     }
-    // Display location is not execution placement. Opening reads Work here.
     if let Some(Commands::Open(open)) = &cli.command {
         let _cwd = cli
             .ws
@@ -2616,25 +2402,7 @@ fn dispatch_here(
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
     }
-    if let Some(Commands::Eval { cmd }) = &cli.command {
-        let _cwd = cli
-            .ws
-            .as_deref()
-            .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
-            .transpose()?;
-        let repo = configuration_directory(&cli)?;
-        return loopflow::lf::commands::eval::run(&cli, cmd, &repo);
-    }
-
     let standalone = match &cli.command {
-        Some(Commands::Graph {
-            cmd:
-                GraphCommand::Continue {
-                    run,
-                    decision,
-                    reason,
-                },
-        }) => Some((run.clone(), *decision, reason.clone())),
         Some(Commands::Task {
             cmd: TaskCommand::Reply(args),
         }) => finish_command(loopflow::lf::commands::run_target::standalone_attempt(args))?
@@ -2661,32 +2429,17 @@ fn dispatch_here(
     if cli.command.as_ref().is_none_or(Commands::changes_work) {
         loopflow_execution::config::remote::receive(Some(&std::env::current_dir()?))?;
     }
-    if (cli.turns_auto_on()
-        || matches!(
-            &cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Run(loopflow::lf::TaskRunArgs { issue: None, .. })
-                    | TaskCommand::Checkout { issue: None, .. }
-            })
-        ))
-        && cli.task.is_none()
+    if matches!(
+        &cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run(loopflow::lf::TaskRunArgs { issue: None, .. })
+                | TaskCommand::Checkout { issue: None, .. }
+        })
+    ) && cli.task.is_none()
     {
         cli.task = Some(
-            match checkout_task(&std::env::current_dir()?, cli.wave.as_deref())? {
-                Some(task) => task,
-                // Auto on for a branch with no Task first gives it one.
-                None if cli.turns_auto_on() => {
-                    let task = loopflow_execution::ops::task::auto::branch_task(
-                        &loopflow_execution::repo::working_directory()?,
-                        cli.wave.as_deref(),
-                    )?;
-                    eprintln!("Created {} for this branch", task.identifier);
-                    task.identifier
-                }
-                None => {
-                    anyhow::bail!("No Work selected. Name the Work or run from its checkout.")
-                }
-            },
+            checkout_task(&std::env::current_dir()?, cli.wave.as_deref())?
+                .context("No Work selected. Name the Work or run from its checkout.")?,
         );
     }
     if let Some(Commands::Task {
@@ -2864,35 +2617,6 @@ fn dispatch_here(
                 branch: None,
                 start_at: None,
                 from_last_fetch: false,
-                auto_on: false,
-            },
-            json,
-        );
-    }
-    if let Some(Commands::Task {
-        cmd:
-            TaskCommand::Auto {
-                cmd: loopflow::lf::AutoCommand::On { graph, reason, .. },
-            },
-    }) = &cli.command
-    {
-        journal::admit_process(&std::env::current_dir()?, args);
-        let issue = cli.task.clone().context("No Work selected")?;
-        let directory = loopflow_execution::repo::working_directory()?;
-        let repo = selected_task_repository(&cli, &directory, Some(&issue))?;
-        // The Task's run, asked for auto. It stands in at each interactive
-        // step because auto is on, not because of how it was launched.
-        return loopflow::lf::commands::graph::carry_task_run(
-            &cli,
-            &repo,
-            &issue,
-            loopflow_execution::ops::task::TaskProcessOptions {
-                wave: cli.wave.clone(),
-                graph: graph.clone(),
-                flow: None,
-                reason: reason.clone(),
-                auto_on: true,
-                ..Default::default()
             },
             json,
         );
@@ -3099,42 +2823,11 @@ fn execute_command(
             Commands::Desktop { .. }
             | Commands::Open(_)
             | Commands::Page { .. }
-            | Commands::Usage(_)
-            | Commands::Eval { .. },
+            | Commands::Usage(_),
         ) => {
-            unreachable!("Desktop, opening, page, and eval dispatch precede Work preparation")
+            unreachable!("Desktop, opening, and page dispatch precede Work preparation")
         }
         Some(Commands::Config { cmd: Some(cmd), .. }) => match cmd {
-            loopflow::lf::ConfigCommand::Import {
-                path,
-                pointer,
-                global,
-                replace,
-            } => {
-                let repo = configuration_directory(cli)?;
-                let saved = loopflow_execution::config::files::import(
-                    &repo,
-                    cli.wave.as_deref(),
-                    *global,
-                    path,
-                    pointer,
-                    *replace,
-                )?;
-                println!("Imported declarations into {}", saved.display());
-                Ok(())
-            }
-
-            loopflow::lf::ConfigCommand::Retained { replace, keep } => {
-                loopflow::lf::commands::config::retained(*replace, *keep)
-            }
-            loopflow::lf::ConfigCommand::Migrate { accept } => {
-                loopflow_execution::config::migrate::run(*accept)
-            }
-            loopflow::lf::ConfigCommand::Scope(scope) => in_directory_runtime(args, |repo| {
-                scope.run(cli.wave.as_deref(), cli.work.as_deref(), || {
-                    Ok(repo.to_owned())
-                })
-            }),
             loopflow::lf::ConfigCommand::Catalog {} => {
                 loopflow::lf::commands::config::catalog(json)
             }
@@ -3162,16 +2855,6 @@ fn execute_command(
             | loopflow::lf::ConfigCommand::Explain { .. } => {
                 unreachable!("settings dispatch precedes Work binding")
             }
-            loopflow::lf::ConfigCommand::Repo { bind, relocate } => {
-                in_directory_runtime(args, |_| {
-                    loopflow::lf::commands::work_route::identity(
-                        bind.as_ref(),
-                        relocate.as_ref(),
-                        false,
-                        json,
-                    )
-                })
-            }
         },
         Some(Commands::Config { cmd: None, .. }) => {
             unreachable!("matrix dispatch precedes Work binding")
@@ -3187,7 +2870,12 @@ fn execute_command(
             unreachable!("Session dispatch precedes Work binding")
         }
         Some(Commands::Machine {
-            cmd: loopflow::lf::MachineCommand::Doctor { planning, .. },
+            cmd:
+                loopflow::lf::MachineCommand::Doctor {
+                    planning,
+                    prune: false,
+                    ..
+                },
         }) => {
             if *planning {
                 let repo = loopflow_execution::repo::working_directory()?;
@@ -3214,10 +2902,21 @@ fn execute_command(
             loopflow::lf::commands::ops::run_worktree(repo, cmd, cli.json)
         }),
         Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args, cli.json),
-        // Bare `lf repo`: the identity read `lf config repo` keeps for its edits.
-        Some(Commands::Repo { cmd: None }) => in_directory_runtime(args, |_| {
-            loopflow::lf::commands::work_route::identity(None, None, false, json)
+        Some(Commands::Repo {
+            bind,
+            relocate,
+            cmd: None,
+        }) => in_directory_runtime(args, |_| {
+            loopflow::lf::commands::work_route::identity(
+                bind.as_ref(),
+                relocate.as_ref(),
+                false,
+                json,
+            )
         }),
+        Some(Commands::Ready { subscribe }) => {
+            loopflow::lf::commands::machine::ready(*subscribe, cli.json)
+        }
         Some(Commands::Self_ {
             cmd:
                 loopflow::lf::SelfCommand::SyncSkills {
@@ -3226,51 +2925,6 @@ fn execute_command(
                     repo,
                 },
         }) => loopflow::lf::commands::ops::run_sync_skills(*yes, *no_prune, *repo),
-        Some(Commands::Plan {
-            cmd:
-                loopflow::lf::PlanCommand::Board {
-                    wave, task, all, ..
-                },
-        }) => {
-            loopflow::lf::commands::screens::print_answer(&loopflow::lf::commands::screens::board(
-                &std::env::current_dir()?,
-                wave.as_deref(),
-                task.as_deref(),
-                *all,
-            )?)
-        }
-        Some(Commands::Plan {
-            cmd:
-                loopflow::lf::PlanCommand::List {
-                    wave,
-                    task,
-                    all,
-                    subscribe,
-                    ..
-                },
-        }) => {
-            if *subscribe {
-                loopflow::lf::commands::waves::subscribe_show(
-                    std::env::current_dir()?,
-                    wave.clone(),
-                    task.clone(),
-                    *all,
-                    loopflow_execution::read_stream::Transport::Stdio,
-                )
-                .map(drop)
-            } else {
-                loopflow::lf::commands::screens::print_answer(
-                    &loopflow::lf::commands::waves::show_snapshot(
-                        &std::env::current_dir()?,
-                        wave.as_deref(),
-                        task.as_deref(),
-                        *all,
-                        false,
-                    )?,
-                )
-            }
-        }
-
         // Local document access owns no Run lifecycle. Placement and the recorded
         // Git base come from the Task registry inside these operations.
         Some(Commands::Task {
@@ -3278,13 +2932,7 @@ fn execute_command(
                 cmd @ (TaskCommand::Diff { .. }
                 | TaskCommand::Show { .. }
                 | TaskCommand::Pane { .. }
-                | TaskCommand::Detail { .. }
-                | TaskCommand::File { .. }
-                | TaskCommand::Find { .. }
-                | TaskCommand::Grep { .. }
-                | TaskCommand::Symbols { .. }
-                | TaskCommand::Files { .. }
-                | TaskCommand::Save { .. }),
+                | TaskCommand::Detail { .. }),
         }) => run_task_command(cli, &std::env::current_dir()?, cmd),
         // The reply's Work and checkpoint route it before the continuation
         // opens the owning checkout, including for clients calling from /.
@@ -3313,18 +2961,12 @@ fn execute_command(
         }) => {
             unreachable!("install dispatches before home routing")
         }
-        Some(Commands::Graph { cmd }) => match cmd {
-            GraphCommand::Run => {
-                let repo_root = loopflow_execution::repo::working_directory()?;
-                with_runtime(&repo_root, args, || {
-                    loopflow::lf::commands::graph::run_task_graph(cli, &repo_root, binding)
-                })
-            }
-            GraphCommand::List { inventory } if inventory.runs => {
-                loopflow::lf::commands::graph_inventory::list(inventory, json)
-            }
-            _ => anyhow::bail!("not a Graph inspection command: {cmd:?}"),
-        },
+        Some(Commands::CarryRun) => {
+            let repo_root = loopflow_execution::repo::working_directory()?;
+            with_runtime(&repo_root, args, || {
+                loopflow::lf::commands::graph::run_task_graph(cli, &repo_root, binding)
+            })
+        }
         Some(Commands::Skill { .. } | Commands::External(_)) => {
             anyhow::bail!("a command target must name a builtin command")
         }
@@ -3478,7 +3120,6 @@ mod tests {
         for args in [
             vec!["lf", "flow", "run", "land", "keep", "together"],
             vec!["lf", "flow", "run", "land:", "keep", "together"],
-            vec!["lf", "graph", "land:", "keep", "together"],
             vec!["lf", "land:", "keep", "together"],
         ] {
             let (target, message) = resolve(&args);
@@ -3671,9 +3312,9 @@ mod tests {
     #[test]
     fn reorder_args_preserves_global_json_for_nested_commands() {
         for args in [
-            vec!["lf", "desktop", "portfolio", "--json"],
-            vec!["lf", "desktop", "portfolio", "manual", "--json"],
-            vec!["lf", "desktop", "portfolio", "--json", "manual"],
+            vec!["lf", "work", "show", "INF-123", "--json"],
+            vec!["lf", "work", "show", "--json", "INF-123"],
+            vec!["lf", "work", "--json", "show", "INF-123"],
         ] {
             let cli =
                 Cli::try_parse_from(reorder_args(args.into_iter().map(String::from).collect()))
@@ -3682,8 +3323,8 @@ mod tests {
             assert!(cli.json);
             assert!(matches!(
                 cli.command,
-                Some(Commands::Desktop {
-                    cmd: loopflow::lf::DesktopCommand::Portfolio { .. }
+                Some(Commands::Task {
+                    cmd: TaskCommand::Show { .. }
                 })
             ));
         }

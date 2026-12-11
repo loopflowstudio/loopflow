@@ -371,6 +371,10 @@ pub(super) async fn run(
         }
     };
     super::maintenance::start();
+    // Covers a hand-edited file, and a `config set` that ran before the store existed.
+    if let Err(error) = loopflow_execution::store::copy_public_name() {
+        tracing::warn!(%error, "machine.public was not copied into the store");
+    }
     tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(
         None,
     ));

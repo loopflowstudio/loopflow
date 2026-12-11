@@ -759,7 +759,7 @@ fn exchange(
         match result {
             Err(error) if missing_checkout(&error, &repository) => {
                 let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {
-                    anyhow!("this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout")
+                    anyhow!("this checkout has no origin; on the hub run `lf repo --bind {repository}` in its checkout")
                 })?;
                 client.prepare_checkout(&repository, origin)?;
                 exchange_pages(

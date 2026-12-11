@@ -8,7 +8,7 @@ import ViewInspector
 
 @MainActor
 struct ContextSettingsWorkflowTests {
-    @Test func scopedEditsAndPromoteRoundTripThroughTheCLI() async throws {
+    @Test func scopedEditsAndPromoteRoundTripThroughTheServer() async throws {
         let root = URL(fileURLWithPath: "/tmp/lf-scope-\(UUID().uuidString.prefix(8))").resolvingSymlinksInPath()
         let repo = root.appending(path: "project")
         let home = root.appending(path: "home")
@@ -26,17 +26,20 @@ struct ContextSettingsWorkflowTests {
             .write(to: repo.appending(path: ".lf/config.yaml"))
         let lf = try BuiltLf(home: home, cwd: repo)
         _ = try await lf.run(["init", "-b", "main"], executable: "/usr/bin/git")
-        _ = try await lf.run(["portfolio", "add", repo.path, "--json"])
+        let portfolio = try JSONSerialization.data(withJSONObject: ["mode": "manual", "paths": [repo.path]])
+        _ = try await lf.run(["config", "set", "portfolio", String(decoding: portfolio, as: UTF8.self), "--global"])
         let server = LocalServerFixture(lf)
         let model = ScopedSettingsModel(location: server.location())
         let notices = NoticeCenter()
         model.select(checkout: repo.path)
-        func scope(_ arguments: [String] = [], target: [String] = []) async throws -> ConfigurationScope {
-            let output = try await lf.run(arguments + ["config", "scope", "--json"] + target)
-            return try JSONDecoder().decode(ConfigurationScope.self, from: Data(output.utf8))
+        func scope(workId: WorkId? = nil, target: ConfigurationTarget = .general) async throws -> ConfigurationScope {
+            try await ServerClient.read(
+                .configScope(directory: repo.path, workId: workId, target: target),
+                location: server.location()
+            ).decode(ConfigurationScope.self)
         }
-        func declaration(_ key: String, in owner: ConfigurationDestination, _ arguments: [String] = []) async throws -> SettingDeclaration {
-            let reading = try await scope(arguments)
+        func declaration(_ key: String, in owner: ConfigurationDestination) async throws -> SettingDeclaration {
+            let reading = try await scope()
             return try #require(reading.files.first { $0.owner == owner }?.declaration(key))
         }
         func set(_ key: String, _ value: String, _ owner: ConfigurationDestination) async throws {
@@ -76,8 +79,8 @@ struct ContextSettingsWorkflowTests {
             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
             #expect(steps.compactMap { $0.choice?.target } == [.step(graph: "review", step: "work"),
                                                               .step(graph: "review", step: "position:/1")])
-            for (target, key) in [(["--skill", "probe"], "skill.probe.context.diff"),
-                                  (["--graph", "review", "--step", "work"], "graphs.review.steps.work.context.diff")] {
+            for (target, key) in [(ConfigurationTarget.skill("probe"), "skill.probe.context.diff"),
+                                  (.step(graph: "review", step: "work"), "graphs.review.steps.work.context.diff")] {
                 let reading = try await scope(target: target)
                 let addressed = try #require(reading.files.first { $0.owner == .personalRepository }?.declaration("context.diff"))
                 #expect(addressed.slot.key == key)
@@ -102,7 +105,7 @@ struct ContextSettingsWorkflowTests {
             }
             #expect(try await cliValue("default_agent", ["--shared"]) == .null)
 
-            let selected = try await scope(["--work", waveID])
+            let selected = try await scope(workId: WorkId(waveID))
             #expect(selected.settings["agent"]?.value == .string("codex"))
             #expect(!selected.files.contains { $0.owner == .sharedWave })
         } catch {

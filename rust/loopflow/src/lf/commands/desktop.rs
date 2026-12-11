@@ -1,7 +1,6 @@
-//! `lf desktop`: this Machine's repository selection and the private Task shell viewer.
+//! `lf desktop`: Open a Work's shell from the terminal.
 use anyhow::{Context, Result};
 use loopflow_model::contract::WorkspaceList;
-use std::path::Path;
 
 use super::read::Read;
 
@@ -75,35 +74,4 @@ pub fn shell(args: &crate::lf::desktop_inputs::ShellArgs) -> Result<()> {
         }
     };
     loopflow_execution::transport::relay_socket(client::redeem_terminal(&socket, issued)?, None)
-}
-
-pub(crate) fn write_portfolio(
-    command: Option<&crate::lf::PortfolioArgs>,
-    json: bool,
-    directory: &Path,
-    io: &mut loopflow_execution::command::CommandIo<'_>,
-) -> Result<()> {
-    let portfolio = match command {
-        Some(command) => loopflow_execution::portfolio::change(&command.to_action(), directory)?,
-        None => loopflow_execution::portfolio::read_in(directory)?,
-    };
-    if json {
-        writeln!(io.output, "{}", serde_json::to_string(&portfolio)?)?;
-    } else {
-        writeln!(io.output, "{:?}: {}", portfolio.mode, portfolio.root)?;
-        if let Some(error) = portfolio.error {
-            writeln!(io.error, "{error}")?;
-        }
-        for repo in portfolio.repos {
-            writeln!(
-                io.output,
-                "{}{}",
-                repo.path,
-                repo.error
-                    .map(|error| format!(" — {error}"))
-                    .unwrap_or_default()
-            )?;
-        }
-    }
-    Ok(())
 }

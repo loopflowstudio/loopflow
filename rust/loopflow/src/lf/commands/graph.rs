@@ -74,7 +74,7 @@ pub fn run(
 /// at its breakpoint or at `end`.
 pub fn run_task_graph(cli: &Cli, repo: &Path, binding: Option<&WorkBinding>) -> Result<()> {
     let Some(WorkRef::Task(task)) = binding.map(|binding| &binding.work) else {
-        anyhow::bail!("`lf graph run` carries a Task's Graph; `lf run` starts it");
+        anyhow::bail!("`lf __run` carries a Task's Flow; `lf run` starts it");
     };
     let store = block_on(open_graph_store())?;
     store.sqlite.require_task_launch(task)?;
@@ -321,7 +321,7 @@ pub fn run_task_graph_for(
     announce: &mut dyn FnMut(&LfProcessId, Option<&Path>) -> Result<()>,
 ) -> Result<()> {
     let checkout = task.worktree()?;
-    let args = task_run_args(cli, task.id.as_str(), &["graph", "run"]);
+    let args = task_run_args(cli, task.id.as_str(), &["__run"]);
     let store = block_on(open_graph_store())?;
     let store = &store.sqlite;
     let process =
@@ -493,7 +493,7 @@ pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result
 
 pub(super) const ANSWERED_FROM_ENV: &str = "LF_ANSWERED_FROM";
 
-/// `run.answer` goes through this process so an advanced run has
+/// A fenced `lf run` goes through this process so an advanced run has
 /// its carrier: the winning reply is reported once its Graph registers.
 pub fn reply_checkpoint(
     cli: &Cli,
@@ -506,42 +506,25 @@ pub fn reply_checkpoint(
     if args.reason.is_some() {
         return Err(clap::Error::raw(
             clap::error::ErrorKind::ArgumentConflict,
-            "--reason steers a parked standalone Run; steer a Work's Run with `lf steer <WORK>`\n",
+            "a fenced reply takes no --reason; drop the generation, or use `lf steer <WORK>`\n",
         )
         .into());
     }
-    let interactive = super::run_target::interactive();
     let super::run_target::Resolved::Checkpoint {
         step,
         generation,
         work: resolved_work,
-        waiting,
-    } = super::run_target::resolve(directory, &args.target, args.generation, interactive)?
+    } = super::run_target::resolve(directory, &args.target, args.generation)?
     else {
         unreachable!("a parked standalone Run continues before dispatch")
-    };
-    let value = match (&args.value, &waiting) {
-        (Some(value), _) if args.generation.is_some() || args.target.contains('@') => value.clone(),
-        (value, Some(checkpoint)) => match super::run_target::confirm(checkpoint, value.clone())? {
-            Some(value) => value,
-            None => {
-                eprintln!("Not answered.");
-                return Ok(());
-            }
-        },
-        (Some(value), None) => value.clone(),
-        (None, None) => {
-            return Err(clap::Error::raw(
-                clap::error::ErrorKind::MissingRequiredArgument,
-                "name the answer: `continue`, or a loop decision\n",
-            )
-            .into())
-        }
     };
     let request = CheckpointReplyRequest {
         run_step_id: step,
         generation: Some(generation),
-        value,
+        value: args
+            .decision
+            .map_or(task::CONTINUE, |decision| decision.as_str())
+            .into(),
     };
     let work = match args.work.as_deref() {
         Some(address) => Some(if let Ok(id) = WorkId::parse(address) {
@@ -1727,7 +1710,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             .sqlite
             .parked_attempt_for_run(&run)?
             .context("a parked attempt is waiting")?;
-        eprintln!("Continue with `lf answer {run}@{stop} continue`.");
+        eprintln!("Continue with `lf run {run}@{stop}`.");
         let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
             eprintln!(
@@ -2238,8 +2221,8 @@ mod tests {
         use clap::Parser;
         let mode = |argv: &[&str]| {
             let cli = crate::lf::Cli::try_parse_from(argv).unwrap();
-            let args = task_run_args(&cli, "INF-1", &["graph", "run"]);
-            assert!(args.ends_with(&["--work", "INF-1", "graph", "run"].map(String::from)));
+            let args = task_run_args(&cli, "INF-1", &["__run"]);
+            assert!(args.ends_with(&["--work", "INF-1", "__run"].map(String::from)));
             (
                 args.contains(&"--batch".to_owned()),
                 args.contains(&"--interactive".to_owned()),
@@ -2275,7 +2258,7 @@ mod tests {
         let cli = Cli::try_parse_from(["lf"]).unwrap();
         let cmd = ConcreteStep::Command(ConcreteCommand {
             item: Command {
-                command: "graph".into(),
+                command: "flow".into(),
                 args: vec!["show".into(), "research".into()],
             },
             sources: Vec::new(),
@@ -2335,7 +2318,7 @@ mod tests {
             ..ExecutionCursor::default()
         };
         let review = running.breakpoint_review("after-cmd", &cursor).unwrap();
-        assert!(review.contains("graph show research"), "{review}");
+        assert!(review.contains("flow show research"), "{review}");
         assert!(review.contains(cmd_proc.as_str()), "{review}");
         assert!(review.contains("succeeded (exit 0)"), "{review}");
         assert!(review.contains(&log_path.display().to_string()), "{review}");

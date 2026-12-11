@@ -2,10 +2,8 @@ use crate::support;
 
 use std::process::Command;
 
-use clap::Parser;
-
-use loopflow_execution::durable::GraphProcessPage;
-use loopflow_execution::store::{open_ephemeral_store, StorageConfig};
+use loopflow_execution::durable::{GraphProcessFilter, GraphProcessPage};
+use loopflow_execution::store::{open_ephemeral_store, open_store, StorageConfig};
 
 #[test]
 fn graph_inventory_wire_keeps_unknowns_and_requires_metadata() {
@@ -40,149 +38,6 @@ fn command(home: &std::path::Path, args: &[&str]) -> std::process::Output {
         .env("RUST_LOG", "off")
         .output()
         .unwrap()
-}
-
-#[tokio::test]
-async fn public_graph_discovery_reads_saved_detail_without_selecting_work() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(Command::new("git")
-        .args(["init", "--quiet"])
-        .arg(dir.path())
-        .status()
-        .unwrap()
-        .success());
-    open_ephemeral_store(&StorageConfig::sqlite(dir.path().join("loopflow.db")))
-        .await
-        .unwrap();
-    let expected_repo = loopflow_execution::repository::discover(dir.path())
-        .unwrap()
-        .to_string();
-    // A Graph whose definition no longer exists: only its Processes describe it.
-    let graph = support::record_graph(
-        dir.path(),
-        std::path::Path::new(&expected_repo),
-        "no-template",
-        "saved-skill",
-        "failed",
-    );
-    let before = support::recorded_graphs(dir.path());
-    let output = command(
-        dir.path(),
-        &[
-            "graph",
-            "list",
-            "--runs",
-            "--all",
-            "--json",
-            "--limit",
-            "1",
-            "--taskless",
-        ],
-    );
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let page: GraphProcessPage = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(page.entries[0].summary.id, graph);
-    assert_eq!(
-        page.entries[0].summary.state,
-        loopflow_execution::session::GraphProcessSummaryState::Stopped
-    );
-    assert_eq!(
-        page.entries[0].repo.as_deref(),
-        Some(expected_repo.as_str())
-    );
-    let scoped = command(dir.path(), &["graph", "list", "--runs", "--json"]);
-    assert!(
-        scoped.status.success(),
-        "{}",
-        String::from_utf8_lossy(&scoped.stderr)
-    );
-    assert_eq!(
-        serde_json::from_slice::<GraphProcessPage>(&scoped.stdout)
-            .unwrap()
-            .entries[0]
-            .summary
-            .id,
-        graph
-    );
-    // A run's id needs no flag: no authored Graph has that name.
-    let detail = command(dir.path(), &["graph", "show", "--json", &graph]);
-    assert!(
-        detail.status.success(),
-        "{}",
-        String::from_utf8_lossy(&detail.stderr)
-    );
-    let detail: loopflow_execution::durable::GraphProcessDetail =
-        serde_json::from_slice(&detail.stdout).unwrap();
-    assert_eq!(detail.compiled.name, "no-template");
-    assert_eq!(detail.compiled.steps[0].label, "saved-skill");
-    assert_eq!(detail.current, Some(0));
-    assert_eq!(detail.steps.len(), 1);
-    assert_eq!(
-        support::recorded_graphs(dir.path()),
-        before,
-        "reading changes nothing"
-    );
-    let bad = command(dir.path(), &["graph", "list", "--limit", "1"]);
-    assert!(!bad.status.success());
-    let templates = command(dir.path(), &["graph", "list", "--json"]);
-    assert!(templates.status.success());
-    assert!(
-        serde_json::from_slice::<serde_json::Value>(&templates.stdout)
-            .unwrap()
-            .is_array()
-    );
-}
-
-#[test]
-fn graph_inventory_flags_do_not_select_task_launch_context() {
-    let cli = loopflow::lf::Cli::try_parse_from([
-        "lf",
-        "graph",
-        "list",
-        "--runs",
-        "--for-task",
-        "PROOF-1",
-        "--for-wave",
-        "wave",
-        "--limit",
-        "2",
-        "--json",
-    ])
-    .unwrap();
-    assert!(cli.task.is_none());
-    assert!(cli.wave.is_none());
-    assert!(cli.json);
-    match cli.command {
-        Some(loopflow::lf::Commands::Graph {
-            cmd: loopflow::lf::GraphCommand::List { inventory },
-        }) => {
-            assert_eq!(inventory.for_task.as_deref(), Some("PROOF-1"));
-        }
-        _ => panic!("expected Graph discovery"),
-    }
-    assert!(
-        loopflow::lf::Cli::try_parse_from(["lf", "graph", "list", "--runs", "--managed", "true"])
-            .is_err(),
-        "no Graph is selected over another"
-    );
-    assert!(
-        loopflow::lf::Cli::try_parse_from(["lf", "graph", "list", "--runs", "--limit", "0"])
-            .is_err()
-    );
-    assert!(loopflow::lf::Cli::try_parse_from([
-        "lf",
-        "graph",
-        "list",
-        "--runs",
-        "--taskless",
-        "--for-task",
-        "PROOF-1"
-    ])
-    .is_err());
 }
 
 #[test]
@@ -316,11 +171,11 @@ fn graph_catalog_and_work_selection_read_the_same_graphs() {
         if let Some(address) = address {
             args.extend(["--work", address]);
         }
-        args.extend(["config", "scope", "--json"]);
+        args.extend(["config", "explain", "graph", "--json"]);
         let output = run(&args);
         assert!(output.status.success(), "{output:?}");
         let scope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        scope["settings"]["wave.graph"]["value"].clone()
+        scope["value"].clone()
     };
     assert_eq!(default(None), "code");
     let created = run(&["work", "create", "--name", "proof"]);
@@ -336,13 +191,13 @@ fn graph_catalog_and_work_selection_read_the_same_graphs() {
             .status
             .success()
     );
-    assert!(entry(&run(&["graph", "list", "--json"]))["unavailable"].is_string());
+    assert!(entry(&run(&["flow", "ls", "--json"]))["unavailable"].is_string());
 }
 
 #[test]
 fn showing_one_definition_survives_an_unreadable_graphs_directory() {
     let repo = tempfile::tempdir().unwrap();
-    let run = |name: &str| command(repo.path(), &["graph", "show", name, "--json"]);
+    let run = |name: &str| command(repo.path(), &["flow", "show", name, "--json"]);
     std::fs::create_dir(repo.path().join(".lf")).unwrap();
     std::fs::write(repo.path().join(".lf/graphs"), "not a directory").unwrap();
     let shown = run("pursue");
@@ -374,7 +229,7 @@ fn showing_one_definition_survives_an_unreadable_graphs_directory() {
     assert!(entry["unavailable"].is_string());
 }
 
-/// A Graph run whose lf was SIGKILLed never wrote its end; `lf graph list`
+/// A Graph run whose lf was SIGKILLed never wrote its end; the inventory
 /// reads it ended from its own pid, before any liveness pass records it.
 #[tokio::test]
 async fn a_killed_graph_run_lists_as_stopped_and_a_live_one_as_current() {
@@ -418,15 +273,26 @@ async fn a_killed_graph_run_lists_as_stopped_and_a_live_one_as_current() {
     killed_lf.kill().unwrap();
     killed_lf.wait().unwrap();
 
-    let output = command(dir.path(), &["graph", "list", "--runs", "--json"]);
+    let store = open_store(&StorageConfig::sqlite(dir.path().join("loopflow.db")))
+        .await
+        .unwrap();
+    let page = store
+        .graph_inventory(
+            &GraphProcessFilter {
+                task_id: None,
+                wave_id: None,
+                state: None,
+                repo: Some(repo.clone()),
+                taskless: false,
+                search: None,
+            },
+            None,
+            std::num::NonZeroU32::new(100).unwrap(),
+        )
+        .await;
     live_lf.kill().unwrap();
     live_lf.wait().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let page: GraphProcessPage = serde_json::from_slice(&output.stdout).unwrap();
+    let page = page.unwrap();
     let state = |id: &str| {
         page.entries
             .iter()

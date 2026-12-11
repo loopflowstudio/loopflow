@@ -118,8 +118,6 @@ pub struct TaskProcessOptions {
     /// Place a new branch from the refs the last fetch left, without the
     /// network: the caller exchanges planning and the assignee afterwards.
     pub from_last_fetch: bool,
-    /// `lf task auto on`: the run turns auto on and takes the default at breakpoints.
-    pub auto_on: bool,
     /// A new branch starts at this commit rather than at the base's tip.
     pub start_at: Option<String>,
 }
@@ -782,6 +780,8 @@ pub fn admission_work(
     })
 }
 
+pub use super::run::checkpoint::CONTINUE;
+
 /// `run.answer`: answer the exact waiting step and generation once.
 pub fn reply_checkpoint(
     request: &loopflow_model::contract::CheckpointReplyRequest,
@@ -1118,12 +1118,8 @@ pub(super) fn select_task_run_at<'a>(
                     (graph, Some(resolved))
                 }
             };
-            let configured_auto = if options.auto_on {
-                None
-            } else {
-                let resolved = resolved.map_or_else(config, Ok)?;
-                auto::configured_mark(&resolved)
-            };
+            let resolved = resolved.map_or_else(config, Ok)?;
+            let configured_auto = auto::configured_mark(&resolved);
             (SelectedGraph::TakeUp(graph), configured_auto)
         }
     };
@@ -1164,7 +1160,7 @@ pub(super) fn select_task_run_at<'a>(
                 graph.name, graph.describe_steps()
             )))?;
             let mut start = RunStart::from(place);
-            if parked.is_some() && !options.auto_on {
+            if parked.is_some() {
                 start.cursor.leaf_mut().progress.handoff = reason.map(str::to_owned);
             }
             Some(start)
@@ -1185,7 +1181,6 @@ pub(super) fn select_task_run_at<'a>(
         }
         (None, None, Some(arrival)) => continue_from_breakpoint(graph, arrival, options, reason)?,
         (None, None, None) if step == START => graph.find(START).map(RunStart::from),
-        (None, None, None) if step == END && options.auto_on => None,
         (None, None, None) if step == END => {
             return Err(task_error(format!(
                 "Task {issue} is at the end of graph {}; `lf run {issue} --from <step>` runs part of it again, `lf run {issue} <graph>` takes up another. Steps: {}",
@@ -1219,12 +1214,7 @@ fn continue_from_breakpoint(
     let cursor = arrival
         .cursor
         .clone()
-        .continue_from_breakpoint(
-            &graph.steps,
-            options.decision,
-            // Auto records its reason as a Task steer and takes the saved verdict.
-            reason.filter(|_| !options.auto_on),
-        )
+        .continue_from_breakpoint(&graph.steps, options.decision, reason)
         .map_err(task_error)?;
     Ok(graph
         .place_of(&cursor)
@@ -2423,7 +2413,7 @@ pub struct TaskStatus {
     pub ownership: Option<loopflow_model::durable::TaskOwnership>,
     /// Its Sessions, Graphs and Workflow; `null` for an unregistered Task.
     pub overview: Option<crate::task_work::TaskOverview>,
-    /// `lf graph show` for each of `overview`'s Graphs, in order.
+    /// `graph.run.get` for each of `overview`'s Graphs, in order.
     pub graph_processes: Vec<crate::durable::GraphProcessDetail>,
     pub comments: Option<loopflow_model::comment::TaskComments>,
 }
@@ -2971,7 +2961,7 @@ pub fn task_reopen(issue: &str, note: Option<&str>) -> OpsResult<Task> {
 }
 
 /// Prepare the Task's conversation beside work that does not open it here:
-/// `lf work run`, `lf task auto on` and `lf work checkout`. This records the
+/// `lf run` and `lf work checkout`. This records the
 /// conversation for a later opening. Best-effort.
 pub fn prepare_conversation_beside(task: &Task) {
     let prepared = block_on_task(async {

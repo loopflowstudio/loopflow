@@ -185,7 +185,7 @@ pub fn auto_phrase(auto: &loopflow_storage::sqlite::Auto) -> String {
     format!(" · auto: {state}{by}, {at}")
 }
 
-/// One of the Task's Graph runs; `lf graph show <id>` draws it.
+/// One of the Task's Graph runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskGraphRow {
     /// The Graph run.

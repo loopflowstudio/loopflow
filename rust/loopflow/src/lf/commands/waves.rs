@@ -247,7 +247,7 @@ pub struct TaskConditionSnapshot {
 }
 
 /// Stable references for one Task, shared verbatim by `lf wave status` and
-/// `lf plan list`. The issue URL is cached PM evidence. Workspace evidence comes
+/// `plan.list`. The issue URL is cached PM evidence. Workspace evidence comes
 /// from the durable Task and outlives its execution and final PR.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskReferenceSnapshot {
@@ -357,7 +357,7 @@ impl PrSnapshot {
     }
 }
 
-/// `lf plan list` — every Wave's plan joined to durable Work and local delivery
+/// `plan.list` — every Wave's plan joined to durable Work and local delivery
 /// evidence, bucketed by planning section.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RoadmapSnapshot {
@@ -553,8 +553,7 @@ pub fn desktop_closed_tasks(
     })
 }
 
-/// `lf plan list` joins saved planning with execution and delivery evidence.
-/// What `lf plan list` prints in `directory`.
+/// Saved planning joined with execution and delivery evidence.
 pub fn show_snapshot(
     directory: &Path,
     wave: Option<&str>,
@@ -571,7 +570,7 @@ pub fn show_snapshot(
     })
 }
 
-/// `lf plan list --subscribe` in `directory`: `lf plan list --json` now and each
+/// `plan.list` subscribed in `directory`: the snapshot now and each
 /// time it changes. The subscription reads the store; it does not observe the tracker.
 pub fn subscribe_show(
     directory: std::path::PathBuf,
@@ -615,7 +614,7 @@ fn removed_wave_at(
     Ok(store.sqlite.retired_wave_at(&locator)?)
 }
 
-/// What `lf plan list` prints. `observe` first asks the tracker about each
+/// What `plan.list` prints. `observe` first asks the tracker about each
 /// repository read.
 async fn show_roadmap(
     store: Option<&SharedStore>,

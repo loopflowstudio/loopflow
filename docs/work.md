@@ -39,7 +39,7 @@ run `lf sync LOO-12` inside an existing Task's Workspace to stack it on `LOO-12`
 on to the parent's next PR when the stacked one closes unmerged; `lf sync main`
 detaches it back onto the default branch.
 
-`lf run`, `lf work auto on`, and `lf worktree create --work <ID>`
+`lf run` and `lf worktree create --work <ID>`
 prepare the Task's primary conversation without starting a provider process.
 Selecting a Task whose conversation has never started or is dormant shows its
 brief, PR, Run status, and any saved transcript in **Chat** without starting a
@@ -59,7 +59,7 @@ reboot ([Sessions](sessions.md#idle-shutdown-and-resident-cap)).
 If you quit it during a Run, the next checkpoint reopens it in a held terminal
 when the Task is unpaused. On unattended or `auto` Tasks, checkpoints never
 start or wake their own conversation. Unattending a Task (`lf unattend LOO-12`)
-or turning on `auto` (`lf work auto on LOO-12`) shuts down an idle, unviewed
+or turning on `auto` (`lf work update LOO-12 --auto on`) shuts down an idle, unviewed
 Task conversation cleanly once its turn settles. Attach anytime with
 `lf resume LOO-12`.
 
@@ -94,8 +94,7 @@ $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f4 · the code Flow's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
-If the Run has stopped or has not started yet, `lf run` (or `lf answer` for
-a parked checkpoint) starts the next worker. Whether `lf steer LOO-12` also
+If the Run has stopped or has not started yet, `lf run` starts the next worker. Whether `lf steer LOO-12` also
 starts a stopped Task conversation depends on whether you are attending the Task
 manually:
 
@@ -168,15 +167,18 @@ An open primary conversation stays open. You can talk to it, send steers, or
 attach with `lf resume LOO-12`. If a Run reaches a checkpoint while
 paused, its review waits for your next turn in the primary conversation.
 The Task keeps its branch, dirty files,
-PR, and auto setting. Worker retries stay quiet across Machine restarts.
+PR, and auto setting (any auto-merge Loopflow armed on GitHub is disarmed
+without writing a hold mark). Worker retries stay quiet across Machine restarts.
 Paused Tasks appear as **Idle** in **Working** and stay out of Ready.
 `lf work ls --json` marks them with `held: true`.
 
 Once cleanup settles, `lf run LOO-12` or ▶ continues from the saved
 position. At a checkpoint it accepts the saved decision, or applies the
 decision and reason you supply. A step that failed before the pause keeps
-its history. `lf work auto on LOO-12` resumes the Task and turns on Auto.
-At a landing stop with Auto off, turn on Auto to land. At the end, use
+its history. To turn Auto on before continuing, run
+`lf work update LOO-12 --auto on` and then `lf run LOO-12`.
+At a landing stop with Auto off, turn on Auto (`lf work update LOO-12 --auto on`)
+and run `lf run LOO-12` to land. At the end, use
 `lf work complete LOO-12`.
 
 Unassign clears the pause once cleanup settles. Complete, abandon, and reopen
@@ -220,14 +222,11 @@ prints a plain indented `My Work · saved plan` tree (`--json` returns
 `WorkList`). Repo-only filters (`--named`, `--attended`, `--project`, `--state`,
 `--since`, `--after`) require a repository checkout.
 
-`lf ready` (`lf machine ready`) shows Work with a checkpoint you can answer or
+`lf ready` shows Work with a checkpoint you can answer or
 a blocked PR landing on one of its live Workspaces. Attended Work appears too.
 Paused Work has `held` status until resumed. Active provider waits appear under
 the Machine that reported them. Open the Task's conversation to read the
-finished step's result, run the compact `lf answer <run-id>@<n> continue`
-command printed by `lf ready`, or run `lf answer <ID>` in an interactive
-terminal (which prints the exact `run_id`, checkpoint question, and `generation`
-and asks `[y/N]` before submitting).
+finished step's result and run the `lf run` command printed by `lf ready`.
 
 `lf work show --json` returns the `work` record, its root-to-leaf `lineage`,
 `brief`, inherited `memory` and `settings` (each with a typed `ConfigValue`:
@@ -296,13 +295,13 @@ that same directory.
   [child Task](#file-follow-ups-from-a-task), or `--worktree` / `--session`
   explicitly to adopt.
 - `--worktree` without `--run` adopts the checkout only; adding `--run` also
-  starts the Task's conversation and Graph. When choosing a conversation from
+  starts the Task's conversation and Flow. When choosing a conversation from
   that checkout, creation skips Sessions already assigned to another Task.
 - An open Task with no checkout adopts an unowned linked worktree on
   `lf work create --session` or `lf session bind`. Main and Wave checkouts stay
   shared, and done Tasks stay done without adopting a checkout.
 - When a Task already has a different checkout, `lf session bind` notes both
-  paths and leaves the conversation where it is. Graph workers,
+  paths and leaves the conversation where it is. Flow workers,
   `lf work diff --files`, PR delivery, and `lf work move` still act on the Task's
   checkout. Closed or headless Sessions cannot become primary, and binding a
   Session to a Work is bind-once: once bound, it cannot be rebound to another
@@ -336,7 +335,7 @@ Passing `--parent <ID>` on `lf work create` (or `lf work update <ID> --parent
 always files top-level work, even inside an existing Task's conversation or
 worktree. Each child is an ordinary Task with its own worktree, branch, and pull
 request; it lives under its parent Task in the Work tree, inheriting its
-parent's settings, memory, and tracker links. A Task keeps its ID, checkout, PR, Graph, Sessions, and memory
+parent's settings, memory, and tracker links. A Task keeps its ID, checkout, PR, Flow, Sessions, and memory
 when it acquires children. Tasks can nest at any depth within a repository.
 Loopflow refuses cycles. A parent says who conducts the
 work, a stack says which branch it starts from, and neither sets the other: add
@@ -373,8 +372,8 @@ lf work complete LOO-12                # mark a leaf Task done (reads GitHub fre
 lf work reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
-A Task whose Graph reaches `end` requests completion automatically (waiting
-for its PR to merge if it has one). If you land or merge a PR outside its Graph,
+A Task whose Flow reaches `end` requests completion automatically (waiting
+for its PR to merge if it has one). If you land or merge a PR outside its Flow,
 `lf work complete` checks the PR fresh from GitHub and marks the Task done
 (failing closed if GitHub is unreachable). See [Pull requests](ops.md#pull-requests)
 for publishing, submitting, and CI repair.
@@ -382,7 +381,7 @@ for publishing, submitting, and CI repair.
 A Task with open children stays open after its PR merges. It reads
 `Merged · 3 children open`, nothing asks you to complete it, and auto
 leaves it open, so its conversation is still there to conduct them. A Task
-with no PR whose graph reached `end` stands the same way and reads
+with no PR whose Flow reached `end` stands the same way and reads
 `Finished · 1 child open`; once nothing under it is open it reads
 `Finished; complete the Task`.
 
@@ -482,20 +481,20 @@ laptop$ lf machine add mini        # once, if mini isn't saved yet
 laptop$ lf machine hub mini        # this Machine exchanges its plan with mini
 ```
 
-Task runs, chats, and Graph steps still start where they did before. The hub creates rentals.
+Task runs, chats, and Flow steps still start where they did before. The hub creates rentals.
 
 On the first exchange, mini prepares a checkout from the repository's
 `origin` under its `repo_root` (`~/src` by default) and binds it to the shared
 repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on
 the laptop if the clone fails or the checkout already has a different ID.
-If the checkouts have different IDs, run `lf config repo` in the checkout
-holding the Tasks and `lf config repo --bind <id>` in the empty checkout.
+If the checkouts have different IDs, run `lf repo` in the checkout
+holding the Tasks and `lf repo --bind <id>` in the empty checkout.
 When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
 in a rebound checkout keep their old ID and disappear from `lf work ls`
-and the Desktop dashboard. Rebinding a checkout to another repository ID starts
+and Desktop. Rebinding a checkout to another repository ID starts
 its hub exchange over from the beginning for the new repository.
-For a repository without an origin, read the ID with `lf config repo` on the
-laptop and run `lf config repo --bind <id>` in the hub's checkout.
+For a repository without an origin, read the ID with `lf repo` on the
+laptop and run `lf repo --bind <id>` in the hub's checkout.
 
 Work, tracker links, key-level settings, last published pull requests, comments,
 order, and [memory](#memory) created or edited on either Machine appear on the
@@ -555,7 +554,7 @@ read this Machine's store without contacting the hub.
 Planning records, portable settings, work memory, and daily usage rollups travel
 through the hub. Each Machine keeps its own Machine-local settings (`hub`,
 `repo_root`, `chrome`, `context.paste`, `scratch.backup`, `machine.jobs`,
-`logs.*`), pins, checkouts, Sessions, transcripts, prompts, Graphs, processes,
+`logs.*`), pins, checkouts, Sessions, transcripts, prompts, Flows, processes,
 and credentials — none of those serialize onto either sync channel. Claims
 follow your Git `user.email`. No Git refs are pushed or fetched for the plan.
 
@@ -635,7 +634,7 @@ plan records.
 
 - **Unbound repository on the hub:** if the hub has no checkout bound to this
   repository ID, `lf repo tracker` shows the error on the hub line with the
-  `lf config repo --bind <id>` command to run in the hub's clone, and only that
+  `lf repo --bind <id>` command to run in the hub's clone, and only that
   repository backs off.
 - **Protocol version mismatch.** Plan Sync stops if a Machine and its hub
   speak different plan protocols or if the local build and store disagree.
@@ -664,7 +663,7 @@ Coworkers do not need to install `lf`: they keep working in Linear or Asana,
 and changes stay synchronized both ways:
 
 ```bash
-lf machine login linear                         # or: lf machine login asana
+lf machine auth login linear                    # or: lf machine auth login asana
 ```
 
 For Linear, set `tracker.linear.team` in `.lf/config.yaml` to a Team claimed
@@ -852,7 +851,7 @@ matches the nearest linked ancestor. New issues with no Project link go to
 Linear as Team issues or to Asana in the repository's team project.
 
 Refile with `lf work update <item> --parent <destination>`. The selected Work
-keeps its checkout, Sessions, Graph, and PR.
+keeps its checkout, Sessions, Flow, and PR.
 
 ### End Work
 
@@ -1010,7 +1009,7 @@ the leaf's PR is still open). On a parent with open children, bare
 direct open children up to the nearest open ancestor (or top level) or
 `--children abandon` to mark merged descendants `done` and abandon the rest
 (refusing without writing if any descendant it would abandon has a running
-Graph, headless run, or active turn, or if the parent's own PR is unmerged).
+Flow, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
 when none or when `rehomed`). `lf work abandon <WORK>` cancels the Work,

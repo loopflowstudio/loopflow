@@ -53,9 +53,13 @@ fn cli_volume_records_real_reads_without_contents() {
     assert!(!text.contains("session"));
 }
 
-/// Statements one `lf desktop plan --all` reading runs, and what it printed.
+/// Statements one `plan.list --all` reading runs, and what it answered.
 fn planning_statements(home: &std::path::Path, repo: &std::path::Path) -> (u64, String) {
-    statements(home, repo, &["desktop", "plan", "--all", "--json"])
+    let (plan, work) = loopflow_storage::instrumentation::capture(|| {
+        crate::support::plan_list(home, repo, None, None, true)
+    });
+    assert!(work.statements > 0, "the reading was not measured");
+    (work.statements, plan.to_string())
 }
 
 /// Statements one read runs, and what it printed.
@@ -189,6 +193,8 @@ fn planning_statements_do_not_grow_with_its_tasks() {
             crate::support::record_graph(home.path(), &checkout, "code", "implement", "failed");
         }
     };
+    // Count what the read's own connections run, as the server does.
+    loopflow_storage::instrumentation::enable_request_tracing();
     create(2);
     // The first CLI plan read after task creation performs the one-time remote fetch.
     let _ = planning_statements(home.path(), repo.path());

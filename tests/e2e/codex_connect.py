@@ -549,7 +549,7 @@ def _graph_decision_retry_contract(
     server.commands[3] = "printf failed-turn-work"
     server.commands[5] = "printf retry-work"
     command = _command(
-        [str(binary), "--agent", "codex", "graph", "native-proof", "-b", "--no-loopflow"],
+        [str(binary), "--agent", "codex", "flow", "run", "native-proof", "-b", "--no-loopflow"],
         work=work,
         env=env,
         timeout=90,

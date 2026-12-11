@@ -330,8 +330,6 @@ swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|
 
 ```sh
 uv run python scripts/benchmarks/desktop-performance/launch.py run --work /tmp/desktop-launch --output /tmp/desktop-launch/run
-uv run python scripts/benchmarks/desktop-performance/startup.py capture --repo /path/to/repo --output /tmp/startup-capture
-uv run python scripts/benchmarks/desktop-performance/startup.py run --capture /tmp/startup-capture --output /tmp/startup-run
 
 uv run python scripts/desktop_performance.py snapshot --database /path/to/Home/loopflow.db --output /tmp/task-snapshot
 uv run python scripts/desktop_performance.py run --snapshot /tmp/task-snapshot --lf /path/to/lf --repo /path/to/repo --issue TASK-ID --samples 21 --output /tmp/task-before
@@ -340,8 +338,7 @@ uv run python scripts/desktop_performance.py report /tmp/task-before
 
 `launch.py` builds an isolated app bundle and measures uncached, saved and failed
 startup reads against copied state. `--built` reuses its bundle; `--home` selects
-a prior private fixture. Native launches need a display host. `startup.py`
-replays captured reader responses without a display and makes no rendering claim.
+a prior private fixture. Native launches need a display host.
 
 The ordinary run uses DTO fixtures and `/bin/cat`. Snapshot runs and
 `verify-fixture` use the supplied `lf` to create a Task and a resumable Session

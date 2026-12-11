@@ -377,6 +377,16 @@ fn validate_parsed_config(
     if parsed.machine.jobs == Some(0) {
         return Err(invalid("machine.jobs must be a positive integer"));
     }
+    if parsed
+        .machine
+        .public
+        .as_deref()
+        .is_some_and(|name| name.trim().is_empty())
+    {
+        return Err(invalid(
+            "machine.public needs a name; unset it to stay private",
+        ));
+    }
     for (provider, approver) in &parsed.approvers {
         provider
             .parse::<crate::provider_auth::Provider>()

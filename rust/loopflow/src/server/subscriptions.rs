@@ -133,7 +133,8 @@ impl Subscriptions {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let (latest, receiver) = watch::channel(Latest::default());
                 let revisions = (key.origin == SubscriptionOrigin::Local
-                    && (query.routing_work().is_some() || matches!(query, Read::MachinesState { .. })))
+                    && (query.routing_work().is_some()
+                        || matches!(query, Read::MachinesState { .. })))
                 .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
                     Producer {
@@ -1526,6 +1527,69 @@ while IFS= read -r ignored; do :; done"#,
                 }
                 assert!(frame["unavailable"].is_null(), "{frame}");
                 assert_eq!(frame["body"][0]["reading"]["kind"], "unreachable");
+            })
+        });
+    }
+
+    #[test]
+    fn a_session_list_subscription_reads_the_machine_that_runs_the_work() {
+        use crate::server::peers::tests::peer_script;
+        use loopflow_execution::store::machines::add_machine;
+        use loopflow_model::durable::{MachineId, TaskId};
+        use loopflow_storage::work::task::NewTask;
+
+        with_store(|store| {
+            Box::pin(async move {
+                let peer = MachineId::new();
+                add_machine(&store, &peer, "mini", "Fixture Mini").unwrap();
+                let checkout = tempfile::tempdir().unwrap();
+                let path = checkout.path().canonicalize().unwrap();
+                let repo = path.to_str().unwrap();
+                let project =
+                    loopflow_execution::test_support::seed_wave_project(&store, repo, "inbox")
+                        .unwrap();
+                let task = TaskId::new();
+                store
+                    .create_task(&NewTask {
+                        parent_task_id: None,
+                        repository_id: loopflow_execution::repository::location::ensure_repository(
+                            &store, repo,
+                        )
+                        .unwrap(),
+                        due_date: None,
+                        id: task.clone(),
+                        project_id: Some(project.id),
+                        title: "Runs elsewhere".into(),
+                        description: String::new(),
+                    })
+                    .unwrap();
+                let bin = tempfile::tempdir().unwrap();
+                let _path = peer_script(
+                    bin.path(),
+                    Some(&peer),
+                    r#"IFS= read -r incoming
+id=${incoming#*'"id":"'}
+id=${id%%'"'*}
+printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":null,"revisions":null}\n' "$id"
+printf '{"type":"reading","id":"%s","resume":"idle","frame":{"answers":null,"unavailable":null,"body":{"entries":[{"id":"abc123","open_argv":["/peer/lf","session","resume","abc123"]}],"next":null}}}\n' "$id"
+while IFS= read -r ignored; do :; done"#,
+                );
+                let registry = Arc::new(Subscriptions::default());
+                let read = Read::SessionInventory {
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                    machine: Some(peer.clone()),
+                    headless: false,
+                    finished: false,
+                    since: None,
+                    after: None,
+                    limit: 50,
+                };
+                let mut consumer = Consumer::new(&registry, "sessions", read);
+                let frame = consumer.initial().await;
+                assert!(frame["unavailable"].is_null(), "{frame}");
+                let argv = &frame["body"]["entries"][0]["open_argv"];
+                assert_eq!(argv[1], "open", "{frame}");
+                assert_eq!(argv[3], task.as_str(), "{frame}");
             })
         });
     }

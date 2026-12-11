@@ -181,7 +181,10 @@ use Runs::{AllMachines, OnHub, OnMachine, OnPinnedWork, OnSession, OnWork};
 
 pub(crate) const CATALOG: &[OperationSpec] = &[
     // Shared reads.
-    read("harness.catalog").runs(OnSession).resident().internal(),
+    read("harness.catalog")
+        .runs(OnSession)
+        .resident()
+        .internal(),
     read("session.transcript").runs(OnSession).resident(),
     read("session.transcript.chunk").runs(OnSession).resident(),
     read("session.turn_diffs").runs(OnSession).resident(),
@@ -263,7 +266,10 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("skill.customize"),
     write("workspace.commit").runs(OnMachine).resident(),
     write("workspace.sync").runs(OnMachine).resident(),
-    write("workspace.file.save").runs(OnMachine).resident().replay(Replay::Body),
+    write("workspace.file.save")
+        .runs(OnMachine)
+        .resident()
+        .replay(Replay::Body),
     write("flow.run"),
     write("skill.run"),
     write("config.set"),

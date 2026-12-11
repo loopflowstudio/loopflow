@@ -168,7 +168,9 @@ impl StandaloneContinuation {
 }
 
 /// What `lf flow customize` wrote.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct Customized {
     /// The repository file that defines the Graph.
     pub path: std::path::PathBuf,

@@ -879,8 +879,7 @@ impl Write {
                 let repository = steer_repository(target, work)?;
                 let remote = Remote::new(peer, repository, self.unpinned(), false, None)?;
                 return self.answered(
-                    remote
-                        .call_with(|peer, sender, change| save(peer, Some(sender), change))?,
+                    remote.call_with(|peer, sender, change| save(peer, Some(sender), change))?,
                 );
             }
             _ => {}
@@ -888,7 +887,9 @@ impl Write {
         let Some(remote) = self.remote()? else {
             return self.execute(None, steering, key);
         };
-        self.answered(remote.call_with(|machine, sender, change| save(machine, Some(sender), change))?)
+        self.answered(
+            remote.call_with(|machine, sender, change| save(machine, Some(sender), change))?,
+        )
     }
 
     fn run_admission(
@@ -1029,9 +1030,7 @@ impl Write {
             return Ok(None);
         };
         let route = match catalog::of(self).runs {
-            Runs::OnWork => {
-                super::work_route::route_to(work, machine.and_then(Option::as_ref))?
-            }
+            Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
             Runs::OnSession | Runs::OnPinnedWork => remote_task(work, None)?,
             Runs::OnHub => remote_ownership_writer(work, None)?,
             Runs::Here | Runs::AllMachines | Runs::OnMachine => None,
@@ -1052,7 +1051,14 @@ impl Write {
             None
         };
         let machine = find_machine(route.machine_id.as_str())?;
-        Remote::new(machine, route.repository_id, self.clone(), launching, source).map(Some)
+        Remote::new(
+            machine,
+            route.repository_id,
+            self.clone(),
+            launching,
+            source,
+        )
+        .map(Some)
     }
 
     pub(crate) fn directory(&self) -> &Path {

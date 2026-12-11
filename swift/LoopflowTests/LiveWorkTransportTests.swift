@@ -21,7 +21,7 @@ struct LiveWorkTransportTests {
                 group.addTask { await store.observe() }
                 defer { group.cancelAll() }
                 try await awaitWorkChange { store.projection.work(work) != nil && store.localMachineId != nil }
-                try #require(await store.open(work)?.value == true)
+                try #require(await store.attend(work)?.value == true)
                 store.selectSidebarWork(work, ordered: store.sidebarEntries.map(\.id), extending: false, toggling: true)
                 await store.triage(.complete)
                 try #require(store.canUndoTriage, "\(store.notices.current?.text ?? "Complete has no receipt")")
@@ -73,16 +73,16 @@ struct LiveWorkTransportTests {
                 let created = WorkId(try #require((new["task"] as? [String: Any])?["id"] as? String))
                 try await awaitWorkChange { store.projection.work(created)?.title == "Created while observing" }
 
-                let opening = try #require(store.open(work))
-                #expect(store.openWork.contains(work))
+                let opening = try #require(store.attend(work))
+                #expect(store.attendedWork.contains(work))
                 #expect(await opening.value)
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } == true }
-                let closing = try #require(store.close(work))
-                #expect(!store.openWork.contains(work))
+                let closing = try #require(store.unattend(work))
+                #expect(!store.attendedWork.contains(work))
                 #expect(await closing.value)
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } != true }
                 _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
-                try await awaitWorkChange { store.openWork.contains(work) }
+                try await awaitWorkChange { store.attendedWork.contains(work) }
 
                 let usage = try #require(try await store.usage(for: work))
                 #expect(usage.totalCostUsd == nil)

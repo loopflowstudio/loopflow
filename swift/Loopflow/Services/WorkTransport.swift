@@ -15,7 +15,7 @@ public protocol WorkTransport: Sendable {
     func observeWorkTree(includeEnded: Bool) async -> AsyncThrowingStream<Reading<WorkList>, any Error>
     func observeFleet() async -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
     func localMachine() async throws -> String
-    /// Opens or closes Work on the Machine that runs it.
+    /// Attends or unattends Work on the Machine that runs it.
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt
     func pauseWork(_ work: WorkId) async throws
     func completeWork(_ work: WorkId) async throws

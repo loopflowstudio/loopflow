@@ -22,7 +22,7 @@ struct WorkStoreTests {
         for _ in 0..<5 { _ = projection.entries(.all, search: "Delivery") }
         #expect(projection.entryWalks == 2)
         let work = try #require(projection.entries(.all).last?.id)
-        _ = projection.entries(.all, open: [work], search: "Delivery")
+        _ = projection.entries(.all, attended: [work], search: "Delivery")
         #expect(projection.entryWalks == 2)
     }
 
@@ -33,27 +33,24 @@ struct WorkStoreTests {
         let works = try #require(snapshot.work?.works)
         let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
         let running = try #require(studio.value.state?.works.first)
-        let session = try #require(running.sessions.first)
-        let address = WorkTreeProjection.SessionAddress(machine: studio.key, id: session.id)
         let filter = WorkSidebarFilter(run: .running)
         let first = WorkTreeProjection(works: works, machines: snapshot.machines)
         #expect(first.entries(.active).isEmpty)
         for _ in 0..<3 {
-            #expect(first.sidebarTree(open: [], filter: filter, collapsed: [], active: nil).isEmpty)
+            #expect(first.sidebarTree(attended: [], filter: filter, collapsed: [], active: nil).isEmpty)
         }
         #expect(first.entryWalks == 3) // All, Active, and the repeated Sidebar read.
 
         var machines = snapshot.machines
         machines[studio.key]?.stateReach = .live
-        let next = WorkTreeProjection(works: works, machines: machines,
-                                       programStatuses: [address: .blocked], carrying: first)
+        let next = WorkTreeProjection(works: works, machines: machines, carrying: first)
         _ = next.entries(.all)
         #expect(next.entryWalks == 0)
         #expect(next.entries(.active).contains { $0.id == running.workId })
         for _ in 0..<3 {
-            let row = next.sidebarTree(open: [], filter: filter, collapsed: [], active: nil).last
+            let row = next.sidebarTree(attended: [], filter: filter, collapsed: [], active: nil).last
             #expect(row?.id == running.workId)
-            #expect(row?.attention?.value == .prompt(session: address))
+            #expect(row?.attention == nil)
         }
         #expect(next.entryWalks == 2)
     }
@@ -180,7 +177,7 @@ struct WorkStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func openWorkSurvivesAnUnreachableFirstFrameAndCloseYieldsToTheOwner() async throws {
+    func attendedWorkSurvivesAnUnreachableFirstFrameAndUnattendYieldsToTheOwner() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -189,48 +186,48 @@ struct WorkStoreTests {
         let peer = try #require(seed.machines.first { $0.key != owner }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
-        let opened = try state(initial, open: true, at: initial.observedAt)
+        let opened = try state(initial, attended: true, at: initial.observedAt)
         await fixture.publishState(.live(value: opened), to: owner)
         try seedWorkCache(await fixture.snapshot(), in: directory)
         await fixture.disconnect(owner)
         let store = WorkStore(transport: fixture, directory: directory)
-        #expect(store.openWork.contains(work))
+        #expect(store.attendedWork.contains(work))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.machineFreshness(owner).contains("unreachable:") }
-            #expect(store.openWork.contains(work))
-            #expect(!store.canSetOpen(work))
+            #expect(store.attendedWork.contains(work))
+            #expect(!store.canSetAttended(work))
 
             await fixture.publishState(.live(value: opened), to: owner)
-            try await awaitWorkChange { store.canSetOpen(work) }
+            try await awaitWorkChange { store.canSetAttended(work) }
             store.show(.page(.work(work)))
 
             let closed = try #require(initial.works.first)
             let fence = planning(opened) + 1
             let closedReceipt = try receipt(closed, on: owner, planning: fence)
             await fixture.handleAttendWrites { _, _, _ in closedReceipt }
-            let closing = try #require(store.close(work))
+            let closing = try #require(store.unattend(work))
             #expect(await closing.value)
-            #expect(!store.openWork.contains(work))
+            #expect(!store.attendedWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
-            let newerPeer = try state(peerState, open: false, at: peerState.observedAt, sentence: "Peer changed.")
+            let newerPeer = try state(peerState, attended: false, at: peerState.observedAt, sentence: "Peer changed.")
             await fixture.publishState(.live(value: newerPeer), to: peer)
             try await awaitWorkChange { store.machines[peer]?.state == newerPeer }
-            #expect(!store.openWork.contains(work))
+            #expect(!store.attendedWork.contains(work))
 
-            let queued = try state(opened, open: true, at: opened.observedAt, sentence: "Another fleet field changed.")
+            let queued = try state(opened, attended: true, at: opened.observedAt, sentence: "Another fleet field changed.")
             await fixture.publishState(.live(value: queued), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == queued }
-            #expect(!store.openWork.contains(work))
+            #expect(!store.attendedWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
-            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1),
+            let reopened = try state(opened, attended: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1),
                                      planning: fence + 1, sentence: "Owner reopened the Work.")
             await fixture.publishState(.live(value: reopened), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == reopened }
-            #expect(store.openWork.contains(work))
+            #expect(store.attendedWork.contains(work))
         }
     }
 
@@ -243,7 +240,7 @@ struct WorkStoreTests {
         let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
-        let opened = try state(initial, open: true, at: initial.observedAt)
+        let opened = try state(initial, attended: true, at: initial.observedAt)
         await fixture.publishState(.live(value: opened), to: owner)
         await fixture.handleAttendWrites { _, _, _ in
             throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
@@ -254,21 +251,21 @@ struct WorkStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.openWork.contains(work) && store.canSetOpen(work) }
+            try await awaitWorkChange { store.attendedWork.contains(work) && store.canSetAttended(work) }
             store.show(page)
-            let closing = try #require(store.close(work))
-            #expect(!store.openWork.contains(work))
+            let closing = try #require(store.unattend(work))
+            #expect(!store.attendedWork.contains(work))
             #expect(store.canvas == .allWork)
             #expect(store.canvas.selection == nil)
 
             if navigateToReady { store.show(.ready) }
             #expect(!(await closing.value))
 
-            #expect(store.openWork.contains(work))
+            #expect(store.attendedWork.contains(work))
             #expect(store.canvas == (navigateToReady ? .ready : page))
             #expect(store.canvas.selection == (navigateToReady ? nil : .work(work)))
-            #expect(store.canSetOpen(work))
-            #expect(store.notices.current?.text == "Close · Owner refused the change")
+            #expect(store.canSetAttended(work))
+            #expect(store.notices.current?.text == "Unattend · Owner refused the change")
         }
     }
 
@@ -284,22 +281,22 @@ struct WorkStoreTests {
         let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw failure }
         let store = WorkStore(transport: fixture, directory: directory)
-        #expect(!store.openWork.contains(work))
+        #expect(!store.attendedWork.contains(work))
         #expect(store.projection.work(work)?.owner?.machineId == nil)
         store.show(.page(previousPage))
         store.show(.ready)
         let previousVisits = store.preferences.visits
 
-        let opening = try #require(store.open(work))
-        #expect(store.openWork.contains(work))
+        let opening = try #require(store.attend(work))
+        #expect(store.attendedWork.contains(work))
         #expect(store.canvas == .page(.work(work)))
         #expect(!(await opening.value))
 
-        #expect(!store.openWork.contains(work))
+        #expect(!store.attendedWork.contains(work))
         #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
         #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
         if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
-        #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
+        #expect(store.notices.current?.text == "Attend · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
     }
 
@@ -312,7 +309,7 @@ struct WorkStoreTests {
         let machine = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
         let state = try #require(snapshot.machines[machine]?.state)
         let closed = try #require(state.works.first)
-        let opened = try #require(self.state(state, open: true, at: state.observedAt).works.first)
+        let opened = try #require(self.state(state, attended: true, at: state.observedAt).works.first)
         #expect(!closed.attended)
         let fence = planning(state) + 1
         let openedReceipt = try receipt(opened, on: machine, planning: fence)
@@ -325,17 +322,17 @@ struct WorkStoreTests {
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(machine) }
 
-            let opening = try #require(store.open(closed.workId))
+            let opening = try #require(store.attend(closed.workId))
             await opening.value
-            #expect(store.isOpen(closed.workId))
-            #expect(store.open(closed.workId) == nil)
-            #expect(store.canSetOpen(closed.workId))
+            #expect(store.isAttended(closed.workId))
+            #expect(store.attend(closed.workId) == nil)
+            #expect(store.canSetAttended(closed.workId))
 
-            let closing = try #require(store.close(closed.workId))
+            let closing = try #require(store.unattend(closed.workId))
             await closing.value
-            #expect(!store.isOpen(closed.workId))
-            #expect(store.close(closed.workId) == nil)
-            #expect(store.canSetOpen(closed.workId))
+            #expect(!store.isAttended(closed.workId))
+            #expect(store.unattend(closed.workId) == nil)
+            #expect(store.canSetAttended(closed.workId))
         }
     }
 
@@ -357,8 +354,8 @@ struct WorkStoreTests {
         let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
-        let opened = try state(initial, open: true, at: initial.observedAt)
-        let fresh = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
+        let opened = try state(initial, attended: true, at: initial.observedAt)
+        let fresh = try state(opened, attended: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
         await fixture.publishState(.live(value: opened), to: owner)
         await fixture.handleAttendWrites { _, _, _ in
             throw ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
@@ -368,23 +365,23 @@ struct WorkStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.openWork.contains(work) && store.canSetOpen(work) }
+            try await awaitWorkChange { store.attendedWork.contains(work) && store.canSetAttended(work) }
             store.show(.page(.work(work)))
-            let closing = try #require(store.close(work))
-            #expect(!store.openWork.contains(work))
+            let closing = try #require(store.unattend(work))
+            #expect(!store.attendedWork.contains(work))
             #expect(!(await closing.value))
-            #expect(!store.openWork.contains(work))
+            #expect(!store.attendedWork.contains(work))
             #expect(store.canvas == .allWork)
-            #expect(store.notices.current?.text == "Close · Owner did not confirm Close. It may have happened; refresh before retrying.")
+            #expect(store.notices.current?.text == "Unattend · Owner did not confirm Close. It may have happened; refresh before retrying.")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == fresh }
-            #expect(!store.openWork.contains(work))
+            #expect(!store.attendedWork.contains(work))
 
             await fixture.publishState(.live(value: fresh), to: owner)
             try await awaitWorkChange { store.isLive(owner) }
-            #expect(store.openWork.contains(work))
-            #expect(store.canSetOpen(work))
+            #expect(store.attendedWork.contains(work))
+            #expect(store.canSetAttended(work))
             #expect(store.canvas == .allWork)
         }
     }
@@ -399,7 +396,7 @@ struct WorkStoreTests {
         let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
-        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1),
+        let opened = try state(initial, attended: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1),
                                planning: planning(initial) + 1)
         let (acknowledgements, acknowledge) = AsyncStream<AttendReceipt>.makeStream()
         defer { acknowledge.finish() }
@@ -415,16 +412,16 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) }
-            let opening = try #require(store.open(work))
+            let opening = try #require(store.attend(work))
             defer { opening.cancel() }
-            #expect(store.openWork.contains(work))
+            #expect(store.attendedWork.contains(work))
             try await awaitWorkChange { store.machines[owner]?.state == opened }
             acknowledge.yield(try receipt(try #require(opened.works.first), on: owner, planning: planning(opened)))
             #expect(await opening.value)
-            let closed = try state(opened, open: false, at: opened.observedAt)
+            let closed = try state(opened, attended: false, at: opened.observedAt)
             await fixture.publishState(.live(value: closed), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == closed }
-            #expect(!store.openWork.contains(work))
+            #expect(!store.attendedWork.contains(work))
         }
     }
 
@@ -439,8 +436,8 @@ struct WorkStoreTests {
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
         let fence = planning(initial) + 1
-        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1), planning: fence)
-        let closed = try state(initial, open: false, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 2), planning: fence + 1)
+        let opened = try state(initial, attended: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1), planning: fence)
+        let closed = try state(initial, attended: false, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 2), planning: fence + 1)
         let answer = try receipt(try #require(opened.works.first), on: owner, planning: fence)
         await fixture.handleAttendWrites { _, _, _ in answer }
         let store = WorkStore(transport: fixture, directory: directory)
@@ -449,9 +446,9 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) }
-            let opening = try #require(store.open(work))
+            let opening = try #require(store.attend(work))
             #expect(await opening.value)
-            #expect(store.openWork.contains(work))
+            #expect(store.attendedWork.contains(work))
 
             await fixture.publishState(.cached(at: opened.observedAt, value: opened), to: owner)
             try await awaitWorkChange { !store.isLive(owner) && store.machines[owner]?.state == opened }
@@ -460,7 +457,7 @@ struct WorkStoreTests {
 
             await fixture.publishState(.cached(at: closed.observedAt, value: closed), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == closed }
-            #expect(!store.openWork.contains(work))
+            #expect(!store.attendedWork.contains(work))
         }
     }
 
@@ -472,12 +469,12 @@ struct WorkStoreTests {
         try WorkFixtureTransport.receipt(execution, on: machine, revisions: Revisions(["planning": planning]))
     }
 
-    private func state(_ state: MachineState, open: Bool, at: UnixSeconds, planning: Int64? = nil,
+    private func state(_ state: MachineState, attended: Bool, at: UnixSeconds, planning: Int64? = nil,
                        sentence: String? = nil) throws -> MachineState {
         let data = try JSONEncoder().encode(state)
         var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var works = try #require(fields["works"] as? [[String: Any]])
-        works[0]["attended"] = open
+        works[0]["attended"] = attended
         if let sentence { works[0]["sentence"] = sentence }
         fields["works"] = works
         fields["observed_at"] = at.rawValue

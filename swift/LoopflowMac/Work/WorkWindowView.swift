@@ -38,7 +38,6 @@ struct WorkWindowView: View {
         }
         .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .focusedSceneValue(\.workStore, store)
-        .task(id: deck.programStatuses) { await store.observeProgramStatuses(deck.programStatuses) }
         .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
         .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in
             deck.pruneStatuses(keeping: sessions)

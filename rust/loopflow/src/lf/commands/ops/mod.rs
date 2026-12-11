@@ -16,9 +16,7 @@ use loopflow_execution::skills::SkillSyncOptions;
 use loopflow_execution::skills::{
     installed_skill_directories, installed_skill_registries, sync_skills,
 };
-use loopflow_execution::work::wave::context::{
-    planning_wave, resolve_managed_wave_sync, WaveResolveError,
-};
+use loopflow_execution::work::wave::context::planning_wave;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -264,27 +262,6 @@ pub fn sync_planning(
         print_pm_sync_result(&result);
     }
     Ok(())
-}
-
-/// Refresh the selected Wave, or exchange the repository plan by its carriers.
-pub fn refresh_status(
-    directory: &Path,
-    wave: Option<&str>,
-    inventory: loopflow_execution::ops::planning_sync::WaveInventory,
-) -> Result<Option<String>> {
-    let repo = crate::lf::commands::tracker::status_repository(directory)?;
-    if loopflow_execution::ops::tracker::queued_tracker(&repo).is_none() {
-        loopflow_execution::ops::task::sync_plan(&repo)?;
-        return Ok(None);
-    }
-    let wave = resolve_managed_wave_sync(Some(&repo), wave).map_err(|error| match error {
-        WaveResolveError::NoContext => anyhow!("Select a Wave to refresh"),
-        error => error.into(),
-    })?;
-    loopflow_execution::runtime::block_on(loopflow_execution::ops::planning_sync::refresh_wave(
-        &wave, inventory,
-    ))?;
-    Ok(Some(wave.slug().to_owned()))
 }
 
 fn print_pm_sync_result(result: &loopflow_execution::ops::linear::LinearSyncResult) {

@@ -247,6 +247,11 @@ pub(super) const REQUESTS: &[&str] = &[
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
     (
+        "task_running",
+        "run.continue",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_running.json"),
+    ),
+    (
         "harness_catalog_answer",
         "harness.catalog",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog_answer.json"),
@@ -836,7 +841,7 @@ mod tests {
             assert!(operations.contains_key(&kind), "{kind}");
         }
         let names: BTreeSet<_> = operations.keys().map(String::as_str).collect();
-        assert!(names.is_superset(&BTreeSet::from(["task.create", "session.attach"])));
+        assert!(names.is_superset(&BTreeSet::from(["work.create", "session.attach"])));
     }
 
     #[test]

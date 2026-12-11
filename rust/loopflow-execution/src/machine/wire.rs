@@ -955,7 +955,6 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/bulk.json"),
             include_str!("../../tests/fixtures/dto/server/admitted.json"),
             include_str!("../../tests/fixtures/dto/server/task_running.json"),
-            include_str!("../../tests/fixtures/dto/server/task_auto_off_answer.json"),
             include_str!("../../tests/fixtures/dto/server/steer_sent.json"),
             include_str!("../../tests/fixtures/dto/server/session_boundary_answer.json"),
             include_str!("../../tests/fixtures/dto/server/repo_ci_report.json"),
@@ -963,7 +962,6 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/checkout_committed.json"),
             include_str!("../../tests/fixtures/dto/server/checkout_sync_planned.json"),
             include_str!("../../tests/fixtures/dto/server/checkout_syncing.json"),
-            include_str!("../../tests/fixtures/dto/server/checkout_created.json"),
             include_str!("../../tests/fixtures/dto/server/skill_entries.json"),
             include_str!("../../tests/fixtures/dto/server/ended.json"),
         ] {

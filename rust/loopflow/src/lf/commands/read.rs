@@ -2250,7 +2250,7 @@ mod tests {
     }
 
     #[test]
-    fn machine_status_shares_the_desktop_wire_shape() {
+    fn machine_status_json_keeps_its_shape() {
         use super::super::machine::MachineStatus;
         use serde_json::{from_value, to_value, Value};
 
@@ -2258,8 +2258,6 @@ mod tests {
             "../../../../../tests/fixtures/dto/machine_status.json"
         ))
         .unwrap();
-        let read: Read = from_value(fixture["read"].clone()).unwrap();
-        assert_eq!(to_value(read).unwrap(), fixture["read"]);
         let status: Vec<MachineStatus> = from_value(fixture["status"].clone()).unwrap();
         assert_eq!(to_value(status).unwrap(), fixture["status"]);
     }
@@ -2319,23 +2317,6 @@ mod tests {
                 "--json",
                 "--max-bytes",
                 "262144"
-            ]
-        );
-        assert_eq!(
-            read(
-                r#"{"kind":"session.history","since":"7d","limit":50,"wave":null,"project":"p","task":null}"#
-            ),
-            [
-                "session",
-                "ls",
-                "--finished",
-                "--since",
-                "7d",
-                "--limit",
-                "50",
-                "--project",
-                "p",
-                "--json"
             ]
         );
         assert_eq!(

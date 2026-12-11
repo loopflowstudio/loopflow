@@ -71,7 +71,7 @@ impl TaskRun {
     }
 }
 
-/// What `task.auto.off` turned off.
+/// What `lf work auto off` turned off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutoOff {
@@ -405,9 +405,10 @@ mod tests {
             .render()
             .unwrap()
             .contains("this run may merge the PR; `lf work auto off LOO-1` stops it"));
-        let off: AutoOff = result(include_str!(
-            "../../tests/fixtures/dto/server/task_auto_off_answer.json"
-        ));
+        let off = AutoOff {
+            issue: "LOO-1".into(),
+            was_on: true,
+        };
         assert_eq!(off.render(), "LOO-1: auto off");
         // A missing field is an error, never a default.
         assert!(serde_json::from_str::<TaskRun>(r#"{"state":"running","issue":"LOO-1"}"#).is_err());

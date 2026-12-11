@@ -1995,7 +1995,7 @@ struct SessionRestart {
     creation_id: String,
 }
 
-/// `session.restart` and its `session.switch` twin, on the Session's Machine.
+/// `session.restart`, on the Session's Machine.
 async fn restart_session(
     restart: SessionRestart,
     work: Option<loopflow_model::id::WorkId>,

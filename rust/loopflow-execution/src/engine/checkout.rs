@@ -1,5 +1,5 @@
 //! The `checkout` namespace: the Git checkout of a repository on this
-//! Machine. `workspace.commit` commits it, `checkout.create` makes a sibling
+//! Machine. `workspace.commit` commits it, `lf ws place` makes a sibling
 //! worktree, and `workspace.sync` brings its branch up to date with the one
 //! it follows. A sync that may launch an agent to resolve conflicts runs
 //! detached ([`super::launch`]); its plan, and a `continue` or `abort` of a
@@ -25,7 +25,7 @@ pub struct Committed {
     pub pushed: bool,
 }
 
-/// What `checkout.create` made, or would make with `preview`.
+/// What `lf ws place` made, or would make with `preview`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Checkout {
@@ -168,7 +168,7 @@ pub fn commit(
     })
 }
 
-/// `checkout.create`: a managed worktree for `name` in the repository containing
+/// `lf ws place`: a managed worktree for `name` in the repository containing
 /// `directory`, as `lf wt create <name>` does. With
 /// `preview`, the placement only. With `persistent`, a workspace kept after
 /// delivery. With `stack`, a new branch starts from the branch checked out in
@@ -270,10 +270,6 @@ mod tests {
             "../../tests/fixtures/dto/server/checkout_committed.json"
         ));
         assert!(committed.committed);
-        let created: Checkout = result(include_str!(
-            "../../tests/fixtures/dto/server/checkout_created.json"
-        ));
-        assert!(created.created);
         let planned: Sync = result(include_str!(
             "../../tests/fixtures/dto/server/checkout_sync_planned.json"
         ));

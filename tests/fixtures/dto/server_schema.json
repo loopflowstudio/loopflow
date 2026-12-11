@@ -28178,6 +28178,72 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf run <ID> [--from <step>]`: continue Work's primary Run, or start\none, on the Machine that runs it, or on `machine`. A `null` `flow`,\n`from` or `agent` keeps what the Work would run next.",
+          "examples": [
+            {
+              "agent": null,
+              "flow": null,
+              "from": "implement",
+              "kind": "run.continue",
+              "machine": null,
+              "work_id": "00000000-0000-4000-8000-000000000004"
+            }
+          ],
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "flow": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "run.continue",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "flow",
+            "from",
+            "agent",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/TaskRun"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf task auto on <issue> --json`, started detached: turns auto on and returns the run, as\n`task.run` does. Nothing else turns auto on.",
           "examples": [
             {

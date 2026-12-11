@@ -392,7 +392,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 issue,
                 machine,
                 None,
-                super::write::run_task,
+                super::write::continue_work,
             )?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&ownership)?)?;

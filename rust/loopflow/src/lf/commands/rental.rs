@@ -1200,18 +1200,12 @@ pub(crate) fn place_here(
         super::write::Remote::new(
             placed.machine.clone(),
             repository.clone(),
-            super::write::Write::TaskRun {
-                directory: repo.clone(),
-                issue: task.id.to_string(),
-                request: loopflow_execution::engine::task::TaskRunRequest {
-                    graph: launch.flow,
-                    from: launch.from,
-                    agent: launch.agent,
-                    approve: false,
-                    at_arrival: None,
-                    decision: None,
-                    reason: None,
-                },
+            super::write::Write::RunContinue {
+                work_id: loopflow_model::id::WorkId::parse(task.id.as_str())?,
+                flow: launch.flow,
+                from: launch.from,
+                agent: launch.agent,
+                machine: None,
             },
             true,
             None,

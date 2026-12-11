@@ -30,6 +30,8 @@ not take. Open or check them before updating.
 Custom clients must move off removed legacy operations:
 
 - `task.steer` and `session.steer` are `steer.send`.
+- `run.continue` (`{ work_id, flow, from, agent, machine }`) continues a standing
+  Run or restarts it from a step.
 - `task.auto.on` and `task.auto.off` are `work.auto` (`{ work_id, auto, reason, machine }`).
 - `task.changes`, `task.diff`, `task.file`, `task.files*`, and `task.shell.*` are `work.changes`, `work.diff`, `workspace.file.*`, `workspace.files.*`, and `workspace.shell.*`.
 - `task.{detail,get,status,list,create,update,complete,reopen,abandon,claim,unassign,move,run,pause}` are `work.*` and `run.*`.

@@ -3279,6 +3279,7 @@ fn server_operations_match_their_lf_commands() {
         | Write::WorkLinkRm { .. }
         | Write::WorkLinkSync { .. }
         | Write::RunPause { .. }
+        | Write::RunContinue { .. }
         | Write::WorkspaceCommit { .. }
         | Write::WorkspaceSync { .. }
         | Write::WorkspaceFileSave { .. }
@@ -4284,6 +4285,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WorkLinkSync { .. }
         | Write::WorkAuto { .. }
         | Write::RunPause { .. }
+        | Write::RunContinue { .. }
         | Write::WorkspaceCommit { .. }
         | Write::WorkspaceSync { .. }
         | Write::WorkspaceFileSave { .. } => {

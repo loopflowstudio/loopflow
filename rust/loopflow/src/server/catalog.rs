@@ -276,6 +276,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("work.link.rm"),
     write("work.link.sync"),
     write("run.pause"),
+    write("run.continue"),
     write("task.run").legacy(),
     write("task.auto.on").legacy(),
     write("task.auto.off").legacy(),

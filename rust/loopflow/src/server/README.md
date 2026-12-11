@@ -44,7 +44,7 @@ with neither `select` nor `sender` (SSH peers forwarding launch context send
 `peer_request` / `peer_subscribe` with required `sender`). Every Session-, Run-,
 and Steer-addressed operation (`session.*`, `run.show`, `steer.{get,retract}`)
 carries its typed ID inline alongside required-nullable `work_id` and `machine`;
-`run.pause` and `run.answer` stay Work-addressed (`work_id`).
+`run.pause`, `run.continue` and `run.answer` stay Work-addressed (`work_id`).
 
 ```json
 {"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false}}

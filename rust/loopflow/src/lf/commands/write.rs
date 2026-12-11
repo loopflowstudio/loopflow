@@ -93,6 +93,7 @@ macro_rules! writes {
                     | Self::WorkUnassign { work_id: work }
                     | Self::WorkMove { work_id: work, .. }
                     | Self::RunPause { work_id: work, .. }
+                    | Self::RunContinue { work_id: work, .. }
                     | Self::SteerRetract { work_id: Some(work), .. }
                     | Self::SessionRename { work_id: Some(work), .. }
                     | Self::SessionBind { work_id: Some(work), .. }
@@ -120,6 +121,7 @@ macro_rules! writes {
                 if let Self::WorkAttend { machine: Some(expected), .. }
                 | Self::WorkAuto { machine: Some(expected), .. }
                 | Self::RunPause { machine: Some(expected), .. }
+                | Self::RunContinue { machine: Some(expected), .. }
                 | Self::SessionRename { machine: Some(expected), .. }
                 | Self::SessionBind { machine: Some(expected), .. }
                 | Self::SessionTurnFork { machine: Some(expected), .. } = &self
@@ -430,7 +432,7 @@ writes! {
         work_id: WorkId,
         machine: MachineId,
     } => loopflow_model::durable::TaskOwnership;
-    { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id.as_str(), machine.as_str(), None, run_task)?,
+    { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id.as_str(), machine.as_str(), None, continue_work)?,
 
     /// `lf work link add`: link a tracker Project; `null` creates one.
     #[serde(rename = "work.link.add")]
@@ -506,6 +508,34 @@ writes! {
         None => task::run(directory, issue, request, environment)?,
     },
 
+    /// `lf run <ID> [--from <step>]`: continue Work's primary Run, or start
+    /// one, on the Machine that runs it, or on `machine`. A `null` `flow`,
+    /// `from` or `agent` keeps what the Work would run next.
+    #[serde(rename = "run.continue")]
+    RunContinue {
+        work_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        flow: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        from: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        agent: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => task::TaskRun;
+    { work_id, flow, from, agent, .. } => match remote {
+        Some(remote) => remote.call()?,
+        None => super::work::continue_run(work_id, task::TaskRunRequest {
+            graph: flow.clone(),
+            from: from.clone(),
+            agent: agent.clone(),
+            approve: false,
+            at_arrival: None,
+            decision: None,
+            reason: None,
+        }, environment)?,
+    },
+
     /// `lf task auto on <issue> --json`, started detached: turns auto on and returns the run, as
     /// `task.run` does. Nothing else turns auto on.
     #[serde(rename = "task.auto.on")]
@@ -560,7 +590,7 @@ writes! {
         machine: Option<String>,
     } => TaskMoveResult;
     { issue, wave, machine, .. } => match machine {
-        Some(machine) => TaskMoveResult::Machine(Box::new(loopflow_execution::ops::work_move::move_task(issue, machine, None, run_task)?)),
+        Some(machine) => TaskMoveResult::Machine(Box::new(loopflow_execution::ops::work_move::move_task(issue, machine, None, continue_work)?)),
         None => TaskMoveResult::Wave(Box::new(loopflow_execution::ops::task::task_move_membership(
             &task_repo(issue)?, issue, wave.as_deref(),
         )?)),
@@ -1298,6 +1328,7 @@ macro_rules! directory_of {
             | Write::RunAdmit(_)
             | Write::RunAnswer { .. }
             | Write::RunPause { .. }
+            | Write::RunContinue { .. }
             | Write::SteerSend { .. }
             | Write::SteerRetract { .. }
             | Write::SessionRename { .. }
@@ -1616,6 +1647,12 @@ impl Write {
             } => (
                 super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
                 false,
+            ),
+            Self::RunContinue {
+                work_id, machine, ..
+            } => (
+                super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
+                true,
             ),
             Self::WorkAuto {
                 work_id,
@@ -2338,27 +2375,17 @@ fn steer_repository(
         .id)
 }
 
-/// `task.run` for `issue` from `directory`, where its Work lives.
-pub(super) fn run_task(
-    directory: &Path,
-    issue: &str,
-    from: Option<&str>,
-) -> anyhow::Result<task::TaskRun> {
-    let write = Write::TaskRun {
-        directory: directory.to_path_buf(),
-        issue: issue.to_owned(),
-        request: task::TaskRunRequest {
-            graph: None,
-            from: from.map(str::to_owned),
-            agent: None,
-            approve: false,
-            at_arrival: None,
-            decision: None,
-            reason: None,
-        },
+/// `run.continue` for Work that just arrived on another Machine.
+pub(super) fn continue_work(work: &str, from: Option<&str>) -> anyhow::Result<task::TaskRun> {
+    let write = Write::RunContinue {
+        work_id: WorkId::parse(work)?,
+        flow: None,
+        from: from.map(str::to_owned),
+        agent: None,
+        machine: None,
     };
-    let WriteResult::TaskRun(run) = write.run()? else {
-        unreachable!("task.run answers with a run")
+    let WriteResult::RunContinue(run) = write.run()? else {
+        unreachable!("run.continue answers with a run")
     };
     Ok(*run)
 }

@@ -342,8 +342,8 @@ writes! {
         machine: Option<MachineId>,
         #[serde(flatten)]
         reply: CheckpointReplyRequest,
-        /// A Session on the local socket can answer a checkpoint addressed
-        /// to it; `null` is the person, who may always answer.
+        /// The Session that answered, recorded as provenance; `null` is the
+        /// person.
         #[serde(deserialize_with = "Option::deserialize")]
         session_id: Option<LfSessionId>,
     } => CheckpointReplyResult;

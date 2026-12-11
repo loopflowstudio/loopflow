@@ -27199,7 +27199,7 @@
                   "type": "null"
                 }
               ],
-              "description": "A Session on the local socket can answer a checkpoint addressed\nto it; `null` is the person, who may always answer."
+              "description": "The Session that answered, recorded as provenance; `null` is the\nperson."
             },
             "value": {
               "type": "string"

@@ -138,7 +138,7 @@ struct SessionFileReferenceView: View {
     private func load() async {
         failure = nil
         do {
-            let changes = try await client.query.taskChanges(issue: task.id)
+            let changes = try await client.query.workChanges(work: WorkId(task.id))
             if !Task.isCancelled { sheet.resolveFileReference(path, changed: changes.files.contains { $0.path == path }) }
         } catch {
             if !Task.isCancelled { failure = machineConnectionMessage(error) }

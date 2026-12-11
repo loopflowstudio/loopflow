@@ -307,15 +307,26 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 }
                 // A Task another Machine runs is set there.
                 Some(crate::lf::AutoSwitch::Off) => {
-                    let super::write::WriteResult::TaskAutoOff(off) =
-                        super::write::Write::TaskAutoOff {
-                            directory: repo.to_path_buf(),
-                            issue: id.to_string(),
+                    let task = loopflow_model::durable::TaskId::from_raw(id.as_str());
+                    let identifier = loopflow_execution::machine::task::read_registry()?
+                        .context("Work registry is absent")?
+                        .task(&task)?
+                        .with_context(|| format!("Work {id} was not found"))?
+                        .identifier;
+                    let super::write::WriteResult::WorkAuto(change) =
+                        super::write::Write::WorkAuto {
+                            work_id: id.clone(),
+                            auto: false,
                             reason: reason.clone(),
+                            machine: None,
                         }
                         .run()?
                     else {
-                        unreachable!("task.auto.off answers with what it turned off")
+                        unreachable!("work.auto answers with what it changed")
+                    };
+                    let off = loopflow_execution::engine::task::AutoOff {
+                        issue: identifier,
+                        was_on: change.was_on,
                     };
                     Some(off.render())
                 }
@@ -339,7 +350,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 issue,
                 machine,
                 None,
-                super::write::run_task,
+                super::write::continue_work,
             )?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&ownership)?)?;

@@ -56,7 +56,7 @@ struct SessionTranscriptStreamTests {
         #expect(stream.model.switchFeedback == .receipt("Switched to anthropic/sonnet · same process, draft kept"))
         #expect(stream.model.draft == "Send after changing models")
         #expect(try fixture.cache.loadDraft(sessionID).text == stream.model.draft)
-        let writes = await peer.messages.filter { $0["operation"]["kind"] == .string("session.switch") }
+        let writes = await peer.messages.filter { $0["operation"]["kind"] == .string("session.restart") }
         #expect(writes.count == 1)
     }
 
@@ -1000,8 +1000,8 @@ private actor TranscriptPeer: ServerCarrier {
         case (.string("request"), .string("harness.catalog")):
             #expect(op["work_id"] == .null && op["machine"] == .string("mini") && op["refresh"] == .bool(true))
             try response(id, loadFixture("harness_models.json"))
-        case (.string("request"), .string("session.switch")):
-            #expect(op["session"] == .string(sessionID) && op["work"] == .string(taskID) && op["machine"] == .null)
+        case (.string("request"), .string("session.restart")):
+            #expect(op["session_id"] == .string(sessionID) && op["work_id"] == .string(taskID) && op["machine"] == .null)
             #expect(op["agent"] == .string("pi:anthropic/sonnet") && op["confirm_restart"] == .bool(false))
             try response(id, ["session_id": sessionID, "outcome": "switched_live", "harness": "pi",
                               "model": "anthropic/sonnet", "receipt": NSNull()])

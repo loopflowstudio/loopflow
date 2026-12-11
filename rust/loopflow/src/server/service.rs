@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::answers::{Answer, Fence, Remembered};
-use super::catalog::{self, Callers, Effect, OperationSpec, Replay, Settings};
+use super::catalog::{self, Callers, Effect, OperationSpec, Replay, Runs, Settings};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
@@ -402,7 +402,12 @@ pub(super) async fn run(
         loopback: loopback_handle,
     };
     tokio::spawn(server.identity.clone().read_until_known(|| {
-        loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
+        loopflow_execution::journal::request::isolate(|| {
+            let machine = loopflow_execution::runtime::block_on(
+                loopflow_execution::machine::connection::local_machine(),
+            )?;
+            Ok(serde_json::to_value(machine)?)
+        })
     }));
     let remote =
         super::remote::manage(super::mobile::configured(), remote_requests, server.clone());
@@ -874,8 +879,8 @@ struct Inflight {
 
 /// What a request or subscription asks the session to start.
 enum Start {
-    Request(Operation, Option<Vec<String>>, Option<String>),
-    Subscribe(Read, Option<Vec<String>>, Option<String>),
+    Request(Operation, Option<String>),
+    Subscribe(Read, Option<String>),
 }
 
 impl Start {
@@ -944,14 +949,12 @@ fn admit(
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
 pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
-    if let Some(issue) = read.workspace_task_mut() {
-        crate::lf::commands::work_route::require_peer_task(repository, issue)
+    if let Some(work) = read.routing_work() {
+        crate::lf::commands::work_route::require_peer_task(repository, work)
             .map_err(unavailable)?;
     }
-    if let Some((work, machine)) = read.checkout_work() {
-        crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
-            .map_err(unavailable)?;
-        if let Some(machine) = machine {
+    if catalog::of(&read).runs == Runs::OnWork {
+        if let Some(machine) = read.pinned_machine() {
             crate::lf::commands::work_route::require_local_machine(machine).map_err(unavailable)?;
         }
     }
@@ -995,7 +998,6 @@ pub(super) async fn session<C: Carrier>(
     let outgoing = listed.outbox.clone();
     let open = listed.open.clone();
     let writes = Arc::new(Semaphore::new(MAX_WRITES));
-    let mut event_seq = 0u64;
     // Requests that arrived on a ticketed connection join this session's.
     let (uploads, mut uploaded) = mpsc::channel::<(UploadedRequest, Arc<Reservation>)>(QUEUE);
     // Dropping the set aborts every answer still pending; admitted blocking
@@ -1055,8 +1057,7 @@ pub(super) async fn session<C: Carrier>(
             Some(frame) = queue.recv() => {
                 let Some(entry) = inflight.get(&frame.id).filter(|entry| Some(entry.task.id()) == frame.task) else { continue; };
                 let complete = frame.complete || (frame.response && entry.checkpoints.is_none());
-                let line = frame.payload.into_line(&mut event_seq)?;
-                deliver_or_spill(lines, &frame.id, line, &admission, tickets, frame.reservation).await?;
+                deliver_or_spill(lines, &frame.id, frame.line, &admission, tickets, frame.reservation).await?;
                 let _ = frame.delivered.send(());
                 if complete { inflight.remove(&frame.id); }
                 continue;
@@ -1077,21 +1078,25 @@ pub(super) async fn session<C: Carrier>(
             ClientMessage::Request {
                 id,
                 operation,
-                select,
+                idempotency_key,
+            } => (id, Start::Request(operation, idempotency_key), None),
+            ClientMessage::PeerRequest {
+                id,
+                operation,
                 sender,
                 idempotency_key,
-            } => (
-                id,
-                Start::Request(operation, select, idempotency_key),
-                sender,
-            ),
+            } => (id, Start::Request(operation, idempotency_key), Some(sender)),
             ClientMessage::Subscribe {
                 id,
                 operation,
-                select,
+                resume,
+            } => (id, Start::Subscribe(operation, resume), None),
+            ClientMessage::PeerSubscribe {
+                id,
+                operation,
                 resume,
                 sender,
-            } => (id, Start::Subscribe(operation, select, resume), sender),
+            } => (id, Start::Subscribe(operation, resume), Some(sender)),
             ClientMessage::Mark { id, mark } => {
                 match inflight
                     .get(&id)
@@ -1144,7 +1149,7 @@ pub(super) async fn session<C: Carrier>(
             continue;
         }
         if let Some(page) = &page {
-            let allowed = matches!(&start, Start::Request(operation, None, _)
+            let allowed = matches!(&start, Start::Request(operation, _)
                 if sender.is_none() && !listed.machine && page.upgrade().is_some_and(|grant| grant.allows(operation)));
             if !allowed {
                 send(
@@ -1161,19 +1166,18 @@ pub(super) async fn session<C: Carrier>(
         }
         // A peer's request carries its own settings and secrets into what it
         // launches; only SSH to the private socket proves who the peer is.
-        if listed.machine && local_authority.is_none() {
+        if (listed.machine && local_authority.is_none()) || (!listed.machine && sender.is_some()) {
             let message = "Another Machine connects over SSH";
             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
             continue;
         }
         let spec = start.spec();
-        if matches!(&start, Start::Request(_, _, Some(_))) && spec.replay != Replay::IdempotencyKey
-        {
+        if matches!(&start, Start::Request(_, Some(_))) && spec.replay != Replay::IdempotencyKey {
             let message = format!("{} takes no idempotency_key; send null", spec.kind);
             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
             continue;
         }
-        if listed.machine && spec.all_machines {
+        if listed.machine && spec.runs == Runs::AllMachines {
             send(
                 lines,
                 &ServerMessage::error(Some(id), all_machines_requires_local()),
@@ -1237,16 +1241,6 @@ pub(super) async fn session<C: Carrier>(
                 | Start::Request(Operation::Server(ServerOperation::PlanWatch { .. }), ..)
         );
         let (task, checkpoints) = match start {
-            Start::Request(ref operation, Some(_), _)
-                if !matches!(operation, Operation::Read(_)) =>
-            {
-                send(
-                    lines,
-                    &error(Some(id), ErrorCode::Invalid, "select applies to reads"),
-                )
-                .await?;
-                continue;
-            }
             Start::Request(
                 Operation::Server(ServerOperation::SessionOpen {
                     session_id: session,
@@ -1258,7 +1252,6 @@ pub(super) async fn session<C: Carrier>(
                     settings,
                     placement,
                 }),
-                None,
                 _,
             ) => {
                 let (request_id, outgoing, terminals, uploaded_reservation) = (
@@ -1364,7 +1357,6 @@ pub(super) async fn session<C: Carrier>(
                     work_id: task,
                     machine,
                 }),
-                None,
                 _,
             ) => {
                 let (request_id, outgoing, terminals, tickets, admission, uploaded_reservation) = (
@@ -1460,15 +1452,11 @@ pub(super) async fn session<C: Carrier>(
                 Operation::Server(
                     shell @ (ServerOperation::WorkspaceShellStart { .. }
                     | ServerOperation::WorkspaceShellAttach { .. }
-                    | ServerOperation::WorkspaceShellClose { .. }
-                    | ServerOperation::TaskShellStart { .. }
-                    | ServerOperation::TaskShellAttach { .. }
-                    | ServerOperation::TaskShellClose { .. }),
+                    | ServerOperation::WorkspaceShellClose { .. }),
                 ),
-                None,
                 _,
             ) => {
-                let origin = origin.expect("a Task shell request carries its sender");
+                let origin = origin.expect("a Workspace shell request carries its sender");
                 let (request_id, outgoing, terminals, tickets, admission, uploaded_reservation) = (
                     id.clone(),
                     outgoing.clone(),
@@ -1483,26 +1471,14 @@ pub(super) async fn session<C: Carrier>(
                     else {
                         return;
                     };
-                    let message = if matches!(
-                        shell,
-                        ServerOperation::TaskShellStart { .. }
-                            | ServerOperation::TaskShellAttach { .. }
-                            | ServerOperation::TaskShellClose { .. }
-                    ) {
-                        task_shell(request_id, shell, origin, terminals, &tickets, &admission).await
-                    } else {
+                    let message =
                         workspace_shell(request_id, shell, origin, terminals, &tickets, &admission)
-                            .await
-                    };
+                            .await;
                     let _ = outgoing.deliver(message, reservation).await;
                 });
                 (task, None)
             }
-            Start::Request(
-                Operation::Server(ServerOperation::RequestUpload { bytes }),
-                None,
-                _,
-            ) => {
+            Start::Request(Operation::Server(ServerOperation::RequestUpload { bytes }), _) => {
                 if bytes > MAX_BULK {
                     send(
                         lines,
@@ -1533,7 +1509,7 @@ pub(super) async fn session<C: Carrier>(
                 send(lines, &ticket_response(id, ticket)).await?;
                 continue;
             }
-            Start::Request(Operation::Server(ServerOperation::PlanWatch { since }), None, _) => {
+            Start::Request(Operation::Server(ServerOperation::PlanWatch { since }), _) => {
                 let Some(plan) = local_authority
                     .as_ref()
                     .and_then(|authority| authority.plan.clone())
@@ -1566,14 +1542,14 @@ pub(super) async fn session<C: Carrier>(
                 });
                 (task, None)
             }
-            Start::Subscribe(query, select, resume) => {
+            Start::Subscribe(query, resume) => {
                 let peer = match origin.expect("only terminal requests run without an origin") {
                     Origin::Machine(sender) => SubscriptionOrigin::Repository(sender.repository),
                     Origin::ResidentPeer => SubscriptionOrigin::ResidentPeer,
                     Origin::Local { .. } => SubscriptionOrigin::Local,
                 };
-                let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query, &select))?;
-                let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
+                let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query))?;
+                let (member, delivery) = match subscriptions.join(&id, query, peer) {
                     Ok(joined) => joined,
                     Err(failure) => {
                         send(lines, &ServerMessage::error(Some(id), unavailable(failure))).await?;
@@ -1587,7 +1563,7 @@ pub(super) async fn session<C: Carrier>(
                 });
                 (task, Some(member))
             }
-            Start::Request(operation, select, named) => {
+            Start::Request(operation, named) => {
                 let origin = origin.expect("only terminal requests run without an origin");
                 let write = if operation.spec().effect == Effect::Write {
                     let Ok(write) = writes.clone().try_acquire_owned() else {
@@ -1616,7 +1592,6 @@ pub(super) async fn session<C: Carrier>(
                         request_id,
                         operation,
                         origin,
-                        select,
                         named,
                         instance,
                         outgoing,
@@ -1695,71 +1670,8 @@ async fn start_session(
     }
 }
 
-/// The Task a shell request names.
-fn shell_issue(shell: &mut ServerOperation) -> &mut String {
-    match shell {
-        ServerOperation::TaskShellStart { issue, .. }
-        | ServerOperation::TaskShellAttach { issue, .. }
-        | ServerOperation::TaskShellClose { issue, .. } => issue,
-        _ => unreachable!("only Task shell requests name a shell"),
-    }
-}
-
-/// A Task shell request, here or on the Machine that runs the Task.
-async fn task_shell(
-    id: String,
-    mut shell: ServerOperation,
-    origin: Origin,
-    terminals: Option<Arc<Registry>>,
-    tickets: &Tickets,
-    admission: &Admission,
-) -> ServerMessage {
-    let issue = shell_issue(&mut shell).clone();
-    let started_on = match &mut shell {
-        ServerOperation::TaskShellClose { machine, .. } => machine.take(),
-        _ => None,
-    };
-    let placing = origin.clone();
-    let placed = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        use loopflow_execution::machine::task::{remote_task, task_on};
-        Ok(match placing {
-            Origin::ResidentPeer => unreachable!("a resident peer does not name a shell"),
-            Origin::Machine(sender) => {
-                crate::lf::commands::work_route::require_peer_task(&sender.repository, &issue)?;
-                (issue, None)
-            }
-            Origin::Local { .. } => {
-                let route = match &started_on {
-                    Some(machine) => task_on(&issue, None, machine)?,
-                    None => remote_task(&issue, None)?,
-                };
-                match route {
-                    Some(route) => {
-                        let peer = crate::lf::commands::read::peer_of(&route)?;
-                        (route.task_id.to_string(), Some(peer))
-                    }
-                    None => (issue, None),
-                }
-            }
-        })
-    })
-    .await
-    .map_err(unavailable)
-    .and_then(|placed| placed.map_err(unavailable));
-    let (task, there) = match placed {
-        Ok(placed) => placed,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    *shell_issue(&mut shell) = task;
-    if let Some((machine, sender)) = there {
-        let sender = Some(sender);
-        return shell_there(id, origin, machine, sender, shell, tickets, admission).await;
-    }
-    shell_here(id, shell, terminals, tickets, admission).await
-}
-
-/// A Workspace shell, on the Machine that holds the Workspace. There it is its
-/// Task's shell, held under both IDs so two Workspaces never share one.
+/// A Workspace shell, on the Machine that holds the Workspace. It starts in its
+/// Task's checkout, held under both IDs so two Workspaces never share one.
 async fn workspace_shell(
     id: String,
     mut shell: ServerOperation,
@@ -1817,37 +1729,7 @@ async fn workspace_shell(
         return shell_there(id, origin, machine, None, shell, tickets, admission).await;
     }
     let issue = task.expect("a shell here resolves its Task");
-    let held = |shell_id| format!("{workspace}.{shell_id}");
-    let shell = match shell {
-        ServerOperation::WorkspaceShellStart {
-            shell_id,
-            rows,
-            cols,
-            bootstrap,
-            command,
-            ..
-        } => ServerOperation::TaskShellStart {
-            issue,
-            shell_id: held(shell_id),
-            rows,
-            cols,
-            bootstrap,
-            command,
-        },
-        ServerOperation::WorkspaceShellAttach { shell_id, .. } => {
-            ServerOperation::TaskShellAttach {
-                issue,
-                shell_id: held(shell_id),
-            }
-        }
-        ServerOperation::WorkspaceShellClose { shell_id, .. } => ServerOperation::TaskShellClose {
-            issue,
-            shell_id: held(shell_id),
-            machine: None,
-        },
-        _ => unreachable!("only Workspace shell requests reach here"),
-    };
-    shell_here(id, shell, terminals, tickets, admission).await
+    shell_here(id, issue, shell, terminals, tickets, admission).await
 }
 
 /// A local client's shell request, answered by the Machine holding the shell.
@@ -1863,23 +1745,18 @@ async fn shell_there(
     let Origin::Local { peers, .. } = origin else {
         unreachable!("only a local client's request is sent on")
     };
-    if matches!(
-        shell,
-        ServerOperation::TaskShellAttach { .. } | ServerOperation::WorkspaceShellAttach { .. }
-    ) {
+    if matches!(shell, ServerOperation::WorkspaceShellAttach { .. }) {
         return attach_there(id, peers, machine, sender, shell, tickets, admission).await;
     }
     // A start repeats by its `shell_id`, so a lost pipe retries once.
-    let repeats = matches!(
-        shell,
-        ServerOperation::TaskShellStart { .. } | ServerOperation::WorkspaceShellStart { .. }
-    );
+    let repeats = matches!(shell, ServerOperation::WorkspaceShellStart { .. });
     answered(id, ask_there(peers, machine, sender, shell, repeats).await)
 }
 
-/// A Task shell this Machine holds.
+/// A Workspace shell this Machine holds, for the Task `issue`.
 async fn shell_here(
     id: String,
+    issue: String,
     shell: ServerOperation,
     terminals: Option<Arc<Registry>>,
     tickets: &Tickets,
@@ -1893,28 +1770,37 @@ async fn shell_here(
     }
     let answer = tokio::task::spawn_blocking(move || -> Result<Shell, Error> {
         use loopflow_execution::desktop::shells::served;
+        let held = |workspace, shell_id| format!("{workspace}.{shell_id}");
         Ok(match shell {
-            ServerOperation::TaskShellStart {
-                issue,
+            ServerOperation::WorkspaceShellStart {
+                workspace_id,
                 shell_id,
                 rows,
                 cols,
                 bootstrap,
                 command,
+                ..
             } => {
                 let terminals = terminals.ok_or_else(no_held_terminals)?;
+                let shell = held(workspace_id, shell_id);
                 Shell::Started(served::start(
-                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command,
+                    &terminals, &issue, &shell, rows, cols, &bootstrap, &command,
                 )?)
             }
-            ServerOperation::TaskShellAttach { shell_id, .. } => {
-                Shell::Running(served::running(&shell_id)?)
-            }
-            ServerOperation::TaskShellClose { shell_id, .. } => {
-                served::close(&shell_id)?;
+            ServerOperation::WorkspaceShellAttach {
+                workspace_id,
+                shell_id,
+                ..
+            } => Shell::Running(served::running(&held(workspace_id, shell_id))?),
+            ServerOperation::WorkspaceShellClose {
+                workspace_id,
+                shell_id,
+                ..
+            } => {
+                served::close(&held(workspace_id, shell_id))?;
                 Shell::Closed
             }
-            _ => unreachable!("only Task shell requests reach here"),
+            _ => unreachable!("only Workspace shell requests reach here"),
         })
     })
     .await
@@ -2005,10 +1891,10 @@ struct SessionRestart {
     creation_id: String,
 }
 
-/// `session.restart` and its `session.switch` twin, on the Session's Machine.
+/// `session.restart`, on the Session's Machine.
 async fn restart_session(
     restart: SessionRestart,
-    work: Option<String>,
+    work: Option<loopflow_model::id::WorkId>,
     machine: Option<loopflow_model::durable::MachineId>,
     origin: Origin,
     hosted: Arc<super::HostedSessions>,
@@ -2079,7 +1965,7 @@ async fn restart_session(
 async fn terminal_machine(
     local: bool,
     session: &loopflow_model::id::LfSessionId,
-    task: Option<String>,
+    work: Option<loopflow_model::id::WorkId>,
     machine: Option<loopflow_model::durable::MachineId>,
 ) -> Result<Option<loopflow_model::durable::Machine>, Error> {
     if !local {
@@ -2087,7 +1973,11 @@ async fn terminal_machine(
     }
     let session = session.clone();
     tokio::task::spawn_blocking(move || {
-        crate::lf::commands::work_route::terminal_machine(&session, task.as_deref(), machine)
+        crate::lf::commands::work_route::terminal_machine(
+            &session,
+            work.as_ref().map(loopflow_model::id::WorkId::as_str),
+            machine,
+        )
     })
     .await
     .map_err(unavailable)?
@@ -2377,7 +2267,9 @@ pub(super) async fn ticketed<C: Carrier>(
                 "uploaded request exceeds its reserved size"
             );
             match serde_json::from_str::<ClientMessage>(&line) {
-                Ok(message @ ClientMessage::Request { .. }) => {
+                Ok(
+                    message @ (ClientMessage::Request { .. } | ClientMessage::PeerRequest { .. }),
+                ) => {
                     // The issuing session may have ended; its answer then has no reader.
                     let _ = requests.send((Ok(message), reservation)).await;
                 }
@@ -2440,13 +2332,14 @@ async fn deliver_or_spill<C: Carrier>(
 
 /// A `request` or `subscription` whose envelope parses but whose operation this
 /// build does not accept: its id and why. An unknown kind is `invalid` with
-/// `data.kind`; a known kind names the argument it refused.
+/// `data.kind`; a known kind names the argument or envelope field it refused.
 fn refused_operation(line: &str) -> Option<(String, Error)> {
     if let Some(refusal) = refused_plan_version(line) {
         return Some(refusal);
     }
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
     let kind_of = value.get("type")?.as_str()?;
+    let kind_of = kind_of.strip_prefix("peer_").unwrap_or(kind_of);
     if !matches!(kind_of, "request" | "subscribe") {
         return None;
     }
@@ -2472,10 +2365,15 @@ fn refused_operation(line: &str) -> Option<(String, Error)> {
         serde_json::from_value::<crate::lf::commands::write::Write>(operation.clone()).err(),
         serde_json::from_value::<ServerOperation>(operation.clone()).err(),
     ];
-    let known = refusals
-        .iter()
-        .flatten()
-        .find(|refusal| !refusal.to_string().starts_with("unknown variant"));
+    // An operation that decodes leaves the envelope around it at fault.
+    let known = if refusals.iter().any(Option::is_none) {
+        serde_json::from_str::<ClientMessage>(line).err()
+    } else {
+        refusals
+            .into_iter()
+            .flatten()
+            .find(|refusal| !refusal.to_string().starts_with("unknown variant"))
+    };
     let refusal = match known {
         Some(refusal) => Error::new(ErrorCode::Invalid, format!("{kind}: {refusal}")),
         None => Error::new(
@@ -2505,7 +2403,10 @@ fn refused_plan_version(line: &str) -> Option<(String, Error)> {
         operation: PlanHeader,
     }
     let request: RequestHeader = serde_json::from_str(line).ok()?;
-    if request.message_type != "request" || request.id.is_empty() || request.id.len() > 128 {
+    if !matches!(request.message_type.as_str(), "request" | "peer_request")
+        || request.id.is_empty()
+        || request.id.len() > 128
+    {
         return None;
     }
     let version = request.operation.protocol_version;
@@ -2554,7 +2455,6 @@ async fn request(
     id: String,
     operation: Operation,
     origin: Origin,
-    select: Option<Vec<String>>,
     idempotency_key: Option<String>,
     instance: Arc<str>,
     outgoing: Outbox,
@@ -2592,10 +2492,7 @@ async fn request(
         Ok(result) => ServerMessage::Response {
             id: id.clone(),
             trace_id,
-            result: match &select {
-                Some(paths) => loopflow_execution::engine::select::select(&result, paths),
-                None => result,
-            },
+            result,
             revisions: answer.revisions,
         },
         Err(refusal) => {
@@ -2853,9 +2750,6 @@ async fn served(
             | ServerOperation::WorkspaceShellStart { .. }
             | ServerOperation::WorkspaceShellAttach { .. }
             | ServerOperation::WorkspaceShellClose { .. }
-            | ServerOperation::TaskShellStart { .. }
-            | ServerOperation::TaskShellAttach { .. }
-            | ServerOperation::TaskShellClose { .. }
             | ServerOperation::RequestUpload { .. },
         ) => {
             unreachable!("the session dispatches terminals and uploads")
@@ -2874,22 +2768,6 @@ async fn served(
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
-        Operation::Server(ServerOperation::SessionSwitch {
-            session,
-            work,
-            machine,
-            agent,
-            confirm_restart,
-        }) => {
-            let restart = SessionRestart {
-                session,
-                agent: Some(agent),
-                fresh_thread: false,
-                confirm_restart,
-                creation_id: String::new(),
-            };
-            restart_session(restart, work, machine, origin, hosted, reservation).await
-        }
         Operation::Server(ServerOperation::SessionRestart {
             session_id: session,
             work_id,
@@ -2906,8 +2784,7 @@ async fn served(
                 confirm_restart,
                 creation_id,
             };
-            let work = work_id.map(|work| work.to_string());
-            restart_session(restart, work, machine, origin, hosted, reservation).await
+            restart_session(restart, work_id, machine, origin, hosted, reservation).await
         }
         Operation::Server(ServerOperation::SessionImageSave {
             session_id: session,
@@ -2969,11 +2846,35 @@ async fn served(
         }
         Operation::Server(ServerOperation::SessionSteers {
             session_id: session,
+            work_id,
             after,
             limit,
             ..
         }) => {
             with_machine_store(reservation, move |store| {
+                if let Some(work) = &work_id {
+                    use crate::lf::commands::{read::peer_of, work_route};
+                    use loopflow_execution::machine::task::remote_task;
+                    match &origin {
+                        Origin::Local { peers, .. } if !explicitly_local => {
+                            if let Some(route) = remote_task(work.as_str(), None)? {
+                                let (machine, sender) = peer_of(&route)?;
+                                let forwarded = ServerOperation::SessionSteers {
+                                    session_id: session,
+                                    work_id: Some(work.clone()),
+                                    after,
+                                    limit,
+                                    machine: None,
+                                };
+                                return Ok(peers.query(&machine, sender, &forwarded)?.result);
+                            }
+                        }
+                        Origin::Machine(sender) => {
+                            work_route::require_peer_task(&sender.repository, work.as_str())?;
+                        }
+                        _ => {}
+                    }
+                }
                 let context = hosted.steering();
                 Ok(serde_json::to_value(
                     context.page(store, &session, after, limit)?,
@@ -3089,10 +2990,10 @@ fn telemetry(change: &crate::lf::commands::write::Write) -> anyhow::Result<serde
         Write::ConfigPromote {
             destination,
             key,
-            wave,
+            work_id,
             ..
         } => Some(
-            serde_json::json!({"kind": "config.promote", "destination": destination, "key": key, "wave": wave}),
+            serde_json::json!({"kind": "config.promote", "destination": destination, "key": key, "work_id": work_id}),
         ),
         _ => None,
     };
@@ -3219,18 +3120,17 @@ fn continuity_operation(
     } = &mut operation
     {
         if let Origin::Machine(sender) = &origin {
-            if let Some(work) = work.as_deref() {
-                work_route::require_peer_task(&sender.repository, work)?;
+            if let Some(work) = work.as_ref() {
+                work_route::require_peer_task(&sender.repository, work.as_str())?;
             }
         }
         let route = work
-            .as_deref()
-            .map(|work| work_route::pinned_work_route(work, None, expected))
+            .as_ref()
+            .map(|work| work_route::pinned_work_route(work.as_str(), None, expected))
             .transpose()?;
         if let Origin::Local { peers, .. } = &origin {
             let peer = match route {
                 Some(route) if !work_route::is_local_machine(expected)? => {
-                    *work = Some(route.task_id.to_string());
                     let (machine, sender) = peer_of(&route)?;
                     Some((machine, Some(sender)))
                 }
@@ -3256,7 +3156,7 @@ fn continuity_operation(
         (explicitly_local, origin, task.take())
     {
         use loopflow_execution::machine::task::remote_task;
-        if let Some(route) = remote_task(&task, None)? {
+        if let Some(route) = remote_task(task.as_str(), None)? {
             let (machine, sender) = peer_of(&route)?;
             return Ok(peers
                 .operate(&machine, Some(sender), &operation, false, &mut |_| {})?
@@ -3376,12 +3276,7 @@ async fn effect(
                 tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
             }
             tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
-            result.map_err(|error| {
-                match crate::lf::commands::desktop::DesktopError::refusal(&error) {
-                    Some(code) => Error::new(code, format!("{error:#}")),
-                    None => Error::written(&error),
-                }
-            })
+            result.map_err(|error| Error::written(&error))
         })
     })
     .await
@@ -3465,15 +3360,15 @@ mod tests {
     use tokio::sync::{mpsc, Semaphore};
     use tokio_util::codec::{Framed, LinesCodec};
 
-    /// A subscription that needs no directory and reads an empty home.
-    fn history() -> Read {
-        Read::SessionHistory(crate::lf::commands::activity::HistoryWindow {
-            since: "7d".into(),
-            limit: 50,
-            wave: None,
-            project: None,
-            task: None,
-        })
+    /// A subscription that needs no directory. A test that reads from it creates
+    /// the store first.
+    fn empty() -> Read {
+        Read::MachineStateGet { status: None }
+    }
+
+    fn create_store() -> loopflow_storage::sqlite::SqliteStore {
+        let path = loopflow_execution::store::database_path_from_env().unwrap();
+        loopflow_execution::store::opening::open_ephemeral(&path).unwrap()
     }
 
     // Hold a worker after it queues its response, before the JoinSet can reap it.
@@ -3730,8 +3625,6 @@ mod tests {
                     operation: Operation::Measured(crate::server::wire::MeasuredOperation::Read {
                         query: Read::ConfigCatalog {},
                     }),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -3763,8 +3656,6 @@ mod tests {
                             value: "codex".into(),
                         },
                     }),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -3799,8 +3690,8 @@ mod tests {
                 "destination": request["destination"],
                 "key": request["key"],
             });
-            if let Some(wave) = request.get("wave") {
-                expected["wave"] = wave.clone();
+            if let Some(work_id) = request.get("work_id") {
+                expected["work_id"] = work_id.clone();
             }
             assert_eq!(super::telemetry(&change).unwrap(), expected);
         }
@@ -3902,7 +3793,7 @@ mod tests {
                 .collect();
             let sender = requests
                 .iter()
-                .find(|request| !request["sender"].is_null())
+                .find(|request| request["type"] == "peer_request")
                 .expect("a fixture carries a sender")["sender"]
                 .clone();
             // (who, private socket, connects as, sends a sender, caller it is)
@@ -3929,18 +3820,21 @@ mod tests {
                     let recorded = requests
                         .iter()
                         .find(|request| request["operation"]["kind"] == spec.kind);
-                    // Legacy rows any client may call need no recorded request.
+                    // A row any client may call is checked by its recorded request, if any.
                     if recorded.is_none() && spec.callers.includes(Callers::CLIENT) {
                         continue;
                     }
                     let mut request = recorded
                         .unwrap_or_else(|| panic!("{} has no request fixture", spec.kind))
                         .clone();
-                    request["sender"] = if sends_sender {
-                        sender.clone()
+                    let frame = request.as_object_mut().expect("a request is an object");
+                    if sends_sender {
+                        frame.insert("type".into(), "peer_request".into());
+                        frame.insert("sender".into(), sender.clone());
                     } else {
-                        serde_json::Value::Null
-                    };
+                        frame.insert("type".into(), "request".into());
+                        frame.remove("sender");
+                    }
                     client.send(&serde_json::from_value(request).unwrap()).await;
                     let answer = client.receive().await.unwrap();
                     let ServerMessage::Error { code, message, .. } = &answer else {
@@ -3993,8 +3887,6 @@ mod tests {
                 .send(&ClientMessage::Request {
                     id: "bare".into(),
                     operation: catalog(),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4068,10 +3960,8 @@ mod tests {
             // is answered on the control connection under its own id.
             client
                 .send(&ClientMessage::Request {
-                    select: None,
                     id: "u".into(),
                     operation: Operation::Server(ServerOperation::RequestUpload { bytes: 200 }),
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4079,10 +3969,8 @@ mod tests {
             let mut upload = Client::redeem(&shared, &ticket).await;
             upload
                 .send(&ClientMessage::Request {
-                    select: None,
                     id: "r".into(),
                     operation: catalog(),
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4251,10 +4139,8 @@ mod tests {
             // The control connection is unchanged by the terminal it ticketed.
             client
                 .send(&ClientMessage::Request {
-                    select: None,
                     id: "a".into(),
                     operation: catalog(),
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4343,8 +4229,6 @@ mod tests {
                     .send(&ClientMessage::Request {
                         id: id.into(),
                         operation: catalog(),
-                        select: None,
-                        sender: None,
                         idempotency_key: None,
                     })
                     .await;
@@ -4365,8 +4249,6 @@ mod tests {
                 .send(&ClientMessage::Request {
                     id: "a".into(),
                     operation: catalog(),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4534,8 +4416,6 @@ mod tests {
                     .send(&ClientMessage::Request {
                         id: "held-completion".into(),
                         operation: catalog(),
-                        select: None,
-                        sender: None,
                         idempotency_key: None,
                     })
                     .await;
@@ -4650,8 +4530,6 @@ mod tests {
                 .send(&ClientMessage::Request {
                     id: "a".into(),
                     operation: catalog(),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4670,15 +4548,14 @@ mod tests {
     #[test]
     fn reconnect_resumes_an_unchanged_watch_without_a_complete_reading() {
         with_empty_home(async {
+            create_store();
             let mut first = Client::connect();
             first.hello(REVISION, REVISION).await;
             first
                 .send(&ClientMessage::Subscribe {
                     id: "first".into(),
-                    operation: history(),
-                    select: None,
+                    operation: empty(),
                     resume: None,
-                    sender: None,
                 })
                 .await;
             assert!(matches!(
@@ -4701,10 +4578,8 @@ mod tests {
             next.hello(REVISION, REVISION).await;
             next.send(&ClientMessage::Subscribe {
                 id: "new-id".into(),
-                operation: history(),
-                select: None,
+                operation: empty(),
                 resume: Some(checkpoint.clone()),
-                sender: None,
             })
             .await;
             assert!(matches!(
@@ -4734,21 +4609,11 @@ mod tests {
             assert_eq!(frame["answers"], 7);
             assert_eq!(confirmed, checkpoint);
 
-            for (id, resume, select) in [
-                ("unknown", Some("unknown".to_owned()), None),
-                ("fresh", None, None),
-                (
-                    "changed-selection",
-                    Some(checkpoint),
-                    Some(vec!["absent".into()]),
-                ),
-            ] {
+            for (id, resume) in [("unknown", Some("unknown".to_owned())), ("fresh", None)] {
                 next.send(&ClientMessage::Subscribe {
                     id: id.into(),
-                    operation: history(),
-                    select,
+                    operation: empty(),
                     resume,
-                    sender: None,
                 })
                 .await;
                 assert!(matches!(
@@ -4763,18 +4628,19 @@ mod tests {
     }
 
     #[test]
-    fn resume_checkpoint_tracks_the_read_selection_and_server_incarnation() {
-        let query = Read::SessionList {
-            directory: "/repo".into(),
-            headless: false,
+    fn resume_checkpoint_tracks_the_read_and_server_incarnation() {
+        let inventory = |headless| Read::SessionInventory {
+            work_id: None,
+            machine: None,
+            headless,
+            finished: false,
+            since: None,
             after: None,
-            limit: None,
-            task: None,
+            limit: 100,
         };
-        let scope = |instance, query: &Read, select: Option<Vec<&str>>| {
-            serde_json::to_vec(&(instance, query, select)).unwrap()
-        };
-        let original = scope("first-server", &query, None);
+        let query = inventory(false);
+        let scope = |instance, query: &Read| serde_json::to_vec(&(instance, query)).unwrap();
+        let original = scope("first-server", &query);
         let frame = |title, at, answers| {
             serde_json::json!({
                 "body": [{"title": title, "condition": {"observed_at": at}}],
@@ -4791,20 +4657,9 @@ mod tests {
         assert_eq!(baseline, checkpoint(&original, &frame("first", 2, Some(7))));
         assert_ne!(baseline, checkpoint(&original, &frame("changed", 1, None)));
         for changed in [
-            scope("restarted-server", &query, None),
-            scope("first-server", &history(), None),
-            scope(
-                "first-server",
-                &Read::SessionList {
-                    directory: "/another".into(),
-                    headless: false,
-                    after: None,
-                    limit: None,
-                    task: None,
-                },
-                None,
-            ),
-            scope("first-server", &query, Some(vec!["title"])),
+            scope("restarted-server", &query),
+            scope("first-server", &empty()),
+            scope("first-server", &inventory(true)),
         ] {
             assert_ne!(baseline, checkpoint(&changed, &frame("first", 1, None)));
         }
@@ -4813,6 +4668,7 @@ mod tests {
     #[test]
     fn cancel_ends_a_subscription_while_a_sibling_request_answers() {
         with_empty_home(async {
+            create_store();
             let mut client = Client::connect();
             assert!(matches!(
                 client.hello(REVISION, REVISION).await,
@@ -4822,10 +4678,8 @@ mod tests {
             client
                 .send(&ClientMessage::Subscribe {
                     id: "ps".into(),
-                    operation: history(),
+                    operation: empty(),
                     resume: None,
-                    select: None,
-                    sender: None,
                 })
                 .await;
             assert!(matches!(
@@ -4845,8 +4699,6 @@ mod tests {
                 .send(&ClientMessage::Request {
                     id: "ps".into(),
                     operation: catalog(),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4871,8 +4723,6 @@ mod tests {
                 .send(&ClientMessage::Request {
                     id: "after".into(),
                     operation: catalog(),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4896,8 +4746,6 @@ mod tests {
                 .send(&ClientMessage::Request {
                     id: "ps".into(),
                     operation: catalog(),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4936,7 +4784,7 @@ mod tests {
             ));
             client
             .writer
-            .write_all(b"{\"type\":\"request\",\"id\":\"new\",\"operation\":{\"kind\":\"task.teleport\"},\"sender\":null}\n")
+            .write_all(b"{\"type\":\"request\",\"id\":\"new\",\"operation\":{\"kind\":\"task.teleport\"}}\n")
             .await
             .unwrap();
             let ServerMessage::Error { id, code, data, .. } = client.receive().await.unwrap()
@@ -4946,12 +4794,18 @@ mod tests {
             assert_eq!(id.as_deref(), Some("new"));
             assert_eq!(code, ErrorCode::Invalid);
             assert_eq!(data.unwrap()["kind"], "task.teleport");
+            // A dropped envelope field is named; the operation is not blamed.
+            let line = br#"{"type":"request","id":"old","operation":{"kind":"config.catalog"},"idempotency_key":null,"select":null}
+"#;
+            client.writer.write_all(line).await.unwrap();
+            let ServerMessage::Error { message, .. } = client.receive().await.unwrap() else {
+                panic!("expected an error")
+            };
+            assert!(message.contains("unknown field `select`"), "{message}");
             client
                 .send(&ClientMessage::Request {
                     id: "next".into(),
                     operation: catalog(),
-                    select: None,
-                    sender: None,
                     idempotency_key: None,
                 })
                 .await;
@@ -4991,8 +4845,6 @@ mod tests {
             let request = serde_json::json!({
                 "type": "request",
                 "id": "plan",
-                "select": null,
-                "sender": null,
                 "idempotency_key": null,
                 "operation": {
                     "kind": "plan.apply",
@@ -5008,12 +4860,10 @@ mod tests {
                 if upload {
                     client
                         .send(&ClientMessage::Request {
-                            select: None,
                             id: "upload".into(),
                             operation: Operation::Server(ServerOperation::RequestUpload {
                                 bytes: line.len(),
                             }),
-                            sender: None,
                             idempotency_key: None,
                         })
                         .await;
@@ -5038,67 +4888,6 @@ mod tests {
     }
 
     #[test]
-    fn select_keeps_only_the_named_paths_of_a_reads_answer() {
-        with_empty_home(async {
-            let mut client = Client::connect();
-            assert!(matches!(
-                client.hello(REVISION, REVISION).await,
-                ServerMessage::Welcome(_)
-            ));
-            client
-                .send(&ClientMessage::Request {
-                    id: "keys".into(),
-                    operation: catalog(),
-                    select: Some(vec!["key".into()]),
-                    sender: None,
-                    idempotency_key: None,
-                })
-                .await;
-            let ServerMessage::Response { result, .. } = client.receive().await.unwrap() else {
-                panic!("expected the catalog")
-            };
-            let entries = result.as_array().expect("the catalog is a list");
-            assert!(!entries.is_empty());
-            for entry in entries {
-                let fields: Vec<&String> = entry.as_object().unwrap().keys().collect();
-                assert_eq!(fields, ["key"], "{entry}");
-            }
-            client
-                .send(&ClientMessage::Subscribe {
-                    id: "ps".into(),
-                    operation: history(),
-                    resume: None,
-                    select: Some(vec!["absent".into()]),
-                    sender: None,
-                })
-                .await;
-            assert!(matches!(
-                client.receive().await.unwrap(),
-                ServerMessage::Response { id, .. } if id == "ps"
-            ));
-            let ServerMessage::Reading { frame, .. } = client.receive().await.unwrap() else {
-                panic!("expected the first reading")
-            };
-            assert_eq!(frame["body"], serde_json::json!({}), "{frame}");
-            // A write has no answer to select from.
-            client
-                .writer
-                .write_all(b"{\"type\":\"request\",\"id\":\"w\",\"operation\":{\"kind\":\"task.complete\",\"directory\":\"/r\",\"issue\":\"A-1\",\"children\":null},\"select\":[\"x\"],\"sender\":null,\"idempotency_key\":null}\n")
-                .await
-                .unwrap();
-            let ServerMessage::Error {
-                id, code, message, ..
-            } = client.receive().await.unwrap()
-            else {
-                panic!("expected a refusal")
-            };
-            assert_eq!(id.as_deref(), Some("w"));
-            assert_eq!(code, ErrorCode::Invalid);
-            assert_eq!(message, "select applies to reads");
-        });
-    }
-
-    #[test]
     fn subscribing_to_a_write_says_it_has_no_subscription() {
         with_empty_home(async {
             let mut client = Client::connect();
@@ -5108,7 +4897,7 @@ mod tests {
             ));
             client
                 .writer
-                .write_all(b"{\"type\":\"subscribe\",\"id\":\"w\",\"operation\":{\"kind\":\"task.complete\",\"directory\":\"/r\",\"issue\":\"A-1\",\"children\":null},\"sender\":null}\n")
+                .write_all(b"{\"type\":\"subscribe\",\"id\":\"w\",\"operation\":{\"kind\":\"work.complete\",\"work_id\":\"task_11111111111111111111111111111111\",\"children\":null}}\n")
                 .await
                 .unwrap();
             let ServerMessage::Error {
@@ -5165,153 +4954,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_events_share_connection_order_survive_selection_and_stop_on_cancel() {
-        with_empty_home(async {
-            use loopflow_model::durable::{Author, WorkRef};
-            use loopflow_storage::work::task::TaskId;
-            let path = loopflow_execution::store::database_path_from_env().unwrap();
-            let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute_batch(include_str!(
-                    "../../../loopflow-execution/tests/fixtures/saved_selection_work.sql"
-                ))
-                .unwrap();
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute_batch(
-                    "UPDATE tasks SET project_id=NULL;
-                 INSERT OR IGNORE INTO machines(id,is_local,created_at,observed_at)
-                 VALUES('home_11111111111111111111111111111111',1,1,1);",
-                )
-                .unwrap();
-            let task = TaskId::parse("task_11111111111111111111111111111111").unwrap();
-            let work = WorkRef::Task(task);
-            store
-                .save_steer(&work, &Author::User, "historical")
-                .unwrap();
-            let mut client = Client::connect();
-            client.hello(REVISION, REVISION).await;
-            for id in ["a", "b"] {
-                client
-                    .send(&ClientMessage::Subscribe {
-                        id: id.into(),
-                        operation: Read::TaskWait {
-                            issue: "FIX-1".into(),
-                            until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
-                        },
-                        select: Some(vec!["reached".into()]),
-                        resume: None,
-                        sender: None,
-                    })
-                    .await;
-                assert!(matches!(
-                    client.receive().await.unwrap(),
-                    ServerMessage::Response { .. }
-                ));
-                let ServerMessage::Reading { frame, .. } = client.receive().await.unwrap() else {
-                    panic!("missing baseline")
-                };
-                assert_eq!(
-                    frame["body"],
-                    serde_json::json!({"reached":false}),
-                    "{frame}"
-                );
-            }
-            store
-                .save_steer(&work, &Author::User, "first occurrence")
-                .unwrap();
-            for id in ["a", "b"] {
-                client
-                    .send(&ClientMessage::Mark {
-                        id: id.into(),
-                        mark: 1,
-                    })
-                    .await;
-            }
-            let mut ids = Vec::new();
-            while ids.len() < 2 {
-                let message = tokio::time::timeout(Duration::from_secs(10), client.receive())
-                    .await
-                    .unwrap()
-                    .unwrap();
-                match message {
-                    ServerMessage::Event {
-                        id,
-                        seq,
-                        event: crate::server::wire::SubscriptionEvent::TaskSteer { steer, .. },
-                    } => {
-                        assert_eq!(seq, ids.len() as u64 + 1);
-                        assert_eq!(steer.text, "first occurrence");
-                        ids.push(id);
-                    }
-                    ServerMessage::Reading { .. } => {}
-                    other => panic!("unexpected {other:?}"),
-                }
-            }
-            ids.sort();
-            assert_eq!(ids, ["a", "b"]);
-            client.send(&ClientMessage::Cancel { id: "a".into() }).await;
-            client
-                .send(&ClientMessage::Mark {
-                    id: "a".into(),
-                    mark: 2,
-                })
-                .await;
-            loop {
-                match client.receive().await.unwrap() {
-                    ServerMessage::Error {
-                        id: Some(id),
-                        code: ErrorCode::NotFound,
-                        ..
-                    } if id == "a" => break,
-                    ServerMessage::Reading { .. } => {}
-                    other => panic!("unexpected {other:?}"),
-                }
-            }
-            store
-                .save_steer(&work, &Author::User, "after cancellation")
-                .unwrap();
-            client
-                .send(&ClientMessage::Mark {
-                    id: "b".into(),
-                    mark: 2,
-                })
-                .await;
-            loop {
-                match tokio::time::timeout(Duration::from_secs(10), client.receive())
-                    .await
-                    .unwrap()
-                    .unwrap()
-                {
-                    ServerMessage::Event { id, seq, .. } => {
-                        assert_eq!(id, "b");
-                        assert_eq!(seq, 3);
-                        break;
-                    }
-                    ServerMessage::Reading { .. } => {}
-                    other => panic!("unexpected {other:?}"),
-                }
-            }
-            client.send(&ClientMessage::Cancel { id: "b".into() }).await;
-            client
-                .send(&ClientMessage::Request {
-                    id: "sibling".into(),
-                    operation: catalog(),
-                    select: None,
-                    sender: None,
-                    idempotency_key: None,
-                })
-                .await;
-            assert!(
-                matches!(client.receive().await.unwrap(), ServerMessage::Response { id, .. } if id == "sibling")
-            );
-            drop(client.writer);
-            client.server.await.unwrap().unwrap();
-        });
-    }
-
-    #[test]
     fn flooded_requests_and_subscriptions_refuse_by_id_and_recover_checkpoints() {
         with_empty_home(async {
             let shared = Server::fixture();
@@ -5326,17 +4968,13 @@ mod tests {
                         ClientMessage::Request {
                             id: n.to_string(),
                             operation: catalog(),
-                            select: None,
-                            sender: None,
                             idempotency_key: None,
                         }
                     } else {
                         ClientMessage::Subscribe {
                             id: n.to_string(),
-                            operation: history(),
-                            select: None,
+                            operation: empty(),
                             resume: None,
-                            sender: None,
                         }
                     };
                     let mut line = serde_json::to_vec(&message).unwrap();
@@ -5392,10 +5030,8 @@ mod tests {
                 None => {
                     let line = serde_json::to_string(&ClientMessage::Subscribe {
                         id: "after".into(),
-                        operation: history(),
-                        select: None,
+                        operation: empty(),
                         resume: None,
-                        sender: None,
                     })
                     .unwrap()
                         + "\n";
@@ -5449,48 +5085,20 @@ mod tests {
     #[test]
     fn late_checkpoint_preserves_terminal_reading_and_end() {
         with_empty_home(async {
-            let path =
-                std::path::PathBuf::from(std::env::var_os("LF_HOME").unwrap()).join("loopflow.db");
-            let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
-            let repo = loopflow_test_support::TestRepo::new();
-            let task = loopflow_model::durable::TaskId::new();
-            store
-                .create_task(&loopflow_storage::work::task::NewTask {
-                    parent_task_id: None,
-                    repository_id: loopflow_execution::repository::location::ensure_repository(
-                        &store,
-                        repo.path().to_str().unwrap(),
-                    )
-                    .unwrap(),
-                    id: task.clone(),
-                    project_id: None,
-                    title: "Completed wait".into(),
-                    description: String::new(),
-                    due_date: None,
-                })
-                .unwrap();
-            store
-                .conn
-                .lock()
-                .unwrap()
-                .execute(
-                    "UPDATE tasks SET planning_state='completed' WHERE id=?1",
-                    [task.as_str()],
-                )
-                .unwrap();
+            create_store();
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
-            let pause = super::subscription_measurement::pause("terminal", "terminal-delivery");
+            let pause = crate::server::pauses::pause("terminal", "terminal-delivery");
             client
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "terminal".into(),
-                    operation: Read::TaskWait {
-                        issue: task.to_string(),
-                        until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
+                    // A Session nobody has ends its subscription with one null reading.
+                    operation: Read::SessionShow {
+                        session_id: "session_00000000000040008000000000000000".into(),
+                        work_id: None,
+                        machine: None,
                     },
-                    select: None,
-                    sender: None,
                 })
                 .await;
             pause.entered.await.unwrap();
@@ -5518,7 +5126,7 @@ mod tests {
                 panic!("final reading was lost")
             };
             assert_eq!(id, "terminal");
-            assert_eq!(frame["body"]["reached"], true);
+            assert!(frame["body"].is_null(), "{frame}");
             assert!(frame["answers"].is_null());
             assert!(
                 matches!(client.receive().await.unwrap(), ServerMessage::Ended { id } if id == "terminal")
@@ -5565,27 +5173,25 @@ mod tests {
                     },
                     secrets: Default::default(),
                 };
-                let subscribe = ClientMessage::Subscribe {
+                let subscribe = ClientMessage::PeerSubscribe {
                     id: "placing".into(),
                     operation: Read::RepoTracker {
                         directory: "/sender".into(),
                     },
-                    select: None,
                     resume: None,
-                    sender: Some(sender.clone()),
+                    sender: sender.clone(),
                 };
                 let mut client = Client::peer(&shared);
                 client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
-                let cancelled = super::subscription_measurement::pause("placing", "placement");
+                let cancelled = crate::server::pauses::pause("placing", "placement");
                 client.send(&subscribe).await;
                 cancelled.entered.await.unwrap();
 
                 client
-                    .send(&ClientMessage::Request {
+                    .send(&ClientMessage::PeerRequest {
                         id: "catalog".into(),
                         operation: catalog(),
-                        select: None,
-                        sender: Some(sender.clone()),
+                        sender: sender.clone(),
                         idempotency_key: None,
                     })
                     .await;
@@ -5608,7 +5214,7 @@ mod tests {
                 cancelled.release.send(()).unwrap();
                 cancelled.finished.await.unwrap();
 
-                let disconnected = super::subscription_measurement::pause("placing", "placement");
+                let disconnected = crate::server::pauses::pause("placing", "placement");
                 client.send(&subscribe).await;
                 disconnected.entered.await.unwrap();
                 client.disconnect().await;
@@ -5649,8 +5255,6 @@ mod tests {
             let request = ClientMessage::Request {
                 id: "steer".into(),
                 operation: Operation::Read(read.clone()),
-                select: None,
-                sender: None,
                 idempotency_key: None,
             };
             let mut local = Client::connect();
@@ -5686,14 +5290,12 @@ mod tests {
             with_empty_home(async {
                 let mut client = Client::connect();
                 client.hello(REVISION, REVISION).await;
-                let pause = super::subscription_measurement::pause("slow", stage);
+                let pause = crate::server::pauses::pause("slow", stage);
                 client
                     .send(&ClientMessage::Subscribe {
                         resume: None,
                         id: "slow".into(),
-                        operation: history(),
-                        select: None,
-                        sender: None,
+                        operation: empty(),
                     })
                     .await;
                 pause.queued.await.unwrap();
@@ -5707,9 +5309,10 @@ mod tests {
                     .send(&ClientMessage::Subscribe {
                         resume: None,
                         id: "peer".into(),
-                        operation: history(),
-                        select: Some(vec!["id".into()]),
-                        sender: None,
+                        // Another argument, so it does not share the paused reader.
+                        operation: Read::MachineStateGet {
+                            status: Some(Vec::new()),
+                        },
                     })
                     .await;
                 assert!(
@@ -5737,8 +5340,6 @@ mod tests {
                     .send(&ClientMessage::Request {
                         id: "slow".into(),
                         operation: catalog(),
-                        select: None,
-                        sender: None,
                         idempotency_key: None,
                     })
                     .await;
@@ -5766,23 +5367,20 @@ mod tests {
 
     #[test]
     fn identical_subscriptions_share_one_reader_across_connections() {
-        use loopflow_execution::performance::subscription_measurement as meter;
+        use loopflow_execution::performance::stages;
         with_empty_home(async {
             let shared = Server::fixture();
             let mut first = Client::connect_to(&shared);
             let mut second = Client::connect_to(&shared);
             first.hello(REVISION, REVISION).await;
             second.hello(REVISION, REVISION).await;
-            meter::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
-            let before = meter::snapshot();
-            let setup = super::subscription_measurement::pause("shared", "setup");
+            let before = stages::snapshot();
+            let setup = crate::server::pauses::pause("shared", "setup");
             first
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "shared".into(),
-                    operation: history(),
-                    select: None,
-                    sender: None,
+                    operation: empty(),
                 })
                 .await;
             setup.entered.await.unwrap();
@@ -5790,18 +5388,14 @@ mod tests {
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "same-socket".into(),
-                    operation: history(),
-                    select: None,
-                    sender: None,
+                    operation: empty(),
                 })
                 .await;
             second
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "shared".into(),
-                    operation: history(),
-                    select: None,
-                    sender: None,
+                    operation: empty(),
                 })
                 .await;
             for client in [&mut first, &mut second] {
@@ -5832,11 +5426,8 @@ mod tests {
             }
             assert_eq!(bodies.len(), 3);
             assert!(bodies.iter().all(|body| *body == bodies[0]));
-            let work = meter::snapshot().since(before);
-            meter::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
-            assert_eq!(work.stages.get("runtime_build").map_or(0, |c| c.count), 0);
-            assert_eq!(work.stages["reader_setup"].count, 1);
-            assert_eq!(work.stages["projection"].count, 1);
+            assert_eq!(stages::since(&before, "reader_setup"), 1);
+            assert_eq!(stages::since(&before, "projection"), 1);
             drop(first.writer);
             first.server.await.unwrap().unwrap();
             second
@@ -5868,9 +5459,8 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        use loopflow_execution::performance::subscription_measurement as meter;
-        meter::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
-        let before = meter::snapshot();
+        use loopflow_execution::performance::stages;
+        let before = stages::snapshot();
         runtime.block_on(async {
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
@@ -5886,14 +5476,12 @@ mod tests {
                 }));
                 began.await.unwrap();
             }
-            let pause = super::subscription_measurement::pause("queued", "setup");
+            let pause = crate::server::pauses::pause("queued", "setup");
             client
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "queued".into(),
-                    operation: history(),
-                    select: None,
-                    sender: None,
+                    operation: empty(),
                 })
                 .await;
             pause.queued.await.unwrap();
@@ -5928,12 +5516,8 @@ mod tests {
             client.disconnect().await;
         });
         drop(runtime);
-        let work = meter::snapshot().since(before);
-        meter::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(
-            work.stages
-                .get("reader_setup")
-                .map_or(0, |count| count.count),
+            stages::since(&before, "reader_setup"),
             0,
             "canceled queued subscription constructed a reader"
         );
@@ -6026,7 +5610,7 @@ mod tests {
                 continuity_operation(
                     ServerOperation::SessionReadingHandoff {
                         session_id: session.clone(),
-                        work_id: Some(task.id.to_string()),
+                        work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                         seat: seat.clone(),
                         last_read_key: TranscriptItemKey {
                             source_gen: "source".into(),
@@ -6075,14 +5659,14 @@ mod tests {
             for operation in [
                 ServerOperation::SessionDraftSet {
                     session_id: session.clone(),
-                    work_id: Some(task.id.to_string()),
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                     seat: seat.clone(),
                     text: DraftText("late".into()),
                     machine: Some(here.clone()),
                 },
                 ServerOperation::SessionDraftClaim {
                     session_id: session.clone(),
-                    work_id: Some(task.id.to_string()),
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                     seat: seat.clone(),
                     machine: Some(here.clone()),
                 },
@@ -6144,9 +5728,7 @@ mod tests {
             .send(&ClientMessage::Subscribe {
                 id: id.into(),
                 operation,
-                select: None,
                 resume: None,
-                sender: None,
             })
             .await;
         assert!(matches!(
@@ -6192,8 +5774,6 @@ mod tests {
             .send(&ClientMessage::Request {
                 id: id.into(),
                 operation: Operation::Read(operation),
-                select: None,
-                sender: None,
                 idempotency_key: None,
             })
             .await;
@@ -6213,22 +5793,17 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_watch_refreshes_and_a_task_view_resolves_its_primary_session() {
+    fn a_plan_watch_refreshes_when_a_task_changes() {
         with_empty_home(async {
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
             let task = create_task(&store, &repo, "Subscribed");
-            let session = store.test_session(
-                "primary",
-                &loopflow_execution::session_record::new_artifact_key(),
-            );
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
-            let plans = Read::PlanList {
-                directory: "/".into(),
-                wave: None,
-                task: None,
-                all: true,
+            let plans = Read::WorkList {
+                root: None,
+                depth: None,
+                include_ended: true,
             };
             let initial = subscribe(&mut client, "plans", plans).await;
             assert!(initial["unavailable"].is_null(), "{initial}");
@@ -6238,8 +5813,7 @@ mod tests {
             );
             assert_eq!(confirmed(&mut client, "plans", 17).await["answers"], 17);
 
-            // A changed Task reaches the watch through the shared invalidation
-            // path, and a read on the same connection resolves its primary Session.
+            // A changed Task reaches the watch through the shared invalidation path.
             {
                 let mut conn = store.conn.lock().unwrap();
                 let tx = conn.transaction().unwrap();
@@ -6248,32 +5822,8 @@ mod tests {
                     [task.id.as_str()],
                 )
                 .unwrap();
-                tx.execute(
-                    "UPDATE agent_sessions SET task_id=?1,wave_id=(SELECT p.wave_id FROM tasks t LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?1) WHERE id=?2",
-                    [task.id.as_str(), session.id.as_str()],
-                )
-                .unwrap();
-                tx.execute(
-                    "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
-                    [task.id.as_str(), session.id.as_str()],
-                )
-                .unwrap();
                 tx.commit().unwrap();
             }
-            let view = request(
-                &mut client,
-                "view",
-                Read::DesktopViewGet {
-                    directory: repo.path().to_path_buf(),
-                    expression: Some(format!("task:{}", task.identifier)),
-                },
-            )
-            .await;
-            assert_eq!(
-                view["contents"][0]["primary_session"],
-                session.id.as_str(),
-                "{view}"
-            );
             let changed = confirmed(&mut client, "plans", 18).await;
             assert!(
                 changed["body"]
@@ -6401,8 +5951,6 @@ mod tests {
             .send(&ClientMessage::Request {
                 id: id.into(),
                 operation: Operation::Write(change),
-                select: None,
-                sender: None,
                 idempotency_key: Some(format!("memory-test-{id}")),
             })
             .await;
@@ -6418,81 +5966,6 @@ mod tests {
             }
             other => panic!("expected a saved note: {other:?}"),
         }
-    }
-
-    #[test]
-    fn a_task_watch_follows_renames_and_the_portfolio_across_repositories() {
-        with_empty_home(async {
-            use loopflow_execution::portfolio::PortfolioCommand;
-            // Portfolio changes run their own runtime.
-            let change = |command: PortfolioCommand| async move {
-                tokio::task::spawn_blocking(move || {
-                    loopflow_execution::portfolio::change(
-                        &command,
-                        &loopflow_execution::store::lf_home_dir(),
-                    )
-                })
-                .await
-                .unwrap()
-                .unwrap();
-            };
-            let store = home_store();
-            let (first, second) = (
-                loopflow_test_support::TestRepo::new(),
-                loopflow_test_support::TestRepo::new(),
-            );
-            change(PortfolioCommand::Manual).await;
-            change(PortfolioCommand::Add {
-                paths: vec![first.path().to_path_buf()],
-            })
-            .await;
-            let task = create_task(&store, &first, "Watched");
-            let query = Read::ViewSelect {
-                expression: Some("kind:task state:open".into()),
-            };
-            let contents = |frame: &serde_json::Value| -> Vec<serde_json::Value> {
-                frame["body"]
-                    .as_array()
-                    .unwrap_or_else(|| panic!("expected a complete Task reading: {frame}"))
-                    .iter()
-                    .flat_map(|plan| plan["contents"].as_array().unwrap().clone())
-                    .collect()
-            };
-            let mut watch = Client::connect();
-            watch.hello(REVISION, REVISION).await;
-            let initial = subscribe(&mut watch, "tasks", query.clone()).await;
-            assert_eq!(contents(&initial).len(), 1, "{initial}");
-
-            store
-                .conn
-                .lock()
-                .unwrap()
-                .execute(
-                    "UPDATE tasks SET issue_title='Renamed on Desktop' WHERE id=?1",
-                    [task.id.as_str()],
-                )
-                .unwrap();
-            assert_eq!(
-                contents(&reading(&mut watch, "tasks").await)[0]["title"],
-                "Renamed on Desktop"
-            );
-
-            // A Task outside the portfolio is absent, as from Desktop's sidebar.
-            create_task(&store, &second, "Elsewhere");
-            assert_eq!(contents(&confirmed(&mut watch, "tasks", 11).await).len(), 1);
-            change(PortfolioCommand::Add {
-                paths: vec![second.path().to_path_buf()],
-            })
-            .await;
-            while contents(&reading(&mut watch, "tasks").await).len() != 2 {}
-            assert_eq!(contents(&confirmed(&mut watch, "tasks", 12).await).len(), 2);
-
-            // The one-shot read shares the subscription's query and projection.
-            let mut once = Client::connect();
-            once.hello(REVISION, REVISION).await;
-            let plans = request(&mut once, "once", query).await;
-            assert_eq!(plans.as_array().unwrap().len(), 2, "{plans}");
-        });
     }
 
     #[test]
@@ -6653,7 +6126,3 @@ mod tests {
         assert_eq!(reason, ShutdownReason::Idle);
     }
 }
-
-#[cfg(test)]
-#[path = "subscription_measurement.rs"]
-pub(super) mod subscription_measurement;

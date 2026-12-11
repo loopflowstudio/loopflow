@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use super::{launch, Error, ErrorCode, Result};
 use crate::ops::task::{TaskControlResult, TaskSnapshot, TaskWaitUntil};
 use crate::ops::task_ownership::OwnershipChange;
-use crate::read_stream::{Subscription, Transport};
 use loopflow_model::durable::TaskOwnership;
 use loopflow_model::id::{LfProcessId, RunId};
 
@@ -72,7 +71,7 @@ impl TaskRun {
     }
 }
 
-/// What `task.auto.off` turned off.
+/// What `lf work update --auto off` turned off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutoOff {
@@ -155,9 +154,8 @@ pub fn admit(
     launch::start_with(directory, &args, environment)
 }
 
-/// `task.auto.on`: turn auto on and start the Task's run detached. A live run
-/// carries on and a finished one stays finished; either way this returns what
-/// `task.run` returns.
+/// `work.auto`: turn auto on and start the Task's run detached. A live run
+/// carries on and a finished one stays finished; either way this returns the Task's Run status.
 pub fn auto_on(
     directory: &Path,
     issue: &str,
@@ -211,8 +209,8 @@ pub fn auto_on(
     }
 }
 
-/// `task.auto.off`: turn the Task's auto setting off. Nothing is killed: the run waits at its next breakpoint or
-/// merging step until `task.auto.on` turns auto on again.
+/// `work.auto`: turn the Task's auto setting off. Nothing is killed: the run waits at its next breakpoint or
+/// merging step until `work.auto` turns auto on again.
 pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
     let (issue, was_on) = crate::ops::task::auto::off(issue, reason)
         .map_err(written)?
@@ -342,28 +340,6 @@ pub fn wait(
     }
 }
 
-/// `task.wait` as a subscription: a reading whenever the Task changes, the
-/// last one `reached`.
-pub fn subscribe_wait(
-    issue: String,
-    until: TaskWaitUntil,
-    merges: fn(&[String]) -> bool,
-    transport: Transport,
-) -> anyhow::Result<Option<Subscription>> {
-    crate::read_stream::start(
-        crate::read_stream::Watch::State,
-        (issue, until),
-        move |store, (issue, until): (String, TaskWaitUntil)| async move {
-            let store = crate::read_stream::require_store(store)?;
-            match crate::ops::task::task_wait_reading(&store, &issue, until, merges).await? {
-                Some((task, reached)) => Ok(Waited { reached, task }),
-                None => Err(missing(&issue).into()),
-            }
-        },
-        transport,
-    )
-}
-
 fn written(error: impl Into<anyhow::Error>) -> Error {
     Error::written(&error.into())
 }
@@ -469,9 +445,10 @@ mod tests {
             .render()
             .unwrap()
             .contains("this run may merge the PR; `lf work update LOO-1 --auto off` stops it"));
-        let off: AutoOff = result(include_str!(
-            "../../tests/fixtures/dto/server/task_auto_off_answer.json"
-        ));
+        let off = AutoOff {
+            issue: "LOO-1".into(),
+            was_on: true,
+        };
         assert_eq!(off.render(), "LOO-1: auto off");
         // A missing field is an error, never a default.
         assert!(serde_json::from_str::<TaskRun>(r#"{"state":"running","issue":"LOO-1"}"#).is_err());

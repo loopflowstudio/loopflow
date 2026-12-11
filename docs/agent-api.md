@@ -177,8 +177,7 @@ Add `--subscribe` to `lf work ls`, `lf work show`,
 `lf machine state`, `lf ready`, or `lf repo tracker` for live NDJSON
 updates until stdin closes.
 
-Use `lf server status` for local client server health, `lf desktop` for Desktop
-pane automation, and `lf --machine <machine>` to run any command on a remote
+Use `lf server status` for local client server health, and `lf --machine <machine>` to run any command on a remote
 Machine. See [Telemetry](telemetry.md) and [Surfaces](surfaces.md) for full
 schemas.
 

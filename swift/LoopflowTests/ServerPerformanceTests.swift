@@ -32,14 +32,14 @@ struct ServerPerformanceTests {
         let admittedBeforeWorkload = try server.admittedConnections()
         for _ in 0..<31 {
             var start = ContinuousClock.now
-            let reading = try await ServerClient.read(.allPlans, location: location)
+            let reading = try await ServerClient.read(.workLs(), location: location)
             #expect(reading.text.contains("Performance fixture"))
             results["read_ms", default: []].append(start.elapsedMs)
             start = .now
-            _ = try await ServerClient.write(.sessionRename(id: session, name: "Measured Session"), location: location)
+            _ = try await ServerClient.write(.sessionRename(id: session, name: "Measured Session", work: nil, machine: nil), location: location)
             results["write_ms", default: []].append(start.elapsedMs)
             start = .now
-            let subscription = ServerClient.subscribe(.allPlans, location: location)
+            let subscription = ServerClient.subscribe(.workLs(), location: location)
             var frames = subscription.lines.makeAsyncIterator()
             _ = try #require(try await frames.next())
             results["watch_first_ms", default: []].append(start.elapsedMs)
@@ -52,7 +52,7 @@ struct ServerPerformanceTests {
         }
         // Every read, write, subscription and checkpoint above shared one connection.
         results["workload_connections"] = [Double(try server.admittedConnections() - admittedBeforeWorkload)]
-        let subscription = ServerClient.subscribe(.allPlans, location: location)
+        let subscription = ServerClient.subscribe(.workLs(), location: location)
         var frames = subscription.lines.makeAsyncIterator()
         _ = try #require(try await frames.next())
         let pid = try #require(await server.processID)
@@ -73,7 +73,7 @@ struct ServerPerformanceTests {
         await server.stop()
         let recovery = ContinuousClock.now
         _ = try await server.status()
-        _ = try await ServerClient.read(.allPlans, location: location)
+        _ = try await ServerClient.read(.workLs(), location: location)
         results["server_restart_read_ms"] = [recovery.elapsedMs]
         await server.stop()
         let path = try #require(ProcessInfo.processInfo.environment["LOOPFLOW_BOUNDARY_PERF"])

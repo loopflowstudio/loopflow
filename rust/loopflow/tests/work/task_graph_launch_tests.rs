@@ -1329,13 +1329,15 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         );
     }
 
-    /// Desktop's `task.auto.on`, which answers for a run that is already live.
+    /// Turn on Auto through the served Work address.
     fn served_auto_on(&self) -> serde_json::Value {
         let status = self.run(&["server", "status"]);
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-        let write = crate::lf::commands::write::Write::TaskAutoOn {
-            directory: self.repo.path().to_path_buf(),
-            issue: "INF-123".into(),
+        let write = crate::lf::commands::write::Write::WorkAuto {
+            work_id: loopflow_model::id::WorkId::parse(self.registered.task.id.as_str()).unwrap(),
+            auto: true,
+            reason: None,
+            machine: None,
         };
         loopflow_execution::machine::client::Connection::open_at(Path::new(
             status["socket"].as_str().unwrap(),
@@ -4259,10 +4261,8 @@ fn auto_on_a_running_task_reports_its_run_and_starts_nothing() {
         task.text_status()
     );
     let live = task.served_auto_on();
-    assert_eq!(live["state"], "running", "{live}");
-    assert!(live["run"].as_str().unwrap().contains("at demo"), "{live}");
-    // `feature` here has no landing step, so even with auto on nothing merges.
-    assert_eq!(live["merges"], false, "{live}");
+    assert_eq!(live["execution"]["status"], "running", "{live}");
+    assert_eq!(live["execution"]["auto"], true, "{live}");
     assert!(
         task.text_status().contains("auto: on by "),
         "{}",
@@ -4331,8 +4331,8 @@ fn merges_warning_follows_reachable_landing_steps() {
         stand_ins(&task).len() > turns
     });
     let live = task.served_auto_on();
-    assert_eq!(live["state"], "running", "{live}");
-    assert_eq!(live["merges"], true, "{live}");
+    assert_eq!(live["execution"]["status"], "running", "{live}");
+    assert_eq!(live["execution"]["auto"], true, "{live}");
     // Turn auto off so the live run stops cleanly at `land`.
     task.run(&["work", "update", "INF-123", "--auto", "off"]);
     fs::remove_file(task.home.path().join("hold")).unwrap();

@@ -341,7 +341,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     // The envelope cannot supply a second durable identity, even when it
     // matches the operation. The same connection can submit the valid request.
     let mut message = json!({
-        "type":"request","id":"admit","select":null,"sender":null,
+        "type":"request","id":"admit",
         "idempotency_key":"req-1","operation":original
     });
     writeln!(peer.get_mut(), "{message}").unwrap();

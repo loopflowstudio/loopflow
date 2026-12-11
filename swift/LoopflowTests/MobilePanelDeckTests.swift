@@ -1,13 +1,13 @@
 @testable import Loopflow
-import LoopflowMobile
+@testable import LoopflowMobile
 import Testing
 
 @MainActor
 struct MobilePanelDeckTests {
     private func task(session: String? = "chat") -> MobileTask {
-        MobileTask(.init(work: .init(repository: "repo", kind: .task, id: "task"), title: "Task",
-                         states: [.working], identifier: nil, workingGroup: nil, graphStep: nil, primarySession: session,
-                         location: nil, argv: nil, unavailable: [], openChildren: nil))
+        var row = MobileTask(MobileTaskRow(id: WorkId("task_1"), title: "Task"))
+        row.primarySession = session
+        return row
     }
 
     @Test func aTaskOpensItsConversationOrCheckoutAndWithoutOneTheTrackCannotMove() {

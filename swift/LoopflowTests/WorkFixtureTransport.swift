@@ -123,8 +123,8 @@ actor WorkFixtureTransport: WorkTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "attended": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
-            "workspaces": [], "sessions": [companionPresence], "sentence": "A Session is attached.",
+            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
+            "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
 
         let seedWork = try Self.cast(laptopSeed.works.first) as WorkExecution
@@ -206,7 +206,7 @@ actor WorkFixtureTransport: WorkTransport {
         triageWrite = write
     }
 
-    func pauseWork(_ work: WorkId) throws { try recordTriage("pause", work) }
+    func pauseWork(_ work: WorkId, run: RunId) throws { try recordTriage("pause", work) }
     func completeWork(_ work: WorkId) throws { try recordTriage("complete", work) }
     func reopenWork(_ work: WorkId) throws { try recordTriage("reopen", work) }
 
@@ -332,8 +332,9 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "attended": false, "status": "idle", "primary_run": NSNull(),
-            "checkpoints": [], "workspaces": [], "sessions": [], "sentence": "No Run reported.",
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(),
+            "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
+            "sentence": "No Run reported.",
         ])
         return rows.count - 1
     }

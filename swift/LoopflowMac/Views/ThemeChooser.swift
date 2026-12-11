@@ -121,7 +121,7 @@ struct ThemeChooser: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .workFocusRing()
+        .modifier(ThemeCardFocusRing())
         .accessibilityLabel(entry.name)
         .accessibilityAddTraits(assigned ? .isSelected : [])
         .accessibilityIdentifier("appearance-theme-\(entry.name)")
@@ -216,5 +216,12 @@ struct ThemeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.background)
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.row))
+    }
+}
+
+private struct ThemeCardFocusRing: ViewModifier {
+    @Environment(\.isFocused) private var focused
+    func body(content: Content) -> some View {
+        content.keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
     }
 }

@@ -1,1 +1,1 @@
-{"type":"request","id":"session_restart","operation":{"agent":null,"confirm_restart":false,"creation_id":"creation-1","fresh_thread":false,"kind":"session.restart","machine":null,"session_id":"session_00000000000040008000000000000000","work_id":null},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"session_restart","operation":{"agent":null,"confirm_restart":false,"creation_id":"creation-1","fresh_thread":false,"kind":"session.restart","machine":null,"session_id":"session_00000000000040008000000000000000","work_id":null},"idempotency_key":null}

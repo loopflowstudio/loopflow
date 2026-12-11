@@ -128,11 +128,12 @@ impl SqliteStore {
     }
 
     /// Whose checkpoint this is while it waits, or the answer that ended it.
-    /// `NotFound` for a step outside the named Work or absent from this store.
+    /// `NotFound` for a step outside the named Work or absent from this store,
+    /// or one with no checkpoint when no generation is named.
     pub fn checkpoint(
         &self,
         step: &RunStepId,
-        generation: u64,
+        generation: Option<u64>,
         work: Option<&WorkId>,
     ) -> StoreResult<CheckpointReading> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -648,6 +649,7 @@ pub enum CheckpointReading {
         task: TaskId,
         run_id: String,
         arrival: LfProcessId,
+        generation: u64,
     },
     Answered(CheckpointAnswer),
 }
@@ -659,27 +661,32 @@ fn stale(step: &RunStepId) -> StoreError {
 fn checkpoint_in(
     conn: &Connection,
     step: &RunStepId,
-    generation: u64,
+    generation: Option<u64>,
     work: Option<&WorkId>,
 ) -> StoreResult<CheckpointReading> {
-    let stored_generation = i64::try_from(generation).ok();
-    let Some((ended, run_id, task, arrival, answer, waiting_generation)) = conn
+    // A generation SQLite cannot hold matches no stop.
+    let named = generation.map(|generation| i64::try_from(generation).unwrap_or(-1));
+    let Some((ended, run_id, task, arrival, stop, answer)) = conn
         .query_row(
             "SELECT s.ended_at,s.run_id,r.task_id,json_extract(s.stop_payload,'$.id'),
                 s.answered_at,s.answered_value,s.answered_from,s.answered_by_session,
-                COALESCE(s.stop_generation=?2 AND s.stop_kind='checkpoint',0)
+                CASE WHEN s.stop_kind='checkpoint' THEN s.stop_generation END
          FROM run_steps s JOIN runs r USING(run_id)
          WHERE s.id=?1",
-            params![step.as_str(), stored_generation],
+            params![step.as_str()],
             |row| {
-                let answer = answer_at(row, 4, (step, generation))?;
+                let stop = row.get::<_, Option<i64>>(8)?;
+                let answer = match stop {
+                    Some(stop) => answer_at(row, 4, (step, stop as u64))?,
+                    None => None,
+                };
                 Ok((
                     row.get::<_, Option<i64>>(0)?,
                     row.get(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<LfProcessId>>(3)?,
+                    stop,
                     answer,
-                    row.get::<_, bool>(8)?,
                 ))
             },
         )
@@ -690,7 +697,13 @@ fn checkpoint_in(
     if work.is_some_and(|work| Some(work.as_str()) != task.as_deref()) {
         return Err(StoreError::NotFound);
     }
-    if !waiting_generation {
+    let Some(stop) = stop else {
+        return Err(match named {
+            Some(_) => stale(step),
+            None => StoreError::NotFound,
+        });
+    };
+    if named.is_some_and(|named| named != stop) {
         return Err(stale(step));
     }
     if let Some(answer) = answer {
@@ -704,6 +717,7 @@ fn checkpoint_in(
         task: TaskId::from_raw(task),
         run_id,
         arrival,
+        generation: stop as u64,
     })
 }
 
@@ -714,7 +728,7 @@ fn answer_in(
     by: Option<&LfSessionId>,
     next: &InitialRun,
 ) -> StoreResult<CheckpointReplyResult> {
-    let (task, run_id, arrival) =
+    let (task, run_id, arrival, generation) =
         match checkpoint_in(tx, &reply.run_step_id, reply.generation, None)? {
             CheckpointReading::Answered(answer) => {
                 return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
@@ -723,7 +737,8 @@ fn answer_in(
                 task,
                 run_id,
                 arrival,
-            } => (task, run_id, arrival),
+                generation,
+            } => (task, run_id, arrival, generation),
         };
     let saved = task_work::task_graph_row(tx, &task)?
         .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
@@ -766,7 +781,7 @@ fn answer_in(
             answered_at,
             reply.value,
             from.as_str(),
-            reply.generation as i64,
+            generation as i64,
             by.map(LfSessionId::as_str),
         ],
     )?;
@@ -776,7 +791,7 @@ fn answer_in(
     Ok(CheckpointReplyResult::Accepted {
         answer: CheckpointAnswer {
             run_step_id: reply.run_step_id.clone(),
-            generation: reply.generation,
+            generation,
             answered_at: UnixSeconds(answered_at),
             answered_value: reply.value.clone(),
             answered_from: from.clone(),
@@ -962,7 +977,7 @@ mod tests {
             let checkpoint = waiting().unwrap();
             let reply_to = |checkpoint: Checkpoint| CheckpointReplyRequest {
                 run_step_id: checkpoint.run_step_id,
-                generation: checkpoint.generation,
+                generation: Some(checkpoint.generation),
                 value: CONTINUE.into(),
             };
             let stale = |reply: &CheckpointReplyRequest| {
@@ -1489,7 +1504,7 @@ mod tests {
         let store = test_fixture::open(&path).unwrap();
         let reply_to_unbound = CheckpointReplyRequest {
             run_step_id: unbound,
-            generation: 1,
+            generation: Some(1),
             value: CONTINUE.into(),
         };
         assert!(matches!(
@@ -1542,7 +1557,7 @@ mod tests {
         };
         assert!(matches!(
             store.answer_checkpoint(
-                &reply(2, "stale"),
+                &reply(Some(2), "stale"),
                 &MachineId::new(),
                 None,
                 &prepare(&LfProcessId::new())
@@ -1554,23 +1569,26 @@ mod tests {
         let [laptop, mini] = [MachineId::new(), MachineId::new()];
         let other = test_fixture::open(&path).unwrap();
         let barrier = std::sync::Barrier::new(2);
-        let attempt =
-            |store: &SqliteStore, value: &str, from: &MachineId, carrier: &LfProcessId| {
-                barrier.wait();
-                let mut result = None;
-                let statements = crate::query_plans::statements(store, || {
-                    result = Some(
-                        store
-                            .answer_checkpoint(&reply(1, value), from, None, &prepare(carrier))
-                            .unwrap(),
-                    );
-                });
-                (result.unwrap(), statements)
-            };
+        let attempt = |store: &SqliteStore,
+                       generation,
+                       value: &str,
+                       from: &MachineId,
+                       carrier: &LfProcessId| {
+            barrier.wait();
+            let mut result = None;
+            let statements = crate::query_plans::statements(store, || {
+                result = Some(
+                    store
+                        .answer_checkpoint(&reply(generation, value), from, None, &prepare(carrier))
+                        .unwrap(),
+                );
+            });
+            (result.unwrap(), statements)
+        };
         let ((left, left_sql), (right, right_sql)) = std::thread::scope(|scope| {
-            let child = scope.spawn(|| attempt(&other, "revise", &mini, &second));
+            let child = scope.spawn(|| attempt(&other, None, "revise", &mini, &second));
             (
-                attempt(&store, "ship", &laptop, &first),
+                attempt(&store, Some(1), "ship", &laptop, &first),
                 child.join().unwrap(),
             )
         });
@@ -1610,7 +1628,7 @@ mod tests {
             assert_eq!(
                 store
                     .answer_checkpoint(
-                        &reply(1, "replayed"),
+                        &reply(Some(1), "replayed"),
                         &MachineId::new(),
                         None,
                         &prepare(&loser)

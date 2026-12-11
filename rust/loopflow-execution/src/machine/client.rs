@@ -234,13 +234,13 @@ impl Connection {
         &mut self,
         session: &LfSessionId,
         terminal_id: Option<loopflow_model::id::TerminalId>,
-        task: Option<&str>,
+        work: Option<&loopflow_model::id::WorkId>,
         machine: Option<&loopflow_model::durable::MachineId>,
     ) -> Result<SessionAttached> {
         let answer = self.query(ServerOperation::SessionAttach {
             session_id: session.clone(),
             terminal_id,
-            work_id: task.map(str::to_owned),
+            work_id: work.cloned(),
             machine: machine.cloned(),
         })?;
         serde_json::from_value(answer.result)
@@ -361,13 +361,12 @@ impl Connection {
     ) -> Result<String, RequestError> {
         let sender = sender.or_else(|| self.sender.clone());
         let id = uuid::Uuid::new_v4().to_string();
-        let line = Socket::line(&ClientMessage::Request {
-            id: id.clone(),
-            operation: serde_json::to_value(operation).map_err(anyhow::Error::from)?,
-            select: None,
-            sender: sender.clone(),
+        let line = Socket::line(&ClientMessage::call(
+            id.clone(),
+            serde_json::to_value(operation).map_err(anyhow::Error::from)?,
+            sender.clone(),
             idempotency_key,
-        })?;
+        ))?;
         if line.len() <= MAX_MESSAGE {
             self.socket.write(&line, until)?;
         } else {
@@ -646,21 +645,15 @@ impl Connection {
         }
     }
 
-    /// Start a subscription keeping only `select` of each reading, and return
-    /// its id once the server confirms it.
-    pub fn subscribe(
-        &mut self,
-        operation: impl serde::Serialize,
-        select: Option<Vec<String>>,
-    ) -> Result<String> {
+    /// Start a subscription and return its id once the server confirms it.
+    pub fn subscribe(&mut self, operation: impl serde::Serialize) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
-        self.socket.send(&ClientMessage::Subscribe {
-            id: id.clone(),
-            operation: serde_json::to_value(operation)?,
-            select,
-            resume: None,
-            sender: self.sender.clone(),
-        })?;
+        self.socket.send(&ClientMessage::watch(
+            id.clone(),
+            serde_json::to_value(operation)?,
+            self.sender.clone(),
+            None,
+        ))?;
         match self
             .wait(ErrorCode::Unavailable, None, |message| {
                 answers(message, &id)
@@ -715,36 +708,29 @@ impl Connection {
     /// The next reading of subscription `id`, or `None` once it ended after
     /// its last; an error for it ends the subscription.
     pub fn reading(&mut self, id: &str) -> Result<Option<serde_json::Value>> {
-        loop {
-            let message = self
-                .wait(ErrorCode::Unavailable, None, |message| {
-                    matches!(message,
-                        ServerMessage::Event { id: of, .. }
-                        | ServerMessage::Reading { id: of, .. }
-                        | ServerMessage::Ended { id: of } if of == id
-                    ) || answers(message, id)
-                })
-                .map_err(RequestError::into_error)?;
-            match message {
-                // Reading-only consumers must not accumulate an unused event queue.
-                ServerMessage::Event { .. } => continue,
-                ServerMessage::Reading { frame, .. } => return Ok(Some(frame)),
-                ServerMessage::Ended { .. } => return Ok(None),
-                ServerMessage::Error {
-                    code,
-                    message,
-                    data,
-                    ..
-                } => {
-                    return Err(Error {
-                        code,
-                        message,
-                        data,
-                    }
-                    .into());
-                }
-                other => anyhow::bail!("unexpected server message: {other:?}"),
+        let message = self
+            .wait(ErrorCode::Unavailable, None, |message| {
+                matches!(message,
+                    ServerMessage::Reading { id: of, .. }
+                    | ServerMessage::Ended { id: of } if of == id
+                ) || answers(message, id)
+            })
+            .map_err(RequestError::into_error)?;
+        match message {
+            ServerMessage::Reading { frame, .. } => Ok(Some(frame)),
+            ServerMessage::Ended { .. } => Ok(None),
+            ServerMessage::Error {
+                code,
+                message,
+                data,
+                ..
+            } => Err(Error {
+                code,
+                message,
+                data,
             }
+            .into()),
+            other => anyhow::bail!("unexpected server message: {other:?}"),
         }
     }
 

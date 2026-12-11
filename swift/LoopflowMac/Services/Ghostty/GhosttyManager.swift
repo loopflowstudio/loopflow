@@ -89,6 +89,20 @@ func desktopShellBootstrap() throws -> String {
     return String(decoding: data, as: UTF8.self)
 }
 
+extension Bundle {
+    static var loopflowMacResources: Bundle {
+        #if SWIFT_PACKAGE
+        if let resources = Bundle.main.resourceURL,
+           let packaged = Bundle(url: resources.appendingPathComponent("LoopflowSwift_LoopflowMac.bundle", isDirectory: true)) {
+            return packaged
+        }
+        return .module
+        #else
+        return .main
+        #endif
+    }
+}
+
 #if GHOSTTY_ENABLED
 import GhosttyKit
 import CoreVideo

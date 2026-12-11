@@ -1,6 +1,5 @@
-use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot, WaveDetailSnapshot};
+use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot};
 
-const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.json");
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
@@ -43,7 +42,7 @@ fn session_switch_requires_outcome_and_keeps_nullable_fields() {
     use serde_json::{from_str, from_value, to_value, Value};
 
     let answer: Value = from_str(include_str!(
-        "../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"
+        "../../loopflow-execution/tests/fixtures/dto/server/session_restart_answer.json"
     ))
     .unwrap();
     let wire = &answer["result"];
@@ -244,75 +243,7 @@ fn task_comments_keep_authorship_and_require_every_field() {
 }
 
 #[test]
-fn wave_detail_preserves_graph_and_machine() {
-    let snapshot: WaveDetailSnapshot = serde_json::from_str(WAVE_DETAIL).unwrap();
-    assert_eq!(
-        snapshot.wave.machine.as_ref().unwrap().label.as_deref(),
-        Some("mini")
-    );
-    assert_eq!(snapshot.setup.graph.value.as_deref(), Some("code"));
-    assert_eq!(
-        snapshot.setup.skill_agents["implement"].source,
-        loopflow_execution::config::ConfigSource::Repository
-    );
-    let loopflow::lf::commands::waves::Reading::Ok {
-        value: Some(project),
-    } = &snapshot.project
-    else {
-        panic!("missing Project")
-    };
-    assert_eq!(project.sync.actions[1].change, "order");
-    let Evidence::Ok { items: tasks, .. } = &snapshot.tasks else {
-        panic!("missing Tasks")
-    };
-    assert_eq!(tasks[0].task.sync.actions[0].change, "create");
-    assert_eq!(tasks[0].task.id, tasks[0].runtime.as_ref().unwrap().work_id);
-    assert!(tasks[0].runtime.as_ref().unwrap().provider.is_none());
-    assert_eq!(tasks[0].task.tracker_id.as_deref(), Some("issue-1"));
-    assert_eq!(
-        tasks[0].task.parent_id.as_deref(),
-        Some(snapshot.wave.id.as_str())
-    );
-    assert_eq!(tasks[1].task.parent_id.as_ref(), Some(&tasks[0].task.id));
-    let Evidence::Ok { items: runs, .. } = &snapshot.history else {
-        panic!("fixture contains recorded Runs");
-    };
-    assert_eq!(runs[0].first_provider_attempt_at, Some(1784052010));
-    assert_eq!(
-        runs[0].task_pr_id.as_ref().map(|id| id.as_str()),
-        Some("pr_33333333333333333333333333333333")
-    );
-
-    let loopflow::lf::commands::waves::Reading::Ok {
-        value: Some(project),
-    } = &snapshot.project
-    else {
-        panic!("missing Project")
-    };
-    assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
-
-    let encoded = serde_json::to_string(&snapshot).unwrap();
-    let decoded: WaveDetailSnapshot = serde_json::from_str(&encoded).unwrap();
-    assert_eq!(
-        serde_json::to_value(&decoded.project).unwrap(),
-        serde_json::to_value(&snapshot.project).unwrap()
-    );
-}
-
-#[test]
-fn status_keeps_task_runtime_alongside_project_status() {
-    let snapshot: WaveDetailSnapshot = serde_json::from_str(WAVE_DETAIL).unwrap();
-    let Evidence::Ok { items, .. } = snapshot.tasks else {
-        panic!("available tasks")
-    };
-    assert_eq!(items[0].runtime.as_ref().unwrap().reason, "ready");
-    let encoded = serde_json::from_str::<serde_json::Value>(WAVE_DETAIL).unwrap();
-    assert_eq!(encoded["project"]["value"]["status"], "started");
-}
-
-#[test]
-fn status_and_roadmap_round_trip_and_keep_workspace_facts() {
-    let detail: WaveDetailSnapshot = serde_json::from_str(WAVE_DETAIL).unwrap();
+fn roadmap_round_trips_and_keeps_workspace_facts() {
     let roadmap: RoadmapSnapshot = serde_json::from_str(ROADMAP).unwrap();
     // Each Task is written once, under the roadmap; Waves do not repeat them.
     assert_eq!(
@@ -345,22 +276,6 @@ fn status_and_roadmap_round_trip_and_keep_workspace_facts() {
     let pr = items[1].reference.pull_request.as_ref().unwrap();
     assert_eq!(pr.number, 899);
     assert_eq!(pr.phase, loopflow_model::plan::PublishedPrPhase::Open);
-    let Evidence::Ok {
-        items: detail_tasks,
-        ..
-    } = &detail.tasks
-    else {
-        panic!("fixture has Task evidence")
-    };
-    assert_eq!(
-        detail_tasks[0]
-            .reference
-            .workspace
-            .as_ref()
-            .unwrap()
-            .local_exists,
-        Some(true)
-    );
 }
 
 #[test]
@@ -1015,115 +930,6 @@ fn tracker_sync_preserves_sent_actions_and_retirement_notices() {
 }
 
 #[test]
-fn desktop_actions_name_an_exact_window_and_report_the_next_reading() {
-    use loopflow::lf::commands::desktop::{
-        DesktopActionDescriptor, DesktopActionReceipt, DesktopActionRequest,
-    };
-    let json = include_str!("../../../tests/fixtures/dto/desktop_action.json");
-    let value: serde_json::Value = serde_json::from_str(json).unwrap();
-    let actions: Vec<DesktopActionDescriptor> =
-        serde_json::from_value(value["actions"].clone()).unwrap();
-    assert_eq!(serde_json::to_value(&actions).unwrap(), value["actions"]);
-    assert!(actions.iter().any(|action| action.name == "goto"
-        && action.keys.len() == 9
-        && action.arguments[0].required));
-    let requests: Vec<DesktopActionRequest> =
-        serde_json::from_value(value["requests"].clone()).unwrap();
-    assert_eq!(serde_json::to_value(&requests).unwrap(), value["requests"]);
-    assert!(requests[0].pane.is_none());
-    assert_eq!(
-        requests[2].pane.as_ref().unwrap().tab.as_deref(),
-        Some("shell-tab")
-    );
-    for field in ["repository", "window", "action", "args"] {
-        let mut missing = value["requests"][2].clone();
-        missing.as_object_mut().unwrap().remove(field);
-        assert!(
-            serde_json::from_value::<DesktopActionRequest>(missing).is_err(),
-            "{field}"
-        );
-    }
-    let receipt: DesktopActionReceipt = serde_json::from_value(value["receipt"].clone()).unwrap();
-    assert_eq!(serde_json::to_value(&receipt).unwrap(), value["receipt"]);
-    assert_eq!(receipt.tab.as_deref(), Some("page-1"));
-    assert_eq!(
-        receipt.applies_to,
-        loopflow::lf::commands::desktop::DesktopAppliesTo::Window
-    );
-    for field in [
-        "action",
-        "destination",
-        "history",
-        "observed_at",
-        "applies_to",
-    ] {
-        let mut missing = value["receipt"].clone();
-        missing.as_object_mut().unwrap().remove(field);
-        assert!(
-            serde_json::from_value::<DesktopActionReceipt>(missing).is_err(),
-            "{field}"
-        );
-    }
-}
-
-#[test]
-fn desktop_text_distinguishes_empty_and_unavailable() {
-    use loopflow::lf::commands::desktop::{
-        DesktopTextReading, DesktopTextResult, DesktopTextUnavailable,
-    };
-    let json = include_str!("../../../tests/fixtures/dto/desktop_text_readings.json");
-    let readings: Vec<DesktopTextReading> = serde_json::from_str(json).unwrap();
-    assert_eq!(
-        serde_json::to_value(&readings).unwrap(),
-        serde_json::from_str::<serde_json::Value>(json).unwrap()
-    );
-    assert_eq!(
-        readings[0].result,
-        DesktopTextResult::Available {
-            text: String::new(),
-            truncated: false
-        }
-    );
-    assert_eq!(
-        readings[2].result,
-        DesktopTextResult::Unavailable {
-            reason: DesktopTextUnavailable::MissingSurface
-        }
-    );
-    for reading in &readings {
-        let wire = serde_json::to_value(reading).unwrap();
-        for owner in ["request", "result"] {
-            for field in wire[owner].as_object().unwrap().keys() {
-                let mut missing = wire.clone();
-                missing[owner].as_object_mut().unwrap().remove(field);
-                assert!(serde_json::from_value::<DesktopTextReading>(missing).is_err());
-            }
-        }
-    }
-}
-
-#[test]
-fn desktop_opening_distinguishes_launch_acceptance_from_usable_and_failed() {
-    use loopflow::lf::commands::desktop::{DesktopOpening, DesktopOpeningStatus};
-    let json = include_str!("../../../tests/fixtures/dto/desktop_openings.json");
-    let readings: Vec<DesktopOpening> = serde_json::from_str(json).unwrap();
-    assert_eq!(
-        readings.iter().map(|r| r.status).collect::<Vec<_>>(),
-        vec![
-            DesktopOpeningStatus::Opening,
-            DesktopOpeningStatus::Usable,
-            DesktopOpeningStatus::Failed
-        ]
-    );
-    assert!(readings[0].reason.is_none());
-    assert!(readings[2].reason.is_some());
-    assert_eq!(
-        serde_json::to_value(readings).unwrap(),
-        serde_json::from_str::<serde_json::Value>(json).unwrap()
-    );
-}
-
-#[test]
 fn context_explanation_reports_the_tracker_sync_time() {
     use loopflow_execution::ops::context::ContextExplanation;
 
@@ -1430,56 +1236,6 @@ fn task_overview_excludes_diagnostic_process_history() {
     assert_eq!(
         serde_json::to_value(overview).unwrap(),
         serde_json::from_str::<serde_json::Value>(input).unwrap()
-    );
-}
-
-#[test]
-fn desktop_state_retains_outer_and_inner_layouts() {
-    use loopflow::lf::commands::desktop::DesktopInspection;
-    let reading: DesktopInspection = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/dto/desktop_inspection.json"
-    ))
-    .unwrap();
-    let window = &reading.windows[0];
-    assert_eq!(
-        window.destination,
-        loopflow::lf::commands::desktop::DesktopDestination::Entered {
-            from: loopflow::lf::commands::desktop::DesktopBoard::Dashboard("attention".into()),
-            work: window.workspaces[0].work.clone(),
-        }
-    );
-    assert_eq!(window.history.back, 1);
-    assert_eq!(window.open_work, [window.workspaces[0].work.clone()]);
-    assert_eq!(window.workspaces[0].layout.ratio, Some(0.6));
-    assert_eq!(
-        window.workspaces[0].layout.children[0].attachment,
-        Some(loopflow::lf::commands::desktop::DesktopOpeningStatus::Usable)
-    );
-    assert_eq!(window.workspaces[0].hidden_panes, ["files-pane"]);
-    assert!(window.view_parts.is_empty());
-    let parts = &reading.windows[1].view_parts;
-    assert_eq!(
-        parts
-            .iter()
-            .map(|part| part.name.as_str())
-            .collect::<Vec<_>>(),
-        ["backlog", "session", "tiles"]
-    );
-    assert!(parts[0].text.as_deref().unwrap().contains("All 0 · Mine 0"));
-    assert_eq!(parts[2].ratio, 0.382);
-    assert_eq!(
-        parts.iter().map(|part| part.zoomed).collect::<Vec<_>>(),
-        [false, false, true]
-    );
-    assert_eq!((parts[2].page, parts[2].pages), (Some(2), Some(3)));
-    assert_eq!(
-        parts.iter().map(|part| part.hidden).collect::<Vec<_>>(),
-        [false, true, false]
-    );
-    let encoded = serde_json::to_string(&reading).unwrap();
-    assert_eq!(
-        serde_json::from_str::<DesktopInspection>(&encoded).unwrap(),
-        reading
     );
 }
 

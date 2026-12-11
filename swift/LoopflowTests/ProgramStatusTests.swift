@@ -24,44 +24,6 @@ struct ProgramStatusTests {
         #expect(reducer.snapshot.summary?.kind == nil)
     }
 
-    @Test("Native turn reports reach pane and Session labels without a launcher Working record")
-    @MainActor func nativeTurnPresentation() async throws {
-        let surface = ProgramStatusSurface()
-        defer { surface.close() }
-        let fixture = try renameFixtureRecord("native-status", title: "Native conversation")
-        var session = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(fixture)) as? [String: Any])
-
-        // Reproduce the old producer's extra record: an idle root cannot retire
-        // another program's Working claim. The repair removes that producer.
-        surface.receive(.report(report(.working, id: "lf/launcher")), incarnation: surface.incarnation)
-        surface.receive(.report(report(.idle)), incarnation: surface.incarnation)
-        try await eventually { surface.snapshot.records.count == 2 }
-        #expect(surface.snapshot.summary?.state == .working)
-        surface.receive(.report(report(.clear, id: "lf/launcher")), incarnation: surface.incarnation)
-        try await eventually { surface.snapshot.summary?.state == .idle }
-
-        for (raw, state, label) in [(1, ProgramStatusState.working, "Busy"), (2, .done, "Available"),
-                                    (0, .idle, "Available"), (3, .blocked, "Blocked"),
-                                    (1, .working, "Busy"), (5, .clear, nil)] {
-            let event = try #require(copyProgramStatusEvent(event: 0, state: raw, kind: -1, progress: -1,
-                                                           id: nil, app: nil, title: nil, msg: nil))
-            surface.receive(event, incarnation: surface.incarnation)
-            let expected: ProgramStatusState? = state == .clear ? nil : state
-            try await eventually { surface.snapshot.summary?.state == expected }
-            session["program_status"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(surface.snapshot))
-            session["availability"] = state == .done ? "available" : NSNull() as Any
-            let record = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: session))
-            #expect(SessionProgramStatus(sessions: [record], unavailable: nil).label == label)
-            if label != nil {
-                let view = try #require(StatusMark(status: surface.snapshot))
-                #expect(try view.inspect().find(text: state.label).string() == state.label)
-            } else {
-                #expect(surface.snapshot.seen)
-                #expect(surface.snapshot.records.isEmpty)
-            }
-        }
-    }
-
     @Test func clearUsesPathComponents() {
         var reducer = ProgramStatusReducer()
         for id in ["a", "a/b", "ab"] { reducer.apply(.report(report(.blocked, id: id))) }

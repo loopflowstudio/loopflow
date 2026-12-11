@@ -22,21 +22,44 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 One checked table in `catalog.rs` (`CATALOG: &[OperationSpec]`, one row per wire
-`kind`) declares every operation's dispatch metadata: `effect` (`Read | Write |
-Inner`), `subscribable`, `callers` (`Client | Local | Peer`), `audience`
-(`Public | Internal | Legacy`), `replay` (`IdempotencyKey | Body | Never`),
-`settings`, and `all_machines`. `lf server describe --json` emits `x-effect`,
-`x-subscribable`, `x-callers`, `x-audience`, and `x-replay` directly from those
-rows and verifies strict `additionalProperties: false` schema/decoder parity.
+`kind`, zero legacy rows) declares every operation's dispatch metadata:
+`effect` (`Read | Write | Inner`), `subscribable`, `callers` (`Client | Local |
+Peer`), `audience` (`Public | Internal`), `replay` (`IdempotencyKey | Body |
+Never`), `settings` and `runs`. `runs` says which Machine answers, from the
+request's `work_id` and `machine`:
+
+| `runs` | Machine |
+|---|---|
+| `here` | the one that received the request |
+| `all_machines` | every connected Machine; local clients only |
+| `on_machine` | the named `machine`, else here |
+| `on_session` | the named `machine`, else where the Session's Work runs |
+| `on_work` | where the Work runs, which a named `machine` pins |
+| `on_pinned_work` | where the Work runs, refused unless that is the named `machine` |
+| `on_hub` | the Machine that writes the Work's ownership |
+
+Read and write forwarding follow this column; the server's terminal and
+continuity operations still place themselves. A request from another Machine is
+never sent on. `lf server describe --json` publishes exact-match revision 32
+(`x-revision: 32`, `x-min-revision: 32`), emits `x-effect`, `x-subscribable`,
+`x-callers`, `x-audience`, `x-replay` and `x-runs` from those rows,
+and verifies strict `additionalProperties: false` schema/decoder parity.
 
 ## Work read, attendance, and Run admission
 
-`work.ls`, `work.show`, `work.attend`, `steer.send`, and `run.admit` speak the
-target `loopflow-model::contract` wire shapes using typed IDs (`work_id`,
-`workspace_id`, `run_id`, `session_id`, `steer_id`) with zero client `directory`:
+`work.ls`, `work.show`, `work.attend`, `work.auto`, `work.changes`, `steer.send`,
+and `run.admit` speak the target `loopflow-model::contract` wire shapes using
+typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`, `steer_id`) with
+zero client `directory`. Client `request` frames carry `{ type, id, operation,
+idempotency_key }` and `subscribe` frames carry `{ type, id, operation, resume }`
+with neither `select` nor `sender` (SSH peers forwarding launch context send
+`peer_request` / `peer_subscribe` with required `sender`). Every Session-, Run-,
+and Steer-addressed operation (`session.*`, `run.show`, `steer.{get,retract}`)
+carries its typed ID inline alongside required-nullable `work_id` and `machine`;
+`run.pause`, `run.continue` and `run.answer` stay Work-addressed (`work_id`).
 
 ```json
-{"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false},"select":null,"sender":null}
+{"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false}}
 ```
 
 `work.ls` accepts `{ root, depth, include_ended }`, returns `WorkList`, and
@@ -47,7 +70,7 @@ Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`,
 `chat`) plus `ended`, `rank`, and `owner`.
 
 ```json
-{"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"},"select":null,"sender":null}
+{"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"}}
 ```
 
 `work.show` returns `WorkDetail` (`work` from the same projection as `work.ls`,
@@ -69,12 +92,15 @@ reported it, and `completeness: "partial"` when only some did.
 `work.attend` (`{ work_id, attended: bool, machine }`) updates `attended` on the
 owning Machine atomically with its `idempotency_key` receipt in
 `work_attend_receipts` and returns `WorkAttendance { machine_id, execution }`.
-Forwarded writes return the owning Machine's `Response.revisions`, so clients
-fence optimistic attendance on `(machine_id, Response.revisions)` until that
-owner's live `MachineState.read_at` covers it.
+`work.auto` (`{ work_id, auto: bool, reason, machine }`) toggles Auto on the
+owning Machine (admitting a Run when turned on, and returning `unavailable` if
+the owner is unreachable rather than no-oping locally). Forwarded writes return
+the owning Machine's `Response.revisions`, so clients fence optimistic state on
+`(machine_id, Response.revisions)` until that owner's live `MachineState.read_at`
+covers it.
 
 ```json
-{"type":"request","id":"ra-1","idempotency_key":null,"operation":{"kind":"run.admit","creation_id":"req-1","work_id":"00000000-0000-4000-8000-000000000004","machine":null,"flow":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null}
+{"type":"request","id":"ra-1","idempotency_key":null,"operation":{"kind":"run.admit","creation_id":"req-1","work_id":"00000000-0000-4000-8000-000000000004","machine":null,"flow":null,"from":null,"agent":null,"approve":false}}
 ```
 
 `flow` is a `FlowSelector`: `null` (default Flow), `{"kind":"named","name":"code"}`,
@@ -149,7 +175,7 @@ targets (`SteerTarget`).
 A database commit that changes delivery sends an updated reading. After retraction the sentence reads `Retracted <id>.`
 
 ```json
-{"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer_id":"11111111-1111-4111-8111-111111111111","work_id":"00000000-0000-4000-8000-000000000004","machine":null},"select":null,"resume":null,"sender":null}
+{"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer_id":"11111111-1111-4111-8111-111111111111","work_id":"00000000-0000-4000-8000-000000000004","machine":null},"resume":null}
 ```
 
 Send the original write’s `work_id` with `steer_id` (or an explicit `machine`). A
@@ -237,6 +263,7 @@ to the terminal. Preview text stays in memory.
   server's environment.
 - Never auto-retry `outcome_unknown` writes; distinguish `creation_id` receipts from envelope `idempotency_key` and frame `id`. The server rejects a non-null `idempotency_key` on every read and every `Replay::Body` / `Replay::Never` write.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
-- Writes reject `select`. `service.rs` enforces admission from `Operation::spec().callers`: `Local`-only rows (`page.url`, `server.diagnostics`, `server.mobile.*`, `plan.sync`, `session.boundary`, `session.status`) and `Peer`-only rows (`plan.{apply,changes,tracker,watch,replica}`, `repo.checkout`) are refused outside their admitted carriers. Routed operations stay on their destination and return the owning Machine's `Response.revisions`.
+- `Request` and `Subscribe` frames omit `select` and `sender` (unknown keys return `invalid`); `PeerRequest` and `PeerSubscribe` carry required `sender` and are admitted only when `listed.machine && local_authority.is_some()`. `service.rs` enforces admission from `Operation::spec().callers`: `Local`-only rows (`page.url`, `server.diagnostics`, `server.mobile.*`, `plan.sync`, `session.boundary`, `session.status`) and `Peer`-only rows (`plan.{apply,changes,tracker,watch,replica}`, `repo.checkout`) are refused outside their admitted carriers. Routed operations read `Operation::spec().runs`, execute on their destination, and return the owning Machine's `Response.revisions`.
+- `run.answer` accepts optional `generation` (`Some(g)` fences that exact generation; `None` applies atomic `(run_step_id, generation)` CAS to the current waiting stop). `addressee` is routing-only and `answered_by` is provenance-only.
 - Loopback HTTP enforces `Host`/`Origin`/CSP/`no-store` and constant-time token comparison.
 - iOS Simulator same-device pairing requires opt-in (`touch ~/.lf/mobile-same-device`).

@@ -1,1 +1,1 @@
-{"type":"request","id":"end-1","operation":{"kind":"rental.end","hub":"home_11111111111111111111111111111111","label":"code","force":false},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"end-1","operation":{"kind":"rental.end","hub":"home_11111111111111111111111111111111","label":"code","force":false},"idempotency_key":null}

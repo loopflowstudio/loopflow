@@ -6,7 +6,7 @@ struct ScopedSettings: View {
     @Bindable var model: ScopedSettingsModel
     let pane: SettingsPane
     let checkouts: [String]
-    let waves: [Wave]
+    let projects: SettingsProjects
     let notices: NoticeCenter
     var highlightedKey: String?
     @Environment(\.undoManager) private var undoManager
@@ -26,10 +26,6 @@ struct ScopedSettings: View {
                 }
             }
             if pane == .general {
-                Section("Task Files") {
-                    AutosaveToggle(notices: notices, undoManager: undoManager)
-                        .settingsRow(SettingsMatch.autosave.id, highlighted: highlightedKey)
-                }
                 Section("Chat") {
                     Picker(SettingsMatch.chatBusySendMode.title, selection: $busySendMode) {
                         ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in
@@ -169,12 +165,11 @@ struct ScopedSettings: View {
                         Button(URL(fileURLWithPath: path).lastPathComponent) { model.select(checkout: path) }.help(path)
                     }
                     if let checkout = model.work.checkout {
-                        let origin = WaveOrigin.resolve(checkout).normalizedFilePath
-                        let choices = waves.filter { WaveOrigin.resolve($0.repo).normalizedFilePath == origin }
+                        let choices = projects.waves(for: checkout)
                         if !choices.isEmpty {
                             Section("Waves") {
                                 ForEach(choices) { wave in
-                                    Button(wave.displayName) { model.select(checkout: checkout, wave: wave.id) }
+                                    Button(wave.name) { model.select(checkout: checkout, wave: wave.id) }
                                 }
                             }
                         }
@@ -209,7 +204,7 @@ struct ScopedSettings: View {
 
     private var scopeTitle: String {
         var parts = [model.work.checkout.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Choose checkout"]
-        if let wave = model.work.wave { parts.append(waves.first { $0.id == wave }?.displayName ?? wave) }
+        if let wave = model.work.wave { parts.append(projects.name(of: wave) ?? wave.rawValue) }
         switch model.work.target {
         case .general: break
         case .skill(let name): parts.append("Skill \(name)")

@@ -17,7 +17,7 @@ public protocol WorkTransport: Sendable {
     func localMachine() async throws -> String
     /// Attends or unattends Work on the Machine that runs it.
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt
-    func pauseWork(_ work: WorkId) async throws
+    func pauseWork(_ work: WorkId, run: RunId) async throws
     func completeWork(_ work: WorkId) async throws
     func reopenWork(_ work: WorkId) async throws
     func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws

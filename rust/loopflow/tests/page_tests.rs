@@ -79,7 +79,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     fs::write(&source, r#"<h1>Ship review</h1>
 <button data-lf='{"kind":"work.create","title":"Declared follow-up"}'>File follow-up</button>
 <button data-lf='{"kind":"server.diagnostics"}'>Diagnostics</button>
-<button data-lf='{"kind":"machine.self"}'>Machine</button>
+<button data-lf='{"kind":"machines.state","status":null}'>Machines</button>
 <button data-lf='{"kind":"session.attach","session_id":"session_fixture"}'>Terminal</button>
 <button data-lf='{"kind":"request.upload","bytes":65536}'>Upload</button>
 <button data-lf='{"kind":"config.set","destination":{"kind":"personal_global"},"key":"theme","value":"dark"}'>Config</button>
@@ -311,7 +311,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 
         let request = |operation| serde_json::json!({
             "type": "request", "id": "page-action", "operation": operation,
-            "select": null, "sender": null, "idempotency_key": null,
+            "idempotency_key": null,
         });
         let (_, stamp) = page_html.split_once(r#"id="lf-page">"#).unwrap();
         let stamp: serde_json::Value =
@@ -334,12 +334,12 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(declared("Changed title", &repository_work, false)),
             request(declared("Commented action", &repository_work, false)),
             request(declared("Different repository", foreign, false)),
-            request(serde_json::json!({"kind": "session.show", "session_id": "session_fixture", "machine": null})),
+            request(serde_json::json!({"kind": "session.show", "session_id": "session_fixture", "work_id": null, "machine": null})),
             request(declared("Declared follow-up", &repository_work, true)),
             request(serde_json::json!({"kind": "performance.write", "change": declared("Declared follow-up", &repository_work, false)})),
             serde_json::json!({
-                "type": "subscribe", "id": "page-action", "operation": {"kind": "machine.self"},
-                "select": null, "sender": null, "resume": null,
+                "type": "subscribe", "id": "page-action", "operation": {"kind": "machines.state", "status": null},
+                "resume": null,
             }),
         ] {
             ws.send(Message::Text(denied.to_string().into())).await.unwrap();
@@ -401,8 +401,6 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
                 "machine": null,
                 "body": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
             },
-            "select": null,
-            "sender": null,
             "idempotency_key": "req-page-steer-1"
         });
         ws.send(Message::Text(steer_msg.to_string().into()))

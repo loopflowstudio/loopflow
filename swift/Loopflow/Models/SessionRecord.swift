@@ -1,12 +1,5 @@
 import Foundation
 
-/// Provider-issued opaque conversation identity; encoded as the provider's string.
-public struct AgentSessionId: RawRepresentable, Codable, Sendable, Hashable {
-    public let rawValue: String
-
-    public init(rawValue: String) { self.rawValue = rawValue }
-}
-
 /// One provider OS process Loopflow launched; never an LfProcess identity.
 public struct AgentProcessId: RawRepresentable, Codable, Sendable, Hashable {
     public let rawValue: String
@@ -20,25 +13,6 @@ public struct AgentProcessId: RawRepresentable, Codable, Sendable, Hashable {
     public func encode(to encoder: Encoder) throws {
         var value = encoder.singleValueContainer()
         try value.encode(rawValue)
-    }
-}
-
-public enum SessionState: String, Codable, Sendable, Hashable {
-    /// Metadata has no trustworthy live/closed observation.
-    case unknown
-    case active
-    /// Its agent runs, but no terminal shows it.
-    case detached
-    case closed
-}
-
-public enum SessionAvailability: String, Codable, Sendable, Hashable {
-    case available
-
-    public var label: String {
-        switch self {
-        case .available: "Available"
-        }
     }
 }
 
@@ -221,8 +195,6 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
     public let programStatus: ProgramStatusRecords?
     /// The provider's current AgentProcess; absent when Loopflow never launched one.
     public let agentProcessId: AgentProcessId?
-    /// The Task's primary conversation: its row is marked for its Task.
-    public var taskPrimary: Bool { primaryScope == "task" }
     public let taskIds: [String]
     public let id: String
     public let interactive: Bool
@@ -237,9 +209,6 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
         return .task(id: id)
     }
 
-    public var namedWorkId: WorkId? {
-        primaryScope == "wave" ? workId : waveId.map { WorkId($0) }
-    }
     /// What opening it here does; nil for a Run.
     public let action: SessionAction?
     public var title: String
@@ -443,20 +412,6 @@ public struct SessionTurn: Codable, Sendable, Hashable {
         endedAt = try values.decode(String?.self, forKey: .endedAt)
         model = try values.decode(String?.self, forKey: .model)
         usage = try values.decode(Usage?.self, forKey: .usage)
-    }
-}
-
-/// A Task's open conversations as its page orders them: the ones available for a
-/// person first, its primary leading either group. Closed ones are not listed.
-public struct TaskSessionGroups: Sendable, Equatable {
-    public let available: [SessionRecord]
-    public let working: [SessionRecord]
-
-    public init(_ sessions: [SessionRecord]) {
-        let open = sessions.filter { $0.state != .closed }
-        let primaryFirst = open.filter(\.taskPrimary) + open.filter { !$0.taskPrimary }
-        available = primaryFirst.filter { $0.availability == .available }
-        working = primaryFirst.filter { $0.availability != .available }
     }
 }
 

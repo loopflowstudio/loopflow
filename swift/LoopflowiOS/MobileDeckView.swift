@@ -106,7 +106,7 @@ struct MobileDeckView: View {
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await machineTheme.refresh(client) }
         }
-        .task(id: [feed.filter.rawValue, feed.wave ?? "", String(scenePhase == .active)]) {
+        .task(id: scenePhase == .active) {
             if scenePhase == .active { await feed.start() } else { feed.stop() }
         }
         .task(id: followsReady ? connectionRetry : nil) {
@@ -225,7 +225,7 @@ struct MobileDeckView: View {
 
     private var overviewCards: [SessionOverviewCard] {
         SessionOverviewCard.cards(in: feed.shownRepositories(in: repository.wrappedValue),
-                                  pairedMachine: client.savedMachine.machineID, labels: feed.machineLabels ?? [:])
+                                  pairedMachine: client.savedMachine.machineID, labels: feed.machineLabels)
     }
 
     private var connectionLine: MobileConnectionLine? {
@@ -278,11 +278,9 @@ struct MobileDeckView: View {
             let target = try await client.query.workLink(url).target
             guard !Task.isCancelled else { return }
             if let id = target.taskId {
-                guard let task = try await client.task(id: id, directory: target.repositoryPath) else {
-                    throw RegistryQueryError("The linked Task is unavailable on this Machine.")
-                }
+                let task = try await client.task(id: id)
                 if let path = target.path {
-                    let file = try await client.query.taskFile(issue: task.id, path: path)
+                    let file = try await client.file(task: task.id, path: path)
                     guard file.state != .missing else {
                         throw RegistryQueryError("The file could not be found in the Task’s checkout.")
                     }

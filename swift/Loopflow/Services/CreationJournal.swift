@@ -60,7 +60,10 @@ public actor CreationSubmissions {
         let file = url(record.id)
         if FileManager.default.fileExists(atPath: file.path) {
             let existing = try JSONDecoder().decode(SubmittedCreation.self, from: Data(contentsOf: file))
-            guard existing.payload == record.payload, existing.destination == record.destination else {
+            // The encoder does not keep key order, so the same request is compared as JSON.
+            let decoder = JSONDecoder()
+            guard try decoder.decode(JSONValue.self, from: existing.payload) == decoder.decode(JSONValue.self, from: record.payload),
+                  existing.destination == record.destination else {
                 throw RegistryQueryError("This creation identity already has another submitted request")
             }
             return
@@ -116,7 +119,7 @@ public actor CreationSubmissions {
         var receipt = try await receipt(record)
         if receipt == nil || receipt?.disposition == .continue {
             // Task and conversation creations have kept their shape since revision 15.
-            guard [15, 18, 30, ServerProtocol.revision].contains(record.version) else {
+            guard [15, 18, 30, 31, ServerProtocol.revision].contains(record.version) else {
                 throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
             }
             _ = try await send(record.payload)

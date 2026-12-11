@@ -8,13 +8,13 @@ use std::time::Duration;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::{broadcast, watch, Notify};
+use tokio::sync::{watch, Notify};
 use tokio::task::AbortHandle;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::outbox::{Materializing, Outbox, Retained};
 use super::service::{deliver, lock, place_peer_read, reading_checkpoint, unavailable};
-use super::wire::{ServerMessage, SubscriptionEvent, MAX_BULK};
+use super::wire::ServerMessage;
 use super::HostedSessions;
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
@@ -60,7 +60,6 @@ struct Demand {
     requested: Arc<Mutex<Requested>>,
     wake: Arc<Notify>,
     latest: watch::Receiver<Latest>,
-    events: broadcast::Sender<Arc<Events>>,
     cancelled: Arc<AtomicBool>,
     task: AbortHandle,
     consumers: AtomicUsize,
@@ -70,14 +69,7 @@ struct Demand {
 struct Latest {
     ready: bool,
     reading: Option<Arc<Reading>>,
-    events: u64,
     ended: Option<Result<(), Arc<Error>>>,
-}
-
-#[derive(Debug)]
-struct Events {
-    items: Vec<SubscriptionEvent>,
-    _retained: Arc<Retained>,
 }
 
 #[derive(Debug)]
@@ -107,9 +99,6 @@ pub(super) struct Member {
 pub(super) struct Delivery {
     latest: watch::Receiver<Latest>,
     pending: Arc<Mutex<Pending>>,
-    events: broadcast::Receiver<Arc<Events>>,
-    delivered_events: u64,
-    select: Option<Vec<String>>,
     status: Option<Vec<WorkExecutionStatus>>,
 }
 
@@ -125,19 +114,16 @@ impl Subscriptions {
         self: &Arc<Self>,
         id: &str,
         query: Read,
-        select: Option<Vec<String>>,
         origin: SubscriptionOrigin,
     ) -> Result<(Member, Delivery)> {
         // Reads are isolated from request attribution. The service's process
         // environment is fixed; paths and all wire arguments distinguish demand.
-        // Share the full all-Machines reading even when clients select different paths.
-        let (query, select, delivery_select, status) = match query {
-            Read::MachinesState { status } => {
-                (Read::MachinesState { status: None }, None, select, status)
-            }
-            query => (query, select, None, None),
+        // Share the full all-Machines reading even when clients filter it differently.
+        let (query, status) = match query {
+            Read::MachinesState { status } => (Read::MachinesState { status: None }, status),
+            query => (query, None),
         };
-        let key = Key::new(&query, &select, origin)?;
+        let key = Key::new(&query, origin)?;
         let mut entries = lock(&self.demands);
         let demand = entries
             .entry(key.clone())
@@ -146,9 +132,9 @@ impl Subscriptions {
                 let wake = Arc::new(Notify::new());
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let (latest, receiver) = watch::channel(Latest::default());
-                let (events, _) = broadcast::channel(16);
                 let revisions = (key.origin == SubscriptionOrigin::Local
-                    && (query.follows_task() || matches!(query, Read::MachinesState { .. })))
+                    && (query.routing_work().is_some()
+                        || matches!(query, Read::MachinesState { .. })))
                 .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
                     Producer {
@@ -159,15 +145,13 @@ impl Subscriptions {
                         wake: wake.clone(),
                         cancelled: cancelled.clone(),
                         latest,
-                        events: events.clone(),
                     }
-                    .run(query, select, revisions),
+                    .run(query, revisions),
                 );
                 Arc::new(Demand {
                     requested,
                     wake,
                     latest: receiver,
-                    events,
                     cancelled,
                     task: task.abort_handle(),
                     consumers: AtomicUsize::new(0),
@@ -183,18 +167,10 @@ impl Subscriptions {
         }));
         drop(requested);
         demand.wake.notify_one();
-        let delivery = {
-            // Publication holds this watch lock while enqueueing occurrences.
-            // A joining consumer starts at the current edge, without replay.
-            let latest = demand.latest.borrow();
-            Delivery {
-                latest: demand.latest.clone(),
-                pending: pending.clone(),
-                events: demand.events.subscribe(),
-                delivered_events: latest.events,
-                select: delivery_select,
-                status,
-            }
+        let delivery = Delivery {
+            latest: demand.latest.clone(),
+            pending: pending.clone(),
+            status,
         };
         Ok((
             Member {
@@ -211,7 +187,6 @@ impl Subscriptions {
     pub(super) fn held_machines(&self) -> HashMap<String, MachineState> {
         let Ok(key) = Key::new(
             &Read::MachinesState { status: None },
-            &None,
             SubscriptionOrigin::Local,
         ) else {
             return HashMap::new();
@@ -261,10 +236,10 @@ impl Subscriptions {
 }
 
 impl Key {
-    fn new(read: &Read, select: &Option<Vec<String>>, origin: SubscriptionOrigin) -> Result<Self> {
+    fn new(read: &Read, origin: SubscriptionOrigin) -> Result<Self> {
         Ok(Self {
             origin,
-            read: serde_json::to_vec(&(read, select))?,
+            read: serde_json::to_vec(read)?,
             clock: read.reading_clock(),
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
@@ -314,9 +289,7 @@ impl Delivery {
         resume: Option<String>,
     ) {
         #[cfg(test)]
-        if let Some(mut pause) =
-            super::service::subscription_measurement::take_pause(&id, "terminal-delivery")
-        {
+        if let Some(mut pause) = super::pauses::take_pause(&id, "terminal-delivery") {
             self.latest
                 .wait_for(|latest| latest.ended.is_some())
                 .await
@@ -368,23 +341,11 @@ impl Delivery {
                 .is_some_and(|reading| reading.generation >= pending.generation);
             if let Some(reading) = latest.reading {
                 let mut projected = None;
-                let identity = if self.select.is_some() || self.status.is_some() {
+                let identity = if let Some(status) = &self.status {
                     if let Some(body) = reading.frame.get("body").filter(|body| !body.is_null()) {
-                        let filtered = if let Some(status) = &self.status {
-                            let mut readings =
-                                Vec::<MachineReading<MachineState>>::deserialize(body)?;
-                            super::machines::filter(&mut readings, Some(status));
-                            Some(serde_json::to_value(readings)?)
-                        } else {
-                            None
-                        };
-                        projected = match &self.select {
-                            Some(paths) => Some(loopflow_execution::engine::select::select(
-                                filtered.as_ref().unwrap_or(body),
-                                paths,
-                            )),
-                            None => filtered,
-                        };
+                        let mut readings = Vec::<MachineReading<MachineState>>::deserialize(body)?;
+                        super::machines::filter(&mut readings, Some(status));
+                        projected = Some(serde_json::to_value(readings)?);
                     }
                     ReadingClock::Fleet
                         .identity(reading.frame["unavailable"].as_str(), projected.as_ref())?
@@ -426,34 +387,6 @@ impl Delivery {
                     answered = pending.generation;
                     sent = Some(identity);
                 }
-            }
-            // Joins and checkpoints can withhold an admitted reading. Keep its
-            // occurrences queued until the consumer receives the fresh state.
-            if (!fresh || sent.is_none()) && latest.ended.is_none() {
-                self.latest.changed().await?;
-                continue;
-            }
-            while self.delivered_events < latest.events {
-                let events = self.events.try_recv().map_err(|_| {
-                    anyhow::anyhow!(
-                        "subscription fell behind its events; subscribe again for current state"
-                    )
-                })?;
-                let reservation = outgoing.wait().await?;
-                reservation.batch();
-                for event in &events.items {
-                    outgoing
-                        .deliver(
-                            ServerMessage::Event {
-                                id: id.into(),
-                                seq: 0,
-                                event: event.clone(),
-                            },
-                            reservation.clone(),
-                        )
-                        .await?;
-                }
-                self.delivered_events += 1;
             }
             if let Some(ended) = latest.ended {
                 return match ended {
@@ -522,14 +455,12 @@ struct Producer {
     wake: Arc<Notify>,
     cancelled: Arc<AtomicBool>,
     latest: watch::Sender<Latest>,
-    events: broadcast::Sender<Arc<Events>>,
 }
 
 impl Producer {
     async fn run(
         self,
         mut query: Read,
-        select: Option<Vec<String>>,
         revisions: Option<Arc<watch::Receiver<Option<StoreRevisions>>>>,
     ) {
         let machine = match self.key.origin {
@@ -537,12 +468,12 @@ impl Producer {
             _ => None,
         };
         let result = match (machine, revisions) {
-            (Some(machine), _) => self.on_machine(machine, query, select).await,
+            (Some(machine), _) => self.on_machine(machine, query).await,
             (None, Some(revisions)) if matches!(query, Read::MachinesState { .. }) => {
                 self.machines(revisions.as_ref().clone()).await
             }
-            (None, Some(revisions)) => self.follow(query, select, revisions.as_ref().clone()).await,
-            (None, None) => self.here(query, select).await,
+            (None, Some(revisions)) => self.follow(query, revisions.as_ref().clone()).await,
+            (None, None) => self.here(query).await,
         };
         if let Some(registry) = self.registry.upgrade() {
             registry.retire(&self.key, &self.cancelled);
@@ -604,18 +535,17 @@ impl Producer {
                     let job = tokio::task::spawn_blocking(move || {
                         let pull = match pull {
                             Some(pull) => pull,
-                            None => Held(Some(Read::MachineStateGet { status: None }.subscribe(
-                                None,
-                                None,
-                                move || wake.notify_one(),
-                            )?)),
+                            None => Held(Some(
+                                Read::MachineStateGet { status: None }
+                                    .subscribe(None, move || wake.notify_one())?,
+                            )),
                         };
                         let update = if force {
                             pull.refresh(generation)
                         } else {
                             pull.pull()
                         };
-                        anyhow::Ok(((!pull.ended()).then_some(pull), update.frame))
+                        anyhow::Ok(((!pull.ended()).then_some(pull), update))
                     });
                     let confirm = async {
                         if marked > applied {
@@ -658,7 +588,7 @@ impl Producer {
                         .collect::<Vec<_>>();
                     let mut fleet = frame.clone();
                     fleet["body"] = serde_json::to_value(readings)?;
-                    self.publish(Some(fleet), Vec::new(), applied, room)?;
+                    self.publish(fleet, applied, room)?;
                 } else {
                     drop(room);
                 }
@@ -692,7 +622,7 @@ impl Producer {
         let repository = repository.clone();
         let cancelled = self.cancelled.clone();
         #[cfg(test)]
-        let mut pause = super::service::subscription_measurement::take_pause(&self.id, "placement");
+        let mut pause = super::pauses::take_pause(&self.id, "placement");
         let job = tokio::task::spawn_blocking(move || {
             if cancelled.load(Ordering::Acquire) {
                 return Ok(None);
@@ -732,11 +662,10 @@ impl Producer {
     async fn follow(
         &self,
         query: Read,
-        select: Option<Vec<String>>,
         mut revisions: watch::Receiver<Option<StoreRevisions>>,
     ) -> Result<()> {
         let resolve = || {
-            let mut query = query.clone();
+            let query = query.clone();
             tokio::task::spawn_blocking(move || query.peer_route())
         };
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
@@ -754,11 +683,11 @@ impl Producer {
                                 anyhow::Ok((placed, machine, sender, route))
                             })
                             .await??;
-                        self.peer(&machine, placed, select.clone(), Some((sender, &route)))
+                        self.peer(&machine, placed, Some((sender, &route)))
                             .await
                             .map_err(|error| client::unavailable_on(&machine, error))
                     }
-                    None => self.here(query.clone(), select.clone()).await,
+                    None => self.here(query.clone()).await,
                 }
             };
             tokio::pin!(active);
@@ -790,12 +719,7 @@ impl Producer {
         }
     }
 
-    async fn on_machine(
-        &self,
-        id: MachineId,
-        query: Read,
-        select: Option<Vec<String>>,
-    ) -> Result<()> {
+    async fn on_machine(&self, id: MachineId, query: Read) -> Result<()> {
         loop {
             let generation = lock(&self.requested).generation;
             let id = id.clone();
@@ -804,9 +728,9 @@ impl Producer {
             })
             .await??;
             let Some(peer) = peer else {
-                return self.here(query, select).await;
+                return self.here(query).await;
             };
-            match self.peer(&peer, query.clone(), select.clone(), None).await {
+            match self.peer(&peer, query.clone(), None).await {
                 Err(failure)
                     if Error::refused(&failure, ErrorCode::Unavailable).code
                         == ErrorCode::Unavailable =>
@@ -832,14 +756,13 @@ impl Producer {
             .as_ref()
             .map_or(generation, |reading| reading.generation.max(generation));
         self.latest.send_modify(|latest| latest.ready = true);
-        self.publish(Some(frame), Vec::new(), generation, room)
+        self.publish(frame, generation, room)
     }
 
     async fn peer(
         &self,
         machine: &Machine,
         query: Read,
-        select: Option<Vec<String>>,
         placement: Option<(Sender, &loopflow_execution::durable::TaskExecutionRoute)>,
     ) -> Result<()> {
         let mut generation = lock(&self.requested).generation;
@@ -849,7 +772,7 @@ impl Producer {
             Some((sender, route)) => (Some(sender), Some(route)),
             None => (None, None),
         };
-        let mut peer = super::peers::PeerSubscription::open(machine, sender, query, select).await?;
+        let mut peer = super::peers::PeerSubscription::open(machine, sender, query).await?;
         self.latest.send_modify(|latest| latest.ready = true);
         loop {
             let requested = lock(&self.requested).generation;
@@ -884,10 +807,7 @@ impl Producer {
                     if let (Some(body), Some(route)) = (frame.get_mut("body"), route) {
                         placed.localize_peer_reading(body, machine, route)?;
                     }
-                    self.publish(Some(frame), Vec::new(), generation, room)?;
-                }
-                ServerMessage::Event { event, .. } => {
-                    self.publish(None, vec![event], generation, room)?
+                    self.publish(frame, generation, room)?;
                 }
                 ServerMessage::Ended { .. } => return Ok(()),
                 _ => anyhow::bail!("unexpected message on peer subscription"),
@@ -897,7 +817,7 @@ impl Producer {
 
     // A Task with no checkout here yet reads null and waits on the planning
     // revision, which a recorded checkout advances; the same ID then goes live.
-    async fn files(&self, issue: String, select: Option<Vec<String>>) -> Result<()> {
+    async fn files(&self, issue: String) -> Result<()> {
         let wake = self.wake.clone();
         let mut revisions = match self.registry.upgrade() {
             Some(registry) => registry.revisions(&self.key.database).as_ref().clone(),
@@ -918,16 +838,7 @@ impl Producer {
             })
             .await??;
             files = returned;
-            let body = match &select {
-                Some(paths) => loopflow_execution::engine::select::select(&body, paths),
-                None => body,
-            };
-            self.publish(
-                Some(own_frame(None, Some(&body))?),
-                Vec::new(),
-                generation,
-                room,
-            )?;
+            self.publish(own_frame(None, Some(&body))?, generation, room)?;
             tokio::select! {
                 _ = self.wake.notified() => {}
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,
@@ -935,7 +846,7 @@ impl Producer {
         }
     }
 
-    async fn continuity(&self, session: LfSessionId, select: Option<Vec<String>>) -> Result<()> {
+    async fn continuity(&self, session: LfSessionId) -> Result<()> {
         let Some(registry) = self.registry.upgrade() else {
             return Ok(());
         };
@@ -943,11 +854,11 @@ impl Producer {
         let state =
             tokio::task::spawn_blocking(move || registry.hosted.continuity.subscribe(session))
                 .await??;
-        self.watched(state, select, |state| Ok(serde_json::to_value(state)?))
+        self.watched(state, |state| Ok(serde_json::to_value(state)?))
             .await
     }
 
-    async fn live_tail(&self, session: LfSessionId, select: Option<Vec<String>>) -> Result<()> {
+    async fn live_tail(&self, session: LfSessionId) -> Result<()> {
         let Some(registry) = self.registry.upgrade() else {
             return Ok(());
         };
@@ -957,7 +868,7 @@ impl Producer {
             .subscribe(session, registry.hosted.terminals.clone());
         drop(registry);
         state.wait_for(Option::is_some).await?;
-        self.watched(state, select, |reading| {
+        self.watched(state, |reading| {
             match reading.as_ref().expect("waited for the initial live tail") {
                 Ok(tail) => Ok(serde_json::to_value(tail)?),
                 Err(error) => Err(error.clone().into()),
@@ -969,28 +880,18 @@ impl Producer {
     async fn watched<T>(
         &self,
         mut state: watch::Receiver<T>,
-        select: Option<Vec<String>>,
         body: impl Fn(&T) -> Result<Value>,
     ) -> Result<()> {
         loop {
             let generation = lock(&self.requested).generation;
             let room = Materializing::reserve().await?;
             let body = body(&state.borrow_and_update())?;
-            let body = match &select {
-                Some(paths) => loopflow_execution::engine::select::select(&body, paths),
-                None => body,
-            };
             self.latest.send_if_modified(|latest| {
                 let changed = !latest.ready;
                 latest.ready = true;
                 changed
             });
-            self.publish(
-                Some(own_frame(None, Some(&body))?),
-                Vec::new(),
-                generation,
-                room,
-            )?;
+            self.publish(own_frame(None, Some(&body))?, generation, room)?;
             tokio::select! {
                 _ = self.wake.notified() => {}
                 changed = state.changed() => changed?,
@@ -998,27 +899,26 @@ impl Producer {
         }
     }
 
-    async fn here(&self, query: Read, select: Option<Vec<String>>) -> Result<()> {
+    async fn here(&self, query: Read) -> Result<()> {
         let Some(query) = self.place(query).await? else {
             return Ok(());
         };
         match query {
-            Read::TaskFilesWatch { issue } => return self.files(issue, select).await,
             Read::WorkspaceFilesWatch { workspace_id, .. } => {
                 let task = tokio::task::spawn_blocking(move || {
                     loopflow_execution::ops::workspace::task_of(&workspace_id)
                 })
                 .await??;
-                return self.files(task.to_string(), select).await;
+                return self.files(task.to_string()).await;
             }
             Read::SessionContinuity {
                 session_id: session,
                 ..
-            } => return self.continuity(session, select).await,
+            } => return self.continuity(session).await,
             Read::SessionLiveTail {
                 session_id: session,
                 ..
-            } => return self.live_tail(session, select).await,
+            } => return self.live_tail(session).await,
             _ => {}
         }
         let Self {
@@ -1045,7 +945,7 @@ impl Producer {
             _ => None,
         };
         #[cfg(test)]
-        let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
+        let mut pause = super::pauses::take_pause(_id, "setup");
         let notify = wake.clone();
         let cancel = cancelled.clone();
         let headroom = Materializing::reserve().await?;
@@ -1060,7 +960,7 @@ impl Producer {
             }
             let (subscription, work) = loopflow_storage::instrumentation::capture(|| {
                 loopflow_execution::journal::request::isolate(|| {
-                    query.subscribe(terminals, select, move || notify.notify_one())
+                    query.subscribe(terminals, move || notify.notify_one())
                 })
             });
             subscription.map(|subscription| Some((Arc::new(Held(Some(subscription))), work)))
@@ -1094,7 +994,7 @@ impl Producer {
             let pull = subscription.clone();
             let cancel = cancelled.clone();
             #[cfg(test)]
-            let mut pause = super::service::subscription_measurement::take_pause(_id, "pull");
+            let mut pause = super::pauses::take_pause(_id, "pull");
             let headroom = Materializing::reserve().await?;
             let job = tokio::task::spawn_blocking(move || {
                 if cancel.load(Ordering::Acquire) {
@@ -1132,7 +1032,6 @@ impl Producer {
             let mut reason = None;
             let mut last = false;
             let mut frame = update
-                .frame
                 .map(|bytes| serde_json::from_slice::<Value>(&bytes))
                 .transpose()?;
             if let Some(frame) = &mut frame {
@@ -1144,7 +1043,9 @@ impl Producer {
                 reason = frame["unavailable"].as_str().map(str::to_owned);
                 last = reason.is_none() && ends.ends_after(&frame["body"]);
             }
-            self.publish(frame, update.events, generation, headroom)?;
+            if let Some(frame) = frame {
+                self.publish(frame, generation, headroom)?;
+            }
             if subscription.ended() {
                 anyhow::bail!(
                     "{}",
@@ -1157,53 +1058,20 @@ impl Producer {
         }
     }
 
-    fn publish(
-        &self,
-        frame: Option<Value>,
-        events: Vec<SubscriptionEvent>,
-        generation: u64,
-        headroom: Materializing,
-    ) -> Result<()> {
-        let mut bytes = frame
-            .as_ref()
-            .map(serde_json::to_vec)
-            .transpose()?
-            .map_or(0, |bytes| bytes.len());
-        for event in &events {
-            bytes += serde_json::to_vec(event)?.len() + 1024;
-            anyhow::ensure!(
-                bytes <= MAX_BULK,
-                "subscription event batch exceeds retained bytes; subscribe again for current state"
-            );
-        }
-        let retained = Arc::new(headroom.retain(bytes)?);
-        let mut reading = None;
-        if let Some(mut frame) = frame {
-            let reason = frame["unavailable"].as_str();
-            // Internal generations never appear in a consumer's envelope.
-            let identity = self.key.clock.identity(reason, frame.get("body"))?;
-            frame["answers"] = Value::Null;
-            reading = Some(Arc::new(Reading {
-                generation,
-                frame,
-                identity,
-                _retained: retained.clone(),
-            }));
-        }
-        if reading.is_some() || !events.is_empty() {
-            self.latest.send_modify(|latest| {
-                if let Some(reading) = reading {
-                    latest.reading = Some(reading);
-                }
-                if !events.is_empty() {
-                    let _ = self.events.send(Arc::new(Events {
-                        items: events,
-                        _retained: retained,
-                    }));
-                    latest.events += 1;
-                }
-            });
-        }
+    fn publish(&self, mut frame: Value, generation: u64, headroom: Materializing) -> Result<()> {
+        let retained = Arc::new(headroom.retain(serde_json::to_vec(&frame)?.len())?);
+        let reason = frame["unavailable"].as_str();
+        // Internal generations never appear in a consumer's envelope.
+        let identity = self.key.clock.identity(reason, frame.get("body"))?;
+        frame["answers"] = Value::Null;
+        let reading = Arc::new(Reading {
+            generation,
+            frame,
+            identity,
+            _retained: retained,
+        });
+        self.latest
+            .send_modify(|latest| latest.reading = Some(reading));
         Ok(())
     }
 }
@@ -1223,7 +1091,7 @@ fn own_frame(unavailable: Option<String>, body: Option<&Value>) -> Result<Value>
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{atomic::Ordering, Arc};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use serde_json::Value;
@@ -1233,25 +1101,19 @@ mod tests {
     use super::{Delivery, Member, ReadingClock, SubscriptionOrigin, Subscriptions};
     use crate::lf::commands::read::Read;
     use crate::server::outbox::Outbox;
-    use crate::server::service::subscription_measurement::pause;
+    use crate::server::pauses::pause;
     use crate::server::wire::ServerMessage;
-    use loopflow_execution::performance::subscription_measurement as meter;
+    use loopflow_execution::performance::stages;
     use loopflow_storage::sqlite::SqliteStore;
 
     /// A subscription that needs no directory and reads an empty home.
-    fn history() -> Read {
-        Read::SessionHistory(crate::lf::commands::activity::HistoryWindow {
-            since: "7d".into(),
-            limit: 50,
-            wave: None,
-            project: None,
-            task: None,
-        })
+    fn empty() -> Read {
+        Read::MachineStateGet { status: None }
     }
 
     async fn receive(messages: &mut mpsc::Receiver<crate::server::outbox::Frame>) -> ServerMessage {
         let frame = messages.recv().await.unwrap();
-        let message = serde_json::from_str(&frame.payload.into_line(&mut 0).unwrap()).unwrap();
+        let message = serde_json::from_str(&frame.line).unwrap();
         drop(frame.reservation);
         let _ = frame.delivered.send(());
         message
@@ -1263,15 +1125,8 @@ mod tests {
         delivery: JoinHandle<()>,
     }
     impl Consumer {
-        fn new(
-            registry: &Arc<Subscriptions>,
-            id: &str,
-            read: Read,
-            select: Option<Vec<String>>,
-        ) -> Self {
-            let (member, delivery) = registry
-                .join(id, read, select, SubscriptionOrigin::Local)
-                .unwrap();
+        fn new(registry: &Arc<Subscriptions>, id: &str, read: Read) -> Self {
+            let (member, delivery) = registry.join(id, read, SubscriptionOrigin::Local).unwrap();
             Self::from_join(member, delivery, id)
         }
         fn from_join(member: Member, delivery: Delivery, id: &str) -> Self {
@@ -1321,106 +1176,32 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        meter::ENABLED.store(true, Ordering::Relaxed);
-        let before = meter::snapshot();
+        let before = stages::snapshot();
         runtime.block_on(body(store));
         // Joins every admitted blocking job and destructor before checking release,
         // rather than treating SQLITE_TRACE_CLOSE as completed destruction.
         drop(runtime);
-        let work = meter::snapshot().since(before);
-        meter::ENABLED.store(false, Ordering::Relaxed);
-        assert_eq!(stage(&work, "runtime_build"), 0);
-        assert_eq!(stage(&work, "reader_setup"), stage(&work, "reader_drop"));
-    }
-
-    fn stage(work: &meter::Snapshot, name: &str) -> u64 {
-        work.stages.get(name).map_or(0, |count| count.count)
+        assert_eq!(
+            stages::since(&before, "reader_setup"),
+            stages::since(&before, "reader_drop")
+        );
     }
 
     fn sessions() -> Read {
-        Read::SessionList {
-            task: None,
-            directory: "/".into(),
+        Read::SessionInventory {
+            work_id: None,
+            machine: None,
             headless: true,
+            finished: false,
+            since: None,
             after: None,
-            limit: None,
+            limit: 100,
         }
     }
 
     #[tokio::test]
-    async fn events_survive_coalescing_or_end_a_lagging_consumer() {
-        use super::{Events, Latest, Pending, Retained};
-        use crate::server::wire::SubscriptionEvent;
-        use loopflow_storage::work::task::{TaskId, TaskPrId};
-        use std::sync::Mutex;
-
-        for count in [2, 17] {
-            let (latest, receiver) = tokio::sync::watch::channel(Latest::default());
-            let (events, pending_events) = tokio::sync::broadcast::channel(16);
-            let delivery = Delivery {
-                latest: receiver,
-                pending: Arc::new(Mutex::new(Pending {
-                    generation: 1,
-                    checkpoint: None,
-                })),
-                events: pending_events,
-                delivered_events: 0,
-                select: None,
-                status: None,
-            };
-            // Several publications happen before this consumer can deliver.
-            for number in 1..=count {
-                latest.send_modify(|latest| {
-                    events
-                        .send(Arc::new(Events {
-                            items: vec![SubscriptionEvent::TaskShipped {
-                                task_id: TaskId::parse("task_11111111111111111111111111111111")
-                                    .unwrap(),
-                                pr_id: TaskPrId::new(),
-                                number,
-                                url: format!("https://example.com/pull/{number}"),
-                                merge_commit: number.to_string(),
-                            }],
-                            _retained: Arc::new(Retained::empty()),
-                        }))
-                        .unwrap();
-                    latest.ready = true;
-                    latest.events += 1;
-                });
-            }
-            latest.send_modify(|latest| latest.ended = Some(Ok(())));
-            let (outgoing, mut messages) = Outbox::new();
-            let task = tokio::spawn(delivery.run("events".into(), outgoing, Vec::new(), None));
-            assert!(matches!(
-                receive(&mut messages).await,
-                ServerMessage::Response { .. }
-            ));
-            if count == 2 {
-                for expected in 1..=count {
-                    assert!(matches!(
-                        receive(&mut messages).await,
-                        ServerMessage::Event {
-                            event: SubscriptionEvent::TaskShipped { number, .. }, ..
-                        } if number == expected
-                    ));
-                }
-                assert!(matches!(
-                    receive(&mut messages).await,
-                    ServerMessage::Ended { .. }
-                ));
-            } else {
-                assert!(matches!(
-                    receive(&mut messages).await,
-                    ServerMessage::Error { .. }
-                ));
-            }
-            task.await.unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn a_pending_checkpoint_keeps_events_after_their_reading() {
-        use super::{Events, Latest, Pending, Reading, Retained};
+    async fn a_pending_checkpoint_withholds_the_older_reading() {
+        use super::{Latest, Pending, Reading, Retained};
         use std::sync::Mutex;
 
         let reading = |generation| {
@@ -1439,10 +1220,8 @@ mod tests {
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
             reading: Some(reading(1)),
-            events: 0,
             ended: None,
         });
-        let (events, pending_events) = tokio::sync::broadcast::channel(16);
         let pending = Arc::new(Mutex::new(Pending {
             generation: 1,
             checkpoint: None,
@@ -1450,9 +1229,6 @@ mod tests {
         let delivery = Delivery {
             latest: receiver,
             pending: pending.clone(),
-            events: pending_events,
-            delivered_events: 0,
-            select: None,
             status: None,
         };
         let (outgoing, mut messages) = Outbox::new();
@@ -1475,20 +1251,11 @@ mod tests {
             generation: 3,
             checkpoint: Some(9),
         };
-        events
-            .send(Arc::new(Events {
-                items: vec![crate::server::wire::SubscriptionEvent::Unknown],
-                _retained: Arc::new(Retained::empty()),
-            }))
-            .unwrap();
-        latest.send_modify(|latest| {
-            latest.reading = Some(reading(2));
-            latest.events = 1;
-        });
+        latest.send_modify(|latest| latest.reading = Some(reading(2)));
         assert!(futures_util::poll!(&mut run).is_pending());
         assert!(
             messages.try_recv().is_err(),
-            "events must wait for the withheld reading"
+            "an unanswered checkpoint withholds the older reading"
         );
 
         latest.send_modify(|latest| {
@@ -1497,15 +1264,10 @@ mod tests {
         });
         assert!(futures_util::poll!(&mut run).is_pending());
         let ServerMessage::Reading { frame, .. } = receive(&mut messages).await else {
-            panic!("event overtook its reading");
+            panic!("expected the reading that answers the checkpoint");
         };
         assert_eq!(frame["answers"], 9);
         assert_eq!(frame["body"], 3);
-        assert!(futures_util::poll!(&mut run).is_pending());
-        assert!(matches!(
-            receive(&mut messages).await,
-            ServerMessage::Event { .. }
-        ));
         assert!(futures_util::poll!(&mut run).is_pending());
         assert!(matches!(
             receive(&mut messages).await,
@@ -1522,9 +1284,6 @@ mod tests {
         let (outgoing, mut messages) = Outbox::new();
         let delivery = Delivery {
             latest: receiver,
-            events: tokio::sync::broadcast::channel(16).1,
-            delivered_events: 0,
-            select: None,
             status: None,
             pending: Arc::new(Mutex::new(Pending {
                 generation: 1,
@@ -1549,7 +1308,6 @@ mod tests {
         };
         latest.send_replace(Latest {
             ready: true,
-            events: 0,
             reading: Some(reading(1, 10)),
             ended: None,
         });
@@ -1563,7 +1321,6 @@ mod tests {
         ));
         latest.send_replace(Latest {
             ready: true,
-            events: 0,
             reading: Some(reading(2, 20)),
             ended: Some(Ok(())),
         });
@@ -1586,7 +1343,6 @@ mod tests {
             .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
-            events: 0,
             reading: Some(Arc::new(Reading {
                 generation: 1,
                 frame,
@@ -1601,9 +1357,6 @@ mod tests {
         let (outgoing, mut messages) = Outbox::new();
         let delivery = Delivery {
             latest: receiver,
-            events: tokio::sync::broadcast::channel(16).1,
-            delivered_events: 0,
-            select: None,
             status: None,
             pending: Arc::new(Mutex::new(Pending {
                 generation: 2,
@@ -1639,7 +1392,6 @@ mod tests {
             .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
-            events: 0,
             reading: Some(Arc::new(Reading {
                 generation: 1,
                 frame: serde_json::json!({
@@ -1658,9 +1410,6 @@ mod tests {
         let task = tokio::spawn(
             Delivery {
                 latest: receiver,
-                events: tokio::sync::broadcast::channel(16).1,
-                delivered_events: 0,
-                select: None,
                 status: None,
                 pending: pending.clone(),
             }
@@ -1728,7 +1477,7 @@ while IFS= read -r ignored; do :; done"#,
                 );
                 let registry = Arc::new(Subscriptions::default());
                 let read = Read::MachinesState { status: None };
-                let mut consumer = Consumer::new(&registry, "fleet", read.clone(), None);
+                let mut consumer = Consumer::new(&registry, "fleet", read.clone());
                 let mut initial = consumer.initial().await;
                 while initial["body"][1]["reading"]["kind"] != "live" {
                     initial = consumer.reading().await;
@@ -1771,7 +1520,7 @@ while IFS= read -r ignored; do :; done"#,
                 assert_eq!(once[0]["reading"]["kind"], "cached");
                 assert_eq!(once[1]["reading"]["kind"], "live");
                 drop(consumer);
-                let mut cold = Consumer::new(&registry, "cold", read, None);
+                let mut cold = Consumer::new(&registry, "cold", read);
                 let mut frame = cold.initial().await;
                 while frame["body"][1]["reading"]["kind"] != "live" {
                     frame = cold.reading().await;
@@ -1783,26 +1532,87 @@ while IFS= read -r ignored; do :; done"#,
     }
 
     #[test]
+    fn a_session_list_subscription_reads_the_machine_that_runs_the_work() {
+        use crate::server::peers::tests::peer_script;
+        use loopflow_execution::store::machines::add_machine;
+        use loopflow_model::durable::{MachineId, TaskId};
+        use loopflow_storage::work::task::NewTask;
+
+        with_store(|store| {
+            Box::pin(async move {
+                let peer = MachineId::new();
+                add_machine(&store, &peer, "mini", "Fixture Mini").unwrap();
+                let checkout = tempfile::tempdir().unwrap();
+                let path = checkout.path().canonicalize().unwrap();
+                let repo = path.to_str().unwrap();
+                let project =
+                    loopflow_execution::test_support::seed_wave_project(&store, repo, "inbox")
+                        .unwrap();
+                let task = TaskId::new();
+                store
+                    .create_task(&NewTask {
+                        parent_task_id: None,
+                        repository_id: loopflow_execution::repository::location::ensure_repository(
+                            &store, repo,
+                        )
+                        .unwrap(),
+                        due_date: None,
+                        id: task.clone(),
+                        project_id: Some(project.id),
+                        title: "Runs elsewhere".into(),
+                        description: String::new(),
+                    })
+                    .unwrap();
+                let bin = tempfile::tempdir().unwrap();
+                let _path = peer_script(
+                    bin.path(),
+                    Some(&peer),
+                    r#"IFS= read -r incoming
+id=${incoming#*'"id":"'}
+id=${id%%'"'*}
+printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":null,"revisions":null}\n' "$id"
+printf '{"type":"reading","id":"%s","resume":"idle","frame":{"answers":null,"unavailable":null,"body":{"entries":[{"id":"abc123","open_argv":["/peer/lf","session","resume","abc123"]}],"next":null}}}\n' "$id"
+while IFS= read -r ignored; do :; done"#,
+                );
+                let registry = Arc::new(Subscriptions::default());
+                let read = Read::SessionInventory {
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                    machine: Some(peer.clone()),
+                    headless: false,
+                    finished: false,
+                    since: None,
+                    after: None,
+                    limit: 50,
+                };
+                let mut consumer = Consumer::new(&registry, "sessions", read);
+                let frame = consumer.initial().await;
+                assert!(frame["unavailable"].is_null(), "{frame}");
+                let argv = &frame["body"]["entries"][0]["open_argv"];
+                assert_eq!(argv[1], "open", "{frame}");
+                assert_eq!(argv[3], task.as_str(), "{frame}");
+            })
+        });
+    }
+
+    #[test]
     fn identical_demand_shares_setup_and_coalesces_independent_checkpoints() {
         with_store(|_store| {
             Box::pin(async {
                 let registry = Arc::new(Subscriptions::default());
                 let setup = pause("first", "setup");
-                let before = meter::snapshot();
-                let mut first = Consumer::new(&registry, "first", history(), None);
+                let before = stages::snapshot();
+                let mut first = Consumer::new(&registry, "first", empty());
                 setup.entered.await.unwrap();
-                let mut second = Consumer::new(&registry, "second", history(), None);
-                let mut quiet = Consumer::new(&registry, "quiet", history(), None);
+                let mut second = Consumer::new(&registry, "second", empty());
+                let mut quiet = Consumer::new(&registry, "quiet", empty());
                 setup.release.send(()).unwrap();
                 first.initial().await;
                 second.initial().await;
                 quiet.initial().await;
-                let work = meter::snapshot().since(before);
-                assert_eq!(stage(&work, "runtime_build"), 0);
-                assert_eq!(stage(&work, "reader_setup"), 1);
-                assert_eq!(stage(&work, "projection"), 1);
+                assert_eq!(stages::since(&before, "reader_setup"), 1);
+                assert_eq!(stages::since(&before, "projection"), 1);
 
-                let before = meter::snapshot();
+                let before = stages::snapshot();
                 let pull = pause("first", "pull");
                 assert!(first.member.checkpoint(900));
                 pull.entered.await.unwrap();
@@ -1813,7 +1623,7 @@ while IFS= read -r ignored; do :; done"#,
                 pull.release.send(()).unwrap();
                 assert_eq!(first.reading().await["answers"], 0);
                 assert_eq!(second.reading().await["answers"], 0);
-                assert_eq!(stage(&meter::snapshot().since(before), "projection"), 2);
+                assert_eq!(stages::since(&before, "projection"), 2);
                 // A sibling's checkpoint must not send an unchanged reading here.
                 assert!(
                     tokio::time::timeout(Duration::from_millis(100), quiet.messages.recv())
@@ -1839,7 +1649,7 @@ while IFS= read -r ignored; do :; done"#,
                     &loopflow_execution::session_record::new_artifact_key(),
                 );
                 let registry = Arc::new(Subscriptions::default());
-                let mut first = Consumer::new(&registry, "saturated", sessions(), None);
+                let mut first = Consumer::new(&registry, "saturated", sessions());
                 first.initial().await;
                 let (entered, began) = tokio::sync::oneshot::channel();
                 let (release, wait) = std::sync::mpsc::channel();
@@ -1864,19 +1674,11 @@ while IFS= read -r ignored; do :; done"#,
                     panic!("expected reading")
                 };
                 assert_eq!(frame["answers"], 1);
-                assert!(frame["body"]
+                assert!(frame["body"]["entries"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .any(|row| row["id"] == "visible"));
-                let mut sibling =
-                    Consumer::new(&registry, "sibling", sessions(), Some(vec!["id".into()]));
-                let selected = sibling.initial().await;
-                assert!(selected["body"].as_array().unwrap().iter().all(|row| row
-                    .as_object()
-                    .unwrap()
-                    .len()
-                    == 1));
             })
         });
     }
@@ -1885,13 +1687,13 @@ while IFS= read -r ignored; do :; done"#,
     fn reader_cleanup_finishes_even_when_the_outer_runtime_rejects_jobs() {
         with_store(|_store| {
             Box::pin(async {
-                let before = meter::snapshot();
+                let before = stages::snapshot();
                 let (held, stopped) = tokio::task::spawn_blocking(|| {
                     let runtime = tokio::runtime::Runtime::new().unwrap();
                     let stopped = runtime.handle().clone();
                     drop(runtime);
-                    let subscription = sessions().subscribe(None, None, || {}).unwrap();
-                    assert!(subscription.pull().frame.is_some());
+                    let subscription = sessions().subscribe(None, || {}).unwrap();
+                    assert!(subscription.pull().is_some());
                     (super::Held(Some(subscription)), stopped)
                 })
                 .await
@@ -1901,51 +1703,40 @@ while IFS= read -r ignored; do :; done"#,
                 let entered = stopped.enter();
                 drop(held);
                 drop(entered);
-                let work = meter::snapshot().since(before);
-                assert_eq!(stage(&work, "runtime_build"), 0);
-                assert_eq!(stage(&work, "reader_setup"), 1);
-                assert_eq!(stage(&work, "reader_drop"), 1);
+                assert_eq!(stages::since(&before, "reader_setup"), 1);
+                assert_eq!(stages::since(&before, "reader_drop"), 1);
             })
         });
     }
 
     #[test]
-    fn distinct_arguments_selection_and_service_lifetimes_do_not_alias() {
+    fn distinct_arguments_and_service_lifetimes_do_not_alias() {
         with_store(|_store| {
             Box::pin(async {
                 let registry = Arc::new(Subscriptions::default());
                 let other_service = Arc::new(Subscriptions::default());
-                let before = meter::snapshot();
-                let mut first = Consumer::new(&registry, "one", sessions(), None);
+                let before = stages::snapshot();
+                let mut first = Consumer::new(&registry, "one", sessions());
                 let mut different_arguments = Consumer::new(
                     &registry,
                     "two",
-                    Read::SessionList {
-                        task: None,
-                        directory: "/".into(),
+                    Read::SessionInventory {
+                        work_id: None,
+                        machine: None,
                         headless: false,
+                        finished: false,
+                        since: None,
                         after: None,
-                        limit: None,
+                        limit: 100,
                     },
-                    None,
                 );
-                let mut different_select =
-                    Consumer::new(&registry, "three", sessions(), Some(vec!["title".into()]));
-                let mut other = Consumer::new(&other_service, "one", sessions(), None);
-                for consumer in [
-                    &mut first,
-                    &mut different_arguments,
-                    &mut different_select,
-                    &mut other,
-                ] {
+                let mut other = Consumer::new(&other_service, "one", sessions());
+                for consumer in [&mut first, &mut different_arguments, &mut other] {
                     consumer.initial().await;
                 }
-                let work = meter::snapshot().since(before);
-                assert_eq!(stage(&work, "runtime_build"), 0);
-                assert_eq!(stage(&work, "reader_setup"), 4);
+                assert_eq!(stages::since(&before, "reader_setup"), 3);
                 drop(first);
                 drop(different_arguments);
-                drop(different_select);
                 assert!(super::lock(&registry.demands).is_empty());
                 other.member.checkpoint(1);
                 assert_eq!(other.reading().await["answers"], 1);
@@ -1960,9 +1751,9 @@ while IFS= read -r ignored; do :; done"#,
                 let registry = Arc::new(Subscriptions::default());
                 for stage_name in ["setup", "pull"] {
                     let held = pause("old", stage_name);
-                    let first = Consumer::new(&registry, "old", sessions(), None);
+                    let first = Consumer::new(&registry, "old", sessions());
                     held.entered.await.unwrap();
-                    let mut sibling = Consumer::new(&registry, "sibling", sessions(), None);
+                    let mut sibling = Consumer::new(&registry, "sibling", sessions());
                     drop(first);
                     held.release.send(()).unwrap();
                     sibling.initial().await;
@@ -1972,10 +1763,10 @@ while IFS= read -r ignored; do :; done"#,
                     assert!(super::lock(&registry.demands).is_empty());
 
                     let held = pause("old", stage_name);
-                    let first = Consumer::new(&registry, "old", sessions(), None);
+                    let first = Consumer::new(&registry, "old", sessions());
                     held.entered.await.unwrap();
                     drop(first);
-                    let mut replacement = Consumer::new(&registry, "old", sessions(), None);
+                    let mut replacement = Consumer::new(&registry, "old", sessions());
                     replacement.initial().await;
                     held.release.send(()).unwrap();
                     held.finished.await.unwrap();
@@ -1992,8 +1783,8 @@ while IFS= read -r ignored; do :; done"#,
         with_store(|_store| {
             Box::pin(async {
                 let registry = Arc::new(Subscriptions::default());
-                let mut slow = Consumer::new(&registry, "slow", sessions(), None);
-                let mut fast = Consumer::new(&registry, "fast", sessions(), None);
+                let mut slow = Consumer::new(&registry, "slow", sessions());
+                let mut fast = Consumer::new(&registry, "fast", sessions());
                 fast.initial().await;
                 // Slow has a one-message output queue, with at most one send held
                 // by its delivery task and one shared latest reading behind that.
@@ -2017,96 +1808,15 @@ while IFS= read -r ignored; do :; done"#,
     }
 
     #[test]
-    fn failed_read_recovers_and_terminal_joins_receive_fresh_final_readings() {
-        with_store(|store| {
-            Box::pin(async move {
-                let registry = Arc::new(Subscriptions::default());
-                let id = loopflow_model::durable::TaskId::new();
-                let read = Read::TaskWait {
-                    issue: id.to_string(),
-                    until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
-                };
-                let mut first = Consumer::new(
-                    &registry,
-                    "terminal",
-                    read.clone(),
-                    Some(vec!["task.title".into()]),
-                );
-                assert!(first.initial().await["unavailable"].is_string());
-                let repo = loopflow_test_support::TestRepo::new();
-                // Hold the reader before creating the Task so it cannot deliver
-                // an unsolicited reading between creation and completion.
-                let held = pause("terminal", "pull");
-                assert!(first.member.checkpoint(8));
-                held.entered.await.unwrap();
-                store
-                    .create_task(&loopflow_storage::work::task::NewTask {
-                        parent_task_id: None,
-                        repository_id: loopflow_execution::repository::location::ensure_repository(
-                            &store,
-                            repo.path().to_str().unwrap(),
-                        )
-                        .unwrap(),
-                        id: id.clone(),
-                        project_id: None,
-                        title: "Recovered".into(),
-                        description: String::new(),
-                        due_date: None,
-                    })
-                    .unwrap();
-                store
-                    .conn
-                    .lock()
-                    .unwrap()
-                    .execute(
-                        "UPDATE tasks SET planning_state='completed' WHERE id=?1",
-                        [id.as_str()],
-                    )
-                    .unwrap();
-                // Join and another checkpoint while a terminal read is in flight.
-                let mut joined = Consumer::new(
-                    &registry,
-                    "joined",
-                    read.clone(),
-                    Some(vec!["task.title".into()]),
-                );
-                assert!(first.member.checkpoint(0));
-                held.release.send(()).unwrap();
-                let recovered = first.reading().await;
-                assert!(recovered["unavailable"].is_null(), "{recovered}");
-                assert_eq!(recovered["answers"], 0);
-                assert_eq!(
-                    recovered["body"]["reached"], true,
-                    "ending fields survive select"
-                );
-                assert_eq!(joined.initial().await["body"]["reached"], true);
-                assert!(matches!(first.next().await, ServerMessage::Ended { .. }));
-                assert!(matches!(joined.next().await, ServerMessage::Ended { .. }));
-                assert!(!first.member.checkpoint(9));
-                assert!(super::lock(&registry.demands).is_empty());
-                let mut replacement =
-                    Consumer::new(&registry, "terminal", read, Some(vec!["task.title".into()]));
-                drop(first);
-                drop(joined);
-                assert_eq!(replacement.initial().await["body"]["reached"], true);
-                assert!(matches!(
-                    replacement.next().await,
-                    ServerMessage::Ended { .. }
-                ));
-            })
-        });
-    }
-
-    #[test]
     fn setup_errors_do_not_poison_the_next_admission() {
         with_store(|_store| {
             Box::pin(async {
                 let registry = Arc::new(Subscriptions::default());
                 for _ in 0..4 {
-                    let mut refused = Consumer::new(&registry, "reuse", Read::MachineSelf, None);
+                    let mut refused = Consumer::new(&registry, "reuse", Read::ConfigCatalog {});
                     assert!(matches!(refused.next().await, ServerMessage::Error { .. }));
                     assert!(super::lock(&registry.demands).is_empty());
-                    let mut valid = Consumer::new(&registry, "reuse", sessions(), None);
+                    let mut valid = Consumer::new(&registry, "reuse", sessions());
                     valid.initial().await;
                     drop(refused);
                     valid.member.checkpoint(1);

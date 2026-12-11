@@ -7,22 +7,6 @@ import Testing
 @Suite("Pane resizing")
 @MainActor
 struct PaneResizeTests {
-    @Test("A new shell appears in its designated pane beside the golden split")
-    func newShellStartsAtGoldenRatio() throws {
-        let store = MultiplexerStore(taskId: "task")
-        store.load(sessionId: "conversation")
-        let original = store.focusedPane
-        let added = try #require(store.newShell())
-        guard case .split(_, let first, _, let ratio) = store.layout else {
-            Issue.record("Expected the designated split"); return
-        }
-        #expect(first.firstPane == original)
-        #expect(added.id == "shell")
-        #expect(store.isVisible(added))
-        #expect(ratio == 0.618)
-        #expect(store.focusedPaneId == added.id)
-    }
-
     @Test("Drag snaps near either golden proportion and moves freely elsewhere")
     func goldenSnapping() {
         let sizing = SplitSizing(extent: 1000, firstMinimum: 240, secondMinimum: 240)
@@ -43,7 +27,7 @@ struct PaneResizeTests {
 
     @Test("Nested panes contribute minimum size and small windows shrink both sides to fit")
     func nestedAndSmallLayouts() {
-        let leaf = LayoutNode.leaf(PaneState(content: .session(id: nil)))
+        let leaf = LayoutNode.leaf("pane")
         let columns = LayoutNode.split(.vertical, first: leaf, second: leaf, ratio: 0.618)
         let rows = LayoutNode.split(.horizontal, first: columns, second: leaf, ratio: 0.618)
         #expect(rows.minimumPaneSize == CGSize(width: 486, height: 286))

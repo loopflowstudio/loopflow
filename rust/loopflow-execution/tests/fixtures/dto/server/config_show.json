@@ -1,1 +1,1 @@
-{"type":"request","id":"config-show-1","operation":{"kind":"config.show","directory":"/repo","skill":null,"flow":"code","step":null},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"config-show-1","operation":{"kind":"config.show","directory":"/repo","skill":null,"flow":"code","step":null},"idempotency_key":null}

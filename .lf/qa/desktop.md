@@ -8,11 +8,13 @@ uv run python scripts/loopflow-dev.py screenshots
 
 The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
 
-Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build. Wave-surface fixtures use `uv run python scripts/generate_screenshots.py`.
+Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build.
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 
 A state with no fixture (selection bar, empty sidebar) or a check against real Runs: write a throwaway test in `swift/LoopflowTests/`, run it with `scripts/test_desktop.sh --filter <suite>`, then delete it. `WorkCLIFixture` plus `LocalServerFixture` and `LiveWorkTransport` put a real `lf` behind `WorkStore`; command-only Flows (`.lf/qa/runs-and-checkpoints.md`) make checkpoints and failures with no provider.
+
+To render a view against a private server (Settings and Telemetry have no snapshot fixtures), pass its Home and `lf` as `QA_HOME`/`QA_BIN` and `setenv` them to `LF_HOME`/`LF_BIN` inside the throwaway test: `test_network.py` strips every `LF_*`, so the test otherwise reaches the installed `lf` and the live server.
 
 ## Native journeys
 
@@ -25,7 +27,6 @@ A state with no fixture (selection bar, empty sidebar) or a check against real R
 ```bash
 uv run python scripts/loopflow-dev.py build     # compile only
 uv run python scripts/loopflow-dev.py run       # replaces and launches ~/Applications/Loopflow Dev.app
-LF_DESKTOP=com.loopflow.mac.dev lf desktop state --json
 ```
 
 - Before `run`, check nobody is using Loopflow Dev and that the installed `lf` is at or past the branch's store frontier. A branch with a new migration would otherwise migrate the live `~/.lf` store from the Dev app.

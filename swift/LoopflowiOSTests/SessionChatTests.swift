@@ -280,7 +280,7 @@ final class SessionChatTests: XCTestCase {
             try grid.find(button: other.title).tap()
             XCTAssertThrowsError(try root.inspect().find(SessionOverviewGridView.self))
             let next = try root.inspect().find(TaskWorkspaceView.self).actualView()
-            XCTAssertEqual(next.task.id, other.work.id)
+            XCTAssertEqual(next.task.id, other.id.rawValue)
             XCTAssertEqual(next.deck.resting, .chat)
             let second = fixture.feed.sessionChats.stream(for: otherSession, task: next.task.id)
             try await Self.until { second.isLive && !first.isLive }
@@ -467,7 +467,7 @@ final class SessionChatTests: XCTestCase {
         _ = try fixture.savePendingSteer()
         let workspace = try fixture.openWorkspace()
         try await ViewHosting.host(workspace.environment(\.scenePhase, .active)) {
-            try await Self.until { await fixture.server.subscriptions.contains("task.get") }
+            try await Self.until { await fixture.server.subscriptions.contains("session.ls") }
             try workspace.inspect().find(SessionChatView.self).find(button: "Dismiss").tap()
             try await Self.until { (try? fixture.cache.loadDraft(fixture.sessionID).pending.isEmpty) == true }
         }
@@ -719,7 +719,7 @@ final class SessionChatTests: XCTestCase {
 
         @MainActor init(remoteMachine: String? = nil, route: ControlRoute? = nil) async throws {
             let id = "home_\(UUID().uuidString.lowercased())"
-            server = try HeldServer(machineID: id, placement: .init(machineID: remoteMachine ?? id, cwd: Self.checkout))
+            server = try HeldServer(machineID: id, placement: (remoteMachine ?? id, Self.checkout))
             if let route {
                 await route.point(to: server)
                 client = server.client(control: { try await route.open() })

@@ -653,40 +653,6 @@ fn open_remains_a_root_command() {
 }
 
 #[test]
-fn desktop_state_uses_the_retained_reader_without_an_inspect_alias() {
-    use loopflow::lf::DesktopCommand;
-
-    for args in [
-        vec!["lf", "desktop", "state", "--json"],
-        vec!["lf", "desktop", "sta", "--json"],
-    ] {
-        let args = normalize_args(args.into_iter().map(str::to_owned).collect()).unwrap();
-        let cli = Cli::try_parse_from(args).unwrap();
-        assert!(matches!(
-            cli.command,
-            Some(Commands::Desktop {
-                cmd: DesktopCommand::State {}
-            })
-        ));
-    }
-    let repo = fixture();
-    let home = tempfile::tempdir().unwrap();
-    let help = success(run(
-        repo.path(),
-        home.path(),
-        &["desktop", "state", "--help"],
-    ));
-    assert_eq!(
-        help,
-        success(run(repo.path(), home.path(), &["help", "desktop", "state"]))
-    );
-    let retired = run(repo.path(), home.path(), &["desktop", "inspect", "--json"]);
-    assert_eq!(retired.status.code(), Some(2));
-    assert!(retired.stdout.is_empty());
-    assert!(!home.path().join(".lf").exists());
-}
-
-#[test]
 fn session_owns_recorded_reads_and_replay() {
     let parse = |args: &[&str]| {
         Cli::try_parse_from(normalize_args(args.iter().map(|s| s.to_string()).collect()).unwrap())
@@ -1134,57 +1100,6 @@ fn native_skill_help_and_graph_capture_keep_the_selected_source_and_declarations
 }
 
 #[test]
-fn desktop_verbs_take_pane_paths_without_public_lifetime_tokens() {
-    use loopflow::lf::commands::desktop::DesktopKey;
-    use loopflow::lf::DesktopCommand;
-    let literal = "héλ🙂 \\n \"$(literal)\"";
-    let cli = Cli::try_parse_from(["lf", "desktop", "send", "-p", "2/shell:1", literal]).unwrap();
-    assert!(matches!(cli.command, Some(Commands::Desktop {
-        cmd: DesktopCommand::Send { text: Some(text), target }
-    }) if text == literal && target.pane.as_deref() == Some("2/shell:1")));
-    let cli = Cli::try_parse_from(["lf", "desktop", "send-key", "enter"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Some(Commands::Desktop {
-            cmd: DesktopCommand::SendKey {
-                key: DesktopKey::Enter,
-                ..
-            }
-        })
-    ));
-    // One shell line, as typed; no `--`.
-    let cli = Cli::try_parse_from(["lf", "desktop", "run", "cargo test -p loopflow"]).unwrap();
-    assert!(matches!(cli.command, Some(Commands::Desktop {
-        cmd: DesktopCommand::Run { line: Some(line), .. }
-    }) if line == "cargo test -p loopflow"));
-    let cli =
-        Cli::try_parse_from(["lf", "desktop", "do", "page", "-p", "tiles", "page=2"]).unwrap();
-    assert!(matches!(cli.command, Some(Commands::Desktop {
-        cmd: DesktopCommand::Do { action, args, target }
-    }) if action == "page" && args == ["page=2"] && target.pane.as_deref() == Some("tiles")));
-    for removed in [
-        &["desktop", "text", "hello"][..],
-        &["desktop", "read", "--region", "screen"],
-        &["desktop", "restore"],
-        &["desktop", "goto", "2"],
-        &["desktop", "view", "show"],
-        &["desktop", "dashboard", "pin"],
-        &["desktop", "portfolio"],
-        &["desktop", "zoom"],
-        &["desktop", "zoom", "-b", "shell", "--on"],
-        &["desktop", "zoom", "-t", "2", "--on"],
-        &["desktop", "back", "-p", "shell"],
-        &["desktop", "send", "--surface", "removed", "text"],
-    ] {
-        assert!(
-            Cli::try_parse_from(std::iter::once("lf").chain(removed.iter().copied())).is_err(),
-            "{removed:?}"
-        );
-    }
-    assert!(Cli::try_parse_from(["lf", "desktop", "send-key", "arbitrary-bytes"]).is_err());
-}
-
-#[test]
 fn portable_help_describes_exact_kind_selection() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
@@ -1222,10 +1137,7 @@ fn structured_help_describes_desktop_shell_as_private_runtime() {
     ));
     let runtime: serde_json::Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(runtime["definition"]["command"], "lf desktop shell");
-    assert_eq!(
-        runtime["definition"].get("result_schema"),
-        Some(&serde_json::Value::Null)
-    );
+    assert!(runtime["definition"].get("result_schema").is_none());
     assert!(!home.path().join(".lf").exists());
     for recursive in [false, true] {
         let desktop = describe_command(&["desktop".into()], recursive).unwrap();
@@ -1235,66 +1147,6 @@ fn structured_help_describes_desktop_shell_as_private_runtime() {
             .iter()
             .any(|command| command["command"] == "lf desktop shell"));
     }
-}
-
-#[test]
-fn structured_help_describes_pane_creation_and_read_results_without_desktop() {
-    use loopflow::lf::navigation::describe_command;
-    let repo = fixture();
-    let home = tempfile::tempdir().unwrap();
-    let output = success(run(
-        repo.path(),
-        home.path(),
-        &["help", "desktop", "run", "--json"],
-    ));
-    let shell: serde_json::Value = serde_json::from_slice(&output).unwrap();
-    assert_eq!(
-        shell,
-        describe_command(&["desktop".into(), "run".into()], false).unwrap()
-    );
-    assert!(!home.path().join(".lf").exists());
-    let definition = &shell["definition"];
-    let args = definition["arguments"].as_array().unwrap();
-    assert!(!args.iter().any(|arg| arg["name"] == "axis"));
-    assert!(definition["result_schema"]["properties"]["tab"].is_object());
-    assert!(definition["result_schema"]["properties"]["target"].is_object());
-    for name in ["pane", "window", "line"] {
-        assert!(
-            args.iter()
-                .any(|arg| arg["name"] == name && arg["required"] == false),
-            "{name}"
-        );
-    }
-    assert!(!args
-        .iter()
-        .any(|arg| arg["name"] == "task" || arg["name"] == "block" || arg["name"] == "target"));
-    assert_eq!(
-        definition["result_schema"]["properties"]["destination"]["$ref"],
-        "#/$defs/DesktopDestination"
-    );
-    let read = describe_command(&["desktop".into(), "capture".into()], false).unwrap();
-    let region = read["definition"]["arguments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|arg| arg["name"] == "region")
-        .unwrap();
-    assert_eq!(
-        region["values"],
-        serde_json::json!(["screen", "scrollback", "selection"])
-    );
-    assert!(read["definition"]["result_schema"]["$defs"]["DesktopTextResult"].is_object());
-    assert!(describe_command(&["desktop".into(), "split".into()], false).is_err());
-    let all = describe_command(&["desktop".into()], true).unwrap();
-    assert!(all["definition"]["commands"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|command| {
-            // A wait prints its subject's presentation type, which carries no schema.
-            command["command"] != "lf desktop wait"
-        })
-        .all(|command| command["result_schema"].is_object()));
 }
 
 #[test]

@@ -301,10 +301,10 @@ pub fn request_on_machine(
     )
 }
 
-/// What the server's `plan.list` reads from `directory` for the Machine at `home`.
+/// Read the planning snapshot from `directory` for the Machine at `home`.
 ///
 /// Takes the environment lock: a test already holding an [`EnvGuard`] reads
-/// [`loopflow::lf::commands::read::Read::PlanList`] itself.
+/// the snapshot directly.
 #[allow(dead_code)] // Only some test binaries read the planning snapshot.
 pub fn plan_list(
     home: &std::path::Path,
@@ -314,14 +314,11 @@ pub fn plan_list(
     all: bool,
 ) -> serde_json::Value {
     let _env = EnvGuard::with_lf_home(&[], home);
-    loopflow::lf::commands::read::Read::PlanList {
-        directory: directory.to_path_buf(),
-        wave: wave.map(str::to_owned),
-        task: task.map(str::to_owned),
-        all,
-    }
-    .read()
-    .expect("read the planning snapshot")
+    serde_json::to_value(
+        loopflow::lf::commands::waves::show_snapshot(directory, wave, task, all, false)
+            .expect("read the planning snapshot"),
+    )
+    .unwrap()
 }
 
 /// One page of the Graphs that ran in the store under `home`, as Desktop's

@@ -10,7 +10,7 @@ use crate::work::link::{WorkTarget, WorkUrl};
 use loopflow_model::id::LfSessionId;
 
 /// The child Work a fork filed and where its checkout now holds the turn.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct TurnFork {
     pub work: String,
     pub identifier: String,

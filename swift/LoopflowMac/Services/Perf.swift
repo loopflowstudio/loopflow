@@ -103,7 +103,7 @@ enum Perf {
         var identity = ["platform": "macOS", "launch": UUID().uuidString]
         identity["app"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         identity["revision"] = Bundle.main.object(forInfoDictionaryKey: "LoopflowSourceRevision") as? String
-        journal = InteractionJournal(directory: WorkCache.homeDirectory.appendingPathComponent("timings/interactions"),
+        journal = InteractionJournal(directory: DesktopPaths.homeDirectory.appendingPathComponent("timings/interactions"),
                                      identity: identity)
     }
 

@@ -509,7 +509,7 @@ fn ssh_shell_lifecycles_reconnect_and_settle_processes_ptys_and_sockets() {
             .destination
             .sql()
             .query_row(
-                "SELECT jobs_settled FROM desktop_shells WHERE id=?1",
+                "SELECT jobs_settled FROM desktop_shells WHERE substr(id,instr(id,'.')+1)=?1",
                 [&id],
                 |r| r.get(0),
             )

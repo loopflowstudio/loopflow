@@ -14,16 +14,8 @@ struct KeyboardShortcutsView: View {
             Section("Desktop") {
                 rows(WorkAction.all.map(\.shortcut))
             }
-            Section("Repository") {
-                rows(DesktopAction.all.flatMap(\.shortcuts))
-            }
             Section("Built-in") {
-                LabeledContent("Open repository", value: DesktopKeyBinding.openRepository.display)
                 LabeledContent("Settings", value: DesktopKeyBinding.settings.display)
-                LabeledContent("Repository navigator", value: DesktopKeyBinding.repositoryNavigator.display)
-                LabeledContent("Repository sidebar", value: DesktopKeyBinding.repositorySidebar.display)
-                LabeledContent("Task actions", value: DesktopKeyBinding.taskActions.display)
-                LabeledContent("Save Task file", value: DesktopKeyBinding.saveTaskFile.display)
             }
         }
         .settingsForm(highlighted: highlightedKey)

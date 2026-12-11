@@ -6250,12 +6250,14 @@ fn session_switch_routes_to_the_owning_machine() {
     let (_laptop, socket) = served(&fixture);
     let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut connection);
-    let result = phone.request(Operation::Server(ServerOperation::SessionSwitch {
-        session: id.into(),
-        work: Some(task.to_string()),
+    let result = phone.request(Operation::Server(ServerOperation::SessionRestart {
+        session_id: id.into(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         machine: None,
-        agent: "pi:openai/next".into(),
+        agent: Some("pi:openai/next".into()),
+        fresh_thread: false,
         confirm_restart: false,
+        creation_id: "restart-on-mini".into(),
     }));
     assert_eq!(result["outcome"], "updated_for_next_start");
     assert!(plan.local.pending_session_move(id).unwrap().is_none());
@@ -6265,7 +6267,7 @@ fn session_switch_routes_to_the_owning_machine() {
     );
     let page = phone.request(Operation::Read(Read::SessionTranscript {
         session_id: id.into(),
-        work_id: Some(task.to_string()),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         before: None,
         machine: None,
     }));
@@ -6310,7 +6312,7 @@ fn session_image_save_uploads_from_phone_to_the_work_owner() {
     let content_base64 = ImageBase64(base64::engine::general_purpose::STANDARD.encode(&bytes));
     let operation = |machine| ServerOperation::SessionImageSave {
         session_id: session.clone(),
-        work_id: Some(task.to_string()),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         machine,
         name: "Phone screenshot".into(),
         content_base64: content_base64.clone(),
@@ -6318,8 +6320,6 @@ fn session_image_save_uploads_from_phone_to_the_work_owner() {
     let request = serde_json::to_string(&ClientMessage::Request {
         id: "image".into(),
         operation: Operation::Server(operation(None)),
-        sender: None,
-        select: None,
         idempotency_key: None,
     })
     .unwrap();
@@ -6418,7 +6418,7 @@ fn session_image_save_requires_an_existing_checkout_and_open_session() {
 }
 
 #[test]
-fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
+fn a_queued_restart_is_superseded_by_an_explicit_agent_on_open() {
     use loopflow::server::wire::ServerOperation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
@@ -6439,8 +6439,8 @@ fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
 
     let missing_confirmation = serde_json::json!({
-        "kind": "session.switch", "session": id, "work": null, "machine": null,
-        "agent": "claude:sonnet",
+        "kind": "session.restart", "session_id": id, "work_id": null, "machine": null,
+        "agent": "claude:sonnet", "fresh_thread": false, "creation_id": "",
     });
     let error = client
         .request(missing_confirmation)
@@ -6554,12 +6554,14 @@ read -r answer < /dev/tty
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
     let capture = store.session(&id).unwrap().unwrap().artifact_key;
-    let switch = |agent: &str, confirm_restart| ServerOperation::SessionSwitch {
-        session: id.as_str().into(),
-        work: None,
+    let switch = |agent: &str, confirm_restart| ServerOperation::SessionRestart {
+        session_id: id.as_str().into(),
+        work_id: None,
         machine: None,
-        agent: agent.into(),
+        agent: Some(agent.into()),
+        fresh_thread: false,
         confirm_restart,
+        creation_id: uuid::Uuid::new_v4().to_string(),
     };
     let receipt = fixture.run(&[
         "-a",
@@ -6853,8 +6855,6 @@ impl PairedPhone {
             loopflow::server::wire::ClientMessage::Request {
                 id: "phone".into(),
                 operation,
-                sender: None,
-                select: None,
                 idempotency_key: request_id.map(str::to_owned),
             },
         );
@@ -7028,10 +7028,12 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
         [task.as_str(), &sessions[0]],
     )
     .unwrap();
+    // A tmux server starts panes with the person's PATH, where `ssh` is found.
     executable(
         &fixture.root.path().join("bin/tmux"),
         r#"#!/bin/sh
 [ "$1" = new-window ] || exit 1
+export PATH="${0%/*}:/usr/bin:/bin"
 while [ "$1" != -c ]; do shift; done
 cd "$2" || exit 1
 (pwd -P; /bin/sh -c "$3"; touch "$HOME/tab-closed") < "$HOME/tab-input" > "$HOME/tab-output" 2>&1 &
@@ -7201,15 +7203,19 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
         work_id: task,
         machine: None,
     };
-    let routed = || query(Some(task.to_string()));
-    let local = mini.subscribe(query(None), None).unwrap();
-    let followed = laptop.subscribe(routed(), None).unwrap();
+    let routed = || {
+        query(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        ))
+    };
+    let local = mini.subscribe(query(None)).unwrap();
+    let followed = laptop.subscribe(routed()).unwrap();
     let pinned_query = Read::SessionContinuity {
         session_id: session.clone(),
         work_id: None,
         machine: Some(mini_id.clone()),
     };
-    let pinned = laptop.subscribe(&pinned_query, None).unwrap();
+    let pinned = laptop.subscribe(&pinned_query).unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
     let initial = reading(&mut mini, &local);
@@ -7219,11 +7225,12 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(laptop.query(&pinned_query).unwrap().result, initial);
     let detail = Read::SessionShow {
         session_id: session.clone(),
+        work_id: None,
         machine: Some(mini_id.clone()),
     };
     let found = laptop.query(&detail).unwrap().result;
     assert_eq!(found["status"]["id"], session.as_str());
-    let details = laptop.subscribe(&detail, None).unwrap();
+    let details = laptop.subscribe(&detail).unwrap();
     assert_eq!(reading(&mut laptop, &details), found);
     rusqlite::Connection::open(plan.remote.path().unwrap())
         .unwrap()
@@ -7237,13 +7244,11 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
         "Renamed on the holder"
     );
     let missing = laptop
-        .subscribe(
-            Read::SessionShow {
-                session_id: session.clone(),
-                machine: None,
-            },
-            Some(vec!["status".to_string()]),
-        )
+        .subscribe(Read::SessionShow {
+            session_id: session.clone(),
+            work_id: None,
+            machine: None,
+        })
         .unwrap();
     let absent = laptop.reading(&missing).unwrap().unwrap();
     assert!(absent["body"].is_null() && absent["unavailable"].is_null());
@@ -7280,7 +7285,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     let handoff = laptop
         .request(ServerOperation::SessionReadingHandoff {
             session_id: session.clone(),
-            work_id: Some(task.to_string()),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
             seat: mac,
             last_read_key: TranscriptItemKey {
                 source_gen: "remote".into(),
@@ -7299,7 +7304,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     let claimed = laptop
         .request(ServerOperation::SessionDraftClaim {
             session_id: session.clone(),
-            work_id: Some(task.to_string()),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
             seat: ContinuitySeat {
                 id: "phone".into(),
                 device: "iPhone".into(),
@@ -7339,6 +7344,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     laptop
         .request(Write::SteerRetract {
             steer_id: steer.steer_id,
+            work_id: None,
             machine: Some(mini_id),
         })
         .unwrap();
@@ -7402,14 +7408,20 @@ fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
         work_id: work,
         machine,
     };
-    let routed = query(Some(task.to_string()), None);
+    let routed = query(
+        Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        None,
+    );
     let pinned = query(None, Some(mini_id));
     let expected = json!({"session_id":session,"lines":null,"transcript_anchor":null});
     assert_eq!(laptop.query(&routed).unwrap().result, expected);
     assert_eq!(laptop.query(&pinned).unwrap().result, expected);
     for local in [
         query(None, None),
-        query(Some(task.to_string()), Some(laptop_id)),
+        query(
+            Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            Some(laptop_id),
+        ),
     ] {
         let error = laptop
             .query(local)
@@ -7418,8 +7430,8 @@ fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
             .unwrap();
         assert_eq!(error.code, ErrorCode::NotFound);
     }
-    let followed = laptop.subscribe(routed, None).unwrap();
-    let pinned = laptop.subscribe(pinned, None).unwrap();
+    let followed = laptop.subscribe(routed).unwrap();
+    let pinned = laptop.subscribe(pinned).unwrap();
     for id in [&followed, &pinned] {
         assert_eq!(laptop.reading(id).unwrap().unwrap()["body"], expected);
     }
@@ -7517,6 +7529,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
 
     let run = phone.request(Operation::Read(Read::RunShow {
         run_id: RunId::from_raw(admitted["run_id"].as_str().unwrap()),
+        work_id: None,
         machine: Some(mini_id.clone()),
     }));
     let stop = &run["steps"][0]["stop"];
@@ -7546,7 +7559,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
         machine: Some(mini_id.clone()),
         reply: CheckpointReplyRequest {
             run_step_id: RunStepId::from_raw(stop["run_step_id"].as_str().expect("a waiting stop")),
-            generation: stop["generation"].as_u64().unwrap(),
+            generation: Some(stop["generation"].as_u64().unwrap()),
             value: "continue".into(),
         },
         session_id: None,
@@ -7790,7 +7803,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let tail = Read::SessionTranscript {
         session_id: id.into(),
-        work_id: Some(task.to_string()),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         before: None,
         machine: None,
     };
@@ -7802,7 +7815,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let before = page["conversation"]["window"]["older"].as_str().unwrap();
     let earlier = phone.request(Operation::Read(Read::SessionTranscript {
         session_id: id.into(),
-        work_id: Some(task.to_string()),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         before: Some(before.into()),
         machine: None,
     }));
@@ -7817,7 +7830,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .unwrap()["content"]["body"];
     let chunk = phone.request(Operation::Read(Read::SessionTranscriptChunk {
         session_id: id.into(),
-        work_id: Some(task.to_string()),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         more: cut["more"].as_str().unwrap().into(),
         machine: None,
     }));
@@ -7890,14 +7903,19 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         work_id: task,
         machine: None,
     };
-    let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
+    let delivery_there = || {
+        delivery(
+            receipt.steer_id.clone(),
+            Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        )
+    };
     // Use a separate connection for delivery so receipt updates don't depend on
     // the phone's transcript subscription or its request/reply traffic.
     let mut deliveries = Connection::open_at(Path::new(&socket)).unwrap();
     deliveries
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
         .unwrap();
-    let delivery_id = deliveries.subscribe(delivery_there(), None).unwrap();
+    let delivery_id = deliveries.subscribe(delivery_there()).unwrap();
     let saved = deliveries.reading(&delivery_id).unwrap().unwrap()["body"].clone();
     assert_eq!(saved["id"], receipt.steer_id.to_string());
     assert_eq!(saved["body"], message);
@@ -7936,9 +7954,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
             ClientMessage::Subscribe {
                 id: stream.into(),
                 operation: query,
-                select: None,
                 resume: None,
-                sender: None,
             },
         );
         tailscale::text(&mut phone.control)
@@ -7948,7 +7964,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         "missing",
         Read::SessionTranscript {
             session_id: "missing".into(),
-            work_id: Some(task.to_string()),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
             before: None,
             machine: None,
         },
@@ -8060,9 +8076,25 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     );
 }
 
+/// The Task's live Workspace in one Machine's store.
+fn live_workspace(
+    machine: &rusqlite::Connection,
+    task: &loopflow_model::durable::TaskId,
+) -> loopflow_model::id::WorkspaceId {
+    let id: String = machine
+        .query_row(
+            "SELECT id FROM workspaces WHERE work_id=?1 AND ended_at IS NULL",
+            [task.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    loopflow_model::id::WorkspaceId::parse(&id).unwrap()
+}
+
 #[test]
 fn server_routed_task_workspace() {
-    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::write::Write;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
 
@@ -8099,91 +8131,42 @@ fn server_routed_task_workspace() {
     let server_on_mini = served_mini(&fixture);
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
-    let read_file = Read::TaskFile {
-        issue: task.to_string(),
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    // A client lists the Work's Workspaces where it runs, then reads on the holder.
+    let workspaces = |client: &mut Connection| {
+        let list = client
+            .request(Read::WorkspaceList {
+                work_id: Some(work_id.clone()),
+                machine: None,
+            })
+            .unwrap()
+            .result;
+        serde_json::from_value::<loopflow_model::contract::WorkspaceList>(list)
+            .unwrap()
+            .workspaces
+    };
+    let file_of = |workspace_id, machine| Read::WorkspaceFile {
+        workspace_id,
+        machine,
         path: file.into(),
         at: None,
         max_bytes: None,
     };
-    let before_move = client.request(&read_file).unwrap().result;
+    let held = workspaces(&mut client).remove(0).id;
+    let before_move = client.request(file_of(held, None)).unwrap().result;
     assert_eq!(before_move["content"], "old laptop copy");
     loopflow_execution::store::ownership::begin_task_move(&plan.local, &task, &mini.id).unwrap();
-    let absent = client
-        .request(&read_file)
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(absent.code, ErrorCode::NotFound);
-    assert_eq!(
-        absent.data.as_ref().unwrap(),
-        &serde_json::json!({"reason":"not_started","task_id":task})
-    );
-
-    // The file watch follows the Task, not a checkout: it waits on mini.
-    let mut unstarted = Connection::open_at(Path::new(&socket)).unwrap();
-    unstarted
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-        .unwrap();
-    let unstarted_id = unstarted
-        .subscribe(
-            Read::TaskFilesWatch {
-                issue: task.to_string(),
-            },
-            None,
-        )
-        .unwrap();
-    let waiting = available_reading(&mut unstarted, &unstarted_id);
-    assert_eq!(
-        waiting["body"],
-        serde_json::json!({
-            "task_id": task,
-            "machine_id": mini.id,
-            "machine_label": "mini",
-            "checkout": null,
-            "revision": null,
-            "scratch_files": [],
-        })
-    );
-
-    let board = client
-        .request(Read::PlanList {
-            directory: plan.local_path.clone(),
-            wave: None,
-            task: Some(task.to_string()),
-            all: false,
-        })
-        .unwrap()
-        .result;
-    let row = &board["tasks"]["items"][0];
-    assert_eq!(row["task"]["id"], task.as_str(), "{board}");
-    assert_eq!(row["runtime"]["owner"]["machine"]["id"], mini.id.as_str());
-    assert_eq!(row["reference"].get("workspace"), Some(&Value::Null));
-    let waited = client
-        .request(Read::TaskWait {
-            issue: task.to_string(),
-            until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
-        })
-        .unwrap()
-        .result;
-    assert_eq!(waited["task"]["task_id"], task.as_str());
-    for field in ["machine_id", "worktree", "branch", "base_commit"] {
-        assert_eq!(waited["task"].get(field), Some(&Value::Null), "{field}");
-    }
+    assert!(workspaces(&mut client).is_empty());
 
     checkout(&peer, task.as_str(), &plan.remote_path);
-    let mut live = available_reading(&mut unstarted, &unstarted_id);
-    while live["body"]["checkout"].is_null() {
-        live = available_reading(&mut unstarted, &unstarted_id);
-    }
-    assert_eq!(live["body"]["checkout"], plan.remote_path.to_str().unwrap());
-    assert!(live["body"]["revision"].is_string(), "{live}");
-    drop(unstarted);
     fs::write(plan.remote_path.join(file), "from mini\n").unwrap();
     git(&plan.remote_path, &["add", file]);
     git(&plan.remote_path, &["commit", "-qm", "File on mini"]);
+    let remote_workspace = workspaces(&mut client).remove(0).id;
     let tree = client
-        .request(Read::TaskFiles {
-            issue: task.to_string(),
+        .request(Read::WorkspaceFiles {
+            workspace_id: remote_workspace.clone(),
+            machine: Some(mini.id.clone()),
             path: String::new(),
             cursor: None,
             show_ignored: false,
@@ -8195,9 +8178,10 @@ fn server_routed_task_workspace() {
         .unwrap()
         .iter()
         .any(|entry| entry["path"] == file));
+    let read_file = file_of(remote_workspace.clone(), Some(mini.id.clone()));
     let original = client.request(&read_file).unwrap().result;
     assert_eq!(original["content"], "from mini\n");
-    let graph = support::record_graph(
+    support::record_graph(
         &fixture.root.path().join("remote/store"),
         &plan.remote_path,
         "remote-run",
@@ -8244,51 +8228,22 @@ fn server_routed_task_workspace() {
         )
     };
     let (connection_id, requests) = peer_client();
-    let directory = plan.local_path.clone();
-    let pane = client
-        .request(Read::TaskGet {
-            directory: directory.clone(),
-            issue: task.to_string(),
-        })
-        .unwrap()
-        .result;
-    // Mini answers; the reading names the Task, its repository and mini as
-    // this Machine does. The files stay in mini's checkout.
-    let workspace = &pane["row"]["reference"]["workspace"];
-    assert_eq!(workspace["machine_id"], mini.id.as_str());
-    assert_eq!(workspace["machine_label"], "mini");
-    assert_eq!(workspace["worktree"], plan.remote_path.to_str().unwrap());
-    assert_eq!(pane["row"]["task"]["id"], task.as_str());
-    assert_eq!(
-        pane["row"]["task"]["repo"],
-        plan.local_path.to_str().unwrap()
-    );
-    let detail = client
-        .request(Read::TaskDetail {
-            directory: directory.clone(),
-            issue: task.to_string(),
-        })
-        .unwrap()
-        .result;
-    assert_eq!(detail["task"]["id"], task.as_str());
-    let runs = client
-        .request(Read::TaskRuns {
-            directory: directory.clone(),
-            task: task.to_string(),
-            after: None,
-        })
-        .unwrap()
-        .result;
-    assert_eq!(runs["entries"][0]["id"], graph);
-    let sessions = |task| Read::SessionList {
-        directory: directory.clone(),
-        task,
+    // Mini answers; its files stay in its checkout.
+    let listed = workspaces(&mut client).remove(0);
+    assert_eq!(listed.path, plan.remote_path.to_str().unwrap());
+    let sessions = |task: Option<loopflow_model::id::WorkId>| Read::SessionInventory {
+        work_id: task,
+        machine: None,
         headless: true,
+        finished: false,
+        since: None,
         after: None,
-        limit: Some(1),
+        limit: 1,
     };
     let scoped = client
-        .request(sessions(Some(task.to_string())))
+        .request(sessions(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        )))
         .unwrap()
         .result;
     assert_eq!(scoped["entries"][0]["id"], session);
@@ -8310,24 +8265,7 @@ fn server_routed_task_workspace() {
     assert!(!listed.contains("lf resume"), "{listed}");
     let local_sessions = client.request(sessions(None)).unwrap().result;
     assert!(local_sessions["entries"].as_array().unwrap().is_empty());
-    // Both repositories use WORK-42. The next request on this same pipe
-    // resolves the label in its own repository on each Machine.
     let (other, other_task) = task_on_mini(&fixture);
-    for db in [&local, &peer] {
-        db.execute(
-            "UPDATE tasks SET issue_identifier='WORK-42' WHERE id=?1",
-            [other_task.as_str()],
-        )
-        .unwrap();
-    }
-    let detail = client
-        .request(Read::TaskDetail {
-            directory: other.local_path.clone(),
-            issue: "WORK-42".into(),
-        })
-        .unwrap()
-        .result;
-    assert_eq!(detail["task"]["repo"], other.local_path.to_str().unwrap());
     // A Reset sent to mini keeps its receipt there; naming the Task reads it.
     peer.execute(
         "INSERT INTO creation_receipts
@@ -8350,22 +8288,25 @@ fn server_routed_task_workspace() {
     let routed = receipt(Some(task.to_string()));
     assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
-    assert_eq!(peer_client(), (connection_id.clone(), requests + 6));
+    assert_eq!(peer_client(), (connection_id.clone(), requests + 3));
 
-    let save = |base: &Value| Write::TaskSave {
-        directory: plan.local_path.clone(),
-        issue: task.to_string(),
-        path: file.into(),
-        revision: base["revision"].as_str().unwrap().into(),
-        content: "edited on mini\n".into(),
+    // Both saves go to mini's Workspace. The laptop's revision must conflict there.
+    let save = |client: &mut Connection, base: &Value| {
+        client
+            .request(Write::WorkspaceFileSave {
+                workspace_id: remote_workspace.clone(),
+                machine: Some(mini.id.clone()),
+                path: file.into(),
+                revision: base["revision"].as_str().unwrap().into(),
+                content: "edited on mini\n".into(),
+            })
+            .unwrap()
+            .result
     };
-    let conflict = client.request(save(&before_move)).unwrap().result;
+    let conflict = save(&mut client, &before_move);
     assert_eq!(conflict["published"], false);
     assert_eq!(conflict["file"]["content"], "from mini\n");
-    assert_eq!(
-        client.request(save(&original)).unwrap().result["published"],
-        true
-    );
+    assert_eq!(save(&mut client, &original)["published"], true);
     assert_eq!(
         fs::read_to_string(plan.remote_path.join(file)).unwrap(),
         "edited on mini\n"
@@ -8374,10 +8315,11 @@ fn server_routed_task_workspace() {
         fs::read_to_string(plan.local_path.join(file)).unwrap(),
         "old laptop copy"
     );
-    assert_eq!(peer_client(), (connection_id, requests + 8));
+    assert_eq!(peer_client(), (connection_id, requests + 5));
     let changes = client
-        .request(Read::TaskChanges {
-            issue: task.to_string(),
+        .request(Read::WorkChanges {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             base: "head".into(),
             head: None,
         })
@@ -8389,8 +8331,9 @@ fn server_routed_task_workspace() {
         .iter()
         .any(|entry| entry["path"] == file));
     let diff = client
-        .request(Read::TaskDiff {
-            issue: task.to_string(),
+        .request(Read::WorkDiff {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             path: Some(file.into()),
             base: "head".into(),
             head: None,
@@ -8403,8 +8346,9 @@ fn server_routed_task_workspace() {
     // The draft fits the file limit, but its JSON escapes need an upload ticket.
     let draft = "\"".repeat(loopflow_execution::machine::wire::MAX_MESSAGE / 2);
     let preview = client
-        .request(Read::TaskDiff {
-            issue: task.to_string(),
+        .request(Read::WorkDiff {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             path: Some(file.into()),
             base: "head".into(),
             head: None,
@@ -8423,69 +8367,60 @@ fn server_routed_task_workspace() {
         watches
             .set_read_timeout(Some(std::time::Duration::from_secs(20)))
             .unwrap();
-        let pane_id = watches
-            .subscribe(
-                Read::TaskGet {
-                    directory: other.local_path.clone(),
-                    issue: other_task.to_string(),
-                },
-                Some(vec!["row.reference.workspace.machine_id".into()]),
-            )
-            .unwrap();
-        let workspace_machine =
-            |frame: Value| frame["body"]["row"]["reference"]["workspace"]["machine_id"].clone();
-        assert_eq!(
-            workspace_machine(available_reading(&mut watches, &pane_id)),
-            mini.id.as_str()
+        let followed = "session_00000000000040008000000000000001";
+        other.remote.test_session(
+            followed,
+            &loopflow_storage::session_record::new_artifact_key(),
         );
-        let files_id = watches
-            .subscribe(
-                Read::TaskFilesWatch {
-                    issue: other_task.to_string(),
-                },
-                None,
-            )
-            .unwrap();
-        let initial = available_reading(&mut watches, &files_id);
-        assert_eq!(
-            initial["body"]["checkout"],
-            other.remote_path.to_str().unwrap()
-        );
-        fs::write(other.remote_path.join("from-mini.txt"), "hello").unwrap();
-        let modified = available_reading(&mut watches, &files_id);
-        assert_ne!(modified["body"]["revision"], initial["body"]["revision"]);
-
-        let status_id = watches
-            .subscribe(
-                Read::TaskStatus {
-                    directory: other.local_path.clone(),
-                    issue: other_task.to_string(),
-                },
-                Some(vec!["task.title".into()]),
-            )
-            .unwrap();
-        let _ = available_reading(&mut watches, &status_id);
         peer.execute(
-            "UPDATE tasks SET issue_title='An edit on mini' WHERE id=?1",
-            [other_task.as_str()],
+            "UPDATE agent_sessions SET task_id=?1 WHERE id=?2",
+            [other_task.as_str(), followed],
+        )
+        .unwrap();
+        // The laptop's own record of that Session, under another title.
+        other.local.test_session(
+            followed,
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        local
+            .execute(
+                "UPDATE agent_sessions SET task_id=?1, title='Held on the laptop' WHERE id=?2",
+                [other_task.as_str(), followed],
+            )
+            .unwrap();
+        let watch_id = watches
+            .subscribe(Read::SessionShow {
+                session_id: followed.into(),
+                work_id: Some(loopflow_model::id::WorkId::parse(other_task.as_str()).unwrap()),
+                machine: None,
+            })
+            .unwrap();
+        let held_on_mini = available_reading(&mut watches, &watch_id);
+        assert_eq!(held_on_mini["body"]["status"]["id"], followed);
+        peer.execute(
+            "UPDATE agent_sessions SET title='An edit on mini' WHERE id=?1",
+            [followed],
         )
         .unwrap();
         assert_eq!(
-            available_reading(&mut watches, &status_id)["body"]["task"]["title"],
+            available_reading(&mut watches, &watch_id)["body"]["status"]["title"],
             "An edit on mini"
         );
-        watches.checkpoint(&pane_id, 17).unwrap();
-        assert_eq!(available_reading(&mut watches, &pane_id)["answers"], 17);
+        watches.checkpoint(&watch_id, 17).unwrap();
+        while available_reading(&mut watches, &watch_id)["answers"] != 17 {}
 
-        // A shell stays on the Machine that started it. Attach follows the
-        // Task; Close names the starting Machine.
-        let moving_shell = || TaskShellAttach {
-            issue: other_task.to_string(),
+        // A shell stays on the Machine that holds its Workspace, wherever the
+        // Task moves.
+        let moving_workspace = live_workspace(&peer, &other_task);
+        let moving_shell = || WorkspaceShellAttach {
+            workspace_id: moving_workspace.clone(),
+            machine: Some(mini.id.clone()),
             shell_id: "moving-shell".into(),
         };
         let moving = client
-            .request(TaskShellStart {
-                issue: other_task.to_string(),
+            .request(WorkspaceShellStart {
+                workspace_id: moving_workspace.clone(),
+                machine: Some(mini.id.clone()),
                 shell_id: "moving-shell".into(),
                 rows: 24,
                 cols: 80,
@@ -8498,90 +8433,47 @@ fn server_routed_task_workspace() {
 
         loopflow_execution::store::ownership::move_claim(&other.remote, &other_task, &laptop.id)
             .unwrap();
-        // Mini has released the checkout. The laptop still subscribes there
-        // until its plan learns the move.
-        assert!(workspace_machine(available_reading(&mut watches, &pane_id)).is_null());
         other.exchange();
-        assert_eq!(
-            workspace_machine(available_reading(&mut watches, &pane_id)),
-            laptop.id.as_str()
-        );
-        let elsewhere = client
-            .request(moving_shell())
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        assert_eq!(elsewhere.code, ErrorCode::NotFound, "{elsewhere:?}");
-        assert_eq!(elsewhere.data.unwrap()["shell_id"], "moving-shell");
+        while available_reading(&mut watches, &watch_id)["body"]["status"]["title"]
+            != "Held on the laptop"
+        {}
+        client.request(moving_shell()).unwrap();
         client
-            .request(TaskShellClose {
-                issue: other_task.to_string(),
-                shell_id: "moving-shell".into(),
+            .request(WorkspaceShellClose {
+                workspace_id: moving_workspace.clone(),
                 machine: Some(mini.id.clone()),
+                shell_id: "moving-shell".into(),
             })
             .unwrap();
         held_ended(&peer, &moving["terminal_id"]);
-        // The laptop may read the Task before its checkout there is recorded.
-        let mut frame = available_reading(&mut watches, &files_id);
-        while frame["body"]["machine_id"] == mini.id.as_str() || frame["body"]["checkout"].is_null()
-        {
-            frame = available_reading(&mut watches, &files_id);
-        }
-        assert_eq!(
-            frame["body"]["machine_label"],
-            laptop.label.clone().map_or(Value::Null, Value::from)
-        );
-        assert_eq!(
-            frame["body"]["checkout"],
-            other.local_path.to_str().unwrap()
-        );
-        local
-            .execute(
-                "UPDATE tasks SET issue_title='An edit on laptop' WHERE id=?1",
-                [other_task.as_str()],
-            )
-            .unwrap();
-        while available_reading(&mut watches, &status_id)["body"]["task"]["title"]
-            != "An edit on laptop"
-        {}
         // The fresh SSH handshake on re-route fails until mini is reachable.
         fs::write(&offline, "").unwrap();
         loopflow_execution::store::ownership::move_claim(&other.local, &other_task, &mini.id)
             .unwrap();
-        for id in [&pane_id, &files_id] {
-            // Drain readings from before the move until each stream has tried mini.
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            loop {
-                let frame = watches
-                    .reading(id)
-                    .unwrap()
-                    .expect("subscription stays open");
-                if let Some(reason) = frame["unavailable"].as_str() {
-                    assert!(
-                        reason.contains("mini") && frame["body"].is_null(),
-                        "{frame}"
-                    );
-                    break;
-                }
+        // Drain readings from before the move until the stream has tried mini.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let frame = watches
+                .reading(&watch_id)
+                .unwrap()
+                .expect("subscription stays open");
+            if let Some(reason) = frame["unavailable"].as_str() {
                 assert!(
-                    std::time::Instant::now() < deadline,
-                    "missing peer outage: {frame}"
+                    reason.contains("mini") && frame["body"].is_null(),
+                    "{frame}"
                 );
+                break;
             }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing peer outage: {frame}"
+            );
         }
         other.exchange();
         fs::remove_file(&offline).unwrap();
         assert_eq!(
-            workspace_machine(available_reading(&mut watches, &pane_id)),
-            mini.id.as_str()
-        );
-        let mut frame = available_reading(&mut watches, &files_id);
-        while frame["body"]["checkout"].is_null() {
-            frame = available_reading(&mut watches, &files_id);
-        }
-        assert_eq!(
-            frame["body"]["checkout"],
-            other.remote_path.to_str().unwrap()
+            available_reading(&mut watches, &watch_id)["body"]["status"]["title"],
+            "An edit on mini"
         );
         // Back on mini, the shell Close ended there has ended.
         let ended = client
@@ -8625,7 +8517,7 @@ exit 1
     let _ended = EndRecorded(vec![remote.join("store")]);
     let resume = loopflow::server::wire::ServerOperation::SessionOpen {
         session_id: session.into(),
-        work_id: Some(task.to_string()),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         machine: None,
         settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
@@ -8653,7 +8545,9 @@ exit 1
         .unwrap();
     assert_eq!(unrouted.code, ErrorCode::NotFound, "{unrouted:?}");
     let issued = client
-        .request(attach(Some(task.to_string())))
+        .request(attach(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        )))
         .unwrap()
         .result;
     assert_eq!(issued["terminal_id"], held);
@@ -8667,7 +8561,12 @@ exit 1
         &expected,
     );
 
-    let mut viewer = phone.attach(attach(Some(task.to_string())), &held);
+    let mut viewer = phone.attach(
+        attach(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        )),
+        &held,
+    );
     use loopflow_execution::transport::wire::{frame, Tag};
     viewer
         .send(tokio_tungstenite::tungstenite::Message::binary(frame(
@@ -8677,12 +8576,14 @@ exit 1
         .unwrap();
     phone_terminal_shows(viewer, &format!("received hello {expected}"));
 
-    // A Task shell starts in mini's checkout, once, and attaches the same way.
+    // A Workspace shell starts in mini's checkout, once, and attaches the same way.
     use loopflow::server::wire::ServerOperation::{
-        TaskShellAttach, TaskShellClose, TaskShellStart,
+        WorkspaceShellAttach, WorkspaceShellClose, WorkspaceShellStart,
     };
-    let start = TaskShellStart {
-        issue: task.to_string(),
+    let workspace = live_workspace(&peer, &task);
+    let start = WorkspaceShellStart {
+        workspace_id: workspace.clone(),
+        machine: Some(mini.id.clone()),
         shell_id: "laptop-shell".into(),
         rows: 24,
         cols: 400,
@@ -8697,8 +8598,9 @@ exit 1
     };
     let started = client.request(&start).unwrap().result;
     assert_eq!(client.request(&start).unwrap().result, started);
-    let shell_attach = || TaskShellAttach {
-        issue: task.to_string(),
+    let shell_attach = || WorkspaceShellAttach {
+        workspace_id: workspace.clone(),
+        machine: Some(mini.id.clone()),
         shell_id: "laptop-shell".into(),
     };
     let issued = client.request(shell_attach()).unwrap().result;
@@ -8717,10 +8619,10 @@ exit 1
         &expected,
     );
     client
-        .request(TaskShellClose {
-            issue: task.to_string(),
+        .request(WorkspaceShellClose {
+            workspace_id: workspace.clone(),
+            machine: Some(mini.id.clone()),
             shell_id: "laptop-shell".into(),
-            machine: None,
         })
         .unwrap();
     held_ended(&peer, &started["terminal_id"]);
@@ -8737,21 +8639,22 @@ exit 1
     watches
         .set_read_timeout(Some(std::time::Duration::from_secs(20)))
         .unwrap();
-    let files = watches
-        .subscribe(
-            Read::TaskFilesWatch {
-                issue: task.to_string(),
-            },
-            None,
-        )
+    let pane = watches
+        .subscribe(Read::SessionShow {
+            session_id: session.into(),
+            work_id: Some(work_id.clone()),
+            machine: None,
+        })
         .unwrap();
-    let initial = available_reading(&mut watches, &files);
-    watches.checkpoint(&files, 41).unwrap();
-    while available_reading(&mut watches, &files)["answers"] != 41 {}
+    let shown = |frame: &Value| frame["body"]["status"]["id"].clone();
+    let initial = available_reading(&mut watches, &pane);
+    assert_eq!(shown(&initial), session);
+    watches.checkpoint(&pane, 41).unwrap();
+    while available_reading(&mut watches, &pane)["answers"] != 41 {}
     fs::write(&offline, "").unwrap();
     drop(server_on_mini);
     loop {
-        let frame = watches.reading(&files).unwrap().unwrap();
+        let frame = watches.reading(&pane).unwrap().unwrap();
         if let Some(reason) = frame["unavailable"].as_str() {
             assert!(
                 reason.contains("mini") && frame["body"].is_null(),
@@ -8759,11 +8662,11 @@ exit 1
             );
             break;
         }
-        assert_eq!(frame["body"]["checkout"], initial["body"]["checkout"]);
+        assert_eq!(shown(&frame), shown(&initial));
     }
-    watches.checkpoint(&files, 42).unwrap();
+    watches.checkpoint(&pane, 42).unwrap();
     loop {
-        let retry = watches.reading(&files).unwrap().unwrap();
+        let retry = watches.reading(&pane).unwrap().unwrap();
         assert!(
             retry["unavailable"].as_str().unwrap().contains("mini"),
             "{retry}"
@@ -8774,9 +8677,8 @@ exit 1
     }
     let restarted = served_mini(&fixture);
     fs::remove_file(&offline).unwrap();
-    let recovered = available_reading(&mut watches, &files);
-    assert_eq!(recovered["body"]["checkout"], initial["body"]["checkout"]);
-    assert_ne!(recovered["body"]["revision"], initial["body"]["revision"]);
+    let recovered = available_reading(&mut watches, &pane);
+    assert_eq!(shown(&recovered), shown(&initial));
     drop(watches);
     // Restarting under the idle request pipe also reconnects the next read.
     assert_eq!(
@@ -8788,18 +8690,9 @@ exit 1
     drop(restarted);
     let restarted = served_mini(&fixture);
     fs::remove_file(&offline).unwrap();
-    assert_eq!(
-        client.request(save(&original)).unwrap().result["published"],
-        false
-    );
+    assert_eq!(save(&mut client, &original)["published"], false);
     fs::write(offline, "").unwrap();
     drop(restarted);
-    let unknown = client
-        .request(save(&original))
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(unknown.code, ErrorCode::OutcomeUnknown);
     let offline = client
         .request(&read_file)
         .unwrap_err()
@@ -8829,16 +8722,11 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
         connection
             .set_read_timeout(Some(Duration::from_secs(20)))
             .unwrap();
+        let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
         connection.request(Operation::Write(if claimed {
-            Mutation::TaskClaim {
-                directory: plan.local_path.clone(),
-                issue: task.to_string(),
-            }
+            Mutation::WorkClaim { work_id }
         } else {
-            Mutation::TaskUnassign {
-                directory: plan.local_path.clone(),
-                issue: task.to_string(),
-            }
+            Mutation::WorkUnassign { work_id }
         }))
     };
     let local = loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap();
@@ -8909,115 +8797,6 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
             .is_some()
     );
     drop(server);
-}
-
-#[test]
-fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
-    use loopflow::lf::commands::write::Write as Mutation;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-    use loopflow_execution::task_graph::CapturedGraph;
-    use loopflow_storage::sqlite::task_work::SavedTaskGraphRecord;
-
-    let fixture = preview_machines();
-    let (plan, task) = task_on_mini(&fixture);
-    let graph = CapturedGraph::load("code", &plan.remote_path)
-        .unwrap()
-        .unwrap();
-    let cursor = graph.find("implement").unwrap().cursor();
-    plan.remote
-        .place_moved_task_graph(
-            &task,
-            &SavedTaskGraphRecord {
-                graph: serde_json::to_string(&graph).unwrap(),
-                step: "start".into(),
-                run_start: Some(serde_json::to_string(&cursor).unwrap()),
-                breakpoint: None,
-            },
-            Some(&plan.remote.test_lf_process()),
-        )
-        .unwrap();
-
-    let _mini = served_mini(&fixture);
-    let (_server, socket) = served(&fixture);
-    let send = |write| {
-        Connection::open_at(Path::new(&socket))
-            .unwrap()
-            .request(Operation::Write(write))
-    };
-    let pause = |issue: &str| Mutation::TaskPause {
-        directory: plan.local_path.clone(),
-        issue: issue.to_owned(),
-    };
-    let missing = send(pause("MISSING-9999"))
-        .unwrap_err()
-        .downcast::<loopflow_execution::engine::Error>()
-        .unwrap();
-    assert_eq!(
-        missing.code,
-        loopflow_execution::engine::ErrorCode::NotFound
-    );
-
-    let receipt = send(pause(task.as_str())).unwrap().result;
-    let status = fixture
-        .command(&["task", "status", task.as_str(), "--json"])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert_success(&status);
-    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-    let issue = status["task"]["identifier"].as_str().unwrap();
-    let held = format!("Task is paused. `lf run {issue}` continues it.");
-    assert_eq!(receipt, format!("{issue} paused"));
-    assert_eq!(status["lifecycle"], "idle");
-    assert_eq!(status["reason"], held);
-    assert_eq!(
-        status["graph"]["sentence"],
-        "Paused in build at implement. `lf run` continues it."
-    );
-    assert_eq!(status["graph"]["position"]["at"], "implement");
-
-    let remote = fixture.root.path().join("remote");
-    let rows = Command::new(remote.join(".local/bin/lf"))
-        .env_clear()
-        .env("HOME", &remote)
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(&plan.remote_path)
-        .args(["task", "list", "--state", "idle", "--json"])
-        .output()
-        .unwrap();
-    assert_success(&rows);
-    let rows: Vec<Value> = serde_json::from_slice(&rows.stdout).unwrap();
-    let row = rows
-        .iter()
-        .find(|r| r["task"]["id"] == task.as_str())
-        .unwrap();
-    assert_eq!(row["section"], "working");
-    assert_eq!(row["lifecycle"], "idle");
-    assert_eq!(row["held"], true);
-    assert!(plan.local.task_pause(&task).unwrap().is_none());
-
-    let run = Mutation::TaskRun {
-        directory: plan.local_path.clone(),
-        issue: task.to_string(),
-        request: loopflow_execution::engine::task::TaskRunRequest {
-            graph: None,
-            from: None,
-            agent: None,
-            approve: false,
-            at_arrival: None,
-            decision: None,
-            reason: None,
-        },
-    };
-    executable(
-        &fixture.root.path().join("bin/ssh"),
-        "#!/bin/sh\necho 'peer unavailable' >&2\nexit 255\n",
-    );
-    let error = send(run).unwrap_err();
-    assert!(error.to_string().contains("unavailable"), "{error}");
-    assert!(plan.remote.task_pause(&task).unwrap().is_some());
-    assert!(plan.local.task_pause(&task).unwrap().is_none());
 }
 
 /// Wait until the Machine whose store `sql` opens records that `terminal` ended.
@@ -9143,7 +8922,7 @@ cat <<'WELCOME'
 WELCOME
 read -r hello; read -r request
 printf '%s\n%s\n' "$hello" "$request" > '{input}'
-id=$(printf '%s' "$request" | sed 's/^{{"type":"request","id":"\([^"]*\)".*/\1/')
+id=$(printf '%s' "$request" | sed 's/^{{"type":"[a-z_]*","id":"\([^"]*\)".*/\1/')
 sed "s/@ID@/$id/" <<'ANSWER'
 {response}
 ANSWER
@@ -9506,9 +9285,6 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     detail["task"]["id"] = task.to_string().into();
     answering_entry(&fixture, &record, &detail);
     assert_success(&run(&["--rent", "modal"]));
-    let (_, request) = entry_input(&record);
-    assert_eq!(request["operation"]["kind"], "task.status");
-    assert_eq!(request["operation"]["issue"], task.as_str());
     assert_eq!(
         loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap(),
         owner
@@ -9553,14 +9329,14 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
     let (hello, request) = entry_input(&record);
     assert_eq!(hello["client"]["kind"], "machine");
     assert_eq!(request["sender"]["repository"], plan.repository.as_str());
-    assert_eq!(request["operation"]["kind"], "task.auto.off");
-    assert_eq!(request["operation"]["issue"], task.as_str());
+    assert_eq!(request["operation"]["kind"], "work.auto");
+    assert_eq!(request["operation"]["work_id"], task.as_str());
 }
 
 /// `lf task status --subscribe` for a Task mini runs prints the readings of
-/// mini's server, over the same pipe a write takes.
+/// mini's `lf`.
 #[test]
-fn a_status_subscription_for_a_task_mini_runs_reads_minis_server() {
+fn a_status_subscription_for_a_task_mini_runs_reads_mini() {
     use std::io::BufRead;
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
@@ -9623,13 +9399,7 @@ exec env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$remote_command"
     };
     assert!(status.success(), "{status}");
     let commands = fs::read_to_string(record.join("commands")).unwrap();
-    assert!(
-        commands
-            .lines()
-            .any(|line| line == "exec 'lf' 'server' 'connect'"),
-        "{commands}"
-    );
-    assert!(!commands.contains("status"), "{commands}");
+    assert!(commands.contains("exec 'lf' 'task' 'status'"), "{commands}");
 }
 
 /// Wave placement chooses where a new run starts. Status and direction
@@ -9741,7 +9511,7 @@ exec env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$remote_command"
     assert_eq!(
         commands
             .lines()
-            .filter(|line| *line == "exec 'lf' 'server' 'connect'")
+            .filter(|line| line.starts_with("exec 'lf' 'task' 'status'"))
             .count(),
         2,
         "{commands}"
@@ -10077,75 +9847,7 @@ fn forget_mini_route(fixture: &Machines, owner: &loopflow_model::durable::Machin
     .unwrap();
 }
 
-/// A served `task.status` for a Task mini runs, asked on the laptop's socket,
-/// is mini's answer.
-#[test]
-fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
-    use loopflow::lf::commands::read::Read;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-
-    let fixture = preview_machines();
-    let (plan, task) = task_on_mini(&fixture);
-    // Status follows the claim even when the person asking cannot write ownership.
-    git(
-        &plan.local_path,
-        &["config", "user.email", "reader@example.test"],
-    );
-    plan.link_tracker_on_laptop(&task);
-    let mut answer: Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/dto/task_detail.json")).unwrap();
-    answer["parent"]["identifier"] = "LOO-1".into();
-    let mut child = answer["task"].clone();
-    for key in ["lifecycle", "reason", "position", "pr", "next", "runs_on"] {
-        child[key] = answer[key].clone();
-    }
-    answer["children"] = serde_json::json!([child]);
-    answer["children"][0]["identifier"] = "LOO-3".into();
-    let record = fixture.root.path().join("entry");
-    fs::create_dir_all(&record).unwrap();
-    answering_entry(&fixture, &record, &answer);
-
-    let (server, socket) = served(&fixture);
-    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
-    connection
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-        .unwrap();
-    let read = connection
-        .request(Operation::Read(Read::TaskStatus {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-        }))
-        .unwrap()
-        .result;
-    drop(server);
-
-    // Mini's reading, saying it is mini's and where the Task runs as the laptop names it.
-    let output = fixture
-        .command(&["task", "status", task.as_str()])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert_success(&output);
-    let text = String::from_utf8(output.stdout).unwrap();
-    for line in [
-        "At breakpoint after-demo.",
-        "manual  Checkout conversation  closed",
-    ] {
-        assert!(text.contains(line), "{text}");
-    }
-    let mut expected = answer;
-    expected["reading"] = serde_json::json!({"kind": "owner"});
-    expected["runs_on"] = read["runs_on"].clone();
-    assert_eq!(read, expected);
-    assert_eq!(read["runs_on"]["machine"]["label"], "mini", "{read}");
-    let (_, request) = entry_input(&record);
-    assert_eq!(request["operation"]["issue"], task.as_str());
-    assert_eq!(request["operation"]["kind"], "task.status");
-    assert_eq!(request["sender"]["repository"], plan.repository.as_str());
-}
-
-/// A served `task.run` for a Task mini runs is mini's `task.run`: the laptop
+/// A served `run.continue` for a Task mini runs is mini's `run.continue`: the laptop
 /// starts nothing and returns mini's answer.
 #[test]
 fn a_served_run_for_a_task_mini_runs_starts_it_there() {
@@ -10154,7 +9856,7 @@ fn a_served_run_for_a_task_mini_runs_starts_it_there() {
     use loopflow_execution::machine::client::Connection;
 
     let fixture = preview_machines();
-    let (plan, task) = task_on_mini(&fixture);
+    let (_plan, task) = task_on_mini(&fixture);
     let mut running: Value = serde_json::from_str(include_str!(
         "../../loopflow-execution/tests/fixtures/dto/server/task_running.json"
     ))
@@ -10170,18 +9872,12 @@ fn a_served_run_for_a_task_mini_runs_starts_it_there() {
         .set_read_timeout(Some(std::time::Duration::from_secs(20)))
         .unwrap();
     let started = connection
-        .request(Operation::Write(Mutation::TaskRun {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            request: loopflow_execution::engine::task::TaskRunRequest {
-                graph: None,
-                from: None,
-                agent: None,
-                approve: false,
-                at_arrival: None,
-                decision: None,
-                reason: None,
-            },
+        .request(Operation::Write(Mutation::RunContinue {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            flow: None,
+            from: None,
+            agent: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -10189,8 +9885,8 @@ fn a_served_run_for_a_task_mini_runs_starts_it_there() {
 
     assert_eq!(started, running["result"]);
     let (_, request) = entry_input(&record);
-    assert_eq!(request["operation"]["kind"], "task.run");
-    assert_eq!(request["operation"]["issue"], task.as_str());
+    assert_eq!(request["operation"]["kind"], "run.continue");
+    assert_eq!(request["operation"]["work_id"], task.as_str());
     assert_eq!(
         request["sender"]["selection"]["participant"], "Jack",
         "{request}"
@@ -10263,7 +9959,7 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
 /// File reads and saves asked of the laptop's server reach mini's checkout,
 /// never the one left on the laptop.
 #[test]
-fn task_file_commands_read_and_save_on_the_owning_machine() {
+fn served_workspace_files_read_and_save_on_the_owning_machine() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_execution::machine::client::Connection;
 
@@ -10294,9 +9990,25 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
 
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    let remote = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let list: loopflow_model::contract::WorkspaceList = serde_json::from_value(
+        client
+            .query(Read::WorkspaceList {
+                work_id: Some(work_id),
+                machine: Some(remote.clone()),
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let workspace_id = list.workspaces.into_iter().next().unwrap().id;
     let listed = client
-        .request(Read::TaskFiles {
-            issue: task.to_string(),
+        .query(Read::WorkspaceFiles {
+            workspace_id: workspace_id.clone(),
+            machine: Some(remote.clone()),
             path: String::new(),
             cursor: None,
             show_ignored: false,
@@ -10309,8 +10021,9 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
         .iter()
         .any(|entry| entry["path"] == "notes.txt"));
     let read = client
-        .request(Read::TaskFile {
-            issue: task.to_string(),
+        .query(Read::WorkspaceFile {
+            workspace_id: workspace_id.clone(),
+            machine: Some(remote.clone()),
             path: "notes.txt".into(),
             at: None,
             max_bytes: None,
@@ -10319,9 +10032,9 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
         .result;
     assert_eq!(read["content"], "written on mini\n");
     client
-        .request(Write::TaskSave {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
+        .request(Write::WorkspaceFileSave {
+            workspace_id,
+            machine: Some(remote),
             path: "notes.txt".into(),
             revision: read["revision"].as_str().unwrap().into(),
             content: "saved from the laptop\n".into(),
@@ -10362,166 +10075,6 @@ fn an_unreachable_destination_names_the_ssh_check_not_its_server() {
     );
     assert!(!error.contains("destination said"), "{error}");
     assert!(!error.contains("lf server status"), "{error}");
-}
-
-#[test]
-fn a_served_resume_opens_the_session_on_your_session_machine_as_a_typed_operation() {
-    use loopflow::lf::commands::write::Write as Mutation;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-
-    let fixture = Machines::new();
-    let machine = fixture.json(&["machine", "add", "mini", "--json"]);
-    let repo = loopflow_test_support::TestRepo::new();
-    let path = repo.path().canonicalize().unwrap();
-    let identity = fixture
-        .command(&["repo"])
-        .current_dir(&path)
-        .output()
-        .unwrap();
-    assert_success(&identity);
-    let repository = String::from_utf8(identity.stdout).unwrap();
-    let set = fixture
-        .command(&["set", "machine.session", "mini"])
-        .current_dir(&path)
-        .output()
-        .unwrap();
-    assert_success(&set);
-
-    let mut record: Value = serde_json::from_str::<Vec<Value>>(include_str!(
-        "../../../tests/fixtures/dto/sessions.json"
-    ))
-    .unwrap()
-    .remove(0);
-    record["workspace"]["machine_id"] = machine["id"].clone();
-    let record_dir = fixture.root.path().join("entry");
-    fs::create_dir_all(&record_dir).unwrap();
-    answering_entry(&fixture, &record_dir, &record);
-
-    let (_server, socket) = served(&fixture);
-    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
-    connection
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-        .unwrap();
-    let opened = connection
-        .request(Operation::Write(Mutation::SessionResume {
-            directory: path.clone(),
-            id: None,
-            task: None,
-            wave: None,
-            agent: None,
-        }))
-        .unwrap()
-        .result;
-
-    let (_, request) = entry_input(&record_dir);
-    assert_eq!(request["sender"]["repository"], repository.trim());
-    assert_eq!(request["operation"]["kind"], "session.resume");
-    let argv: Vec<&str> = opened["open_argv"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|arg| arg.as_str().unwrap())
-        .collect();
-    assert_eq!(
-        argv,
-        [
-            env!("CARGO_BIN_EXE_lf"),
-            "open",
-            "--machine",
-            machine["id"].as_str().unwrap(),
-            "--session",
-            record["id"].as_str().unwrap(),
-            "--here",
-        ]
-    );
-    assert_eq!(opened["workspace"], record["workspace"]);
-}
-
-/// A served `session.new` or a resume naming a Session and its Task, for a
-/// Task mini runs, is prepared on mini and read here under this Machine's Task.
-#[test]
-fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
-    use loopflow::lf::commands::write::Write as Mutation;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-
-    let answer: Value = serde_json::from_str::<Vec<Value>>(include_str!(
-        "../../../tests/fixtures/dto/sessions.json"
-    ))
-    .unwrap()
-    .remove(0);
-    let session = answer["id"].as_str().unwrap().to_owned();
-    for (kind, write) in [
-        (
-            "session.new",
-            (|directory, task, id| Mutation::SessionNew {
-                directory,
-                request_id: "reset-on-mini".into(),
-                id,
-                task: Some(task),
-                agent: None,
-            }) as fn(std::path::PathBuf, String, String) -> Mutation,
-        ),
-        ("session.resume", |directory, task, id| {
-            Mutation::SessionResume {
-                directory,
-                id: Some(id),
-                task: Some(task),
-                wave: None,
-                agent: None,
-            }
-        }),
-    ] {
-        let fixture = preview_machines();
-        let (plan, task) = task_on_mini(&fixture);
-        let mut answer = answer.clone();
-        answer["task_ids"] = serde_json::json!([task.as_str()]);
-        answer["work"] = task.as_str().into();
-        answer["workspace"]["task_id"] = task.as_str().into();
-        answer["workspace"]["machine_id"] =
-            loopflow_execution::store::machines::local_machine(&plan.remote)
-                .unwrap()
-                .id
-                .as_str()
-                .into();
-        let record = fixture.root.path().join("entry");
-        fs::create_dir_all(&record).unwrap();
-        answering_entry(&fixture, &record, &answer);
-        let (server, socket) = served(&fixture);
-        let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
-        connection
-            .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-            .unwrap();
-        let opened = connection
-            .request(Operation::Write(write(
-                plan.local_path.clone(),
-                task.to_string(),
-                session.clone(),
-            )))
-            .unwrap()
-            .result;
-        drop(server);
-
-        let (_, request) = entry_input(&record);
-        assert_eq!(request["operation"]["kind"], kind);
-        assert_eq!(request["operation"]["task"], task.as_str(), "{request}");
-        assert_eq!(opened["task_ids"][0], task.as_str(), "{kind}: {opened}");
-        assert_eq!(opened["work"], task.as_str(), "{kind}");
-        assert_eq!(opened["workspace"]["task_id"], task.as_str(), "{kind}");
-        let argv: Vec<&str> = opened["open_argv"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|arg| arg.as_str().unwrap())
-            .collect();
-        assert_eq!(argv[1..3], ["open", "--work"], "{kind}: {opened}");
-        assert_eq!(
-            argv[4..],
-            ["--session", session.as_str(), "--here"],
-            "{kind}"
-        );
-    }
 }
 
 /// The held terminal of `owner` under `home`, as the owner names its socket.
@@ -11221,7 +10774,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     // Nothing on the origin can answer these reads, including after a server restart.
     let offline = ssh.with_extension("offline");
     fs::write(&offline, "").unwrap();
-    let (server, socket) = served(&fixture);
+    let (server, _socket) = served(&fixture);
     let history = fixture.json(&["session", "show", id, "--history", "--json"]);
     assert_eq!(history["session"]["origin"], origin.as_str());
     assert_eq!(history["turns"].as_array().unwrap().len(), 3);
@@ -11330,23 +10883,6 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     local.import_records(&origin, &[legacy_input]).unwrap();
     assert_eq!(scoped_usage(&scope), usage);
 
-    let mut connection =
-        loopflow_execution::machine::client::Connection::open_at(Path::new(&socket)).unwrap();
-    let desktop = connection
-        .request(loopflow::server::wire::Operation::Read(
-            loopflow::lf::commands::read::Read::SessionUsage {
-                days: 0,
-                wave: None,
-                project: None,
-                task: Some(task.identifier.clone()),
-            },
-        ))
-        .unwrap()
-        .result;
-    assert_eq!(
-        desktop,
-        scoped_usage(&["--days", "0", "--work", &task.identifier])
-    );
     // The copied capture and turn contexts explain the step with nothing missing.
     let context = scoped_usage(&["--context", "--work", &task.identifier]);
     let step = context["steps"]

@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import signal
 import sqlite3
@@ -830,38 +829,3 @@ def test_short_quiet_sample_cannot_qualify_a_host(tmp_path, monkeypatch) -> None
     assert report["status"] == "rejected"
     assert "fewer than 60" in report["reason"]
     assert report["native"] is None
-
-
-def test_native_write_fixture_uses_normalized_tasks_and_keeps_repository_identity() -> None:
-    # Exercise the SQL the native runner actually sends against the released
-    # normalized Task schema, without needing a display to discover stale columns.
-    migration = (
-        performance.REPO / "rust/loopflow-storage/src/migrations/0.14.6.001_release.sql"
-    ).read_text()
-    schema = re.search(r"CREATE TABLE tasks_migration \(.*?;", migration, re.S).group()
-    source = (performance.REPO / "swift/LoopflowTests/DesktopPerformanceTests.swift").read_text()
-    rename = re.search(r"UPDATE tasks SET issue_title=.*?;", source).group()
-    create = re.search(r"INSERT INTO tasks\(id,repository_id.*?;", source, re.S).group()
-    replacements = {
-        r"\(template.title.sqlQuoted)": "O''Brien",
-        r"\(template.id.sqlQuoted)": "source",
-        r"\(task)": "probe",
-        r"\(attempt)": "1",
-        r"\(fresh)": "Fresh O''Brien",
-    }
-    for marker, value in replacements.items():
-        rename = rename.replace(marker, value)
-        create = create.replace(marker, value)
-    with sqlite3.connect(":memory:") as database:
-        database.executescript(schema + "ALTER TABLE tasks_migration RENAME TO tasks;")
-        database.execute(
-            "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,issue_title) "
-            "VALUES('source','repo','FIX-1',1,'Original')"
-        )
-        database.executescript(rename + create)
-        assert database.execute("SELECT issue_title FROM tasks WHERE id='source'").fetchone() == (
-            "O'Brien",
-        )
-        assert database.execute(
-            "SELECT issue_title,repository_id,planning_state FROM tasks WHERE id='probe'"
-        ).fetchone() == ("Fresh O'Brien", "repo", "unstarted")

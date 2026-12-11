@@ -45,8 +45,4 @@ public struct StatusMark: View {
         }.joined(separator: "\n"))
     }
 
-    /// A Wave's or Task's operating state, as a dot beside its name.
-    public init(lens: WaveLens) {
-        self.init(nil, tone: lens.color.tone, detail: lens.reason)
-    }
 }

@@ -37,27 +37,43 @@ public struct MobileTaskOutcome: Codable, Hashable {
     }
 }
 
+/// A repository's Work, with its checkout on the paired Machine or why it has none.
+public struct MobileRepository: Identifiable, Equatable, Sendable {
+    public let id: WorkId
+    public let name: String
+    public let path: String?
+    public let error: String?
+}
+
 public struct MobileCreationContext {
     public let machineID: String
     public let name: String
-    public let repositories: [PortfolioRepo]
+    public let repositories: [MobileRepository]
 }
 
-/// The Task as its phone workspace shows it: from `task.create`'s answer on
-/// Start, or from a reading's row in the Task list.
+/// The Task as its phone workspace shows it: from `work.create`'s answer on
+/// Start, `work.show` on recovery, or a row in the Task list.
 public struct MobileTask: Hashable {
     public let id: String
     public let identifier: String?
     public let title: String
-    public let primarySession: String?
+    public internal(set) var primarySession: String?
     public let workspace: WorkspaceIdentity?
 
-    public init(_ row: WorkViewPlan.Content) {
-        id = row.work.id
+    public init(_ row: MobileTaskRow) {
+        id = row.id.rawValue
         identifier = row.identifier
         title = row.title
         primarySession = row.primarySession
-        workspace = row.location.map { WorkspaceIdentity(machineId: $0.machineID, worktree: $0.cwd) }
+        workspace = row.location
+    }
+
+    init(_ detail: WorkDetail, primarySession: String?) {
+        id = detail.work.id.rawValue
+        identifier = detail.work.tracker?.identifier
+        title = detail.work.title
+        self.primarySession = primarySession
+        workspace = nil
     }
 
     init(_ created: TaskCreated) {
@@ -98,7 +114,8 @@ public struct MobileTaskSubmission: Codable, Equatable {
     public let id: UUID
     public let machineID: String
     public let machineName: String
-    public let directory: String
+    public let repository: WorkId
+    public let repositoryName: String
     public let request: String
 }
 
@@ -109,7 +126,7 @@ public protocol MobileTaskCreationClient {
     func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart
     /// A saved request whose answer was lost: asks the Machine, resends only when told to.
     func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome
-    /// A recovered Task's row; its receipt names no Session to open.
+    /// A recovered Task, read again; its receipt names no Session to open.
     func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask
     func taskPresented(_ submission: MobileTaskSubmission) async throws
 }
@@ -122,7 +139,7 @@ public struct MobileSavedTaskRequest: Codable, Identifiable, Equatable {
 
 public struct MobileTaskDraft: Codable, Equatable {
     public internal(set) var text = ""
-    public internal(set) var directory = ""
+    public internal(set) var repository: WorkId?
     var machineID: String?
     public internal(set) var submission: MobileTaskSubmission?
     public internal(set) var outcome: MobileTaskOutcome?
@@ -131,13 +148,13 @@ public struct MobileTaskDraft: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case text, directory, machineID, submission, outcome, savedRequests
+        case text, repository, machineID, submission, outcome, savedRequests
     }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         text = try values.decode(String.self, forKey: .text)
-        directory = try values.decode(String.self, forKey: .directory)
+        repository = try values.decodeIfPresent(WorkId.self, forKey: .repository)
         machineID = try values.decodeIfPresent(String.self, forKey: .machineID)
         submission = try values.decodeIfPresent(MobileTaskSubmission.self, forKey: .submission)
         outcome = try values.decodeIfPresent(MobileTaskOutcome.self, forKey: .outcome)
@@ -151,7 +168,7 @@ struct MobileTaskDraftStore {
     let url: URL
 
     static var application: Self {
-        Self(url: URL.applicationSupportDirectory.appending(path: "Loopflow/new-task.json"))
+        Self(url: URL.applicationSupportDirectory.appending(path: "Loopflow/new-work.json"))
     }
 
     func load() throws -> MobileTaskDraft {
@@ -203,7 +220,11 @@ public final class MobileTaskCreation: Identifiable {
         !busy && !storageUnavailable && draft.submission == nil && context != nil
             && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !instructionsTooLong
-            && context?.repositories.contains(where: { $0.path == draft.directory && $0.error == nil }) == true
+            && selectedRepository?.error == nil && selectedRepository != nil
+    }
+
+    public var selectedRepository: MobileRepository? {
+        context?.repositories.first { $0.id == draft.repository }
     }
 
     public var settled: Bool { draft.outcome.map { $0.state != .inProgress } ?? false }
@@ -221,9 +242,9 @@ public final class MobileTaskCreation: Identifiable {
         draft.text = text
     }
 
-    public func selectRepository(_ path: String) {
+    public func selectRepository(_ id: WorkId) {
         guard draft.submission == nil, !storageUnavailable else { return }
-        draft.directory = path
+        draft.repository = id
     }
 
     @discardableResult
@@ -247,7 +268,7 @@ public final class MobileTaskCreation: Identifiable {
         next.text = ""
         if let context, next.machineID != context.machineID {
             next.machineID = context.machineID
-            next.directory = context.repositories.first(where: { $0.error == nil })?.path ?? ""
+            next.repository = context.repositories.first(where: { $0.error == nil })?.id
         }
         guard persist(next) else { return false }
         error = nil
@@ -276,9 +297,9 @@ public final class MobileTaskCreation: Identifiable {
                     throw RegistryQueryError("This request belongs to \(submission.machineName). Reconnect that Machine to check or open it.")
                 }
             } else {
-                if draft.machineID != context.machineID { draft.directory = "" }
+                if draft.machineID != context.machineID { draft.repository = nil }
                 draft.machineID = context.machineID
-                if draft.directory.isEmpty { draft.directory = context.repositories.first(where: { $0.error == nil })?.path ?? "" }
+                if draft.repository == nil { draft.repository = context.repositories.first(where: { $0.error == nil })?.id }
                 _ = saveDraft()
             }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -293,9 +314,10 @@ public final class MobileTaskCreation: Identifiable {
         if let previous, previous.state != .inProgress { return }
         let first = savedRequestID == nil && draft.submission == nil
         if first {
-            guard canCreate, let context else { return }
+            guard canCreate, let context, let repository = selectedRepository else { return }
             draft.submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID,
-                machineName: context.name, directory: draft.directory, request: draft.text)
+                machineName: context.name, repository: repository.id,
+                repositoryName: repository.name, request: draft.text)
         }
         // Even a failed local write leaves the same ID in memory for the next attempt.
         guard saveDraft(), let submission = saved?.submission ?? draft.submission else { return }

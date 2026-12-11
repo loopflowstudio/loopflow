@@ -3227,7 +3227,7 @@ fn verify_promoted_server(
     );
     connection.set_read_timeout(Some(HANDSHAKE))?;
     connection.query(crate::server::wire::Operation::Read(
-        super::read::Read::MachineSelf,
+        super::read::Read::ConfigCatalog {},
     ))?;
     Ok(())
 }

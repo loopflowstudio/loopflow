@@ -8,45 +8,56 @@ struct WorkDetailView: View {
     var focused = true
     /// Keyboard focus landed in the page, so the Stage follows it here.
     var didFocus: () -> Void = {}
+    var query: RegistryQuery = RegistryQueryLocal.shared
+    @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @State private var detail: WorkDetail?
     @State private var detailError: String?
     @State private var showBind = false
+    @State private var checkoutBrowser: WorkCheckoutBrowser?
 
     private var work: Work? {
         if case .work(let id) = selection { return store.projection.work(id) }
         return nil
     }
 
+    /// All Work, then the Work above this page, outermost first.
+    private var crumbs: [Work] {
+        if let work {
+            return store.projection.ancestors(of: work.id).reversed().filter { $0.parentId != nil || $0.isRepository }
+        }
+        return store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
+    }
+
+    private func trail(_ works: some RandomAccessCollection<Work>) -> some View {
+        HStack(spacing: Spacing.xs) {
+            if works.count == crumbs.count {
+                Button("All Work") { store.show(.allWork) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+            }
+            ForEach(Array(works), id: \.id) { work in
+                if works.count > 1 || crumbs.count == 1 {
+                    Text("/").foregroundStyle(palette.textTertiary)
+                }
+                Button(work.title) { store.show(.page(.work(work.id))) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Spacing.sm) {
-                HStack(spacing: Spacing.xs) {
-                    Button("All Work") { store.show(.allWork) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
-                    if let work {
-                        let ancestors = store.projection.ancestors(of: work.id).reversed().filter {
-                            $0.parentId != nil || $0.isRepository
-                        }
-                        ForEach(ancestors, id: \.id) { ancestor in
-                            Text("/").foregroundStyle(palette.textTertiary)
-                            Button(ancestor.title) { store.show(.page(.work(ancestor.id))) }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(palette.textSecondary)
-                                .lineLimit(1)
-                        }
-                    } else if let workId = store.projection.workID(for: selection),
-                              let owner = store.projection.work(workId) {
-                        Text("/").foregroundStyle(palette.textTertiary)
-                        Button(owner.title) { store.show(.page(.work(workId))) }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(palette.textSecondary)
-                            .lineLimit(1)
-                    }
+                // A narrow page keeps the nearest crumb readable instead of squeezing them all.
+                ViewThatFits(in: .horizontal) {
+                    trail(crumbs)
+                    trail(crumbs.suffix(1))
                 }
                 Spacer(minLength: Spacing.sm)
                 HStack(spacing: Spacing.xs) {
@@ -59,6 +70,12 @@ struct WorkDetailView: View {
                         .fixedSize()
                         .disabled(!store.canSetAttended(work.id))
                         .help(attended ? store.unattendHelp(work.id) : "Attend")
+                        if let repository = work.isRepository
+                            ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
+                            WorkMemoryButton(work: work, repository: repository.id, query: query) {
+                                memoryRevision += 1
+                            }
+                        }
                     }
                     if let layout {
                         Menu {
@@ -120,7 +137,7 @@ struct WorkDetailView: View {
                 }
             }
         }
-        .task(id: work?.id) {
+        .task(id: DetailRead(work: work?.id, memoryRevision: memoryRevision)) {
             guard let id = work?.id else { return }
             do {
                 let value = try await store.detail(for: id)
@@ -135,6 +152,14 @@ struct WorkDetailView: View {
         .sheet(isPresented: $showBind) {
             WorkBindSheet(store: store, selection: selection)
         }
+        .sheet(item: $checkoutBrowser) { browser in
+            WorkCheckoutBrowserView(browser: browser)
+        }
+    }
+
+    private struct DetailRead: Hashable {
+        let work: WorkId?
+        let memoryRevision: Int
     }
 
     @ViewBuilder private func workFacets(_ work: Work) -> some View {
@@ -263,6 +288,18 @@ struct WorkDetailView: View {
                 Text(workspace.branch).contentStrongFont()
             }
             Text(workspace.path).codeFont().textSelection(.enabled)
+            if let work = workspace.workId, workspace.endedAt == nil {
+                HStack(spacing: Spacing.xs) {
+                    ForEach(WorkCheckoutBrowser.Tab.allCases, id: \.self) { tab in
+                        Button(tab.rawValue) {
+                            checkoutBrowser = WorkCheckoutBrowser(workspace: workspace.id, work: work,
+                                machine: report.machine, machineLabel: report.label, branch: workspace.branch,
+                                tab: tab, query: query)
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.neutral))
+                    }
+                }
+            }
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
                 let title = pr.number.map { "PR #\($0)" } ?? "Pull request"

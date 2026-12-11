@@ -89,14 +89,10 @@ Update scripts and habits for the core noun grammar:
     declaration for `machine.public`; if a Machine previously set a public name
     only in SQLite, set it again with `lf config set machine.public <name> --global`
     after upgrading.
-- **`lf desktop`:** Slims to 11 public subcommands (`ls`, `state`, `actions`,
-  `events`, `do <ACTION> [KEY=VAL…]`, `send`, `send-key`, `capture`, `wait`,
-  `run`, `files`). Gesture wrappers (`back`, `forward`, `goto`, `next`,
-  `previous`, `working-tasks`, `enter`, `zoom`, `focus`, `hide`, `show`,
-  `close`, `reopen`, `move`, `resize`, `graph-log`, `browse`, `page-back`,
-  `page-forward`, `reload`, `switch`) move to `lf desktop do <action> [KEY=VAL…]`.
-  Legacy `lf desktop view`, `dashboard`, and `layout` CLI commands are removed;
-  `lf desktop portfolio` moves to `lf config` (`portfolio` and `repo_root`).
+- **Desktop:** The old window and pane commands retire with the repository
+  windows. Use `lf open --work <WORK> --host desktop` to open a Work Page and
+  its **Files** or **Changes** action to inspect the checkout. Portfolio
+  selection is configured through `lf config` (`portfolio` and `repo_root`).
 - **`lf server`, `lf config`, and `lf repo`:** `lf server status --diagnostics`
   replaces `lf server diagnostics`. `lf repo [--bind <ID> | --relocate <ID>]`
   replaces `lf config repo`. `lf config import`, `retained`, `migrate`, `repo`,

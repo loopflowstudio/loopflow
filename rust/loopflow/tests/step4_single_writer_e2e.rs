@@ -212,20 +212,29 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             .unwrap_err();
         error.downcast_ref::<Error>().expect("typed refusal").code
     };
-    assert_eq!(refused("continue", generation + 1), ErrorCode::Conflict);
+    assert_eq!(
+        refused("continue", Some(generation + 1)),
+        ErrorCode::Conflict
+    );
     // `review` closes no loop, so only the step's own proposal answers it.
-    assert_eq!(refused("advance", generation), ErrorCode::Invalid);
+    assert_eq!(refused("advance", Some(generation)), ErrorCode::Invalid);
 
     let barrier = std::sync::Barrier::new(2);
-    let race = |connection: &mut Connection, value: &str| -> CheckpointReplyResult {
+    // A reply that names no generation races one that does.
+    let race = |connection: &mut Connection, generation| -> CheckpointReplyResult {
         barrier.wait();
-        serde_json::from_value(connection.request(reply(generation, value)).unwrap().result)
-            .unwrap()
+        serde_json::from_value(
+            connection
+                .request(reply(generation, "continue"))
+                .unwrap()
+                .result,
+        )
+        .unwrap()
     };
     let mut second = Connection::open().unwrap();
     let (left, right) = std::thread::scope(|scope| {
-        let other = scope.spawn(|| race(&mut second, "continue"));
-        (race(&mut first, "continue"), other.join().unwrap())
+        let other = scope.spawn(|| race(&mut second, None));
+        (race(&mut first, Some(generation)), other.join().unwrap())
     });
     let (winner, loser) = match (left, right) {
         (
@@ -260,6 +269,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         first
             .request(Operation::Read(Read::RunShow {
                 run_id: RunId::from_raw(run_id.as_str()),
+                work_id: None,
                 machine: None,
             }))
             .unwrap()
@@ -301,6 +311,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let missing = first
         .request(Operation::Read(Read::RunShow {
             run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            work_id: None,
             machine: None,
         }))
         .unwrap_err();
@@ -308,9 +319,13 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         missing.downcast_ref::<Error>().expect("typed refusal").code,
         ErrorCode::NotFound
     );
-    let late: CheckpointReplyResult =
-        serde_json::from_value(first.request(reply(generation, "iterate")).unwrap().result)
-            .unwrap();
+    let late: CheckpointReplyResult = serde_json::from_value(
+        first
+            .request(reply(Some(generation), "iterate"))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
     assert_eq!(
         late,
         CheckpointReplyResult::AlreadyAnswered { answer: winner }
@@ -754,6 +769,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
             connection
                 .request(Operation::Read(Read::RunShow {
                     run_id: admitted.run_id.clone(),
+                    work_id: None,
                     machine: None,
                 }))
                 .unwrap()
@@ -867,7 +883,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
             machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
-                generation: *generation,
+                generation: Some(*generation),
                 value: "continue".into(),
             },
             session_id: session.cloned(),
@@ -920,8 +936,8 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let second = waiting("second");
     // Subscribers learn of the opening without asking again.
     let mut watcher = Connection::open().unwrap();
-    let ready_feed = watcher.subscribe(ready_state(), None).unwrap();
-    let state_feed = watcher.subscribe(machine_state(), None).unwrap();
+    let ready_feed = watcher.subscribe(ready_state()).unwrap();
+    let state_feed = watcher.subscribe(machine_state()).unwrap();
     let mut next =
         |feed: &str| watcher.reading(feed).unwrap().expect("a live feed")["body"].clone();
     assert_eq!(next(&ready_feed)["works"], serde_json::json!([]));
@@ -947,18 +963,13 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         std::slice::from_ref(&second.0),
         "the opened child's checkpoint is the person's"
     );
-    // The address routes the notice; any Session asked to continue may.
+    // The address routes the checkpoint; it does not lock out another answerer.
     let answered: CheckpointReplyResult =
         serde_json::from_value(reply(&second, Some(&session)).unwrap()).unwrap();
     let CheckpointReplyResult::Accepted { answer } = answered else {
-        panic!("the parent Session answers: {answered:?}");
+        panic!("a reply from the parent's Session lands after the child is opened: {answered:?}");
     };
-    assert_eq!(
-        answer.answered_by,
-        CheckpointParty::Session {
-            session_id: session.clone()
-        }
-    );
+    assert_eq!(answer.answered_by, parent_session);
 }
 
 /// Demo step 3: a Session's resumable input, its one Work, and its provider
@@ -1211,7 +1222,7 @@ exec {lf} server connect
     let checkpoint = &ready["works"][0]["checkpoints"][0];
     let reply = CheckpointReplyRequest {
         run_step_id: serde_json::from_value(checkpoint["run_step_id"].clone()).unwrap(),
-        generation: checkpoint["generation"].as_u64().unwrap(),
+        generation: Some(checkpoint["generation"].as_u64().unwrap()),
         value: "continue".into(),
     };
     let work_id = WorkId::parse(work).unwrap();
@@ -1224,7 +1235,7 @@ exec {lf} server connect
     let reply_here = || change(Some(work_id.clone()), None);
     let readback = Read::CheckpointGet {
         run_step_id: reply.run_step_id.clone(),
-        generation: reply.generation,
+        generation: reply.generation.unwrap(),
         work_id: Some(work_id.clone()),
         machine: Some(mini_id.clone()),
     };
@@ -1252,7 +1263,7 @@ exec {lf} server connect
     for read in [machines_ready(), machines_state()] {
         for failure in [
             direct.query(&read).unwrap_err(),
-            direct.subscribe(&read, None).unwrap_err(),
+            direct.subscribe(&read).unwrap_err(),
         ] {
             assert_eq!(
                 failure.downcast_ref::<Error>().unwrap().code,
@@ -1305,16 +1316,8 @@ exec {lf} server connect
         entry["reading"]["value"]["works"][0]["checkpoints"][0]["question"] == "review"
     };
 
-    let ready_feed = viewer.subscribe(machines_ready(), None).unwrap();
-    let state_feed = viewer.subscribe(machines_state(), None).unwrap();
-    let mut selected = Connection::open().unwrap();
-    let selection = selected
-        .subscribe(machines_ready(), Some(vec!["reading.kind".into()]))
-        .unwrap();
-    assert_eq!(
-        selected.reading(&selection).unwrap().unwrap()["body"][0],
-        serde_json::json!({"reading":{"kind":"live"}})
-    );
+    let ready_feed = viewer.subscribe(machines_ready()).unwrap();
+    let state_feed = viewer.subscribe(machines_state()).unwrap();
     let next = |connection: &mut Connection, feed: &str, kind: &str| loop {
         let frame = connection.reading(feed).unwrap().unwrap();
         if frame["body"][1]["reading"]["kind"] == kind {
@@ -1346,7 +1349,6 @@ exec {lf} server connect
     let unavailable = refusal(viewer.query(preview()).unwrap_err(), ErrorCode::Unavailable);
     assert!(unavailable.contains(&peer.route), "{unavailable}");
     drop(viewer);
-    drop(selected);
 
     let mut fresh = Connection::open().unwrap();
     let gone = wait_for(|| {
@@ -1358,7 +1360,7 @@ exec {lf} server connect
     fresh
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
-    let feed = fresh.subscribe(machines_ready(), None).unwrap();
+    let feed = fresh.subscribe(machines_ready()).unwrap();
     next(&mut fresh, &feed, "unreachable");
     let _mini_server = MachineServer::start(lf, &mini);
     fs::remove_file(homes.join("down")).unwrap();
@@ -1381,7 +1383,7 @@ exec {lf} server connect
         }
     }
     let began = Instant::now();
-    let state_feed = fresh.subscribe(machines_state(), None).unwrap();
+    let state_feed = fresh.subscribe(machines_state()).unwrap();
     let first = fresh.reading(&state_feed).unwrap().unwrap();
     assert!(began.elapsed() < Duration::from_secs(2), "{first}");
     assert_eq!(first["body"][0]["reading"]["kind"], "live");
@@ -1588,8 +1590,8 @@ fn a_provider_wait_expires_on_the_shared_machine_feed_without_a_write() {
         [step],
     ).unwrap();
 
-    let ready = viewer.subscribe(machines_ready(), None).unwrap();
-    let state = viewer.subscribe(machines_state(), None).unwrap();
+    let ready = viewer.subscribe(machines_ready()).unwrap();
+    let state = viewer.subscribe(machines_state()).unwrap();
     let limit = |frame: &Value| frame["body"][0]["reading"]["value"]["provider_limits"].clone();
     for feed in [&ready, &state] {
         let before = viewer.reading(feed).unwrap().unwrap();

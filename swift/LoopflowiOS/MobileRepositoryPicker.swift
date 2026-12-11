@@ -9,12 +9,12 @@ struct MobileRepositoryPicker: View {
     @State private var refresh: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
-    private var repositories: [PortfolioRepo] {
+    private var repositories: [MobileRepository] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return (model.context?.repositories ?? []).filter {
-            query.isEmpty || $0.path.localizedStandardContains(query)
-                || $0.displayName.localizedStandardContains(query)
-        }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            query.isEmpty || $0.name.localizedStandardContains(query)
+                || $0.path?.localizedStandardContains(query) == true
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     var body: some View {
@@ -28,15 +28,17 @@ struct MobileRepositoryPicker: View {
             Section {
                 ForEach(repositories) { repository in
                     Button {
-                        model.selectRepository(repository.path)
+                        model.selectRepository(repository.id)
                         if model.saveDraft() { dismiss() }
                     } label: {
                         HStack(alignment: .top, spacing: Spacing.md) {
                             VStack(alignment: .leading, spacing: Spacing.xs) {
-                                Text(repository.displayName).font(Typography.textStrong)
+                                Text(repository.name).font(Typography.textStrong)
                                     .foregroundStyle(theme.palette.text)
-                                Text(repository.path).font(Typography.meta)
-                                    .foregroundStyle(theme.palette.textSecondary)
+                                if let path = repository.path {
+                                    Text(path).font(Typography.meta)
+                                        .foregroundStyle(theme.palette.textSecondary)
+                                }
                                 if let error = repository.error {
                                     Label(error, systemImage: "exclamationmark.circle")
                                         .font(Typography.text).foregroundStyle(theme.palette.warning)
@@ -44,7 +46,7 @@ struct MobileRepositoryPicker: View {
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
-                            if repository.path == model.draft.directory {
+                            if repository.id == model.draft.repository {
                                 Image(systemName: "checkmark").foregroundStyle(theme.palette.accentInk)
                                     .accessibilityHidden(true)
                             }
@@ -54,7 +56,7 @@ struct MobileRepositoryPicker: View {
                         .padding(.vertical, Spacing.xs)
                     }
                     .disabled(repository.error != nil || model.busy)
-                    .accessibilityAddTraits(repository.path == model.draft.directory ? .isSelected : [])
+                    .accessibilityAddTraits(repository.id == model.draft.repository ? .isSelected : [])
                     .listRowBackground(theme.palette.background)
                 }
             } header: {

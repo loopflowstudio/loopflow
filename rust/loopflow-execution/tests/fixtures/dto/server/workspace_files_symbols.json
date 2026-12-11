@@ -1,1 +1,1 @@
-{"type":"request","id":"workspace_files_symbols","operation":{"kind":"workspace.files.symbols","machine":null,"name":"name","path":null,"workspace_id":"ws_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"workspace_files_symbols","operation":{"kind":"workspace.files.symbols","machine":null,"name":"name","path":null,"workspace_id":"ws_00000000000000000000000000000001"},"idempotency_key":null}

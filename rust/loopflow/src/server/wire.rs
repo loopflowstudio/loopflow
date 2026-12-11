@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 pub type ClientMessage = loopflow_execution::machine::wire::ClientMessage<Operation, Read>;
 
 /// What a request asks for, named by its `kind`: a dotted resource and verb
-/// (`task.complete`, `plan.list`). `desktop.*` kinds are Desktop's own
-/// arrangement state, not part of what other clients are offered.
+/// (`task.complete`, `work.ls`).
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Operation {
@@ -127,9 +126,7 @@ mod tests {
             "type": "subscribe",
             "id": "steer-get-1",
             "operation": read,
-            "select": null,
-            "resume": null,
-            "sender": null
+            "resume": null
         }))
         .unwrap() else {
             panic!("steer.get must accept subscribe frames");
@@ -169,10 +166,7 @@ mod tests {
             "../../../loopflow-execution/tests/fixtures/dto/server/machine_request.json"
         );
         let message: ClientMessage = serde_json::from_str(raw).unwrap();
-        let loopflow_execution::machine::wire::ClientMessage::Request {
-            sender: Some(sender),
-            ..
-        } = &message
+        let loopflow_execution::machine::wire::ClientMessage::PeerRequest { sender, .. } = &message
         else {
             panic!("no sender: {message:?}");
         };
@@ -182,6 +176,31 @@ mod tests {
             serde_json::to_value(&message).unwrap(),
             serde_json::from_str::<serde_json::Value>(raw).unwrap()
         );
+    }
+
+    #[test]
+    fn only_peer_frames_name_a_sender_and_none_selects() {
+        let raw = |text: &str| serde_json::from_str::<ClientMessage>(text);
+        let plain = r#""id":"a","operation":{"kind":"config.catalog"}"#;
+        raw(&format!(
+            r#"{{"type":"request",{plain},"idempotency_key":null}}"#
+        ))
+        .unwrap();
+        for extra in [r#""sender":null"#, r#""select":null"#] {
+            assert!(raw(&format!(
+                r#"{{"type":"request",{plain},"idempotency_key":null,{extra}}}"#
+            ))
+            .is_err());
+            assert!(raw(&format!(
+                r#"{{"type":"subscribe",{plain},"resume":null,{extra}}}"#
+            ))
+            .is_err());
+        }
+        // A peer frame without its sender is no frame at all.
+        assert!(raw(&format!(
+            r#"{{"type":"peer_request",{plain},"sender":null,"idempotency_key":null}}"#
+        ))
+        .is_err());
     }
 
     #[test]
@@ -197,9 +216,7 @@ mod tests {
                 "../../../loopflow-execution/tests/fixtures/dto/server/status_request.json"
             ),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/subscribe.json"),
-            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_wait.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ticket.json"),
-            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_select.json"),
         ]) {
             let message: ClientMessage =
                 serde_json::from_str(raw).unwrap_or_else(|error| panic!("{error}: {raw}"));

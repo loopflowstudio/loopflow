@@ -1,24 +1,65 @@
 import Loopflow
 import SwiftUI
 
-/// Open the same editor from the repository workspace and the Portfolio's Wave detail.
+/// Memory for one Work Page: its own notes and those it inherits.
 struct WorkMemoryButton: View {
-    let directory: String
-    let target: MemoryTarget
-    let name: String
+    let work: Work
+    /// The repository at the root of the Work's lineage.
+    let repository: WorkId
     let query: RegistryQuery
+    var closed: () -> Void = {}
 
     @State private var isPresented = false
 
     var body: some View {
-        Button("Memory", systemImage: "note.text") { isPresented = true }
-            .help("Memory for \(name)")
+        Button { isPresented = true } label: {
+            Image(systemName: "note.text")
+                .font(Typography.meta)
+                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+        }
+            .buttonStyle(LoopflowButtonStyle(.quiet))
+            .fixedSize()
+            .accessibilityLabel("Memory")
+            .help("Memory for \(work.title)")
             .accessibilityIdentifier("work-memory")
             .background {
-                Color.clear.sheet(isPresented: $isPresented) {
-                    WorkMemoryView(directory: directory, target: target, name: name, query: query)
+                Color.clear.sheet(isPresented: $isPresented, onDismiss: closed) {
+                    WorkMemorySheet(work: work, repository: repository, query: query)
                 }
             }
+    }
+}
+
+/// Memory is read in a checkout, so the sheet finds the repository's first.
+private struct WorkMemorySheet: View {
+    let work: Work
+    let repository: WorkId
+    let query: RegistryQuery
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var directory: String?
+    @State private var failure: String?
+
+    var body: some View {
+        if let directory {
+            WorkMemoryView(directory: directory, target: work.isRepository ? .repository : .task(work.id.rawValue),
+                           name: work.title, query: query)
+        } else {
+            VStack(spacing: Spacing.md) {
+                if let failure {
+                    FailureLine("Memory did not load.", machine: failure) { Button("Done") { dismiss() } }
+                } else {
+                    MemoryLoading()
+                }
+            }
+            .padding(Spacing.xl)
+            .frame(width: 550, height: 460)
+            .task {
+                do { directory = try await query.repositoryPath(repository.rawValue) } catch {
+                    failure = error.localizedDescription
+                }
+            }
+        }
     }
 }
 

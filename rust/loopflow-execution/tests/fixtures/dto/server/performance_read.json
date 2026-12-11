@@ -4,10 +4,8 @@
   "operation": {
     "kind": "performance.read",
     "query": {
-      "kind": "machine.self"
+      "kind": "machine.ls"
     }
   },
-  "select": null,
-  "sender": null,
   "idempotency_key": null
 }

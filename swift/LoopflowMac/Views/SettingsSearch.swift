@@ -3,7 +3,7 @@ import SwiftUI
 
 enum SettingsMatch: Identifiable {
     case pane(SettingsPane)
-    case autosave, chatBusySendMode, chatActivity, appearanceMode, theme, interfaceDensity, mobileAccess
+    case chatBusySendMode, chatActivity, appearanceMode, theme, interfaceDensity, mobileAccess
     case chatFindCorner, chatLiveTail, contentSize, codeSize, notifications
     case shortcut(DesktopShortcut)
     case setting(ConfigurationDefinition, SettingsPane)
@@ -11,7 +11,7 @@ enum SettingsMatch: Identifiable {
     var pane: SettingsPane {
         switch self {
         case .pane(let pane): pane
-        case .autosave, .chatBusySendMode, .chatActivity, .chatFindCorner, .chatLiveTail, .notifications: .general
+        case .chatBusySendMode, .chatActivity, .chatFindCorner, .chatLiveTail, .notifications: .general
         case .appearanceMode, .theme, .interfaceDensity, .contentSize, .codeSize: .appearance
         case .shortcut: .shortcuts
         case .mobileAccess: .mobile
@@ -22,7 +22,6 @@ enum SettingsMatch: Identifiable {
     var key: String? {
         switch self {
         case .pane: nil
-        case .autosave: UserDefaults.taskFileAutosaveKey
         case .chatBusySendMode: UserDefaults.chatBusySendModeKey
         case .chatActivity: UserDefaults.chatActivityKey
         case .appearanceMode: "appearance-mode"
@@ -49,7 +48,6 @@ enum SettingsMatch: Identifiable {
     var title: String {
         switch self {
         case .pane(let pane): pane.rawValue
-        case .autosave: "Autosave Task Files"
         case .chatBusySendMode: "Send while Chat is busy"
         case .chatActivity: "Activity"
         case .appearanceMode: "Appearance mode"
@@ -70,7 +68,6 @@ enum SettingsMatch: Identifiable {
         switch self {
         case .pane(.shortcuts): [title, "Navigation keybindings"]
         case .pane: [title]
-        case .autosave: [title, id, "Save Task files automatically"]
         case .chatBusySendMode: [title, id, "Steer Queue Option Enter busy-send"]
         case .chatActivity: [title, id, "Chat Grouped Full Essential transcript detail"]
         case .chatFindCorner: [title, id, "Chat transcript search corner"]
@@ -95,9 +92,9 @@ extension SettingsNavigation {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
         var rows = SettingsPane.allCases.map(SettingsMatch.pane)
-        rows += [.autosave, .chatBusySendMode, .chatActivity, .appearanceMode, .theme, .interfaceDensity, .mobileAccess]
+        rows += [.chatBusySendMode, .chatActivity, .appearanceMode, .theme, .interfaceDensity, .mobileAccess]
         rows += [.chatFindCorner, .chatLiveTail, .contentSize, .codeSize, .notifications]
-        let shortcuts = WorkAction.all.map(\.shortcut) + DesktopAction.all.flatMap(\.shortcuts)
+        let shortcuts = WorkAction.all.map(\.shortcut)
         let bindings = Dictionary(grouping: shortcuts, by: \.settingsKey)
         rows += shortcuts.filter { bindings[$0.settingsKey]?.first?.id == $0.id }.map(SettingsMatch.shortcut)
         for definition in catalogue where !definition.isContainer && definition.pane != .appearance {
@@ -163,7 +160,7 @@ struct SettingsSearchRow: View {
         if declaration.owner != .personalGlobal, let checkout = scope.work.checkout {
             parts.append(URL(fileURLWithPath: checkout).lastPathComponent)
         }
-        if declaration.owner?.isWave == true, let wave = scope.work.wave { parts.append(wave) }
+        if declaration.owner?.isWave == true, let wave = scope.work.wave { parts.append(wave.rawValue) }
         if declaration.slot.key != declaration.catalogKey { parts.append(declaration.slot.key) }
         return parts.joined(separator: " · ")
     }
@@ -194,8 +191,6 @@ struct SettingsSearchRow: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
             switch result {
-            case .autosave:
-                AutosaveToggle(notices: notices, undoManager: manager).labelsHidden()
             case .mobileAccess:
                 MobileAccessToggle(setup: mobile).labelsHidden()
                     .disabled(mobile.status == nil || mobile.error != nil)

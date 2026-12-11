@@ -59,7 +59,6 @@ public enum TaskState: String, Codable, Sendable, Hashable {
 
     public var label: String { rawValue.replacingOccurrences(of: "_", with: " ") }
     public var isTerminal: Bool { self == .done || self == .abandoned }
-    public var isWorking: Bool { self == .idle || self == .active || self == .moving }
 }
 
 public struct WorkReference: Codable, Sendable, Hashable {
@@ -93,53 +92,6 @@ public struct WorkReference: Codable, Sendable, Hashable {
 
     public static func task(id: String) -> WorkReference {
         WorkReference(kind: .task, id: id)
-    }
-}
-
-/// The durable author shared by Answers and Steers.
-public enum WorkAuthor: Codable, Sendable, Hashable {
-    case user
-    case named(id: String)
-    case captured(id: Int64)
-    case imported(id: String)
-
-    private enum CodingKeys: String, CodingKey {
-        case kind, id
-    }
-
-    private enum Kind: String, Codable {
-        case user, named, captured, imported
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(Kind.self, forKey: .kind) {
-        case .user:
-            self = .user
-        case .named:
-            self = .named(id: try container.decode(String.self, forKey: .id))
-        case .captured:
-            self = .captured(id: try container.decode(Int64.self, forKey: .id))
-        case .imported:
-            self = .imported(id: try container.decode(String.self, forKey: .id))
-        }
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case .user:
-            try container.encode(Kind.user, forKey: .kind)
-        case .named(let id):
-            try container.encode(Kind.named, forKey: .kind)
-            try container.encode(id, forKey: .id)
-        case .captured(let id):
-            try container.encode(Kind.captured, forKey: .kind)
-            try container.encode(id, forKey: .id)
-        case .imported(let id):
-            try container.encode(Kind.imported, forKey: .kind)
-            try container.encode(id, forKey: .id)
-        }
     }
 }
 

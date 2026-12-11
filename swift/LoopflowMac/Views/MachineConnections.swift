@@ -1,39 +1,36 @@
 import Loopflow
 import SwiftUI
 
-/// One result from the identity-checked `machine.status` read.
-struct MachineConnectionStatus: Decodable, Sendable {
-    enum State: String, Decodable, Sendable { case reachable, error, endedRental = "ended_rental" }
-    let state: State
-    let error: String?
-    let machine: Machine
-    let remoteVersion: String?
-    let localVersion: String
-    let updateCommand: String
+/// The `machine.ls` field that says a rental was given back.
+struct ListedMachine: Decodable, Sendable {
+    let id: String
+    let rentalEnded: String?
 
-    private enum CodingKeys: String, CodingKey {
-        case state, machine, error, remoteVersion = "remote_version", localVersion = "local_version", updateCommand = "update_command"
-    }
+    private enum CodingKeys: String, CodingKey { case id, rentalEnded = "rental_ended" }
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        state = try box.decode(State.self, forKey: .state)
-        error = try box.decode(String?.self, forKey: .error)
-        machine = try box.decode(Machine.self, forKey: .machine)
-        remoteVersion = try box.decode(String?.self, forKey: .remoteVersion)
-        localVersion = try box.decode(String.self, forKey: .localVersion)
-        updateCommand = try box.decode(String.self, forKey: .updateCommand)
+        id = try box.decode(String.self, forKey: .id)
+        rentalEnded = try box.decode(String?.self, forKey: .rentalEnded)
     }
 }
 
-enum MachineConnectionHealth {
+enum MachineConnectionHealth: Sendable {
     case checking, reachable, error(String), endedRental(String)
 
-    init(_ status: MachineConnectionStatus) {
-        switch status.state {
-        case .reachable: self = .reachable
-        case .error: self = .error(status.error ?? "Connection failed")
-        case .endedRental: self = .endedRental(status.error ?? "Rental ended")
+    /// An ended rental leaves the `machines.state` roster, so the listing says it first.
+    init(id: String, listed: ListedMachine?, reading: MachineReadingValue<MachineState>?) {
+        if let ended = listed?.rentalEnded {
+            self = .endedRental(ended)
+            return
+        }
+        switch reading {
+        case .live: self = .reachable
+        case .cached(let at, _):
+            let read = Date(timeIntervalSince1970: TimeInterval(at.rawValue))
+            self = .error("Not answering; last read \(read.formatted(date: .abbreviated, time: .shortened))")
+        case .unreachable(_, let reason): self = .error(reason)
+        case nil: self = .error("Machine \(id) is no longer registered")
         }
     }
 }
@@ -105,26 +102,21 @@ final class MachineConnectionChecks {
             failure = nil
             let ids = Set(listed.values.map(\.id))
             health = health.filter { ids.contains($0.key) }
-            await withTaskGroup(of: (String, MachineConnectionHealth).self) { group in
-                var next = ids.sorted().makeIterator()
-                func enqueue() {
-                    guard !Task.isCancelled, let id = next.next() else { return }
-                    group.addTask { [location] in
-                        do {
-                            let results = try await ServerClient.read(.machineStatus(machine: id), location: location)
-                                .decode([MachineConnectionStatus].self)
-                            guard let status = results.first, status.machine.id == id else {
-                                throw RegistryQueryError("No status for Machine \(id)")
-                            }
-                            return (id, MachineConnectionHealth(status))
-                        } catch { return (id, .error(error.localizedDescription)) }
-                    }
-                }
-                for _ in 0..<4 { enqueue() }
-                for await (id, status) in group {
-                    guard !Task.isCancelled else { return }
-                    health[id] = status
-                    enqueue()
+            guard !ids.isEmpty else { return }
+            do {
+                async let listing = ServerClient.read(.machineLs, location: location).decode([ListedMachine].self)
+                async let fleet = ServerClient.read(.machinesState(), location: location)
+                    .decode([MachineReading<MachineState>].self)
+                let (rows, readings) = try await (listing, fleet)
+                try Task.checkCancellation()
+                health = Dictionary(uniqueKeysWithValues: ids.map { id in
+                    (id, MachineConnectionHealth(id: id,
+                        listed: rows.first { $0.id == id },
+                        reading: readings.first { $0.machine == id }?.reading))
+                })
+            } catch {
+                if !Task.isCancelled {
+                    health = Dictionary(uniqueKeysWithValues: ids.map { ($0, .error(error.localizedDescription)) })
                 }
             }
         } catch {

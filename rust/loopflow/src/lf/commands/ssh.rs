@@ -119,7 +119,7 @@ pub(super) fn run_with_io(
         .transpose()?;
     if let Some(id) = super::work_route::resumed_session(cli).filter(|_| !preview) {
         // Resuming a Session that lives here, or moved elsewhere, moves it (or its Task) there first.
-        loopflow_execution::ops::work_move::move_session(id, target, super::write::run_task)?;
+        loopflow_execution::ops::work_move::move_session(id, target, super::write::continue_work)?;
     }
     // Automatic routing already chose both Machine and plan. Keep that reading
     // together rather than combining its Machine with a second plan reading.
@@ -187,7 +187,7 @@ pub(super) fn run_with_io(
             task,
             target.id.as_str(),
             None,
-            super::write::run_task,
+            super::write::continue_work,
         )?;
     }
     // A Machine names no checkout: the destination resolves the repository's
@@ -312,7 +312,7 @@ pub(super) fn run_with_io(
             output(&mut io, &String::from_utf8(bytes)?)?;
             return Ok(());
         }
-        let record = prepared_remotely(record, &target, None)?;
+        let record = prepared_remotely(record, &target)?;
         if cli.json {
             output(&mut io, &format!("{}\n", serde_json::to_string(&record)?))?;
         } else {
@@ -405,12 +405,10 @@ fn viewed_remotely(
 }
 
 /// A Session `target` prepared, opened here by `lf open --here`, which this
-/// Machine's server attaches where it runs. `route` is the Task this Machine
-/// routed the resume for.
+/// Machine's server attaches where it runs.
 pub(super) fn prepared_remotely(
     record: SessionRecord,
     target: &Machine,
-    route: Option<&TaskExecutionRoute>,
 ) -> anyhow::Result<SessionRecord> {
     anyhow::ensure!(
         record
@@ -420,7 +418,7 @@ pub(super) fn prepared_remotely(
         "Session reply does not belong to the addressed Machine"
     );
     let mut value = serde_json::to_value(record)?;
-    localize_remote_session(&mut value, target, route)?;
+    localize_remote_session(&mut value, target, None)?;
     Ok(serde_json::from_value(value)?)
 }
 

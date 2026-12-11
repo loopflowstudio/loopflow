@@ -315,11 +315,6 @@ public enum DesignAnimation {
         reduceMotion ? nil : .easeInOut(duration: 0.16)
     }
 
-    /// Sidebar collapse and split creation: 240 ms.
-    public static func panel(_ reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.24)
-    }
-
     /// Pane reorder only.
     public static func spring(_ reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7)

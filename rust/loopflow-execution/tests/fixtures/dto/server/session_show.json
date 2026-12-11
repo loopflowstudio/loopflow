@@ -1,1 +1,1 @@
-{"type":"request","id":"session-get-1","operation":{"kind":"session.show","machine":null,"session_id":"session_5e55105e000040008000000000000001"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"session-get-1","operation":{"kind":"session.show","work_id":null,"machine":null,"session_id":"session_5e55105e000040008000000000000001"},"idempotency_key":null}

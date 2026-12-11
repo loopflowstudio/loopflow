@@ -189,12 +189,14 @@ pub struct CheckpointOption {
     pub label: String,
 }
 
-/// Answer and advance only if this exact step and generation still wait.
+/// Answer and advance a waiting step once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointReplyRequest {
     pub run_step_id: RunStepId,
-    pub generation: u64,
+    /// The stop the caller saw; `null` answers whichever one waits now.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub generation: Option<u64>,
     pub value: String,
 }
 

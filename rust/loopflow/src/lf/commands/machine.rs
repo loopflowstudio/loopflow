@@ -231,8 +231,8 @@ async fn existing_store() -> anyhow::Result<Store> {
         .ok_or_else(|| anyhow!("machine commands need an initialized local store"))
 }
 
-/// `lf machine ls`: this Machine and your registered ones, with the defaults naming them.
-/// Desktop lists ended rentals too; its status read shows them as ended.
+/// `lf machine list`: your registered Machines with the defaults naming them,
+/// ended rentals included and marked.
 pub async fn machines() -> anyhow::Result<Vec<MachineListing>> {
     let store = existing_store().await?;
     let machines = store.machines().await?;
@@ -282,6 +282,7 @@ async fn listings(
             }
         }
         listed.push(MachineListing {
+            rental_ended: rental_ended(store, &machine.id)?,
             hub: hub.id == machine.id,
             defaults: defaults
                 .iter()
@@ -766,6 +767,28 @@ pub struct MachineListing {
     hub: bool,
     /// Unfinished Tasks it owns, as this Machine reads their ownership.
     tasks: Vec<HeldTask>,
+    /// Set once the rental behind this Machine was given back.
+    #[serde(deserialize_with = "Option::deserialize")]
+    rental_ended: Option<String>,
+}
+
+/// "rental ended <time>" for a Machine whose rental is over.
+fn rental_ended(
+    store: &Store,
+    id: &loopflow_model::durable::MachineId,
+) -> anyhow::Result<Option<String>> {
+    let rental = store.sqlite.rental_for_machine(id)?;
+    Ok(rental
+        .filter(|rental| !rental.state.is_live())
+        .map(|rental| {
+            let when = rental.ended_at.map_or_else(String::new, |at| {
+                format!(
+                    " {}",
+                    loopflow_execution::output::format_time(at.unix_timestamp())
+                )
+            });
+            format!("rental ended{when}")
+        }))
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -776,36 +799,9 @@ struct HeldTask {
     since: i64,
 }
 
-/// Health of a registered connection, using the CLI's identity check and deadline.
-pub(super) async fn status_by_id(
-    id: &loopflow_model::durable::MachineId,
-) -> anyhow::Result<Vec<MachineStatus>> {
-    static PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    let _permit = PROBES.acquire().await?;
-    let store = existing_store().await?;
-    let machine = loopflow_execution::store::machines::machine_by_id(&store.sqlite, id)?
-        .filter(|machine| machine.label.is_some())
-        .ok_or_else(|| anyhow!("Machine {id} is no longer registered"))?;
-    Ok(vec![connection_status(&store, machine).await?])
-}
-
 async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<MachineStatus> {
-    let ended = store
-        .sqlite
-        .rental_for_machine(&machine.id)?
-        .filter(|rental| !rental.state.is_live());
-    let (state, remote_version, error) = if let Some(rental) = ended {
-        let when = rental.ended_at.map_or_else(String::new, |at| {
-            format!(
-                " {}",
-                loopflow_execution::output::format_time(at.unix_timestamp())
-            )
-        });
-        (
-            ConnectionState::EndedRental,
-            None,
-            Some(format!("rental ended{when}")),
-        )
+    let (state, remote_version, error) = if let Some(ended) = rental_ended(store, &machine.id)? {
+        (ConnectionState::EndedRental, None, Some(ended))
     } else {
         match probe(&machine.route, false).await {
             Ok(probe) => {

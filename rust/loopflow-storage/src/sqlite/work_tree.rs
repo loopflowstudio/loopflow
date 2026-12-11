@@ -1,5 +1,5 @@
 //! Work selection and tree reads shared by the command surfaces.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
 use loopflow_model::durable::{RepositoryId, TaskId, TaskOwner, TaskRunsOn};
@@ -365,22 +365,6 @@ impl SqliteStore {
                 },
             )
             .collect()
-    }
-
-    pub fn exclude_repository_works(&self, members: &mut HashSet<TaskId>) -> StoreResult<()> {
-        if members.is_empty() {
-            return Ok(());
-        }
-        let ids = super::children::ids_json(members.iter().map(TaskId::as_str));
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(
-            "SELECT t.id FROM json_each(?1) ids CROSS JOIN tasks t ON t.id=ids.value
-             WHERE t.id=t.repository_id",
-        )?;
-        for id in query.query_map([ids], |row| row.get::<_, String>(0))? {
-            members.remove(&TaskId::from_raw(id?));
-        }
-        Ok(())
     }
 
     pub fn work_at(&self, repo: &str, address: &str) -> StoreResult<Option<WorkRow>> {

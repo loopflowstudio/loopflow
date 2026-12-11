@@ -758,8 +758,9 @@ def _measure(
         )
     violations += _check_budgets(phases, WRITE_SECONDS, "desktop_server")
     if args.native:
-        with _connect(server.socket, server.revision) as (seed, _):
-            machine_id = seed.request("native-owner", {"kind": "machine.self"})["id"]
+        with _connect(server.socket, server.revision) as (seed, welcome):
+            # The measured requests above have already made the server read itself.
+            machine_id = welcome["machine"]["id"]
             native_tree = _subscribe(seed, WORK_TREE, "native-tree")["body"]
         facts["native_cached_works"] = len(native_tree["works"])
         violations += _measure_native(
@@ -804,8 +805,8 @@ async def _run(binary: Path, args: argparse.Namespace, samples, facts) -> list[s
             if args.peer_db:
                 peer = await asyncio.to_thread(_copy, args.peer_db, root / "peer", servers)
                 peer_server = servers.enter_context(_server(binary, peer, root))
-                with _connect(peer_server.socket, peer_server.revision) as (pipe, _):
-                    identity = pipe.request("identity", {"kind": "machine.self"})
+                with _connect(peer_server.socket, peer_server.revision) as (_, welcome):
+                    identity = welcome["machine"]
                 with closing(sqlite3.connect(machine.database)) as database:
                     local_id = database.execute(
                         "SELECT id FROM machines WHERE is_local = 1"

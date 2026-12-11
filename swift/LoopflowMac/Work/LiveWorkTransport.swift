@@ -6,7 +6,6 @@ actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
     private var repositoryPaths: [String: String] = [:]
-    private var machineID: String?
 
     init(location: ServerLocation = .shared, runLf: @escaping RegistryRunner = { args, cwd in
         try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd)
@@ -40,8 +39,8 @@ actor LiveWorkTransport: WorkTransport {
         return AttendReceipt(attendance: try answer.result.decode(), revisions: revisions)
     }
 
-    func pauseWork(_ work: WorkId) async throws {
-        _ = try await write(.taskPause(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    func pauseWork(_ work: WorkId, run: RunId) async throws {
+        _ = try await write(.runPause(work: work, run: run, machine: nil), requestID: UUID().uuidString)
     }
 
     func completeWork(_ work: WorkId) async throws {
@@ -65,12 +64,9 @@ actor LiveWorkTransport: WorkTransport {
 
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
         let detail = try await workDetail(work)
-        let directory: String
-        if let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue {
-            directory = try await repositoryPath(repository)
-        } else {
-            directory = "/"
-        }
+        // Skills are listed from a repository; Work outside one has none to route.
+        guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else { return [] }
+        let directory = try await repositoryPath(repository)
         struct Entry: Decodable, Sendable { let kind: String; let name: String }
         let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
         var explanations: [ConfigExplain] = []
@@ -81,13 +77,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func usage(for work: WorkId) async throws -> UsageReport? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let today = calendar.startOfDay(for: .now)
-        let format = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day().dateSeparator(.dash)
-        let from = today.addingTimeInterval(-29 * 86_400).formatted(format)
-        let before = today.addingTimeInterval(86_400).formatted(format)
-        return try await read(.usageReport(work: work, from: from, before: before), as: UsageReport.self)
+        try await read(.recentUsage(work: work), as: UsageReport.self)
     }
 
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
@@ -141,15 +131,15 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction {
-        try await write(.steerRetract(steer: id, machine: machine), requestID: requestID).decode()
+        try await write(.steerRetract(steer: id, task: nil, machine: machine), requestID: requestID).decode()
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await read(.runShow(id, machine: machine))
+        try await read(.runShow(id, task: nil, machine: machine))
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
-        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionShow(session: id, machine: machine))
+        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionShow(session: id, task: nil, machine: machine))
         return Self.stream { continuation in
             for try await reading in updates {
                 if let session = reading.current { continuation.yield(session) }
@@ -163,7 +153,7 @@ actor LiveWorkTransport: WorkTransport {
 
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
         try await requireLocal(machine, action: "Binding the Session")
-        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false),
+        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false, work: nil, machine: machine),
                             requestID: UUID().uuidString)
     }
 
@@ -229,7 +219,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     private func workspace(_ id: WorkspaceId) async throws -> Workspace {
-        let list: WorkspaceList = try await read(.workspaceLs)
+        let list: WorkspaceList = try await read(.workspaceLs())
         guard let checkout = list.workspaces.first(where: { $0.id == id && $0.endedAt == nil }) else {
             throw RegistryQueryError("Workspace \(id.rawValue) is no longer available on this Machine.")
         }
@@ -237,11 +227,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func localMachine() async throws -> String {
-        if let machineID { return machineID }
-        struct Identity: Decodable, Sendable { let id: String }
-        let identity: Identity = try await read(.machineSelf)
-        machineID = identity.id
-        return identity.id
+        try await ServerClient.machineID(location: location)
     }
 
     private func requireLocal(_ machine: String, action: String) async throws {

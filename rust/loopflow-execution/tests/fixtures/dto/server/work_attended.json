@@ -7,11 +7,13 @@
     "execution": {
       "work_id": "task_00000000000040008000000000000001",
       "attended": true,
+      "auto": false,
       "status": "idle",
       "primary_run": null,
       "checkpoints": [],
       "workspaces": [],
       "sessions": [],
+      "primary_session_id": null,
       "sentence": "Watching here with nothing running."
     }
   },

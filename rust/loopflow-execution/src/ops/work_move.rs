@@ -78,10 +78,9 @@ async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Re
     Ok(())
 }
 
-/// How a moved Task's Graph continues: `task.run` from a checkout of its
-/// repository, sent to the Machine that now runs it.
-pub type ContinueRun =
-    fn(&std::path::Path, &str, Option<&str>) -> Result<crate::engine::task::TaskRun>;
+/// How a moved Task's Graph continues: `run.continue`, sent to the Machine
+/// that now runs it.
+pub type ContinueRun = fn(&str, Option<&str>) -> Result<crate::engine::task::TaskRun>;
 
 /// `lf task move X --machine M`. A Graph the move stopped continues where the
 /// Task arrives, through `run`. `conversation` is the Session it carries;
@@ -114,9 +113,6 @@ struct StoppedRun {
     task: loopflow_model::durable::TaskId,
     /// Where it arrived, as the stage lines name it.
     place: String,
-    /// This Machine's checkout of the Task's repository; the run is addressed
-    /// from it and starts on the Task's owner.
-    repository: Result<std::path::PathBuf, String>,
 }
 
 impl StoppedRun {
@@ -124,10 +120,8 @@ impl StoppedRun {
     /// run that does not start is reported, never an error.
     fn resume(&self, run: ContinueRun) {
         let name = &self.identifier;
-        let started = self.repository.clone().and_then(|repository| {
-            run(&repository, self.task.as_str(), self.from.as_deref())
-                .map_err(|error| format!("{error:#}"))
-        });
+        let started =
+            run(self.task.as_str(), self.from.as_deref()).map_err(|error| format!("{error:#}"));
         match started {
             Ok(crate::engine::task::TaskRun::Running { run_id, merges, .. }) => {
                 eprintln!("Running on {} as Run {run_id}", self.place);
@@ -302,8 +296,6 @@ async fn relay_task(
             from,
             task: task.id.clone(),
             place: place.clone(),
-            repository: crate::ops::task::repository_for_task(store, &task)
-                .map_err(|error| error.to_string()),
         });
     Ok((
         crate::store::ownership::task_ownership(&store.sqlite, &task.id)?,

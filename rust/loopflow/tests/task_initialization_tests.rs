@@ -21,20 +21,17 @@ fn unbound_command(cli: &Path, repo: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// `plan.list` as the server reads it, under the test's own [`EnvGuard`].
+/// Read the planning snapshot, under the test's own [`EnvGuard`].
 fn plan_list(
     directory: &std::path::Path,
     wave: Option<&str>,
     task: Option<&str>,
 ) -> serde_json::Value {
-    loopflow::lf::commands::read::Read::PlanList {
-        directory: directory.to_path_buf(),
-        wave: wave.map(str::to_owned),
-        task: task.map(str::to_owned),
-        all: false,
-    }
-    .read()
-    .expect("read the planning snapshot")
+    serde_json::to_value(
+        loopflow::lf::commands::waves::show_snapshot(directory, wave, task, false, false)
+            .expect("read the planning snapshot"),
+    )
+    .unwrap()
 }
 
 #[test]

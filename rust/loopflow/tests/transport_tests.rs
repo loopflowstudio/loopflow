@@ -273,11 +273,18 @@ read -r answer < /dev/tty
             self.shell_task(TASK);
         }
         let script = format!("exec {}", shlex::try_join(argv.iter().copied()).unwrap());
+        let workspace: String = self
+            .sql()
+            .query_row("SELECT id FROM workspaces WHERE work_id=?1", [TASK], |r| {
+                r.get(0)
+            })
+            .unwrap();
         let started =
             loopflow_execution::machine::client::Connection::open_at(&self.endpoint("machine"))
                 .unwrap()
-                .request(Operation::Server(ServerOperation::TaskShellStart {
-                    issue: TASK.to_owned(),
+                .request(Operation::Server(ServerOperation::WorkspaceShellStart {
+                    workspace_id: loopflow_model::id::WorkspaceId::parse(&workspace).unwrap(),
+                    machine: None,
                     shell_id: uuid::Uuid::new_v4().to_string(),
                     rows: 24,
                     cols: 80,
@@ -796,175 +803,6 @@ read -r answer < /dev/tty
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-}
-
-#[test]
-fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
-    let fixture = Fixture::new();
-    let _service = ServerProof::start(&fixture, false);
-    let path = fixture.waiting_provider();
-    let bundle = "com.loopflow.mac.dev";
-    let placement = r#"desktop:{"bundle":"com.loopflow.mac.dev","pane":"desktop-shell"}"#;
-    // The repository's conversation is managed, so a terminal viewing it holds it.
-    let mut command = fixture.command(&["-a", "claude", "resume"]);
-    command.env("PATH", &path).env("LF_DESKTOP", bundle);
-    let terminal = Terminal::spawn_with_placement(command, Some(true));
-    let launch = fixture.launches(1).pop().unwrap();
-    let session = session_of(&fixture.sql(), &launch);
-    let held = fixture.terminal_of(&session);
-    let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
-    let provider_guard = KillOnDrop(provider);
-    fixture.wait_for_placement(&session, placement);
-    terminal.stop();
-
-    let store =
-        loopflow_execution::store::open_sqlite(&fixture.home.path().join("loopflow.db")).unwrap();
-    let fence = store
-        .try_lock_session_attachment(&session)
-        .unwrap()
-        .unwrap();
-    let db = fixture.sql();
-    db.execute(
-        "UPDATE agent_sessions SET attached_terminal_id=?2 WHERE id=?1",
-        rusqlite::params![session, held],
-    )
-    .unwrap();
-    let mut command = fixture.command(&["resume", &session]);
-    command.env("PATH", &path).env("LF_DESKTOP", bundle);
-    let mut desktop = Terminal::spawn_with_placement(command, Some(true));
-    // A viewer can report readiness while another operation holds the Session fence.
-    desktop.wait_text("\x1b]2;loopflow:input-ready\x07");
-    fixture.wait_for_placement(&session, &held);
-    drop(fence);
-    fixture.wait_for_placement(&session, placement);
-
-    let (agent, origin): (String, String) = db
-        .query_row(
-            "SELECT agent_process_id, attached_lf_process_id FROM agent_sessions WHERE id=?1",
-            [&session],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    let caller = json!({
-        "session_id": session,
-        "agent_process_id": agent,
-        "origin_exec_id": origin,
-    })
-    .to_string();
-    let page = fixture.repo.path().join("review.html");
-    std::fs::write(&page, "<p>Review</p>").unwrap();
-    #[cfg(target_os = "macos")]
-    {
-        let socket_dir = fixture.home.path().join("run/desktop");
-        std::fs::create_dir_all(&socket_dir).unwrap();
-        let listener = UnixListener::bind(socket_dir.join(format!("{bundle}.sock"))).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let mut inspection: Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/dto/desktop_inspection.json"
-        ))
-        .unwrap();
-        let panes = &mut inspection["windows"][0]["workspaces"][0]["layout"]["children"];
-        panes[0]["subject"] = session.clone().into();
-        panes[0]["surface"] = "desktop-shell".into();
-        panes[1]["content"] = "browser".into();
-        let receipt: Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/dto/desktop_action.json"
-        ))
-        .unwrap();
-        inspection["windows"][0]["actions"] = receipt["actions"].clone();
-        let focus = fixture.command(&["open", "--session", &session, "--focus", "--json"]);
-        let focus = desktop_action(&listener, focus, &inspection, &receipt["receipt"]);
-        assert_eq!(focus["action"], "focus");
-        assert_eq!(focus["pane"]["pane"], "session-pane");
-
-        let mut files = fixture.command(&["page", "show", page.to_str().unwrap()]);
-        files.env("LF_AGENT_CALLER", &caller);
-        let files = desktop_action(&listener, files, &inspection, &receipt["receipt"]);
-        assert_eq!(files["action"], "files");
-        assert_eq!(files["pane"]["pane"], "files-pane");
-        assert_eq!(files["args"]["path"], page.to_str().unwrap());
-    }
-    desktop.stop();
-
-    let mut command = fixture.command(&["resume", &session]);
-    command
-        .env("PATH", path)
-        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
-        .env("TMUX_PANE", "%1");
-    let tmux = Terminal::spawn(command);
-    fixture.wait_for_placement(
-        &session,
-        r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#,
-    );
-    let browser = fixture.named_provider(
-        if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        },
-        "#!/bin/sh\nprintf '%s' \"$1\" > \"$HOME/browser-url\"\n",
-    );
-    let output = fixture
-        .command(&["page", "show", page.to_str().unwrap()])
-        .env("PATH", browser)
-        .env("LF_AGENT_CALLER", &caller)
-        .env("LF_DESKTOP", bundle)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        fixture.wait_file("browser-url")
-    );
-    tmux.stop();
-    drop(provider_guard);
-    fixture.held_ends(&held);
-}
-
-/// Answer one CLI invocation on the fixture's Desktop socket and return the requested action.
-#[cfg(target_os = "macos")]
-fn desktop_action(
-    listener: &UnixListener,
-    command: Command,
-    inspection: &Value,
-    receipt: &Value,
-) -> Value {
-    let mut child = Terminal::stream(command);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut stream = loop {
-        match listener.accept() {
-            Ok((stream, _)) => break stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                child.assert_viewing("Desktop action");
-                assert!(
-                    Instant::now() < deadline,
-                    "CLI never reached the Dev socket"
-                );
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(error) => panic!("{error}"),
-        }
-    };
-    stream.set_nonblocking(false).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    let mut requests = BufReader::new(stream.try_clone().unwrap()).lines();
-    let mut reply = |method: &str, result: &Value| {
-        let line = requests.next().expect("missing Desktop request").unwrap();
-        let mut request: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(request["method"], method);
-        writeln!(stream, "{}", json!({"id": request["id"], "result": result})).unwrap();
-        request["params"].take()
-    };
-    reply("inspect", inspection);
-    let action = reply("perform", receipt);
-    assert!(
-        child.wait_exit().success(),
-        "{}",
-        String::from_utf8_lossy(&child.screen.lock().unwrap())
-    );
-    action
 }
 
 #[test]
@@ -2300,7 +2138,7 @@ impl Fixture {
             let terminal: Option<String> = self
                 .sql()
                 .query_row(
-                    "SELECT terminal_id FROM desktop_shells WHERE id=?1",
+                    "SELECT terminal_id FROM desktop_shells WHERE substr(id,instr(id,'.')+1)=?1",
                     [id],
                     |r| r.get(0),
                 )
@@ -2429,7 +2267,10 @@ fn shell_reconnects_and_settles(integrated: bool) {
         fixture.wait_file("lf-path").trim(),
         env!("CARGO_BIN_EXE_lf")
     );
-    assert_eq!(fixture.wait_file("terminal-id").trim(), "desktop-shell");
+    assert!(fixture
+        .wait_file("terminal-id")
+        .trim()
+        .ends_with(".desktop-shell"));
     if integrated {
         assert!(integration.contains("shell-resources"), "{integration}");
     } else {
@@ -2580,7 +2421,7 @@ fn desktop_shell_repeated_lifecycles_leave_no_jobs() {
         let settled: bool = fixture
             .sql()
             .query_row(
-                "SELECT jobs_settled FROM desktop_shells WHERE id=?1",
+                "SELECT jobs_settled FROM desktop_shells WHERE substr(id,instr(id,'.')+1)=?1",
                 [&id],
                 |r| r.get(0),
             )
@@ -2832,93 +2673,6 @@ impl<'a> ServerProof<'a> {
             ["configuration"]
             .clone()
     }
-}
-
-#[test]
-fn server_task_watch_replaces_readings_across_repositories() {
-    let fixture = Fixture::new();
-    let select = |paths: &[&std::path::Path]| {
-        let selection = json!({"mode":"manual","paths":paths}).to_string();
-        let output = fixture
-            .command(&["config", "set", "portfolio", &selection, "--global"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    select(&[fixture.repo.path()]);
-    let task = support::register_task_without_pr(
-        fixture.home.path(),
-        &fixture.repo.path().canonicalize().unwrap(),
-        "mobile-watch",
-        &fixture.repo.head_sha(),
-    );
-    let service = ServerProof::start(&fixture, false);
-    let query = json!({"kind":"view.select","expression":"kind:task state:open"});
-    let mut watch = service.connect();
-    let tasks = watch
-        .subscribe(
-            serde_json::from_value::<loopflow::lf::commands::read::Read>(query.clone()).unwrap(),
-            None,
-        )
-        .unwrap();
-    let first = watch.reading(&tasks).unwrap().expect("a reading");
-    let contents = |frame: &Value| -> Vec<Value> {
-        frame["body"]
-            .as_array()
-            .unwrap_or_else(|| panic!("Expected a complete Task reading: {frame}"))
-            .iter()
-            .flat_map(|plan| plan["contents"].as_array().unwrap().clone())
-            .collect()
-    };
-    assert_eq!(contents(&first).len(), 1);
-    fixture
-        .sql()
-        .execute(
-            "UPDATE tasks SET issue_title='Renamed on Desktop' WHERE id=?1",
-            [task.task.id.as_str()],
-        )
-        .unwrap();
-    let updated = watch.reading(&tasks).unwrap().expect("a reading");
-    assert_eq!(contents(&updated)[0]["title"], "Renamed on Desktop");
-
-    // A Task outside the portfolio is absent, as from Desktop's sidebar.
-    let second = TestRepo::new();
-    support::register_task_without_pr(
-        fixture.home.path(),
-        &second.path().canonicalize().unwrap(),
-        "other-repository",
-        &second.head_sha(),
-    );
-    watch.checkpoint(&tasks, 11).unwrap();
-    loop {
-        let reading = watch.reading(&tasks).unwrap().expect("a reading");
-        if reading["answers"] == 11 {
-            assert_eq!(contents(&reading).len(), 1);
-            break;
-        }
-    }
-    select(&[fixture.repo.path(), second.path()]);
-    loop {
-        if contents(&watch.reading(&tasks).unwrap().expect("a reading")).len() == 2 {
-            break;
-        }
-    }
-    watch.checkpoint(&tasks, 12).unwrap();
-    loop {
-        let reading = watch.reading(&tasks).unwrap().expect("a reading");
-        if reading["answers"] == 12 {
-            assert_eq!(contents(&reading).len(), 2);
-            break;
-        }
-    }
-    drop(watch);
-    // The one-shot read shares the subscription's query and projection.
-    let plans = service.request(query);
-    assert_eq!(plans.as_array().unwrap().len(), 2);
 }
 
 impl Drop for ServerProof<'_> {
@@ -3186,12 +2940,11 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     );
     let mut service = ServerProof::start(&fixture, false);
     let instance = service.ready();
-    let roadmap = json!({"kind":"plan.list","directory":"/","wave":null,"task":null,"all":true});
+    let roadmap = json!({"kind":"work.ls","root":null,"depth":null,"include_ended":true});
     let mut watch = service.connect();
     let watched = watch
         .subscribe(
             serde_json::from_value::<loopflow::lf::commands::read::Read>(roadmap.clone()).unwrap(),
-            None,
         )
         .unwrap();
     let initial = watch.reading(&watched).unwrap().expect("a reading");
@@ -3242,7 +2995,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
         assert!(welcome["machine"]["id"].is_string(), "{welcome}");
         reader
             .send(Message::Text(
-                json!({"type":"subscribe","id":"remote-watch","operation":roadmap,"sender":null})
+                json!({"type":"subscribe","id":"remote-watch","operation":roadmap})
                     .to_string()
                     .into(),
             ))
@@ -3450,9 +3203,11 @@ fn server_mobile_setup_repairs_obsolete_settings_and_occupied_ports() {
         serde_yaml_ng::from_str(&std::fs::read_to_string(&saved).unwrap()).unwrap();
     assert_eq!(persisted, first);
     assert_eq!(std::fs::read_to_string(&preferences).unwrap(), unrelated);
-    let machine = service.request(json!({"kind":"machine.self"}));
-    assert!(machine["id"].is_string(), "{machine}");
-    assert_eq!(service.connect().welcome().machine.as_ref(), Some(&machine));
+    let machine = service.connect().welcome().machine.clone();
+    assert!(
+        machine.as_ref().is_some_and(|m| m["id"].is_string()),
+        "{machine:?}"
+    );
 
     let port = reqwest::Url::parse(first["endpoint"].as_str().unwrap())
         .unwrap()
@@ -5123,7 +4878,9 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
     let mut client = service.connect();
-    client.request(Operation::Read(Read::MachineSelf)).unwrap();
+    client
+        .request(Operation::Read(Read::ConfigCatalog {}))
+        .unwrap();
     std::fs::remove_file(fixture.endpoint("machine")).unwrap();
     let mut fence = EpochFence::lock(fixture.home.path()).unwrap();
     assert!(fence.was_running().unwrap());
@@ -5135,7 +4892,9 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
         .try_wait()
         .unwrap()
         .is_some());
-    assert!(client.request(Operation::Read(Read::MachineSelf)).is_err());
+    assert!(client
+        .request(Operation::Read(Read::ConfigCatalog {}))
+        .is_err());
     assert!(!fixture.endpoint("machine").exists());
     let competing = service.command(&["server", "run"]).output().unwrap();
     assert!(!competing.status.success(), "{competing:?}");
@@ -5350,8 +5109,6 @@ fn sigterm_drains_personal_plan_apply_without_accepting_another() {
             sender_seq: seq,
             records: vec![],
         })),
-        select: None,
-        sender: None,
         idempotency_key: None,
     };
     let sql = fixture.sql();

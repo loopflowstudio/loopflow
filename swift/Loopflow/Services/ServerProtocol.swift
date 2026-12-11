@@ -5,8 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     /// Pins Run admissions and creation recovery to their origin.
-    public static let revision = 31
-    public static let minRevision = 31
+    public static let revision = 32
+    public static let minRevision = 32
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -144,13 +144,11 @@ public enum ServerClientMessage: Encodable, Sendable {
     case hello(ServerHello)
     /// A pre-hello readiness probe; the server answers `status` and closes.
     case status
-    /// `select` keeps only those dotted paths of a read's answer; nil keeps it whole.
     /// `idempotencyKey` names a remembered write across connections: a repeat gets its
     /// first answer. The server refuses one on a read or a self-identifying write.
-    case request(id: String, operation: ServerOperation, select: [String]?, idempotencyKey: String?)
+    case request(id: String, operation: ServerOperation, idempotencyKey: String?)
     /// A read with a subscription: a null `response`, then readings until cancelled.
-    /// `select` is as for a request; a change outside it sends no reading.
-    case subscribe(id: String, operation: ServedRead, select: [String]?, resume: String?)
+    case subscribe(id: String, operation: ServedRead, resume: String?)
     /// Ask the live subscription `id` for a reading now; the next reading's
     /// `answers` carries `mark`, changed or not.
     case mark(id: String, mark: UInt64)
@@ -161,7 +159,7 @@ public enum ServerClientMessage: Encodable, Sendable {
     case attach(ticket: String)
 
     private enum Keys: String, CodingKey {
-        case type, id, operation, select, resume, sender, mark, ticket, revision, client
+        case type, id, operation, resume, mark, ticket, revision, client
         case minRevision = "min_revision", idempotencyKey = "idempotency_key"
     }
     public func encode(to encoder: Encoder) throws {
@@ -173,21 +171,16 @@ public enum ServerClientMessage: Encodable, Sendable {
             try box.encode(hello.minRevision, forKey: .minRevision)
             try box.encode(hello.client, forKey: .client)
         case .status: try box.encode("status", forKey: .type)
-        case .request(let id, let operation, let select, let idempotencyKey):
+        case .request(let id, let operation, let idempotencyKey):
             try box.encode("request", forKey: .type)
             try box.encode(id, forKey: .id)
             try box.encode(operation, forKey: .operation)
-            try box.encode(select, forKey: .select)
-            // Another Machine's `lf` names what it runs with; a client here never does.
-            try box.encodeNil(forKey: .sender)
             try box.encode(idempotencyKey, forKey: .idempotencyKey)
-        case .subscribe(let id, let operation, let select, let resume):
+        case .subscribe(let id, let operation, let resume):
             try box.encode("subscribe", forKey: .type)
             try box.encode(id, forKey: .id)
             try box.encode(operation, forKey: .operation)
-            try box.encode(select, forKey: .select)
             try box.encode(resume, forKey: .resume)
-            try box.encodeNil(forKey: .sender)
         case .mark(let id, let mark):
             try box.encode("mark", forKey: .type)
             try box.encode(id, forKey: .id)
@@ -237,7 +230,9 @@ public enum ServerOperation: Encodable, Sendable {
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
                                machine: String? = nil, draft: String? = nil, expectedDraftRevision: String? = nil)
-    case sessionSwitch(session: String, task: String?, machine: String?, agent: String, confirmRestart: Bool)
+    /// Continue a Session on `agent`; `creationID` names the request once.
+    case sessionRestart(session: String, work: String?, machine: String?, agent: String?, confirmRestart: Bool,
+                        creationID: String)
     case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
@@ -248,18 +243,17 @@ public enum ServerOperation: Encodable, Sendable {
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
     case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?, machine: String? = nil)
-    /// Start a Task shell named `shellID` in the checkout of the Machine that runs
-    /// the Task, answered `{terminal_id}`; repeating `shellID` starts nothing.
-    /// A Task with no checkout is `not_found {reason: "not_started"}`.
-    case taskShellStart(issue: String, shellID: String, rows: Int, cols: Int)
-    /// A ticket for a Task shell's running terminal, like `sessionAttach`; an
-    /// ended or unknown shell is `not_found`.
-    case taskShellAttach(issue: String, shellID: String)
+    /// Start a shell named `shellID` in a Workspace, answered `{terminal_id}`;
+    /// repeating `shellID` starts nothing.
+    case workspaceShellStart(WorkspaceId, machine: String?, shellID: String, rows: Int, cols: Int)
+    /// A ticket for a Workspace shell's running terminal, like `sessionAttach`;
+    /// an ended or unknown shell is `not_found`.
+    case workspaceShellAttach(WorkspaceId, machine: String?, shellID: String)
 
     private enum Keys: String, CodingKey {
         case kind, bytes, request, rows, cols, machine, settings, terminalID = "terminal_id"
         case sessionID = "session_id", workID = "work_id"
-        case issue, shellID = "shell_id", bootstrap, command
+        case shellID = "shell_id", workspaceID = "workspace_id", bootstrap, command
         case placement
         case query, change
     }
@@ -295,9 +289,10 @@ public enum ServerOperation: Encodable, Sendable {
             try TaggedFields("session.reading.handoff", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
                                                         "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
                 .encode(to: encoder, tag: "kind")
-        case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
-            try TaggedFields("session.switch", [
-                "session": session, "work": task, "machine": machine, "agent": agent, "confirm_restart": confirmRestart,
+        case .sessionRestart(let session, let work, let machine, let agent, let confirmRestart, let creationID):
+            try TaggedFields("session.restart", [
+                "session_id": session, "work_id": work, "machine": machine, "agent": agent,
+                "fresh_thread": false, "confirm_restart": confirmRestart, "creation_id": creationID,
             ]).encode(to: encoder, tag: "kind")
         case .sessionImageSave(let session, let task, let machine, let name, let contentBase64):
             try TaggedFields("session.image.save", [
@@ -324,20 +319,22 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode(machine, forKey: .machine)
             try box.encodeNil(forKey: .settings)
             try box.encodeNil(forKey: .placement)
-        case .taskShellStart(let issue, let shellID, let rows, let cols):
+        case .workspaceShellStart(let workspace, let machine, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("task.shell.start", forKey: .kind)
-            try box.encode(issue, forKey: .issue)
+            try box.encode("workspace.shell.start", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)
             try box.encode(rows, forKey: .rows)
             try box.encode(cols, forKey: .cols)
             // A login shell with no Ghostty startup: the phone draws it itself.
             try box.encodeNil(forKey: .bootstrap)
             try box.encode([String](), forKey: .command)
-        case .taskShellAttach(let issue, let shellID):
+        case .workspaceShellAttach(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("task.shell.attach", forKey: .kind)
-            try box.encode(issue, forKey: .issue)
+            try box.encode("workspace.shell.attach", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)
         }
     }
@@ -352,7 +349,7 @@ public enum ConfigOperation: Encodable, Sendable {
     case configSet(destination: JSONValue, key: String, value: String)
     case configPreview(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
     case configEdit(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
-    case configPromote(destination: JSONValue, key: String, wave: String?, action: MoveAction)
+    case configPromote(destination: JSONValue, key: String, work: WorkId?, action: MoveAction)
     case configUnset(destination: JSONValue, key: String)
     /// The serving Machine's `theme:`: set to `value` (YAML), or read when nil.
     case configTheme(value: String?)
@@ -370,8 +367,8 @@ public enum ConfigOperation: Encodable, Sendable {
             TaggedFields("config.preview", ["destination": destination, "key": key, "expected": expected, "change": change])
         case .configEdit(let destination, let key, let expected, let change):
             TaggedFields("config.edit", ["destination": destination, "key": key, "expected": expected, "change": change])
-        case .configPromote(let destination, let key, let wave, let action):
-            TaggedFields("config.promote", ["destination": destination, "key": key, "wave": wave, "action": action])
+        case .configPromote(let destination, let key, let work, let action):
+            TaggedFields("config.promote", ["destination": destination, "key": key, "work_id": work, "action": action])
         case .configUnset(let destination, let key):
             TaggedFields("config.unset", ["destination": destination, "key": key])
         case .configTheme(let value):
@@ -394,50 +391,6 @@ public struct ConfigurationFileValue: Decodable, Sendable {
     }
 }
 
-/// An occurrence beside a complete reading. Unknown kinds stay subscription-local.
-public enum SubscriptionEvent: Decodable, Sendable {
-    case taskShipped(taskID: String, prID: String, number: UInt32, url: String, mergeCommit: String)
-    case taskSteer(taskID: String, steer: DeliveredSteer, comment: TaskComment?)
-    case graphStepFinished(taskID: String, graphProcessID: String, step: GraphStepProcess)
-    case unknown(kind: String)
-
-    private enum Keys: String, CodingKey {
-        case kind, number, url, steer, step, comment
-        case taskID = "task_id", prID = "pr_id", mergeCommit = "merge_commit", graphProcessID = "graph_process_id"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: Keys.self)
-        let kind = try box.decode(String.self, forKey: .kind)
-        switch kind {
-        case "task.shipped":
-            self = .taskShipped(taskID: try box.decode(String.self, forKey: .taskID),
-                                prID: try box.decode(String.self, forKey: .prID),
-                                number: try box.decode(UInt32.self, forKey: .number),
-                                url: try box.decode(String.self, forKey: .url),
-                                mergeCommit: try box.decode(String.self, forKey: .mergeCommit))
-        case "task.steer":
-            self = .taskSteer(taskID: try box.decode(String.self, forKey: .taskID),
-                              steer: try box.decode(DeliveredSteer.self, forKey: .steer),
-                              comment: try box.decode(TaskComment?.self, forKey: .comment))
-        case "graph.step_finished":
-            self = .graphStepFinished(taskID: try box.decode(String.self, forKey: .taskID),
-                                      graphProcessID: try box.decode(String.self, forKey: .graphProcessID),
-                                      step: try box.decode(GraphStepProcess.self, forKey: .step))
-        default: self = .unknown(kind: kind)
-        }
-    }
-}
-
-public struct DeliveredSteer: Decodable, Sendable {
-    public let id: String
-    public let sequence: Int64
-    public let source: String
-    public let revision: String
-    public let author: WorkAuthor
-    public let text: String
-}
-
 /// One message from the server. Answers keep their bytes: the caller who asked
 /// knows their type and decodes them once.
 public enum ServerMessage: Sendable {
@@ -456,7 +409,6 @@ public enum ServerMessage: Sendable {
     case bulk(id: String, ticket: String, bytes: Int)
     /// A ticketed connection's answer; what follows is what the ticket names.
     case admitted
-    case event(id: String, seq: UInt64, event: SubscriptionEvent)
     /// The subscription's last reading was its answer (`task.wait` reached
     /// its state); nothing follows for `id`.
     case ended(id: String)
@@ -500,9 +452,6 @@ public enum ServerMessage: Sendable {
         case "reading": self = .reading(id: try text("id"), resume: try text("resume"), frame: try field("frame"))
         case "bulk": self = .bulk(id: try text("id"), ticket: try text("ticket"), bytes: try field("bytes").decode(Int.self))
         case "admitted": self = .admitted
-        case "event":
-            self = .event(id: try text("id"), seq: try field("seq").decode(UInt64.self),
-                          event: try field("event").decode(SubscriptionEvent.self))
         case "ended": self = .ended(id: try text("id"))
         case "error":
             self = .error(id: try fields["id"].flatMap { $0.isNull ? nil : try text("id") }, code: try text("code"),

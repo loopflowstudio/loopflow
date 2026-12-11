@@ -1,1 +1,1 @@
-{"type":"request","id":"steer-preview-1","operation":{"kind":"steer.preview","machine":null,"target":{"kind":"work","work_id":"task_00000000000040008000000000000001"}},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"steer-preview-1","operation":{"kind":"steer.preview","machine":null,"target":{"kind":"work","work_id":"task_00000000000040008000000000000001"}},"idempotency_key":null}

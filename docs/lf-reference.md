@@ -15,7 +15,7 @@ website builds; run `lf help --all` for the exact same tree locally (or
 around core nouns — `lf work`, `lf worktree` (`wt`), `lf ws` (current-checkout
 delivery), `lf flow` / `lf run`, and `lf session` — alongside `lf skill`,
 `lf usage`, `lf memory`, `lf page`, `lf config`, `lf machine`, `lf repo`,
-`lf desktop`, `lf server`, `lf self`, and unique top-level shortcuts (`lf ready`,
+`lf server`, `lf self`, and unique top-level shortcuts (`lf ready`,
 `lf attend`, `lf unattend`, `lf abandon`, `lf complete`, `lf commit`, `lf sync`,
 `lf publish`, `lf submit`, `lf land`, `lf resume`, `lf restart`,
 `lf steer`, `lf open`, `lf login`, `lf logout`, `lf doctor`, `lf prune`).
@@ -111,7 +111,7 @@ lf usage LOO-12                                      # cross-Machine Hub spend r
 lf usage LOO-12 --context                            # step context breakdown by source
 lf usage session_675c                                # native turns for one Session
 lf memory budget --work LOO-12                       # active memory and scratch against authoring budgets
-lf page show .lf/scratch/ship-review.html            # open a compiled review page in browser or Desktop Files
+lf page show .lf/scratch/ship-review.html            # open a compiled review page in your browser
 ```
 
 `lf open`, `lf resume`, `lf steer`, and `lf usage` share one positional
@@ -215,27 +215,12 @@ To share this Machine's display name in teammate ownership entries, declare
 `machine.public` in personal config (`lf config set machine.public laptop --global`;
 unset with `lf config unset machine.public --global`).
 
-## Desktop (`lf desktop`), server, config, and repo
+## Server, config, and repo
 
-```bash
-lf desktop ls                                # list the window's open Work and panes
-lf desktop state                             # inspect windows and panes as JSON or text
-lf desktop actions                           # list registry actions, arguments, and keys
-lf desktop events                            # stream window and pane changes
-lf desktop do zoom -p backlog on=true        # run any registry action by name with KEY=VALUE args
-lf desktop send "pytest" -p shell            # insert literal text without pressing Enter
-lf desktop send-key enter -p shell           # send one key to a terminal pane
-lf desktop capture -p shell --trim           # read terminal text without changing focus
-lf desktop wait -p shell --for 5m            # wait for a shell command or pane
-lf desktop run "cargo test"                  # open a shell tab at the Work's checkout and run a line
-lf desktop files src/lib.rs:10-40            # open a file in Desktop Files
-```
-
-`lf desktop` exposes inspection (`ls`, `state`, `actions`, `events`), generic
-action dispatch (`do <ACTION> [KEY=VAL…]`), and typed terminal/file verbs
-(`send`, `send-key`, `capture`, `wait`, `run`, `files`). Configure Desktop's
-repository portfolio with `lf config get|set|unset portfolio --global` and
-`repo_root`.
+Open Work in Loopflow Desktop with `lf open --work <WORK> --host desktop`.
+Use **Files** and **Changes** in the Work Page's **Workspace** section.
+Configure the Machine's repository portfolio with
+`lf config get|set|unset portfolio --global` and `repo_root`.
 
 ```bash
 lf server status                             # local server readiness (JSON)

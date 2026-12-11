@@ -258,44 +258,6 @@ struct GhosttyModifierInputTests {
         }
     }
 
-    @Test("Desktop and palette shortcuts wait for terminal composition", .requiresDisplay)
-    func composingInFocusedTerminal() throws {
-        // Dispatch through both real monitors without activating the test process over another app.
-        final class KeyWindow: NSWindow {
-            override var isKeyWindow: Bool { true }
-        }
-        _ = NSApplication.shared
-        let model = WorkModel(query: RegistryQuery { _, _ in throw RegistryQueryError("Unexpected query") }, repoPath: "/tmp")
-        let context = DesktopActionContext(model: model, workspaces: SessionsWorkspaceRegistry(localMachineId: fixtureMachineId),
-                                          workspace: nil, pane: nil)
-        let monitors = ZStack {
-            DesktopActionMonitor(context: { context }, failed: { Issue.record($0) })
-            WorkPaletteShortcut(presented: false, restoreFocus: false, toggleSidebar: {},
-                                open: { model.navigation.palette = .search })
-        }
-        let view = GhosttyMetalView(terminal: .shell("composing", machineId: fixtureMachineId),
-                                   frame: CGRect(x: 0, y: 0, width: 400, height: 200))
-        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: monitors)
-        window.contentView = host
-        host.addSubview(view)
-        defer { window.contentView = nil }
-        host.layoutSubtreeIfNeeded()
-        try #require(window.makeFirstResponder(view))
-        for (text, code): (String, UInt16) in [("n", 45), ("k", 40)] {
-            let key = try terminalKeyEvent(text, code, .command, windowNumber: window.windowNumber)
-            let range = NSRange(location: 0, length: 0)
-            view.setMarkedText("に", selectedRange: range, replacementRange: range)
-            try #require(view.hasMarkedText())
-            NSApp.sendEvent(key)
-            #expect(model.navigation.palette == nil)
-            view.unmarkText()
-            NSApp.sendEvent(key)
-            #expect(model.navigation.palette == (text == "n" ? .newTask : .search))
-            model.navigation.palette = nil
-        }
-    }
-
     private func expectInput(_ expected: String, after terminalOutput: String, userConfig: String = "",
                              focused: Bool = false, send: (GhosttyMetalView) throws -> Void) async throws {
         _ = NSApplication.shared

@@ -1,1 +1,1 @@
-{"type":"request","id":"plan-1","operation":{"kind":"plan.sync","directory":"/Users/test/code/loopflow"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"plan-1","operation":{"kind":"plan.sync","directory":"/Users/test/code/loopflow"},"idempotency_key":null}

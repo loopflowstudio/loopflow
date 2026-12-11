@@ -203,7 +203,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `people`: id, name
 - `task_ownership`: id, task_id, kind, person, machine_id, at, ordered_at, ~~written_here~~ (leaving → LOO-954, unused_store_members), person_key, machine_label, writer_machine_id, person_id, seen
 
-## Desktop workspace
+## Retired Dashboards
 
 - `dashboard_arrangements`: repository_id, dashboard_id, expression_key, selection_json, arrangement_json
 - `dashboards`: repository_id, id, revision, expression_key, name, pinned, slots_json

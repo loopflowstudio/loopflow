@@ -99,7 +99,7 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     })
 }
 
-pub(super) fn execution(store: &SqliteStore, work: &WorkId) -> anyhow::Result<WorkExecution> {
+pub fn execution(store: &SqliteStore, work: &WorkId) -> anyhow::Result<WorkExecution> {
     let _snapshot = store.read_snapshot()?;
     let (facts, sessions) = work_reading(store, work)?;
     work_execution(facts, sessions)
@@ -263,11 +263,13 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
     Ok(WorkExecution {
         work_id: WorkId::parse(facts.work.as_str())?,
         attended: facts.open,
+        auto: facts.auto,
         status,
         primary_run: primary_run.map(|(status, _)| status),
         checkpoints: facts.checkpoints,
         workspaces,
         sessions,
+        primary_session_id: facts.primary_session,
         sentence,
     })
 }
@@ -426,6 +428,17 @@ mod tests {
             [("wave-primary".into(), SessionState::Closed, None)],
             "closed Task's parked conversation is history"
         );
+        assert_eq!(
+            execution(&store, &work).unwrap().primary_session_id,
+            Some("task-primary".into()),
+            "the saved primary is named after its conversation leaves the rows"
+        );
+        conn.execute(
+            "UPDATE agent_sessions SET completed_at=7 WHERE id='task-primary'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(execution(&store, &work).unwrap().primary_session_id, None);
 
         // Reopening with auto enabled also treats the Task's parked primary as history.
         conn.execute(

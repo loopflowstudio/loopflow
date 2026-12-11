@@ -1,1 +1,1 @@
-{"type":"request","id":"workspace_shell_start","operation":{"bootstrap":null,"cols":1,"command":[],"kind":"workspace.shell.start","machine":null,"rows":1,"shell_id":"one","workspace_id":"ws_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"workspace_shell_start","operation":{"bootstrap":null,"cols":1,"command":[],"kind":"workspace.shell.start","machine":null,"rows":1,"shell_id":"one","workspace_id":"ws_00000000000000000000000000000001"},"idempotency_key":null}

@@ -491,7 +491,7 @@ struct WorkDesktopTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let transcripts = SessionTranscriptRegistry(directory: directory)
             let deck = WorkSessionDeckStore(transcripts: transcripts)
-            _ = deck.workspace(for: .work(work), title: "Review", sessions: [address])
+            _ = deck.panes(for: .work(work), sessions: [address])
             let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
             let transcript = await transcripts.open(key, query: deck.query)
             var readings = await store.observeSession(address).makeAsyncIterator()
@@ -530,11 +530,11 @@ struct WorkDesktopTests {
             let deck = WorkSessionDeckStore()
             let page = WorkPage(store: store, selection: selection, deck: deck)
 
-            #expect(deck.existingWorkspace(for: selection) == nil)
+            #expect(deck.existingPanes(for: selection) == nil)
             #expect(deck.presentation(for: address, reading: nil, in: store.projection)?.transcript == nil)
             #expect(throws: (any Error).self) { try page.inspect().find(WorkInputLineView.self) }
 
-            let workspace = try #require(deck.workspace(for: selection, title: "Review", sessions: sessions))
+            let workspace = try #require(deck.panes(for: selection, sessions: sessions))
             #expect(throws: (any Error).self) { try page.inspect().find(WorkInputLineView.self) }
             workspace.setCollapsed(paneId: workspace.multiplexer.focusedPaneId, collapsed: true)
             _ = try page.inspect().find(WorkInputLineView.self)
@@ -559,7 +559,7 @@ struct WorkDesktopTests {
                     {"session_id":"\#(id)","session":{"interactive":true,"title":"Review","skill":null,
                     "ended_at":null,"harness":null,"model":null,"model_switch":null},"conversation":null}
                     """#)
-            }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+            })
             let deck = WorkSessionDeckStore(query: query, transcripts: transcripts)
             let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
             let transcript = await transcripts.open(key, query: query)
@@ -573,7 +573,7 @@ struct WorkDesktopTests {
             defer { status.close() }
             let prompt = ProgramStatusReport(state: .blocked, id: nil, kind: .question, progress: nil,
                                              app: nil, title: nil, msg: "Approve this command?")
-            _ = deck.workspace(for: selection, title: "Review", sessions: [address])
+            _ = deck.panes(for: selection, sessions: [address])
             deck.trackProgramStatus(status, for: address)
             #expect(work != reply)
             status.receive(.report(prompt), incarnation: status.incarnation)
@@ -595,7 +595,7 @@ struct WorkDesktopTests {
             }
             #expect(store.projection.attention[work] == nil)
             store.show(.page(.work(reply)))
-            try await awaitWorkChange { deck.existingWorkspace(for: .work(reply)) != nil }
+            try await awaitWorkChange { deck.existingPanes(for: .work(reply)) != nil }
             store.step(.back)
             #expect(store.restoringVisit.focus == .terminal(address))
             try await eventually("history returns to Chat", timeout: .seconds(5)) {
@@ -740,21 +740,19 @@ struct WorkDesktopTests {
     }
 
     @Test func reconcilingLivePanesKeepsTheSurvivingPaneAndItsFocus() {
-        let first = PaneState(id: "laptop/session-a", content: .session(id: "session-a"))
-        let second = PaneState(id: "studio/session-b", content: .session(id: "session-b"))
-        let third = PaneState(id: "studio/session-c", content: .session(id: "session-c"))
-        let layout = MultiplexerStore(layout: .leaf(first))
-        layout.reconcileSessionPanes([first, second])
-        layout.setFocusedPane(second.id)
-        layout.updateRatio(between: first.id, and: second.id, ratio: 0.64)
+        let first = "laptop/session-a", second = "studio/session-b", third = "studio/session-c"
+        let layout = MultiplexerStore(paneId: first)
+        layout.reconcile([first, second])
+        layout.setFocusedPane(second)
+        layout.updateRatio(between: first, and: second, ratio: 0.64)
         let split = layout.layout
-        layout.reconcileSessionPanes([first, second, third])
-        #expect(layout.layout.pane(for: second.id) == second)
-        #expect(layout.focusedPaneId == second.id)
-        layout.reconcileSessionPanes([first, second])
+        layout.reconcile([first, second, third])
+        #expect(layout.layout.paneIds.contains(second))
+        #expect(layout.focusedPaneId == second)
+        layout.reconcile([first, second])
         #expect(layout.layout == split)
-        layout.reconcileSessionPanes([first])
-        #expect(layout.focusedPaneId == first.id)
+        layout.reconcile([first])
+        #expect(layout.focusedPaneId == first)
     }
 
     private func withLiveFixture(

@@ -115,16 +115,6 @@ def test_capture_does_not_stop_when_the_work_lookup_fails(monkeypatch, capsys):
 # --- Capture environment ---
 
 
-def test_roadmap_capture_does_not_auto_select_a_wave(tmp_path: Path) -> None:
-    shots = {shot.view: shot for shot in load_captures()}
-
-    roadmap = capture_environment(shots["roadmap"], tmp_path / "roadmap.png")
-    context_lab = capture_environment(shots["context-lab"], tmp_path / "context-lab.png")
-
-    assert "LOOPFLOW_UI_TEST_SELECT_BRANCH" not in roadmap
-    assert context_lab["LOOPFLOW_UI_TEST_SELECT_BRANCH"] == "product"
-
-
 def test_capture_timeout_preserves_text_stderr(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

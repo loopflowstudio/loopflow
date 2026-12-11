@@ -1,1 +1,1 @@
-{"type":"request","id":"diagnostics-1","operation":{"kind":"server.diagnostics"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"diagnostics-1","operation":{"kind":"server.diagnostics"},"idempotency_key":null}

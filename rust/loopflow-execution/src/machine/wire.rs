@@ -18,10 +18,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 31 takes `idempotency_key` only on writes the server remembers;
-/// creations name themselves with `creation_id` in their body.
-pub const REVISION: u32 = 31;
-pub const MIN_REVISION: u32 = 31;
+/// Revision 32 sends `sender` only on `peer_request` and `peer_subscribe`, and
+/// no frame selects paths of an answer.
+pub const REVISION: u32 = 32;
+pub const MIN_REVISION: u32 = 32;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -53,17 +53,9 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
     /// user who requested it; otherwise the answer is `error` and the connection closes.
     Attach { ticket: String },
     /// `id` is 1–128 bytes and unique among this connection's unanswered requests.
-    /// `select` keeps only those dotted paths of a read's answer (`task.title`;
-    /// a path through an array applies to each element, a missing path is
-    /// absent); null keeps it whole, and a write refuses one.
     Request {
         id: String,
         operation: O,
-        select: Option<Vec<String>>,
-        /// What the Machine that sent the request runs with; null from a
-        /// client on this Machine.
-        #[serde(deserialize_with = "Option::deserialize")]
-        sender: Option<Sender>,
         /// Names one write across connections and restarts: for a day, a
         /// repeat under the same key gets the first answer and runs nothing; a
         /// different operation under it is `invalid`. Only writes whose
@@ -73,23 +65,77 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         idempotency_key: Option<String>,
     },
     /// A read with a subscription; answers a null `response`, then `reading` messages
-    /// until cancelled. The id follows the same rules as a request's. `select`
-    /// is as for a request; a change outside it sends no reading.
+    /// until cancelled. The id follows the same rules as a request's.
     Subscribe {
         id: String,
         operation: R,
-        select: Option<Vec<String>>,
         /// The last applied reading's opaque checkpoint; null starts fresh.
         resume: Option<String>,
+    },
+    /// A request another Machine's `lf` makes for `sender`; only a `machine`
+    /// client over SSH sends one.
+    PeerRequest {
+        id: String,
+        operation: O,
+        sender: Sender,
         /// As for a request.
         #[serde(deserialize_with = "Option::deserialize")]
-        sender: Option<Sender>,
+        idempotency_key: Option<String>,
+    },
+    /// A subscription another Machine's `lf` holds for `sender`, admitted as
+    /// `peer_request` is.
+    PeerSubscribe {
+        id: String,
+        operation: R,
+        resume: Option<String>,
+        sender: Sender,
     },
     /// Ask the live subscription `id` for a reading now; the next reading's
     /// `answers` carries `mark` even when the reading is unchanged.
     Mark { id: String, mark: u64 },
     /// Forget a request's answer, or end a subscription.
     Cancel { id: String },
+}
+
+impl<O, R> ClientMessage<O, R> {
+    /// One operation to answer: `peer_request` when it acts for `sender`.
+    pub fn call(
+        id: String,
+        operation: O,
+        sender: Option<Sender>,
+        idempotency_key: Option<String>,
+    ) -> Self {
+        match sender {
+            Some(sender) => Self::PeerRequest {
+                id,
+                operation,
+                sender,
+                idempotency_key,
+            },
+            None => Self::Request {
+                id,
+                operation,
+                idempotency_key,
+            },
+        }
+    }
+
+    /// One subscription: `peer_subscribe` when it acts for `sender`.
+    pub fn watch(id: String, operation: R, sender: Option<Sender>, resume: Option<String>) -> Self {
+        match sender {
+            Some(sender) => Self::PeerSubscribe {
+                id,
+                operation,
+                resume,
+                sender,
+            },
+            None => Self::Subscribe {
+                id,
+                operation,
+                resume,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -229,7 +275,7 @@ pub enum ServerOperation {
         terminal_id: Option<loopflow_model::id::TerminalId>,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -246,7 +292,7 @@ pub enum ServerOperation {
         cols: u16,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -257,18 +303,6 @@ pub enum ServerOperation {
         /// The local terminal's validated Desktop pane, when present.
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
-    },
-    /// Change the agent of an interactive Session on its owning Machine.
-    #[serde(rename = "session.switch")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
-    SessionSwitch {
-        session: LfSessionId,
-        #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<loopflow_model::durable::MachineId>,
-        agent: String,
-        confirm_restart: bool,
     },
     /// `lf session restart`: the Session continues on `agent`, or with
     /// `fresh_thread` on a new provider thread seeded with what the last knew.
@@ -294,7 +328,7 @@ pub enum ServerOperation {
     SessionImageSave {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         name: String,
@@ -302,7 +336,8 @@ pub enum ServerOperation {
     },
     /// Start a shell in a Workspace on the Machine that holds it and answer
     /// `{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that
-    /// answers the same terminal and starts nothing.
+    /// answers the same terminal and starts nothing. `command` runs first
+    /// after login startup; `bootstrap` is Desktop's Ghostty startup JSON.
     #[serde(rename = "workspace.shell.start")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
     WorkspaceShellStart {
@@ -317,7 +352,8 @@ pub enum ServerOperation {
         command: Vec<String>,
     },
     /// A ticket for a Workspace shell's running terminal, like
-    /// `session.attach`. It never starts one.
+    /// `session.attach`. It never starts one: an ended or unknown shell is
+    /// `not_found`.
     #[serde(rename = "workspace.shell.attach")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
     WorkspaceShellAttach {
@@ -334,39 +370,6 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         shell_id: String,
-    },
-    /// Start a Task shell in the checkout of the Machine that runs the Task
-    /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
-    /// answers the same terminal and starts nothing. `command` runs first
-    /// after login startup; `bootstrap` is Desktop's Ghostty startup JSON.
-    /// A Task with no checkout is `not_found {reason: "not_started"}`.
-    #[serde(rename = "task.shell.start")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    TaskShellStart {
-        issue: String,
-        shell_id: String,
-        rows: u16,
-        cols: u16,
-        #[serde(deserialize_with = "Option::deserialize")]
-        bootstrap: Option<String>,
-        command: Vec<String>,
-    },
-    /// A ticket for a Task shell's running terminal, like `session.attach`.
-    /// It never starts one: an ended or unknown shell is `not_found`. A shell
-    /// is named only on the Machine that started it.
-    #[serde(rename = "task.shell.attach")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
-    TaskShellAttach { issue: String, shell_id: String },
-    /// Close a Task shell and end its terminal; answers `{}`.
-    #[serde(rename = "task.shell.close")]
-    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
-    TaskShellClose {
-        issue: String,
-        shell_id: String,
-        /// The Machine that started the shell, which keeps it after the
-        /// Task moves; null closes it where the Task runs.
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Mobile access readiness; same-user local socket only.
     #[serde(rename = "server.mobile.status")]
@@ -404,7 +407,7 @@ pub enum ServerOperation {
     SessionDraftSet {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         seat: ContinuitySeat,
         text: DraftText,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -416,7 +419,7 @@ pub enum ServerOperation {
     SessionDraftClaim {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         seat: ContinuitySeat,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -428,7 +431,7 @@ pub enum ServerOperation {
     SessionReadingHandoff {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -452,6 +455,8 @@ pub enum ServerOperation {
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]
     SessionSteers {
         session_id: loopflow_model::id::LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<loopflow_model::id::WorkId>,
         after: i64,
         limit: usize,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -721,7 +726,7 @@ pub struct SessionBoundaryAnswer {
     pub waiting: bool,
 }
 
-/// The terminal opened by `session.open` or `task.shell.start`.
+/// The terminal opened by `session.open` or `workspace.shell.start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionStarted {
@@ -739,8 +744,6 @@ pub struct SessionAttached {
     /// How long the ticket opens a bridge, from when it was issued.
     pub expires_in_ms: u64,
 }
-
-pub use crate::read_stream::events::SubscriptionEvent;
 
 /// One message from the server.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -788,12 +791,6 @@ pub enum ServerMessage {
     },
     /// A ticketed connection's answer; what follows is what the ticket names.
     Admitted,
-    /// Connection-local ordering; never a replay or reading checkpoint.
-    Event {
-        id: String,
-        seq: u64,
-        event: SubscriptionEvent,
-    },
     /// The subscription's last reading was its answer (`task.wait` reached
     /// its state); nothing follows for `id`.
     Ended {
@@ -888,14 +885,6 @@ impl ServerMessage {
 mod tests {
     use super::ServerMessage;
     #[test]
-    fn unknown_events_keep_their_subscription_envelope() {
-        let message: ServerMessage = serde_json::from_str(r#"{"type":"event","id":"task","seq":2,"event":{"kind":"future.event","payload":true}}"#).unwrap();
-        assert!(
-            matches!(message, ServerMessage::Event { id, seq:2, event: super::SubscriptionEvent::Unknown } if id == "task")
-        );
-    }
-
-    #[test]
     fn shared_server_fixtures_decode_and_round_trip_without_defaults() {
         for raw in [
             include_str!("../../tests/fixtures/dto/server/welcome.json"),
@@ -906,9 +895,6 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/session_started.json"),
             include_str!("../../tests/fixtures/dto/server/session_progress.json"),
             include_str!("../../tests/fixtures/dto/server/reading.json"),
-            include_str!("../../tests/fixtures/dto/server/event_shipped.json"),
-            include_str!("../../tests/fixtures/dto/server/event_steer.json"),
-            include_str!("../../tests/fixtures/dto/server/event_step_finished.json"),
             include_str!("../../tests/fixtures/dto/server/error.json"),
             include_str!("../../tests/fixtures/dto/server/error_written.json"),
             include_str!("../../tests/fixtures/dto/server/not_found.json"),
@@ -919,18 +905,13 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/bulk.json"),
             include_str!("../../tests/fixtures/dto/server/admitted.json"),
             include_str!("../../tests/fixtures/dto/server/task_running.json"),
-            include_str!("../../tests/fixtures/dto/server/task_auto_on_answer.json"),
-            include_str!("../../tests/fixtures/dto/server/task_auto_off_answer.json"),
             include_str!("../../tests/fixtures/dto/server/steer_sent.json"),
             include_str!("../../tests/fixtures/dto/server/session_boundary_answer.json"),
-            include_str!("../../tests/fixtures/dto/server/wave_plan_connected.json"),
-            include_str!("../../tests/fixtures/dto/server/wave_plan_reteamed.json"),
             include_str!("../../tests/fixtures/dto/server/repo_ci_report.json"),
             include_str!("../../tests/fixtures/dto/server/launched.json"),
             include_str!("../../tests/fixtures/dto/server/checkout_committed.json"),
             include_str!("../../tests/fixtures/dto/server/checkout_sync_planned.json"),
             include_str!("../../tests/fixtures/dto/server/checkout_syncing.json"),
-            include_str!("../../tests/fixtures/dto/server/checkout_created.json"),
             include_str!("../../tests/fixtures/dto/server/skill_entries.json"),
             include_str!("../../tests/fixtures/dto/server/ended.json"),
         ] {

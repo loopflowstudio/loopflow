@@ -4,7 +4,6 @@ pub mod bootstrap;
 pub mod config;
 pub mod context;
 pub mod relocate;
-pub mod setup;
 
 pub use loopflow_storage::work::wave::{Wave, WaveLocator, WaveLocatorError};
 pub fn discover(repo: &std::path::Path, slug: &str) -> Result<WaveLocator, WaveLocatorError> {

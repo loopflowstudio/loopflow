@@ -84,8 +84,6 @@ class ServerPeer:
                 "type": "request",
                 "id": req_id,
                 "operation": operation,
-                "select": None,
-                "sender": None,
                 "idempotency_key": idempotency_key,
             }
         )
@@ -182,19 +180,18 @@ def _start_held_terminals(
     )
     conn = sqlite3.connect(db_path, timeout=15.0)
     try:
-        task_ids = [
-            row[0]
-            for row in conn.execute(
-                "SELECT work_id FROM workspaces "
-                "WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id"
-            )
-        ]
+        workspaces = conn.execute(
+            "SELECT id, work_id FROM workspaces "
+            "WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id"
+        ).fetchall()
+        task_ids = [work_id for _, work_id in workspaces]
         for i in range(HELD_TERMINAL_COUNT):
             result = peer.request(
                 f"held-start-{i}",
                 {
-                    "kind": "task.shell.start",
-                    "issue": task_ids[i % len(task_ids)],
+                    "kind": "workspace.shell.start",
+                    "workspace_id": workspaces[i % len(workspaces)][0],
+                    "machine": None,
                     "shell_id": f"bench-held-{i}",
                     "rows": 24,
                     "cols": 80,
@@ -561,15 +558,12 @@ def main() -> int:
                         "type": "subscribe",
                         "id": "board-1",
                         "operation": {
-                            "kind": "plan.list",
-                            "directory": str(repo0),
-                            "wave": None,
-                            "task": None,
-                            "all": True,
+                            "kind": "work.ls",
+                            "root": None,
+                            "depth": None,
+                            "include_ended": True,
                         },
-                        "select": None,
                         "resume": None,
-                        "sender": None,
                     }
                 )
                 peer.send(
@@ -577,13 +571,10 @@ def main() -> int:
                         "type": "subscribe",
                         "id": "task-1",
                         "operation": {
-                            "kind": "task.get",
-                            "directory": str(repo0),
-                            "issue": task_id,
+                            "kind": "work.show",
+                            "work_id": task_id,
                         },
-                        "select": None,
                         "resume": None,
-                        "sender": None,
                     }
                 )
                 needed = {("board-1", "reading"), ("task-1", "reading")}

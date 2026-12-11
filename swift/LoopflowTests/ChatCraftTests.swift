@@ -128,7 +128,7 @@ struct ChatCraftTests {
         let query = RegistryQuery(operate: { _ in
             Issue.record("An oversized image reached the Machine")
             throw CancellationError()
-        }) { _, _ in throw CancellationError() }
+        })
         await #expect(throws: ChatImagePayload.Failure.tooLarge(maxBytes: limit)) {
             try await ChatImagePayload.data(png).upload(session: "chat", task: nil, machine: "mini", using: query)
         }

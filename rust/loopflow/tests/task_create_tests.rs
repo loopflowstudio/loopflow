@@ -97,16 +97,14 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     let task = CreationFixture::new();
     task.repo.push();
     let id = uuid::Uuid::new_v4().to_string();
-    let change = Change::TaskCreate {
-        directory: task.repo.path().into(),
-        request_id: id.clone(),
-        request: Some("Create from the phone".into()),
+    let change = Change::WorkCreate {
+        creation_id: id.clone(),
+        parent_id: task.repository_work(),
         title: None,
-        session: None,
+        request: Some("Create from the phone".into()),
+        flow: Some("feature".into()),
+        session_id: None,
         run: true,
-        wave: None,
-        parent: None,
-        graph: Some("feature".into()),
     };
     let operation = || Operation::Write(change.clone());
     let service = Service::start(&task);
@@ -230,16 +228,14 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
     let id = uuid::Uuid::new_v4().to_string();
     let answer = service
         .connect()
-        .request(Operation::Write(Change::TaskCreate {
-            directory: task.repo.path().into(),
-            request_id: id.clone(),
-            request: Some("Answer before the checkout".into()),
+        .request(Operation::Write(Change::WorkCreate {
+            creation_id: id.clone(),
+            parent_id: task.repository_work(),
             title: None,
-            session: None,
+            request: Some("Answer before the checkout".into()),
+            flow: Some("feature".into()),
+            session_id: None,
             run: true,
-            wave: None,
-            parent: None,
-            graph: Some("feature".into()),
         }))
         .unwrap()
         .result;
@@ -637,6 +633,18 @@ fn task_create_runs_its_provider_in_the_held_session_resume() {
 }
 
 impl CreationFixture {
+    /// The repository's own Work, which top-level Work is filed under.
+    fn repository_work(&self) -> loopflow_model::id::WorkId {
+        let store =
+            loopflow_execution::store::open_sqlite(&self.home.path().join("loopflow.db")).unwrap();
+        let repository = loopflow_execution::repository::location::ensure_repository(
+            &store,
+            self.repo.path().canonicalize().unwrap().to_str().unwrap(),
+        )
+        .unwrap();
+        loopflow_model::id::WorkId::parse(repository.as_str()).unwrap()
+    }
+
     /// `<pid> <parent's command line>` of the conversation's provider.
     fn provider_parent(&self) -> String {
         let parents = self.home.path().join("provider-parents");
@@ -1110,14 +1118,11 @@ fn work_tree_subscription_reads_work_created_after_admission() {
     let service = Service::start(&fixture);
     let mut client = service.connect();
     let id = client
-        .subscribe(
-            Operation::Read(Read::WorkList {
-                root: None,
-                depth: None,
-                include_ended: false,
-            }),
-            None,
-        )
+        .subscribe(Operation::Read(Read::WorkList {
+            root: None,
+            depth: None,
+            include_ended: false,
+        }))
         .unwrap();
     let initial = client.reading(&id).unwrap().unwrap();
     assert_eq!(initial["body"]["works"][0]["title"], "My Work");

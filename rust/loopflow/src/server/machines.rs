@@ -310,8 +310,7 @@ async fn follow(
 ) -> Result<()> {
     let (mut peer, first) = tokio::time::timeout(MACHINE_READ_TIME, async {
         let mut peer =
-            PeerSubscription::open(machine, None, Read::MachineStateGet { status: None }, None)
-                .await?;
+            PeerSubscription::open(machine, None, Read::MachineStateGet { status: None }).await?;
         let first = decode_reading(peer.receive().await?, machine).await?;
         Ok::<_, anyhow::Error>((peer, first))
     })

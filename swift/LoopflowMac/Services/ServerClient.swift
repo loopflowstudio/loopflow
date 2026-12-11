@@ -14,6 +14,25 @@ enum ServerClient {
         return try await link.read(query, deadline: deadline)
     }
 
+    /// The Machine behind a location, as a welcome names it. A server welcomes
+    /// before it has read its identity, and a welcome never changes, so an
+    /// unnamed one is followed by fresh hellos until one names the Machine.
+    static func machineID(location: ServerLocation) async throws -> String {
+        var welcome = try await links.link(for: location).welcome
+        // Wall time: a continuous Mac sleep must count against the deadline.
+        let deadline = Date.now.addingTimeInterval(10)
+        while true {
+            if case .string(let id) = welcome.machine["id"], !id.isEmpty { return id }
+            guard Date.now < deadline else {
+                throw RegistryQueryError("This Machine's registry is unavailable.")
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            let link = try await ServerLink.open(.unix(path: location.path()))
+            welcome = link.welcome
+            await link.close()
+        }
+    }
+
     /// What the write returned, as JSON: what `lf <write> --json` prints.
     static func write(_ change: ServedWrite, location: ServerLocation = .shared) async throws -> String {
         String(decoding: try await request(.command(change), location: location).bytes, as: UTF8.self)
@@ -65,12 +84,6 @@ enum ServerClient {
         _ query: ServedRead, as type: Value.Type, location: ServerLocation, retry: ServerWatchRetry
     ) -> ServerWatch<SubscriptionFrame<Value>> {
         ServerLink.watchReadings(query, as: type, retry: retry) { try await links.link(for: location) }
-    }
-
-    /// Readings and occurrences share one stream so the consumer applies its
-    /// baseline before events. Reconnect replaces state without replaying events.
-    static func subscribeEvents(_ query: ServedRead, location: ServerLocation = .shared) -> ServerWatch<ServerSubscriptionUpdate> {
-        ServerLink.subscribe(query, events: true, connect: { try await links.link(for: location) }) { $0 }
     }
 
     private static let links = ServerLinks()

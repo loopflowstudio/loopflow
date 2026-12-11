@@ -287,9 +287,14 @@ pub fn session_card(id: &str) -> Result<SessionCard> {
 }
 
 pub fn print(read: super::read::Read) -> Result<()> {
+    print_answer(&read.read()?)
+}
+
+/// One `--json` reading, narrowed by `--select`.
+pub fn print_answer(answer: &impl Serialize) -> Result<()> {
     println!(
         "{}",
-        loopflow_execution::read_stream::selected_answer(&read.read()?)?
+        loopflow_execution::read_stream::selected_answer(&serde_json::to_value(answer)?)?
     );
     Ok(())
 }

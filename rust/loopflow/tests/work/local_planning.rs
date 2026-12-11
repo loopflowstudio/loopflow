@@ -1739,7 +1739,6 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
 
 #[test]
 fn moving_saves_membership_offline_and_retains_inbound_changes() {
-    use crate::lf::commands::write::Write;
     use loopflow_execution::durable::TaskId;
     use loopflow_execution::work::task::NewTask;
 
@@ -1822,13 +1821,11 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         let task = store.task(&task.id).unwrap().unwrap();
         let _home = crate::test_support::EnvGuard::with_lf_home(&[], home.path());
         let move_to = |wave: &str| {
-            Write::TaskMove {
-                directory: repo.path().into(),
-                issue: task.id.to_string(),
-                wave: Some(wave.into()),
-                machine: None,
-            }
-            .run()
+            loopflow_execution::ops::task::task_move_membership(
+                repo.path(),
+                task.id.as_str(),
+                Some(wave),
+            )
         };
         let revision = || {
             db.query_row(
@@ -2278,68 +2275,7 @@ fn ordinary_task_creation_returns_resolvable_identifier_without_a_public_retry_t
 }
 
 #[test]
-fn desktop_refresh_offline_leaves_named_work_unlinked_and_queues_no_create() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    lf(
-        repo.path(),
-        home.path(),
-        &["work", "create", "--name", "inbox", "--json"],
-    );
-    repo.create_file(
-        ".lf/config.yaml",
-        "planning:\n  provider: linear\n  team: fixture-team\n",
-    );
-    let _home = crate::test_support::EnvGuard::with_lf_home(&[], home.path());
-    // The Desktop refresh exchanges planning without requesting Project creation.
-    crate::lf::commands::write::Write::WaveSync {
-        directory: repo.path().into(),
-        wave: "inbox".into(),
-    }
-    .run()
-    .unwrap();
-    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    let queued: i64 = db
-        .query_row(
-            "SELECT count(*) FROM tracker_actions WHERE project_id IS NOT NULL AND phase!='retired'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(queued, 0);
-    let links = lf(
-        repo.path(),
-        home.path(),
-        &["work", "link", "ls", "inbox", "--json"],
-    );
-    assert_eq!(links, serde_json::json!([]));
-}
-
-#[test]
-fn forced_tracker_refresh_reads_inventory_after_a_fresh_desktop_tick() {
-    use crate::lf::commands::{ops::refresh_status, write::Write};
-    use loopflow_execution::ops::planning_sync::WaveInventory;
-    use loopflow_execution::test_support::planning_tasks::with_planning_task;
-
-    with_planning_task(|runtime, _, repo, _, state| {
-        runtime.block_on(state.lock()).operations.clear();
-        Write::WaveSync {
-            directory: repo.into(),
-            wave: "product".into(),
-        }
-        .run()
-        .unwrap();
-        assert_eq!(runtime.block_on(state.lock()).sent("ListProjectIssues"), 0);
-
-        let refreshed = refresh_status(repo, Some("product"), WaveInventory::Force).unwrap();
-        assert_eq!(refreshed.as_deref(), Some("product"));
-        assert_eq!(runtime.block_on(state.lock()).sent("ListProjectIssues"), 1);
-    });
-}
-
-#[test]
-fn wave_sync_makes_no_project_and_work_link_makes_only_its_own() {
-    use crate::lf::commands::write::Write;
+fn work_link_makes_only_its_own_project() {
     use clap::Parser;
     use loopflow_execution::command::CommandIo;
     use loopflow_execution::test_support::planning_tasks::with_planning_task;
@@ -2373,26 +2309,6 @@ fn wave_sync_makes_no_project_and_work_link_makes_only_its_own() {
                 },
             )
         };
-        // Desktop's planning clock runs this; it reads, never makes a Project.
-        let status = serde_json::to_value(
-            Write::WaveSync {
-                directory: repo.into(),
-                wave: "billing".into(),
-            }
-            .run()
-            .unwrap(),
-        )
-        .unwrap();
-        assert!(
-            status["project"]["value"]["tracker_id"].is_null(),
-            "{status}"
-        );
-        assert_eq!(
-            status["project"]["value"]["unbound"],
-            "not in Linear yet; `lf work link add billing linear:project` makes it"
-        );
-        assert!(runtime.block_on(state.lock()).extra_projects.is_empty());
-
         runtime.block_on(state.lock()).field_outage = true;
         assert!(create().is_err());
         runtime.block_on(state.lock()).field_outage = false;

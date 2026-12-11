@@ -4,7 +4,6 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use loopflow::lf::commands::read::Read;
-use loopflow::server::wire::Operation;
 use loopflow_execution::engine::config::ScopeTarget;
 use loopflow_execution::machine::client::Connection;
 use loopflow_test_support::{MachineServer, TestRepo};
@@ -58,15 +57,18 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
     let socket = loopflow_execution::machine::socket_path_at(home.path()).unwrap();
     let mut connection = Connection::open_at(&socket).unwrap();
+    let work: Value = json(lf(
+        repo.path(),
+        home.path(),
+        &["work", "show", "frontend/design", "--json"],
+    ));
+    let work_id = serde_json::from_value(work["work"]["id"].clone()).unwrap();
     let watch = connection
-        .subscribe(
-            Operation::Read(Read::ConfigScope {
-                target: ScopeTarget::General,
-                directory: Some(repo.path().to_path_buf()),
-                wave: Some("frontend/design".into()),
-            }),
-            None,
-        )
+        .subscribe(Read::ConfigScope {
+            target: ScopeTarget::General,
+            directory: Some(repo.path().to_path_buf()),
+            work_id: Some(work_id),
+        })
         .unwrap();
     let mut agent = |value: &str, source: &str| {
         let frame = connection.reading(&watch).unwrap().expect("watch ended");
@@ -263,39 +265,6 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
         "codex:o3"
     );
     assert_eq!(launch_agent(repo.path(), home.path(), None), "codex");
-
-    let _env = crate::support::EnvGuard::with_lf_home(&[], home.path());
-    let setup = |wave: &str| {
-        loopflow::lf::commands::read::Read::WavePlan {
-            directory: repo.path().into(),
-            wave: wave.into(),
-        }
-        .read()
-        .unwrap()["setup"]
-            .clone()
-    };
-    let infra = setup("infra");
-    assert_eq!(infra["graph"]["value"], "code");
-    assert_eq!(infra["graph"]["source"], "personal");
-    assert_eq!(infra["auto"]["value"], "on");
-    assert_eq!(infra["auto"]["scope"], "work");
-    assert_eq!(infra["agent"]["value"], "claude");
-    assert_eq!(infra["skill_agents"]["probe"]["value"], "claude:opus");
-    assert_eq!(infra["tasks_machine"]["value"], here.as_str());
-    assert_eq!(infra["tasks_machine"]["source"], "personal");
-    assert_eq!(infra["session_machine"]["source"], "builtin");
-
-    let research = setup("research");
-    assert_eq!(research["graph"]["value"], "repo-flow");
-    assert_eq!(research["graph"]["source"], "repository");
-    assert_eq!(research["agent"]["value"], "codex:o3");
-    assert_eq!(research["agent"]["source"], "personal");
-    assert_eq!(research["tasks_machine"]["source"], "builtin");
-
-    let plain = setup("plain");
-    assert_eq!(plain["graph"]["source"], "repository");
-    assert_eq!(plain["agent"]["value"], "codex");
-    assert_eq!(plain["agent"]["source"], "repository");
 }
 
 #[test]

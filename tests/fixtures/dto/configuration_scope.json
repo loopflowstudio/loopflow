@@ -2,7 +2,7 @@
   "read": {
     "kind": "config.scope",
     "directory": "/project",
-    "wave": null,
+    "work_id": null,
     "target": {
       "kind": "general"
     }
@@ -136,7 +136,7 @@
       "repo": "/project"
     },
     "key": "context.diff",
-    "wave": null,
+    "work_id": null,
     "action": {
       "kind": "confirm",
       "review": {
@@ -301,7 +301,7 @@
       "repo": "/project"
     },
     "key": "context.diff",
-    "wave": null,
+    "work_id": null,
     "action": {
       "kind": "dismiss"
     }

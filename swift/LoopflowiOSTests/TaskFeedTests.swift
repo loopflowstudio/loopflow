@@ -7,11 +7,13 @@ import XCTest
 @testable import LoopflowMobile
 
 /// A Machine that speaks the server protocol from memory: it welcomes the phone,
-/// answers the Task subscription with `LOO-1`…`LOO-3`, and holds every write
+/// answers the Task subscriptions with `LOO-1`…`LOO-3`, and holds every write
 /// unanswered, or refuses it.
 actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
-    private let plan: Any
+    private let works: [[String: Any]]
+    private let executions: [[String: Any]]
+    private var listReaders: [String: String] = [:]
     private var transcripts: [String: SessionTranscriptPage] = [:]
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
@@ -23,6 +25,8 @@ actor HeldServer: ServerCarrier {
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
+    /// Each keyed write's operation, in order.
+    private(set) var commands: [JSONValue] = []
     private(set) var sessionSteers: [JSONValue] = []
     private(set) var sessionImageSaves: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
@@ -32,28 +36,81 @@ actor HeldServer: ServerCarrier {
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
     private var refusal: String?
-    private(set) var expression: String?
 
-    /// `openChildren[i]` open children under `LOO-<i + 1>`.
+    static let repository = "repo_fixture"
+    static let run = "run_00000000000040008000000000000001"
+    static func task(_ number: Int) -> String { "task_fixture_\(number)" }
+
+    /// `openChildren[i]` open children under `LOO-<i + 1>`. `placement` is the
+    /// Machine and checkout running `LOO-1`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
-         placement: WorkViewPlan.Location? = nil, terminalTicket: Bool = false) throws {
+         placement: (machine: String, path: String)? = nil, terminalTicket: Bool = false,
+         run: String? = nil, attended: Bool = false) throws {
         self.machineID = machineID
         self.terminalTicket = terminalTicket
-        let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self).url(forResource: "task-reading", withExtension: "json"))
-        let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        var plan = try XCTUnwrap(response["result"] as? [String: Any])
-        var contents = try XCTUnwrap(plan["contents"] as? [[String: Any]])
-        for index in contents.indices {
-            contents[index]["identifier"] = "LOO-\(index + 1)"
-            contents[index]["working_group"] = "active"
-            contents[index]["states"] = paused ? ["open", "idle", "working"] : ["open", "working", "idle", "available"]
-            contents[index]["open_children"] = openChildren[index] ?? 0
+        var works = [Self.work(Self.repository, parent: nil, title: "fixture", repository: true)]
+        var executions: [[String: Any]] = []
+        for (index, title) in ["Session input study", "Review a change", "Session unavailable"].enumerated() {
+            let number = index + 1
+            works.append(Self.work(Self.task(number), parent: Self.repository, title: title, identifier: "LOO-\(number)",
+                                   owner: number == 1 ? placement?.machine ?? machineID : machineID))
+            for child in 0..<(openChildren[index] ?? 0) {
+                works.append(Self.work("task_child_\(number)_\(child)", parent: Self.task(number), title: "Child",
+                                       kind: "project"))
+            }
+            executions.append(Self.execution(
+                number, status: paused ? "held" : number == 1 ? "running" : "idle",
+                session: number < 3 ? "session_fixture_\(number)" : nil,
+                workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)", sentence: number == 1 ? "review" : "Idle."))
+            if number == 1 { executions[0]["attended"] = attended }
+            if number == 1, let run {
+                executions[0]["primary_run"] = ["id": Self.run, "state": run, "current_step_id": NSNull()]
+            }
         }
-        if let placement {
-            contents[0]["location"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(placement))
-        }
-        plan["contents"] = contents
-        self.plan = plan
+        self.works = works
+        self.executions = executions
+    }
+
+    private static func work(_ id: String, parent: String?, title: String, identifier: String? = nil,
+                             kind: String = "issue", owner: String? = nil, repository: Bool = false) -> [String: Any] {
+        let tracker: Any = repository ? NSNull() : ["provider": "linear", "kind": kind, "external_id": id,
+                                                    "identifier": identifier as Any? ?? NSNull(), "url": NSNull()]
+        let owned: Any = owner.map { ["person": NSNull(), "person_key": NSNull(), "person_id": NSNull(),
+                                      "machine_id": $0] as [String: Any] } ?? NSNull()
+        return ["id": id, "parent_id": parent as Any? ?? NSNull(), "short_name": NSNull(), "title": title,
+                "repository": repository ? ["remote_url": NSNull()] as Any : NSNull(), "tracker": tracker,
+                "doc": NSNull(), "chat": NSNull(), "ended": NSNull(), "rank": 0, "owner": owned]
+    }
+
+    static func execution(_ number: Int, status: String, session: String?, workspace: String?,
+                          sentence: String) -> [String: Any] {
+        let sessions: [[String: Any]] = session.map {
+            [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull()]]
+        } ?? []
+        let workspaces: [[String: Any]] = workspace.map {
+            [["id": "ws_0000000000000000000000000000000\(number)", "work_id": task(number), "repository": repository,
+              "path": $0, "branch": "task-\(number)", "base_commit": String(repeating: "b", count: 40),
+              "stack_parent_work_id": NSNull(), "stack_parent_branch": NSNull(), "pull_request": NSNull(),
+              "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
+        } ?? []
+        return ["work_id": task(number), "attended": false, "auto": false, "status": status, "primary_run": NSNull(),
+                "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
+                "primary_session_id": NSNull(), "sentence": sentence]
+    }
+
+    private func listBody(_ kind: String) -> Any {
+        if kind == "work.ls" { return ["works": works, "revisions": ["planning": 4]] }
+        return [["machine": machineID, "label": "studio",
+                 "reading": ["kind": "live", "value": [
+                    "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": executions,
+                    "unbound_workspaces": [Any](), "unbound_sessions": [Any](), "provider_limits": [Any](),
+                    "disk": NSNull()] as [String: Any]] as [String: Any]]]
+    }
+
+    private func listReading(_ id: String, kind: String, answers: Any?) {
+        deliver(["type": "reading", "id": id, "resume": "fixture",
+                 "frame": ["answers": answers ?? NSNull(), "unavailable": NSNull(), "body": listBody(kind),
+                           "read_at": ["planning": 4]] as [String: Any]])
     }
 
     func refuse(_ message: String) { refusal = message }
@@ -107,9 +164,15 @@ actor HeldServer: ServerCarrier {
         case "subscribe":
             subscriptions.append(kind)
             switch kind {
-            case "view.select":
-                expression = operation?["expression"] as? String
-                deliver(reading(id, answers: nil))
+            case "work.ls", "machines.state":
+                let id = try XCTUnwrap(id)
+                listReaders[id] = kind
+                answer(id, result: NSNull())
+                listReading(id, kind: kind, answers: nil)
+            case "session.ls":
+                let sessions: [[String: Any]] = []
+                answer(id, result: NSNull())
+                reading(try XCTUnwrap(id), body: ["entries": sessions, "next": NSNull()])
             case "session.transcript":
                 let request = try JSONDecoder().decode(JSONValue.self, from: message)
                 transcriptSubscriptions.append(request["operation"])
@@ -131,7 +194,7 @@ actor HeldServer: ServerCarrier {
             transcriptReaders = transcriptReaders.filter { $0.value != id }
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "mark":
-            deliver(reading(id, answers: json["mark"]))
+            if let id, let kind = listReaders[id] { listReading(id, kind: kind, answers: json["mark"]) }
         case "request" where kind == "session.reading.handoff" && supportsContinuity:
             readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: try emptyContinuity(for: operation))
@@ -147,6 +210,7 @@ actor HeldServer: ServerCarrier {
             answer(id, result: ["path": ".lf/scratch/attachments/screenshot-a1b2c3d4.png", "byte_count": bytes.count])
         case "request" where json["idempotency_key"] is String:
             writes.append(try XCTUnwrap(json["idempotency_key"] as? String))
+            commands.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             children.append(operation?["children"] as? String ?? "null")
             if let refusal {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
@@ -158,9 +222,20 @@ actor HeldServer: ServerCarrier {
             let url = try XCTUnwrap(operation?["url"] as? String)
             guard let link = workLinks[url] else { notFound(id); return }
             answer(id, result: try JSONSerialization.jsonObject(with: JSONEncoder().encode([link])))
-        case "request" where kind == "desktop.view.get":
-            answer(id, result: plan)
-        case "request" where kind == "task.file":
+        case "request" where kind == "work.show":
+            let id = try XCTUnwrap(operation?["work_id"] as? String)
+            let work = try XCTUnwrap(works.first { $0["id"] as? String == id })
+            answer(json["id"] as? String, result: [
+                "work": work, "lineage": [work], "brief": "", "memory": [Any](), "settings": [Any](),
+                "comments": [Any](), "spend": ["machines": [Any]()], "execution": NSNull()])
+        case "request" where kind == "machines.state":
+            answer(json["id"] as? String, result: listBody(kind))
+        case "request" where kind == "workspace.ls":
+            let work = operation?["work_id"] as? String
+            let workspaces = executions.filter { $0["work_id"] as? String == work }
+                .flatMap { $0["workspaces"] as? [[String: Any]] ?? [] }
+            answer(json["id"] as? String, result: ["workspaces": workspaces])
+        case "request" where kind == "workspace.file.read":
             let path = try XCTUnwrap(operation?["path"] as? String)
             fileReads.append(path)
             let content = "First line\nRequested line\nThird line"
@@ -175,7 +250,7 @@ actor HeldServer: ServerCarrier {
                 .url(forResource: "session_turn_diffs_answer", withExtension: "json", subdirectory: "server"))
             let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             answer(id, result: try XCTUnwrap(response["result"]))
-        case "request" where kind == "task.changes":
+        case "request" where kind == "work.changes":
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
                 "commits": [], "files": [["path": "src/changed.swift", "old_path": NSNull(), "committed": true,
@@ -224,12 +299,6 @@ actor HeldServer: ServerCarrier {
                            "unavailable": unavailable as Any? ?? NSNull()]])
     }
 
-    private func reading(_ id: String?, answers: Any?) -> [String: Any] {
-        ["type": "reading", "id": id as Any, "resume": "fixture",
-         "frame": ["answers": answers ?? NSNull(), "unavailable": NSNull(), "body": [plan], "work": NSNull(),
-                   "read_at": ["planning": 4]] as [String: Any]]
-    }
-
     private func deliver(_ message: [String: Any]) {
         guard let line = try? JSONSerialization.data(withJSONObject: message) else { return }
         if let receiving {
@@ -262,18 +331,17 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
-        let expression = await server.expression
-        XCTAssertEqual(expression, "kind:task state:working")
+        let subscribed = await server.subscriptions
+        XCTAssertEqual(Set(subscribed), ["work.ls", "machines.state"])
         await server.refuse("land is still finishing")
         feed.change(.run(task: "LOO-2"), issue: "LOO-2", verb: "started",
-                    write: .taskRun(directory: "/repo", issue: "LOO-2", graph: nil, from: nil, agent: nil,
-                                    approve: false, atArrival: nil, decision: nil, reason: nil))
+                    write: .runContinue(work: WorkId(HeldServer.task(2))))
         XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
-        XCTAssertTrue(feed.shownRepositories().first?.tasks[1].states.contains(.idle) == true)
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .held)
         try await until { feed.notices.current != nil }
         XCTAssertEqual(feed.shownRepositories().first?.tasks[1].workingGroup, .active)
-        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Idle")
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Held")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
@@ -287,7 +355,7 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let row = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
-        XCTAssertEqual(feed.shownRepositories(in: row.work.repository), feed.shownRepositories())
+        XCTAssertEqual(feed.shownRepositories(in: HeldServer.repository), feed.shownRepositories())
         XCTAssertTrue(feed.shownRepositories(in: "other-repository").isEmpty)
         try root.inspect().find(button: row.title).tap()
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
@@ -318,7 +386,23 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
     }
 
-    func testTaskRowShowsItsCurrentGraphStep() async throws {
+    func testEachFilterReadsTheTreeAlreadyHeld() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
+        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { identifiers(feed).count == 3 }
+        feed.filter = .busy
+        XCTAssertEqual(identifiers(feed), ["LOO-1"], "only LOO-1 is running")
+        feed.filter = .backlog
+        XCTAssertEqual(identifiers(feed), [])
+        feed.filter = .done
+        XCTAssertEqual(identifiers(feed), [])
+        let subscribed = await server.subscriptions
+        XCTAssertEqual(subscribed.count, 2, "a filter asks the Machine nothing")
+    }
+
+    func testTaskRowShowsWhatTheMachineSaysOfIt() async throws {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
         let client = server.client()
@@ -359,7 +443,7 @@ final class TaskFeedTests: XCTestCase {
         let parent = feed.shownRepositories()[0].tasks[1]
         feed.complete(parent) {}
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
-        XCTAssertEqual(TaskChildPolicy.question(issue: "LOO-2", openChildren: parent.openChildren ?? 0),
+        XCTAssertEqual(TaskChildPolicy.question(issue: "LOO-2", openChildren: parent.openChildren),
                        "Complete LOO-2? 3 children are open")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "the row stays while the dialog asks")
         let unasked = await server.writes
@@ -367,7 +451,7 @@ final class TaskFeedTests: XCTestCase {
 
         // Completing from the workspace checkmark asks the same question.
         feed.completing = nil
-        feed.complete(issue: "LOO-2", directory: "/repo")
+        feed.complete(WorkId(HeldServer.task(2)), issue: "LOO-2")
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertNil(feed.notices.current)
         let stillUnasked = await server.writes

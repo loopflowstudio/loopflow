@@ -1,1 +1,1 @@
-{"type":"request","id":"memory_retire","operation":{"kind":"memory.retire","directory":"/repo","id":"mem_11111111111111111111111111111111"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"memory_retire","operation":{"kind":"memory.retire","directory":"/repo","id":"mem_11111111111111111111111111111111"},"idempotency_key":null}

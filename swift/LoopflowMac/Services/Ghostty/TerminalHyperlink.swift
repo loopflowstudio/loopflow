@@ -110,76 +110,34 @@ enum TerminalHyperlink: Equatable {
 }
 
 extension TerminalHyperlink.File {
-    enum Destination: Equatable {
-        case document(URL)
-        case checkout(path: String, snapshot: TaskFileSnapshot? = nil)
-    }
-
-    @MainActor
-    func destination(from pane: WorkspaceIdentity, localMachine: String?, files: SessionsWorkspace.FilesPlace?,
-                     query: RegistryQuery) async throws -> Destination {
-        if pane.machineId == localMachine {
-            guard isLocal() else { throw OpenError.anotherMachine }
-            return try localDestination(from: pane.worktree, checkout: files?.machine == nil ? files?.cwd : nil)
-        }
-
-        // Remote paths belong to the Task's Machine. Never resolve them on this Mac.
-        guard let files, files.machine == pane.machineId, pane.worktree.isEmpty || pane.worktree == files.cwd,
-              let relative = Self.relativePath(path, in: files.cwd) else { throw OpenError.anotherMachine }
-        guard !relative.isEmpty else { throw OpenError.remoteDirectory }
-        do {
-            let snapshot = try await query.taskFile(issue: files.taskId, path: relative)
-            guard snapshot.state != .missing else { throw OpenError.missing }
-            return .checkout(path: snapshot.path, snapshot: snapshot)
-        } catch let error as ServerError where error.code == .invalid && error.data == .object(["reason": .string("directory")]) {
-            throw OpenError.remoteDirectory
-        }
-    }
-
-    private static func relativePath(_ path: String, in checkout: String) -> String? {
-        guard checkout.hasPrefix("/") else { return nil }
-        let root = checkout.split(separator: "/").filter { $0 != "." }
-        let target = path.split(separator: "/").filter { $0 != "." }
-        guard target.starts(with: root) else { return nil }
-        return target.dropFirst(root.count).joined(separator: "/")
-    }
-
     enum OpenError: LocalizedError {
         case anotherMachine
-        case remoteDirectory
         case missing
         case unsafe
 
         var errorDescription: String? {
             switch self {
             case .anotherMachine: "File is on another Machine."
-            case .remoteDirectory: "Folders on another Machine cannot open from a terminal link."
             case .missing: "File is missing or unreadable."
             case .unsafe: "Terminal links cannot open apps, scripts, or executable files."
             }
         }
     }
 
-    private func localDestination(from worktree: String, checkout: String?) throws -> Destination {
+    /// The inspected file or folder on this Mac that is safe to hand to Finder or its app.
+    func openableURL() throws -> URL {
+        guard isLocal() else { throw OpenError.anotherMachine }
         func resolved(_ path: String) -> URL { URL(fileURLWithPath: path).resolvingSymlinksInPath() }
         let url = resolved(path)
         guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey,
                                                           .isPackageKey, .isAliasFileKey, .contentTypeKey]) else {
             throw OpenError.missing
         }
-        if info.isRegularFile == true, let checkout, !checkout.isEmpty {
-            let root = resolved(checkout).path
-            if worktree.isEmpty || resolved(worktree).path == root,
-               let relative = Self.relativePath(url.path, in: root), !relative.isEmpty {
-                return .checkout(path: relative)
-            }
-        }
-
         // Launch Services / Finder only receives a resolved, inspected non-executable path.
         guard info.isPackage != true, info.isAliasFile != true,
               !Self.launcherExtensions.contains(url.pathExtension.lowercased()),
               info.contentType.map({ !Self.unsafeContentTypes.contains($0.identifier) }) ?? true else { throw OpenError.unsafe }
-        if info.isDirectory == true { return .document(url) }
+        if info.isDirectory == true { return url }
         guard info.isRegularFile == true,
               !FileManager.default.isExecutableFile(atPath: url.path),
               info.contentType?.conforms(to: .executable) != true,
@@ -189,7 +147,7 @@ extension TerminalHyperlink.File {
         guard let handle = try? FileHandle(forReadingFrom: url) else { throw OpenError.missing }
         defer { try? handle.close() }
         guard try handle.read(upToCount: 2) != Data("#!".utf8) else { throw OpenError.unsafe }
-        return .document(url)
+        return url
     }
 
     private static let unsafeContentTypes: Set<String> = [

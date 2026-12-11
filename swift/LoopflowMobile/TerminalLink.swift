@@ -142,7 +142,7 @@ public final class TerminalLink {
         } catch let error as SessionUnavailable {
             guard opening == generation else { return }
             state = .unavailable(error.message)
-        } catch let refusal as ServerError where refusal.notStarted {
+        } catch is TaskNotStarted {
             guard opening == generation else { return }
             state = .notStarted
         } catch {
@@ -173,7 +173,7 @@ public final class TerminalLink {
             guard opening == generation else { return }
             startsShell = false
             await open()
-        } catch let refusal as ServerError where refusal.notStarted {
+        } catch is TaskNotStarted {
             guard opening == generation else { return }
             state = .notStarted
         } catch let refusal as ServerError where !refusal.mayHaveHappened {

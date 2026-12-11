@@ -80,8 +80,10 @@
           "availability": "available"
         }
       ],
+      "primary_session_id": "session_00000000000000000000000000000001",
       "sentence": "Waiting for review.",
       "attended": false,
+      "auto": false,
       "status": "ready"
     }
   ],

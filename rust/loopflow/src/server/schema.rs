@@ -53,6 +53,7 @@ fn add_catalog(schema: &mut Value) {
             arm["x-callers"] = json!(spec.callers);
             arm["x-audience"] = json!(spec.audience);
             arm["x-replay"] = json!(spec.replay);
+            arm["x-runs"] = json!(spec.runs);
         }
     }
 }
@@ -112,6 +113,7 @@ pub(super) const REQUESTS: &[&str] = &[
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/creation_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_diff.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_changes.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_file_read.json"),
@@ -128,12 +130,16 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_catalog.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_scope.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_preview.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_promote.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_tracker.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_resolve.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_path.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_doctor.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_pause.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_continue.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_add.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_rm.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_sync.json"),
@@ -165,7 +171,6 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_write.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_read.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/attach.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configuration.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_run.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_sync.json"),
@@ -184,6 +189,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_answer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attend.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_auto.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
@@ -206,33 +212,21 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_status.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_run.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_from_session.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_auto_off.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_request.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_interrupt.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_pause.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_run.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_auto_on.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_plan.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/wave_plan_connect.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/wave_plan_reteam.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configure_remote.json"),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/mobile_status_request.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_diagnostics.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_file_capped.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
@@ -243,9 +237,6 @@ pub(super) const REQUESTS: &[&str] = &[
         "../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_open.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_create.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_start.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_attach.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/upload.json"),
 ];
 
@@ -253,14 +244,19 @@ pub(super) const REQUESTS: &[&str] = &[
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
     (
+        "task_running",
+        "run.continue",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_running.json"),
+    ),
+    (
         "harness_catalog_answer",
         "harness.catalog",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog_answer.json"),
     ),
     (
-        "session_switch_answer",
-        "session.switch",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"),
+        "session_restart_answer",
+        "session.restart",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_restart_answer.json"),
     ),
     (
         "session_turn_forked",
@@ -362,11 +358,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         ),
     ),
     (
-        "checkout_created",
-        "checkout.create",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_created.json"),
-    ),
-    (
         "checkout_sync_planned",
         "workspace.sync",
         include_str!(
@@ -456,6 +447,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attended.json"),
     ),
     (
+        "work_auto_answered",
+        "work.auto",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_auto_answered.json"),
+    ),
+    (
         "machine_stated",
         "machine.state",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_stated.json"),
@@ -474,39 +470,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "skill_entries",
         "skill.ls",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_entries.json"),
-    ),
-    (
-        "task_auto_off_answer",
-        "task.auto.off",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/task_auto_off_answer.json"
-        ),
-    ),
-    (
-        "task_running",
-        "task.run",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_running.json"),
-    ),
-    (
-        "task_auto_on_answer",
-        "task.auto.on",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/task_auto_on_answer.json"
-        ),
-    ),
-    (
-        "wave_plan_connected",
-        "wave.plan.connect",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/wave_plan_connected.json"
-        ),
-    ),
-    (
-        "wave_plan_reteamed",
-        "wave.plan.reteam",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/wave_plan_reteamed.json"
-        ),
     ),
     (
         "ticket_reply",
@@ -863,10 +826,11 @@ mod tests {
         for kind in [
             wire(serde_json::to_value(Read::MachineDoctor {}).unwrap()),
             wire(
-                serde_json::to_value(Write::TaskComplete {
-                    directory: "/".into(),
-                    issue: "A".into(),
-                    children: None,
+                serde_json::to_value(Write::WorkReopen {
+                    work_id: loopflow_model::id::WorkId::parse(
+                        "task_30115cfb3a8ecb51494082029703a1fa",
+                    )
+                    .unwrap(),
                 })
                 .unwrap(),
             ),
@@ -874,7 +838,7 @@ mod tests {
             assert!(operations.contains_key(&kind), "{kind}");
         }
         let names: BTreeSet<_> = operations.keys().map(String::as_str).collect();
-        assert!(names.is_superset(&BTreeSet::from(["task.create", "session.attach"])));
+        assert!(names.is_superset(&BTreeSet::from(["work.create", "session.attach"])));
     }
 
     #[test]
@@ -924,11 +888,34 @@ mod tests {
         assert!(accepted.is_empty(), "{accepted:#?}");
         let unrecorded: Vec<_> = super::catalog::CATALOG
             .iter()
-            .filter(|spec| spec.audience != super::catalog::Audience::Legacy)
             .filter(|spec| !recorded.contains(spec.kind))
             .map(|spec| spec.kind)
             .collect();
         assert!(unrecorded.is_empty(), "no recorded request: {unrecorded:?}");
+    }
+
+    /// A kind that takes a `machine` says how it routes by it, and one that
+    /// routes has the field to route by.
+    #[test]
+    fn runs_matches_the_address_each_kind_takes() {
+        // These name where something goes, which routing never reads.
+        const DESTINATION: [&str; 2] = ["work.move", "rental.route"];
+        let schema = super::describe();
+        for (kind, arm) in operations(&schema) {
+            let runs = arm["x-runs"].as_str().unwrap();
+            let takes = |key: &str| arm["properties"].get(key).is_some();
+            let by_machine = matches!(
+                runs,
+                "on_machine" | "on_session" | "on_work" | "on_pinned_work"
+            );
+            // `run.admit` is its request type, flattened behind a reference.
+            if kind != "run.admit" && !DESTINATION.contains(&kind.as_str()) {
+                assert_eq!(takes("machine"), by_machine, "{kind} runs {runs}");
+                if matches!(runs, "on_work" | "on_pinned_work" | "on_hub") {
+                    assert!(takes("work_id"), "{kind} runs {runs}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -958,8 +945,9 @@ mod tests {
     #[test]
     fn current_operations_name_each_id_one_way() {
         // A path or a Wave name still stands for the Work these name.
-        const NOT_YET_BY_ID: [(&str, &str); 19] = [
+        const NOT_YET_BY_ID: [(&str, &str); 20] = [
             // A definition is a file in a checkout.
+            ("config.scope", "directory"),
             ("config.show", "directory"),
             ("flow.customize", "directory"),
             ("flow.ls", "directory"),
@@ -987,9 +975,6 @@ mod tests {
         for group in super::OPERATIONS {
             for arm in schema["$defs"][group]["oneOf"].as_array().unwrap() {
                 let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
-                if arm["x-audience"] == "legacy" {
-                    continue;
-                }
                 // `plan.sync` is the one operation about a path itself.
                 for (name, field) in arm["properties"].as_object().unwrap() {
                     // A flag such as `run` names no Work or Run.

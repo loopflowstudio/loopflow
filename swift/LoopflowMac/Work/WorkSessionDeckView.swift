@@ -16,7 +16,7 @@ final class WorkSessionDeckStore {
     let query: RegistryQuery
     let transcripts: SessionTranscriptRegistry
     private var terminalModes: Set<Address> = []
-    private var workspaces: [WorkPageSelection: SessionsWorkspace] = [:]
+    private var retained: [WorkPageSelection: WorkPanes] = [:]
     private var sessionAddresses: Set<Address> = []
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: WorkTerminalAttachment] = [:]
@@ -66,16 +66,15 @@ final class WorkSessionDeckStore {
         }
     }
 
-    func existingWorkspace(for selection: WorkPageSelection) -> SessionsWorkspace? { workspaces[selection] }
+    func existingPanes(for selection: WorkPageSelection) -> WorkPanes? { retained[selection] }
 
-    func workspace(for selection: WorkPageSelection, title: String, sessions: [WorkTreeProjection.SessionAddress]) -> SessionsWorkspace? {
-        let panes = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
-        guard let first = panes.first else { return nil }
-        let workspace = workspaces[selection] ?? SessionsWorkspace(key: .work(selection), title: title,
-            location: nil, localMachineId: nil, surfaces: surfaces, layout: .leaf(first))
-        workspaces[selection] = workspace
-        workspace.multiplexer.reconcileSessionPanes(panes)
-        return workspace
+    func panes(for selection: WorkPageSelection, sessions: [WorkTreeProjection.SessionAddress]) -> WorkPanes? {
+        let ids = sessions.map(\.paneId)
+        guard let first = ids.first else { return nil }
+        let panes = retained[selection] ?? WorkPanes(multiplexer: MultiplexerStore(paneId: first), surfaces: surfaces)
+        retained[selection] = panes
+        panes.multiplexer.reconcile(ids)
+        return panes
     }
 
     func attachment(for address: WorkTreeProjection.SessionAddress, from store: WorkStore) async throws -> WorkTerminalAttachment? {
@@ -151,7 +150,7 @@ struct WorkPage: View {
     @State private var stageFocus: WorkStageFocus = .session
     @State private var dropHost = UUID()
 
-    private var workspace: SessionsWorkspace? { deck.existingWorkspace(for: selection) }
+    private var workspace: WorkPanes? { deck.existingPanes(for: selection) }
 
     var body: some View {
         let candidates = store.projection.chatSessions(for: selection)
@@ -165,14 +164,14 @@ struct WorkPage: View {
         let visibleTerminals = Set(panes.compactMap { pane -> Address? in
             guard layout != .page, pane.showsTerminal else { return nil }
             guard let multiplexer else { return pane.address }
-            return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+            return multiplexer.isVisible(pane.address.paneId)
                 ? pane.address : nil
         })
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
         let editable = panes.filter { pane in
             guard layout != .page, pane.ownsChatComposer else { return false }
             guard let multiplexer else { return true }
-            return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+            return multiplexer.isVisible(pane.address.paneId)
         }.map(\.address)
         let composer = store.composer(for: selection)
         let preferredChat = editable.first { $0 == focused } ?? editable.first
@@ -199,12 +198,12 @@ struct WorkPage: View {
             let interactive = panes.contains { pane in
                 guard layout != .page, !pane.isEndedHeadless else { return false }
                 guard let multiplexer else { return true }
-                return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+                return multiplexer.isVisible(pane.address.paneId)
             }
             let showsInputBar = !interactive || composer.receipt != nil
             let detail = WorkDetailView(store: store, selection: selection,
                 layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
-                didFocus: { stageFocus = .detail })
+                didFocus: { stageFocus = .detail }, query: deck.query)
             if sessions.isEmpty || layout == .page {
                 VStack(alignment: .leading, spacing: 0) {
                     detail
@@ -227,7 +226,7 @@ struct WorkPage: View {
                     if layout == .session {
                         deckView
                     } else {
-                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }, showsHairline: false) {
+                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }) {
                             deckView.environment(\.stateTitleUsesSerif, false)
                         } second: { stagedDetail }
                     }
@@ -254,7 +253,7 @@ struct WorkPage: View {
             errors = errors.filter { current.contains($0.key) }
         }
         .onChange(of: sessions, initial: true) { _, current in
-            _ = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
+            _ = deck.panes(for: selection, sessions: current)
             restoreTerminalFocus(in: pendingPane)
         }
         .onChange(of: visibleTerminals, initial: true) { _, current in
@@ -286,7 +285,7 @@ struct WorkPage: View {
         let address = pane.address
         guard pendingTerminalFocus == address,
               store.restoringVisit.focus == .terminal(address),
-              workspace.multiplexer.layout.pane(for: address.paneId) != nil else { return }
+              workspace.multiplexer.layout.paneIds.contains(address.paneId) else { return }
         if layout == .page { layout = .both }
         workspace.multiplexer.setFocusedPane(address.paneId)
         pendingTerminalFocus = nil
@@ -330,7 +329,7 @@ struct WorkPageLayoutPicker: View {
 }
 
 private extension WorkPage {
-    func sessionDeck(_ workspace: SessionsWorkspace, panes: [WorkSessionPresentation], checkpoint: WorkTreeProjection.Report<Checkpoint>?,
+    func sessionDeck(_ workspace: WorkPanes, panes: [WorkSessionPresentation], checkpoint: WorkTreeProjection.Report<Checkpoint>?,
                      checkpointPane: Address?, dropPane: Address?, composerFocus: Address?) -> some View {
         let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
         return VStack(spacing: 0) {
@@ -345,25 +344,22 @@ private extension WorkPage {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, Spacing.sm)
             }
-            WorkspacePaneLayout(workspace: workspace, isFocused: stageFocus != .detail, inset: 0,
-                show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
-                    if let presentation = byPane[pane.id] {
-                        let address = presentation.address
-                        WorkSessionPane(store: store, deck: deck, workspace: workspace,
-                            presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
-                            work: store.projection.workID(for: selection),
-                            dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
-                            focused: focused, terminalFocused: focused && stageFocus == .session,
-                            composerFocus: address == composerFocus ? store.navigationGeneration : nil,
-                            focus: { terminal in focus(address, terminal: terminal, in: workspace) })
-                    }
-                } recovery: {
-                    EmptyView()
+            WorkspacePaneLayout(panes: workspace, isFocused: stageFocus != .detail) { paneId, focused in
+                if let presentation = byPane[paneId] {
+                    let address = presentation.address
+                    WorkSessionPane(store: store, deck: deck, workspace: workspace,
+                        presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
+                        work: store.projection.workID(for: selection),
+                        dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
+                        focused: focused, terminalFocused: focused && stageFocus == .session,
+                        composerFocus: address == composerFocus ? store.navigationGeneration : nil,
+                        focus: { terminal in focus(address, terminal: terminal, in: workspace) })
                 }
+            }
         }
     }
 
-    func focus(_ address: Address, terminal: Bool, in workspace: SessionsWorkspace) {
+    func focus(_ address: Address, terminal: Bool, in workspace: WorkPanes) {
         workspace.multiplexer.setFocusedPane(address.paneId)
         if terminal { workspace.surfaces.focus(address.terminal) }
         store.noteFocus(.terminal(address), on: .page(selection))
@@ -377,7 +373,7 @@ enum WorkStageFocus { case session, composer, detail }
 private struct WorkSessionPane: View {
     let store: WorkStore
     let deck: WorkSessionDeckStore
-    let workspace: SessionsWorkspace
+    let workspace: WorkPanes
     let presentation: WorkSessionPresentation
     let checkpoint: WorkTreeProjection.Report<Checkpoint>?
     let work: WorkId?
@@ -430,9 +426,9 @@ private struct WorkSessionPane: View {
                 Button(workspace.multiplexer.zoomedPaneId == nil ? "Zoom pane" : "Zoom out") {
                     workspace.toggleFocus(address.paneId)
                 }
-                .disabled(!workspace.multiplexer.canClose)
+                .disabled(!workspace.multiplexer.canHide)
                 Button("Hide pane") { workspace.setCollapsed(paneId: address.paneId, collapsed: true) }
-                    .disabled(!workspace.multiplexer.canClose)
+                    .disabled(!workspace.multiplexer.canHide)
             }
             Rectangle().fill(focused ? theme.palette.stageEdge : .clear).frame(height: Mark.hairline)
             if let message {
@@ -524,6 +520,7 @@ private struct WorkSessionPane: View {
         } else {
             nil
         }
+        let files = filesWork.flatMap(checkoutFiles)
         let directory = localDirectory
         let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
         let attachImage: SessionChatActions.AttachImage = { payload in
@@ -557,27 +554,31 @@ private struct WorkSessionPane: View {
             openReference: openReference,
             openDeepLink: openDeepLink,
             reviewComments: filesWork.map(deck.reviewComments),
-            readPage: filesWork.map { work in
-                { path, maxBytes in try await query.taskFile(issue: work.rawValue, path: path, maxBytes: maxBytes) }
-            },
-            openPage: filesWork.map { work in
-                { path in
-                    reviewPage = .init(work: work, path: path, remote: remote, repository: repository)
+            readPage: files.map { files in
+                { path, maxBytes in
+                    try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
                 }
             },
+            openPage: files.flatMap { files in filesWork.map { work in
+                { path in
+                    reviewPage = .init(work: work, files: files, path: path, remote: remote, repository: repository)
+                }
+            } },
             readTurnDiffs: {
                 try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
             },
             readPatch: filesWork.map { work in
                 { before, after in
-                    try await query.taskDiff(issue: work.rawValue, path: nil, base: before, head: after)
+                    try await query.workDiff(work: work, base: before, head: after)
                 }
             },
             completions: { trigger in
                 switch trigger.kind {
                 case .file:
-                    return await completions.files(matching: trigger.query, task: filesWork?.rawValue,
-                                                   checkout: checkout, query: query)
+                    return await completions.files(matching: trigger.query, key: files) { text in
+                        guard let files else { throw CancellationError() }
+                        return try await query.workspaceFind(files.workspace, machine: files.machine, query: text)
+                    }
                 case .work:
                     return SessionChatCompletions.work(matching: trigger.query,
                         works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
@@ -605,7 +606,7 @@ private struct WorkSessionPane: View {
     }
 
     private func forkTurn(afterOID: String) async throws -> TurnFork {
-        try await deck.query.forkTurn(session: address.id, afterOID: afterOID)
+        try await deck.query.forkTurn(session: address.id, task: work?.rawValue, machine: nil, afterOID: afterOID)
     }
 
     private var checkout: Workspace? {
@@ -613,6 +614,18 @@ private struct WorkSessionPane: View {
               let report = store.projection.workspace(.workspace(machineId: address.machine, id: id)),
               report.value.endedAt == nil else { return nil }
         return report.value
+    }
+
+    /// The checkout whose files this Work reads: the Session's own when it is
+    /// the Work's, else the first one a Machine reports for the Work.
+    private func checkoutFiles(_ work: WorkId) -> WorkCheckoutFiles? {
+        if let checkout, checkout.workId == work {
+            return WorkCheckoutFiles(workspace: checkout.id, machine: address.machine)
+        }
+        return (store.projection.states[work] ?? []).lazy.compactMap { report in
+            report.value.workspaces.first { $0.endedAt == nil }
+                .map { WorkCheckoutFiles(workspace: $0.id, machine: report.machine) }
+        }.first
     }
 
     private var repository: WorkId? {
@@ -635,6 +648,28 @@ private struct WorkSessionPane: View {
             do { try await store.openChatLink(url, using: deck.query) }
             catch is CancellationError { }
             catch { store.notices.post(Notice(error.localizedDescription)) }
+        }
+    }
+
+    private func openTerminalLink(_ link: TerminalHyperlink) {
+        switch link {
+        case .defaultApp(let url):
+            if !NSWorkspace.shared.open(url) { store.notices.post(Notice("No app could open the link.")) }
+        case .externalScheme(let url):
+            store.notices.post(Notice("Terminal links cannot start apps. Open it yourself: \(url.absoluteString)"))
+        case .work(let url):
+            openDeepLink(url)
+        case .file(let file):
+            // A path in a remote Session names a file on that Machine.
+            guard address.machine == store.localMachineId else {
+                store.notices.post(Notice("This file is on \(store.machineName(address.machine))."))
+                return
+            }
+            // Reveal rather than launch, so a replaced or command-bearing file never executes.
+            do { NSWorkspace.shared.activateFileViewerSelecting([try file.openableURL()]) }
+            catch { store.notices.post(Notice(error.localizedDescription)) }
+        case .refused(let reason):
+            store.notices.post(Notice(reason))
         }
     }
 
@@ -676,7 +711,8 @@ private struct WorkSessionPane: View {
                             }
                         }
                     },
-                    onSurfaceFailed: { message = $0 }, onFocus: { focus(true) })
+                    onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
+                    onOpenLink: openTerminalLink)
                     .padding(PaneGeometry.inset)
             } else if readingAttachment {
                 SessionOpeningView(screen: nil)
@@ -723,6 +759,7 @@ private struct WorkSessionPane: View {
 private struct WorkReviewPageSheet: View {
     struct Page: Hashable, Identifiable {
         let work: WorkId
+        let files: WorkCheckoutFiles
         let path: String
         let remote: Bool
         let repository: WorkId?
@@ -756,7 +793,7 @@ private struct WorkReviewPageSheet: View {
                         guard let repository = page.repository else {
                             throw RegistryQueryError("This operation needs a local repository checkout.")
                         }
-                        return try await query.repositoryPath(id: repository.rawValue)
+                        return try await query.repositoryPath(repository.rawValue)
                     }) : nil
                 TaskHTMLView(html: html, baseURL: baseURL, bridge: bridge, onOpenDeepLink: openDeepLink)
             } else if let failure {
@@ -772,7 +809,8 @@ private struct WorkReviewPageSheet: View {
         .task(id: attempt) {
             failure = nil
             do {
-                let snapshot = try await query.taskFile(issue: page.work.rawValue, path: page.path)
+                let snapshot = try await query.workspaceFile(page.files.workspace, machine: page.files.machine,
+                                                             path: page.path)
                 try Task.checkCancellation()
                 guard let content = snapshot.content else { throw RegistryQueryError("The page has no readable HTML.") }
                 html = content
@@ -781,6 +819,11 @@ private struct WorkReviewPageSheet: View {
             }
         }
     }
+}
+
+struct WorkCheckoutFiles: Hashable {
+    let workspace: WorkspaceId
+    let machine: String
 }
 
 struct WorkTerminalStrip: View {

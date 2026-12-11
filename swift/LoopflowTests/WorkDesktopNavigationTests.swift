@@ -313,8 +313,7 @@ struct WorkDesktopNavigationTests {
         let responder: NSView
         switch focus {
         case .web:
-            let web = NonStealingWKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-            web.allowsProgrammaticFocus = true
+            let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
             responder = web
         #if canImport(GhosttyKit)
         case .terminal:
@@ -448,8 +447,7 @@ struct WorkDesktopNavigationTests {
             #expect(store.sidebarSelection.isEmpty)
             #expect(store.canUndoTriage)
 
-            let web = NonStealingWKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-            web.allowsProgrammaticFocus = true
+            let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
             var responders: [NSView] = [NSTextView(), web]
             #if canImport(GhosttyKit)
             responders.append(GhosttyMetalView(terminal: .session("fixture", machineId: "local")))
@@ -491,7 +489,8 @@ struct WorkDesktopNavigationTests {
             }
             selectBoth()
             await store.triage(.pause)
-            #expect(Set(await fixture.triageWrites.map(\.work)) == [first, second])
+            // Only the first Work has a current Run to pause.
+            #expect(await fixture.triageWrites.map(\.work) == [first])
             #expect(!store.canUndoTriage)
             await fixture.handleTriageWrites { action, work in
                 if action == "complete" && work == second { throw RegistryQueryError("There are open children.") }
@@ -625,30 +624,13 @@ struct WorkDesktopNavigationTests {
             let query = RegistryQuery(serve: { read in
                 guard case .workLinkResolve = read else { throw RegistryQueryError("Expected a Work link") }
                 return ReadOutput(response)
-            }) { _, _ in throw RegistryQueryError("Expected a served read") }
+            })
 
             try await store.openChatLink(pageLink, using: query)
             #expect(store.canvas == .page(.work(work)))
             try await store.openChatLink(sessionLink, using: query)
             #expect(store.canvas == .page(.session(machineId: session.machine, id: session.id)))
         }
-    }
-
-    @Test func missingCheckoutIsPreparedOnceForRepeatedMounts() async throws {
-        let navigation = WorkNavigation()
-        let identity = WorkspaceIdentity(machineId: "test-machine", worktree: "/tmp/checkout")
-        let inFlight = try #require(navigation.prepareMissingCheckout("work", title: "Fixture") { identity })
-        #expect(navigation.prepareMissingCheckout("work", title: "Fixture") {
-            Issue.record("A second mount started a duplicate checkout")
-            return identity
-        } == nil)
-        await inFlight.value
-        #expect(navigation.preparedTaskWorktrees["work"] == identity)
-        #expect(navigation.prepareMissingCheckout("work", title: "Fixture") {
-            Issue.record("An already prepared checkout was prepared again")
-            return identity
-        } == nil)
-        #expect(navigation.notices.current == nil)
     }
 
     private func event(_ type: NSEvent.EventType, flags: NSEvent.ModifierFlags, text: String, code: UInt16) throws -> NSEvent {

@@ -6,7 +6,7 @@ struct SettingsTargetPicker: View {
     let checkout: String
     private struct Entry: Decodable { let name: String; let kind: String }
 
-    // config.settings includes every effective setting per step. Only decode the menu choice.
+    // config.show includes every effective setting per step. Only decode the menu choice.
     struct Step: Decodable {
         let choice: (title: String, target: ConfigurationTarget)?
 
@@ -70,8 +70,8 @@ struct SettingsTargetPicker: View {
             steps = []
             guard let graph else { return }
             do {
-                let value = try await ServerClient.read(.configSettings(directory: checkout, wave: model.work.wave, skill: nil,
-                    graph: graph, step: nil), location: model.location).decode([Step].self)
+                let value = try await ServerClient.read(.configShow(directory: checkout, skill: nil,
+                    flow: graph, step: nil), location: model.location).decode([Step].self)
                 if !Task.isCancelled { steps = value; error = nil }
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }

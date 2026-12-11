@@ -1,1 +1,1 @@
-{"type":"request","id":"memory_promote","operation":{"kind":"memory.promote","directory":"/repo","id":"mem_11111111111111111111111111111111","target":{"kind":"ambient"}},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"memory_promote","operation":{"kind":"memory.promote","directory":"/repo","id":"mem_11111111111111111111111111111111","target":{"kind":"ambient"}},"idempotency_key":null}

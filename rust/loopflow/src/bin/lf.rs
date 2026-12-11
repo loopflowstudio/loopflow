@@ -912,8 +912,7 @@ fn run_work_status(
     let mut remote_line = None;
     if let Some(task) = &status.task {
         use loopflow::lf::commands::waves::RemoteStatus;
-        match loopflow::lf::commands::waves::print_remote_task_status(repo, task, json, subscribe)?
-        {
+        match loopflow::lf::commands::waves::print_remote_task_status(task, json, subscribe)? {
             RemoteStatus::Printed => return Ok(()),
             RemoteStatus::Here => {}
             RemoteStatus::Unobserved { runs_on, reason } => {
@@ -1070,12 +1069,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         }
         TaskCommand::List(args) => loopflow::lf::commands::work::list(repo, args, json),
         TaskCommand::ClosedTasks { work, after, .. } => {
-            loopflow::lf::commands::screens::print(Read::TaskList {
-                directory: repo.to_path_buf(),
-                wave: work.clone(),
-                after: after.clone(),
-                closed: true,
-            })
+            loopflow::lf::commands::screens::print_answer(
+                &loopflow::lf::commands::waves::desktop_closed_tasks(repo, work, after.as_deref())?,
+            )
         }
         TaskCommand::Admit {
             issue,
@@ -1100,16 +1096,15 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             loopflow::lf::commands::graph::reply_checkpoint(cli, repo, args)
         }
         TaskCommand::Run(_) => unreachable!("task run dispatches as an ordinary run"),
-        TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print(Read::SyncStatus),
-        TaskCommand::Detail { issue, .. } => {
-            loopflow::lf::commands::screens::print(Read::TaskDetail {
-                directory: repo.to_owned(),
-                issue: issue.clone(),
-            })
-        }
+        TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print_answer(
+            &loopflow_execution::ops::work::sync_status()?,
+        ),
+        TaskCommand::Detail { issue, .. } => loopflow::lf::commands::screens::print_answer(
+            &loopflow::lf::commands::screens::task_detail(repo, issue)?,
+        ),
         TaskCommand::Pane {
             issue, subscribe, ..
-        } => loopflow::lf::commands::desktop::task_pane(issue, *subscribe),
+        } => loopflow::lf::commands::waves::show_task_pane(issue, *subscribe),
         TaskCommand::Show {
             issue, subscribe, ..
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
@@ -1243,8 +1238,9 @@ fn task_changes_listing(
     json: bool,
 ) -> anyhow::Result<()> {
     let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
-        task_read(Read::TaskChanges {
-            issue: issue.to_owned(),
+        task_read(Read::WorkChanges {
+            work_id: loopflow::lf::commands::work_route::addressed_work(issue)?,
+            machine: None,
             base: base.to_owned(),
             head: head.map(str::to_owned),
         })?;
@@ -1343,19 +1339,6 @@ fn reads_task_checkout(cli: &Cli) -> bool {
             cmd: TaskCommand::Location { .. }
         })
     )
-}
-
-fn validate_desktop_platform(cli: &Cli) -> anyhow::Result<()> {
-    // Desktop pane control refuses before repository lookup or preparation.
-    // Opening chooses its destination per platform in `lf open`.
-    if let Some(Commands::Desktop { cmd }) = &cli.command {
-        if !cli.explain && !loopflow::lf::commands::desktop::runs_without_desktop(cmd) {
-            loopflow::lf::commands::desktop::require_supported().inspect_err(|_| {
-                journal::mark_effect_free_read();
-            })?;
-        }
-    }
-    Ok(())
 }
 
 fn usage_exit(error: clap::Error) -> loopflow_execution::process::CommandExit {
@@ -1725,7 +1708,6 @@ fn run() -> anyhow::Result<()> {
     {
         return loopflow::lf::commands::context::emit_block(delivery.as_deref(), *moment, *harness);
     }
-    validate_desktop_platform(&cli)?;
     let _selected_repo_cwd = cli
         .remote_repo
         .as_deref()
@@ -2403,11 +2385,6 @@ fn dispatch_here(
                 error: &mut std::io::stderr(),
             },
         );
-    }
-    // Display location is not execution placement. Opening reads Work here;
-    // the retained Desktop owners prepare/connect only the requested view.
-    if let Some(Commands::Desktop { cmd }) = &cli.command {
-        return loopflow::lf::commands::desktop::run(&cli, cmd);
     }
     if let Some(Commands::Open(open)) = &cli.command {
         let _cwd = cli
@@ -3335,9 +3312,9 @@ mod tests {
     #[test]
     fn reorder_args_preserves_global_json_for_nested_commands() {
         for args in [
-            vec!["lf", "desktop", "do", "back", "--json"],
-            vec!["lf", "desktop", "do", "--json", "back"],
-            vec!["lf", "desktop", "--json", "do", "back"],
+            vec!["lf", "work", "show", "INF-123", "--json"],
+            vec!["lf", "work", "show", "--json", "INF-123"],
+            vec!["lf", "work", "--json", "show", "INF-123"],
         ] {
             let cli =
                 Cli::try_parse_from(reorder_args(args.into_iter().map(String::from).collect()))
@@ -3346,8 +3323,8 @@ mod tests {
             assert!(cli.json);
             assert!(matches!(
                 cli.command,
-                Some(Commands::Desktop {
-                    cmd: loopflow::lf::DesktopCommand::Do { .. }
+                Some(Commands::Task {
+                    cmd: TaskCommand::Show { .. }
                 })
             ));
         }

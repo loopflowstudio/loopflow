@@ -42,7 +42,7 @@ struct SessionOverviewGridView: View {
                         ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 160), spacing: Spacing.sm, alignment: .top)]
                     LazyVGrid(columns: columns, spacing: Spacing.sm) {
                         ForEach(cards) { card in
-                            SessionOverviewTile(card: card, active: card.row.work.id == active, chats: chats, link: link) {
+                            SessionOverviewTile(card: card, active: card.row.id.rawValue == active, chats: chats, link: link) {
                                 open(MobileTask(card.row))
                             }
                             .id(card.sessionID)
@@ -114,7 +114,7 @@ private struct SessionOverviewTile: View {
     @ViewBuilder private func snippet(_ snippet: SessionOverviewCard.Snippet, status: String?) -> some View {
         switch snippet {
         case .none:
-            if let step = card.row.graphStep, step != status { preview(step) }
+            if let step = card.row.context, step != status { preview(step) }
         case .live(let text):
             preview(text)
         case .cached(let text, let asOf):

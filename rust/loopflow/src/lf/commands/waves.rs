@@ -15,8 +15,8 @@ use crate::lf::commands::task_row::{
     RelatedWork, TaskDetail, TaskEvidence, TaskGraphRow, TaskReading, TaskRow, TaskThread,
 };
 use loopflow_execution::durable::{TaskSection, TaskState};
+use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
-use loopflow_execution::session_record::SessionHistory;
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
@@ -52,20 +52,6 @@ pub struct WaveSnapshot {
     pub retirement_reason: Option<String>,
     /// Local execution placement and its route; absent for unplaced planning.
     pub machine: Option<Machine>,
-}
-
-/// Desktop Wave plan with current planning,
-/// Task conditions and Session history. Wire type; no defaults.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct WaveDetailSnapshot {
-    pub wave: WaveSnapshot,
-    /// The Wave's one Project; `None` for a Wave that has made none yet.
-    pub project: Reading<Option<ProjectSummary>>,
-    pub tasks: Evidence<RoadmapTask>,
-    /// This Wave's Machine-local Session history, newest first.
-    pub history: Evidence<SessionHistory>,
-    /// What the Wave's Tasks run, where, and which logins pay, with each source.
-    pub setup: loopflow_execution::work::wave::setup::WaveSetup,
 }
 
 /// A reading, or the reason there is none. "We looked and found nothing" and
@@ -382,15 +368,6 @@ pub struct RoadmapSnapshot {
     pub waves: Vec<WaveRoadmap>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct WaveRoadmap {
-    /// The graph the Wave's Tasks take up by default.
-    pub graph: Option<String>,
-    pub wave: WaveSnapshot,
-    /// The Wave's one Project; `None` for a Wave that has made none yet.
-    pub project: Reading<Option<ProjectSummary>>,
-}
-
 impl RoadmapSnapshot {
     /// The Tasks of one Wave, in plan order.
     pub fn wave_tasks<'a>(&'a self, wave: &WaveRoadmap) -> Evidence<&'a RoadmapTask> {
@@ -408,6 +385,17 @@ impl RoadmapSnapshot {
         }
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct WaveRoadmap {
+    /// The graph the Wave's Tasks take up by default.
+    pub graph: Option<String>,
+    pub wave: WaveSnapshot,
+    /// The Wave's one Project; `None` for a Wave that has made none yet.
+    pub project: Reading<Option<ProjectSummary>>,
+}
+
+impl RoadmapSnapshot {}
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ProjectSummary {
@@ -516,45 +504,6 @@ fn scope_waves_to_repo(waves: Vec<Wave>, directory: &Path, all: bool) -> Result<
         .collect())
 }
 
-/// The released Desktop Wave inventory, when this Machine has a registry.
-pub async fn desktop_waves() -> Result<Option<Vec<WaveSnapshot>>> {
-    let Some(store) = open_existing_store().await?.map(std::sync::Arc::new) else {
-        return Ok(None);
-    };
-    Ok(Some(wave_snapshots(&store).await?))
-}
-
-/// Wave rows for Desktop's sidebar.
-async fn wave_snapshots(store: &SharedStore) -> Result<Vec<WaveSnapshot>> {
-    let waves = store
-        .list_waves(None)
-        .await
-        .map_err(|err| anyhow!("failed to read wave registry: {err}"))?;
-    let mut snapshots = Vec::with_capacity(waves.len());
-    let mut checkouts = Checkouts::default();
-    for wave in waves {
-        let checkout = wave_repository(&wave, &mut checkouts)?;
-        snapshots.push(snapshot_wave(store, &wave, &checkout).await?);
-    }
-    snapshots.sort_by(|a, b| a.repo.cmp(&b.repo).then(a.name.cmp(&b.name)));
-    Ok(snapshots)
-}
-
-/// One Wave's stored plan for Desktop, or None without a registry.
-pub fn desktop_status(directory: &Path, wave: &str) -> Result<Option<WaveDetailSnapshot>> {
-    loopflow_execution::runtime::block_on(read_status(directory, wave))
-}
-
-/// One Wave's status; None without a registry.
-async fn read_status(directory: &Path, wave: &str) -> Result<Option<WaveDetailSnapshot>> {
-    let Some(store) = open_existing_store().await?.map(std::sync::Arc::new) else {
-        return Ok(None);
-    };
-    let wave =
-        loopflow_execution::work::wave::context::resolve_in(&store, directory, Some(wave)).await?;
-    Ok(Some(wave_detail(&store, &wave).await?))
-}
-
 /// The released Desktop's `task.list` keeps its closed-page payload.
 pub fn desktop_closed_tasks(
     directory: &Path,
@@ -604,41 +553,8 @@ pub fn desktop_closed_tasks(
     })
 }
 
-/// One Wave's stored planning and execution evidence.
-pub(crate) async fn wave_detail(store: &SharedStore, wave: &Wave) -> Result<WaveDetailSnapshot> {
-    let repository_waves = store
-        .list_waves(Some(wave.repo()))
-        .await
-        .map_err(|err| anyhow!("failed to read repository Waves: {err}"))?;
-    let mut checkouts = Checkouts::default();
-    validate_linear_ownership(store, &repository_waves, &mut checkouts).await?;
-    let checkout = wave_repository(wave, &mut checkouts)?;
-    let snapshot = snapshot_wave(store, wave, &checkout).await?;
-    let shared = SharedTaskReads::read(store).await?;
-    let tasks = wave_tasks(store, wave, true, &shared).await?;
-    Ok(WaveDetailSnapshot {
-        history: Evidence::from_result(
-            crate::lf::commands::session_history::collect_recent_history(
-                &store.sqlite,
-                crate::lf::commands::WorkFilter {
-                    wave: Some(wave.slug()),
-                    project: None,
-                    task: None,
-                    ..Default::default()
-                },
-            ),
-        ),
-        wave: snapshot,
-        project: project_planning(store, wave).await,
-        tasks,
-        setup: loopflow_execution::work::wave::setup::read_wave_setup(store, wave, &checkout)
-            .await?,
-    })
-}
-
-/// `plan.list` joins saved planning with execution and delivery evidence.
-/// What `plan.list` prints in `directory`.
-pub(crate) fn show_snapshot(
+/// Saved planning joined with execution and delivery evidence.
+pub fn show_snapshot(
     directory: &Path,
     wave: Option<&str>,
     task: Option<&str>,
@@ -808,21 +724,30 @@ pub fn subscribe_task_status(
     })
 }
 
-fn peer_status(repo: &Path, task: &Task) -> super::read::Read {
-    super::read::Read::TaskStatus {
-        directory: repo.to_owned(),
-        issue: task.id.to_string(),
-    }
-}
+/// Set on a status read sent to the owner, which then answers from its own
+/// record. Two Machines that each name the other would otherwise ask forever.
+const OWNER_ASKED_ENV: &str = "LF_OWNER_ASKED";
 
-pub(super) fn owner_detail(peer: &TaskPeer, repo: &Path, task: &Task) -> Result<TaskDetail> {
-    let until = Some(TaskPeer::deadline());
-    let mut connection = peer.connect(repo, task, until)?;
-    let answer = connection.query_until(
-        crate::server::wire::Operation::Read(peer_status(repo, task)),
-        until,
-    )?;
-    let mut detail: TaskDetail = serde_json::from_value(answer.result)?;
+/// How long this Machine waits for the owner's status.
+const OWNER_STATUS: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// `lf task status <issue> --json` on the Machine that runs the Task.
+pub(super) fn owner_detail(peer: &TaskPeer, task: &Task) -> Result<TaskDetail> {
+    let machine = peer.machine()?;
+    let args = ["task", "status", task.id.as_str(), "--json"].map(str::to_owned);
+    let answer = loopflow_execution::runtime::block_on(ssh::request_at(
+        &machine.id,
+        &machine.route,
+        &args,
+        None,
+        OWNER_STATUS,
+        &[
+            (ssh::REPO_ID_ENV, task.repository_id.as_str()),
+            (OWNER_ASKED_ENV, "1"),
+        ],
+        false,
+    ))?;
+    let mut detail: TaskDetail = serde_json::from_slice(&answer)?;
     if detail.reading == TaskReading::Here {
         detail.reading = TaskReading::Owner;
         detail.evidence.runs_on = Some(peer.runs_on.clone());
@@ -842,12 +767,10 @@ pub enum RemoteStatus {
 
 /// `lf task status <issue>` (`--json`, `--subscribe`) for a Task another
 /// Machine runs, from that Machine's server.
-pub fn print_remote_task_status(
-    repo: &Path,
-    task: &Task,
-    json: bool,
-    subscribe: bool,
-) -> Result<RemoteStatus> {
+pub fn print_remote_task_status(task: &Task, json: bool, subscribe: bool) -> Result<RemoteStatus> {
+    if std::env::var_os(OWNER_ASKED_ENV).is_some() {
+        return Ok(RemoteStatus::Here);
+    }
     let Some(store) = loopflow_execution::machine::task::read_registry()? else {
         return Ok(RemoteStatus::Here);
     };
@@ -858,13 +781,9 @@ pub fn print_remote_task_status(
         if peer.registered.is_none() {
             return Ok(RemoteStatus::Here);
         }
-        print_remote_readings(
-            peer.connect(repo, task, None)?,
-            peer_status(repo, task),
-            &peer,
-        )?;
+        print_remote_readings(&peer, task)?;
     } else {
-        let detail = match owner_detail(&peer, repo, task) {
+        let detail = match owner_detail(&peer, task) {
             Ok(detail) => detail,
             Err(error) => {
                 return Ok(RemoteStatus::Unobserved {
@@ -966,23 +885,44 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
     }
 }
 
-/// The `--subscribe` readings of the Machine's server, one JSON line each.
-fn print_remote_readings(
-    connection: loopflow_execution::machine::client::Connection,
-    read: super::read::Read,
-    peer: &TaskPeer,
-) -> Result<()> {
+/// The owner's `lf task status --subscribe` readings, one JSON line each.
+fn print_remote_readings(peer: &TaskPeer, task: &Task) -> Result<()> {
     use loopflow_execution::{engine::select::select, read_stream};
+    use std::io::{BufRead as _, Write as _};
+    let machine = peer.machine()?;
     let selected = read_stream::selected();
+    let mut command = ["lf", "task", "status", task.id.as_str(), "--subscribe"]
+        .map(str::to_owned)
+        .to_vec();
     // The peer can report an unobserved Task if its claim changes. Read the
     // source of each frame before projecting the caller's view.
-    let peer_paths = selected.clone().map(|mut paths| {
-        paths.push("reading.kind".into());
-        paths
-    });
+    if let Some(paths) = &selected {
+        command.push("--select".into());
+        let mut paths = paths.clone();
+        if !paths.iter().any(|path| path == "reading.kind") {
+            paths.push("reading.kind".into());
+        }
+        command.push(paths.join(","));
+    }
+    let preamble = ssh::build_preamble(
+        &command,
+        &[
+            (ssh::REPO_ID_ENV, task.repository_id.as_str()),
+            (ssh::EXPECTED_MACHINE_ID_ENV, machine.id.as_str()),
+            (OWNER_ASKED_ENV, "1"),
+        ],
+    );
+    let argv = ssh::ssh_argv(&machine.route, false, &preamble)?;
+    let mut child = std::process::Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdout(std::process::Stdio::piped())
+        .spawn()?;
+    let lines = std::io::BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
     let owner = serde_json::to_value(TaskReading::Owner)?;
     let runs_on = serde_json::to_value(&peer.runs_on)?;
-    super::server::print_subscription(connection, read, peer_paths, |frame| {
+    let mut out = std::io::stdout().lock();
+    for line in lines {
+        let mut frame: serde_json::Value = serde_json::from_str(&line?)?;
         let body = &mut frame["body"];
         if body.is_object() {
             if body["reading"]["kind"] == "here" {
@@ -995,7 +935,18 @@ fn print_remote_readings(
                 *body = select(body, paths);
             }
         }
-    })
+        if let Err(error) = writeln!(out, "{frame}").and_then(|()| out.flush()) {
+            child.kill()?;
+            child.wait()?;
+            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                return Ok(());
+            }
+            return Err(error.into());
+        }
+    }
+    let status = child.wait()?;
+    anyhow::ensure!(status.success(), "{} stopped: {status}", machine.name());
+    Ok(())
 }
 
 /// `lf task show <issue> --subscribe`: `lf task show --json` now and each time it
@@ -1310,37 +1261,6 @@ fn print_detail_json(detail: &TaskDetail) -> Result<()> {
     Ok(())
 }
 
-/// `lf --cwd <directory> task status <issue> --json`, read from the store.
-pub(crate) fn read_task_detail(
-    directory: &Path,
-    issue: &str,
-    ask_owner: bool,
-) -> Result<TaskDetail> {
-    let repo = loopflow_execution::ops::task::task_repository(directory, Some(issue))?;
-    let store = loopflow_execution::store::read_existing_registry()?
-        .map(Arc::new)
-        .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
-    let task = loopflow_execution::ops::task::registered_task(&store.sqlite, &repo, issue)?;
-    let mut unanswered = None;
-    if ask_owner {
-        if let Some(peer) = TaskPeer::resolve(&store.sqlite, &task.id)? {
-            match owner_detail(&peer, &repo, &task) {
-                Ok(detail) => return Ok(detail),
-                Err(error) => unanswered = Some(format!("{error:#}")),
-            }
-        }
-    }
-    loopflow_execution::runtime::block_on(async {
-        let status = loopflow_execution::ops::task::registered_task_status(
-            &store,
-            task,
-            crate::lf::navigation::command_merges,
-        )
-        .await?;
-        task_detail(&store, status, unanswered).await
-    })
-}
-
 async fn task_detail(
     store: &SharedStore,
     status: loopflow_execution::ops::task::TaskStatus,
@@ -1610,22 +1530,6 @@ impl SharedTaskReads {
                 .clone()),
         }
     }
-}
-
-/// A Wave's open Tasks, in plan order.
-async fn wave_tasks(
-    store: &SharedStore,
-    wave: &Wave,
-    probe_pr_empty: bool,
-    shared: &SharedTaskReads,
-) -> Result<Evidence<RoadmapTask>> {
-    let tasks = store.list_open_tasks(Some(wave.id())).await?;
-    Ok(Evidence::complete(snapshot_tasks(
-        store,
-        tasks,
-        probe_pr_empty,
-        shared,
-    )?))
 }
 
 fn age_secs(since: &str, now: time::OffsetDateTime) -> Option<i64> {
@@ -2754,6 +2658,73 @@ fn unassigned(runtime: &TaskRuntimeSnapshot) -> bool {
         && runtime.status != TaskState::Unstarted
 }
 
+/// `lf task show`: what the Task pane shows, from the same reading as
+/// `lf task status`.
+pub fn show_task_pane(issue: &str, subscribe: bool) -> Result<()> {
+    if subscribe {
+        return subscribe_issue_pane(
+            &std::env::current_dir()?,
+            issue,
+            loopflow_execution::read_stream::Transport::Stdio,
+        )
+        .map(drop);
+    }
+    let pane = read_task_pane(&std::env::current_dir()?, issue)?;
+    println!(
+        "{}",
+        serde_json::to_string(&loopflow_execution::read_stream::selected_answer(&pane)?)?
+    );
+    Ok(())
+}
+
+/// What `lf task show <issue> --json` prints from `directory`.
+pub(crate) fn read_task_pane(directory: &std::path::Path, issue: &str) -> Result<DesktopTaskPane> {
+    let repo = loopflow_execution::ops::task::task_repository(
+        &loopflow_execution::repo::working_directory_in(directory)?,
+        Some(issue),
+    )?;
+    let (store, task) =
+        super::screens::registered_task(&repo, issue, super::screens::TaskScope::Repository)?;
+    loopflow_execution::runtime::block_on(async {
+        let status = loopflow_execution::ops::task::registered_task_status(
+            &store,
+            task,
+            crate::lf::navigation::command_merges,
+        )
+        .await?;
+        task_pane(&store, status).await
+    })
+}
+
+/// `lf task show --subscribe` for the Task `issue` names from `directory`.
+pub(crate) fn subscribe_issue_pane(
+    directory: &std::path::Path,
+    issue: &str,
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    let repo = loopflow_execution::ops::task::task_repository(directory, Some(issue))?;
+    let task_id = loopflow_execution::runtime::block_on(async {
+        let store = loopflow_execution::store::read_existing_registry()?
+            .map(std::sync::Arc::new)
+            .context("no Loopflow store exists on this Machine")?;
+        let status = loopflow_execution::ops::task::read_task_status(
+            &store,
+            &repo,
+            issue,
+            crate::lf::navigation::command_merges,
+        )
+        .await?;
+        anyhow::Ok(
+            status
+                .task
+                .context("only a registered Task can be subscribed")?
+                .id
+                .to_string(),
+        )
+    })?;
+    subscribe_task_pane(&repo, task_id, transport)
+}
+
 #[cfg(test)]
 mod tests {
     use loopflow_execution::process::attachment;
@@ -3427,6 +3398,15 @@ mod tests {
             .is_some());
     }
 
+    async fn open_rows(
+        store: &super::SharedStore,
+        wave: &super::Wave,
+        shared: &super::SharedTaskReads,
+    ) -> super::Evidence<super::RoadmapTask> {
+        let tasks = store.list_open_tasks(Some(wave.id())).await.unwrap();
+        super::Evidence::complete(super::snapshot_tasks(store, tasks, false, shared).unwrap())
+    }
+
     #[tokio::test]
     async fn project_deletion_stays_absent_from_wave_and_roadmap_planning() {
         let directory = tempfile::tempdir().unwrap();
@@ -3480,9 +3460,7 @@ mod tests {
         store.seed_inventory(snapshot.clone(), None).await.unwrap();
         // Old applied abandonment receipts do not imply native deletion.
         let shared = super::SharedTaskReads::read(&store).await.unwrap();
-        let before = super::wave_tasks(&store, &wave, false, &shared)
-            .await
-            .unwrap();
+        let before = open_rows(&store, &wave, &shared).await;
         assert!(matches!(before, super::Evidence::Ok { items, .. } if items.len() == 2));
         let removed = store.get_task_by_issue("FIX-1").await.unwrap().unwrap();
         store.sqlite.delete_task(&removed.id).unwrap();
@@ -3494,9 +3472,7 @@ mod tests {
             .await
             .unwrap(),
         );
-        let detail = super::wave_tasks(&reopened, &wave, false, &shared)
-            .await
-            .unwrap();
+        let detail = open_rows(&reopened, &wave, &shared).await;
         let super::Evidence::Ok { items, .. } = detail else {
             panic!("planning unavailable");
         };

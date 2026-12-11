@@ -1,1 +1,1 @@
-{"type":"request","id":"sync-1","operation":{"kind":"workspace.sync","workspace_id":"ws_00000000000040008000000000000001","machine":null,"onto":null,"preview":true,"manual":false,"continue":false,"abort":false,"adopt":false},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"sync-1","operation":{"kind":"workspace.sync","workspace_id":"ws_00000000000040008000000000000001","machine":null,"onto":null,"preview":true,"manual":false,"continue":false,"abort":false,"adopt":false},"idempotency_key":null}

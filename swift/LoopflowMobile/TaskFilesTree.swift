@@ -3,9 +3,9 @@ import Loopflow
 import Observation
 
 /// A Task's checkout as the phone browses it, read from wherever the Task
-/// runs: each directory opened so far, one page at a time. The checkout's
-/// `task.files.watch` readings re-read every open directory when the tree
-/// changes or the Task moves to another Machine.
+/// runs: each directory opened so far, one page at a time. Machine readings say
+/// which Workspace that is; its `workspace.files.watch` readings re-read every
+/// open directory when the tree changes or the Task moves to another Machine.
 @MainActor
 @Observable
 public final class TaskFilesTree {
@@ -27,21 +27,32 @@ public final class TaskFilesTree {
     private(set) var checkout: String?
     @ObservationIgnored private let client: RemoteMobileClient
     @ObservationIgnored private var revision: String?
+    /// Where the Task was last found; nil until it is looked up.
+    @ObservationIgnored private var found: TaskCheckout?
 
     public init(client: RemoteMobileClient, issue: String) {
         self.client = client
         self.issue = issue
     }
 
+    /// The Workspace to list, looking again until the Task has one.
+    private func workspace() async throws -> (WorkspaceId, machine: String)? {
+        if found?.workspace == nil { found = try await client.checkout(task: issue) }
+        guard let found, let workspace = found.workspace else { return nil }
+        return (workspace.id, found.machine)
+    }
+
     /// Read `path`'s first page again.
     public func load(_ path: String) async {
         do {
-            let page = try await client.query.taskFiles(issue: issue, directory: path)
+            guard let (workspace, machine) = try await workspace() else {
+                notStarted = true
+                listings[path] = nil
+                return
+            }
+            let page = try await client.query.workspaceFiles(workspace, machine: machine, directory: path)
             notStarted = false
             listings[path] = .value(Listing(entries: page.entries, nextCursor: page.nextCursor, receivedAt: .now))
-        } catch let refusal as ServerError where refusal.notStarted {
-            notStarted = true
-            listings[path] = nil
         } catch {
             failed(path, error)
         }
@@ -51,7 +62,8 @@ public final class TaskFilesTree {
     public func more(_ path: String) async {
         guard case .value(var listing) = listings[path], let cursor = listing.nextCursor else { return }
         do {
-            let page = try await client.query.taskFiles(issue: issue, directory: path, cursor: cursor)
+            guard let (workspace, machine) = try await workspace() else { return }
+            let page = try await client.query.workspaceFiles(workspace, machine: machine, directory: path, cursor: cursor)
             listing.entries += page.entries
             listing.nextCursor = page.nextCursor
             listings[path] = .value(listing)
@@ -71,17 +83,87 @@ public final class TaskFilesTree {
         for path in paths { await load(path) }
     }
 
+    /// What in a Machine reading can change where the Task's checkout is: its
+    /// Workspaces, and planning, which names its owner.
+    private func placement(_ readings: [MachineReading<MachineState>]) -> [String] {
+        let work = WorkId(issue)
+        return readings.flatMap { reading -> [String] in
+            let state: MachineState
+            switch reading.reading {
+            case .live(let value), .cached(_, let value): state = value
+            case .unreachable: return [reading.machine]
+            }
+            let workspaces = state.works.first { $0.workId == work }?.workspaces ?? []
+            return ["\(reading.machine) \(state.readAt.domains["planning"] ?? 0)"]
+                + workspaces.filter { $0.endedAt == nil }.map(\.id.rawValue)
+        }
+    }
+
     /// Follow the Task's checkout until cancelled. The first reading is the
     /// tree already read; a later revision, Machine or checkout re-reads it.
-    /// A reading with no checkout is **Not started**, and the same reading
-    /// fills Files in once the Task starts. An outage keeps what was listed
-    /// and says which Machine is away.
+    /// A Task with no checkout is **Not started**, and Files fills in once it
+    /// has one. An outage keeps what was listed and says which Machine is away.
     public func follow() async {
-        let watch = client.observe(.taskFilesWatch(issue: issue))
+        let machines = client.observeMachines()
+        var files: Task<Void, Never>?
+        var watched: TaskCheckout?
+        var seen: [String]?
+        defer {
+            machines.cancel()
+            files?.cancel()
+        }
+        do {
+            for try await frame in machines.updates {
+                guard let readings = frame.body else {
+                    unavailable = frame.unavailable ?? "Live file observation unavailable"
+                    continue
+                }
+                let next = placement(readings)
+                if next == seen { continue }
+                do {
+                    let current = try await client.checkout(task: issue)
+                    try Task.checkCancellation()
+                    seen = next
+                    found = current
+                    if current == watched { continue }
+                    files?.cancel()
+                    files = nil
+                    watched = current
+                    if let workspace = current.workspace {
+                        files = Task { [weak self] in await self?.watchFiles(workspace.id, machine: current.machine) }
+                    } else {
+                        machineID = current.machine
+                        checkout = nil
+                        revision = nil
+                        unavailable = nil
+                        notStarted = true
+                        listings = [:]
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    // The next reading looks again, and a fresh watch re-reads the tree.
+                    files?.cancel()
+                    files = nil
+                    watched = nil
+                    found = nil
+                    unavailable = machineConnectionMessage(error)
+                }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            unavailable = machineConnectionMessage(error)
+        }
+    }
+
+    private func watchFiles(_ workspace: WorkspaceId, machine: String) async {
+        let watch = client.observe(.workspaceFilesWatch(workspace, machine: machine))
         defer { watch.cancel() }
         do {
             for try await frame in watch.updates {
                 let reading = try JSONDecoder().decode(SubscriptionFrame<TaskFilesRevision>.self, from: frame.bytes)
+                if Task.isCancelled { return }
                 guard let body = reading.body else {
                     unavailable = reading.unavailable ?? "Live file observation unavailable"
                     continue
@@ -93,10 +175,7 @@ public final class TaskFilesTree {
                 machineID = body.machineID
                 checkout = body.checkout
                 revision = body.revision
-                if body.notStarted {
-                    notStarted = true
-                    listings = [:]
-                } else if changed || recovered || notStarted {
+                if changed || recovered || notStarted {
                     await reload()
                 }
             }

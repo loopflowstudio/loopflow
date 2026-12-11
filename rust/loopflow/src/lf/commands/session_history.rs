@@ -5,28 +5,6 @@ use anyhow::{anyhow, Result};
 use crate::lf::commands::WorkFilter;
 pub use loopflow_execution::session_record::SessionHistory;
 
-const WINDOW_DAYS: i64 = 7;
-const MAX_SESSIONS: usize = 50;
-
-/// Shared Session history, newest input first. SQL selects the recent budget
-/// before decoding; exact Task and caller-input drills remain complete.
-pub(crate) fn collect_recent_history(
-    store: &loopflow_storage::sqlite::SqliteStore,
-    filter: WorkFilter,
-) -> Result<(Vec<SessionHistory>, bool)> {
-    let since = chrono::Utc::now().timestamp() - WINDOW_DAYS * 24 * 3600;
-    Ok(
-        loopflow_execution::store::sessions::recent_conversation_history(
-            store,
-            filter.wave,
-            filter.project,
-            filter.task,
-            since,
-            MAX_SESSIONS,
-        )?,
-    )
-}
-
 /// Select conversations in SQL before reading their subordinate history.
 pub(crate) fn collect_history(
     filter: WorkFilter,

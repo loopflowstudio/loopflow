@@ -1,0 +1,243 @@
+import Foundation
+import Loopflow
+
+/// One Task on the phone: its planning row from `work.ls` joined to what each
+/// Machine's `machines.state` says runs it.
+public struct MobileTaskRow: Equatable, Identifiable, Sendable {
+    public struct Placement: Equatable, Sendable {
+        public let machine: String
+        public var execution: WorkExecution
+    }
+
+    public let id: WorkId
+    public let identifier: String?
+    public let title: String
+    /// The Machine that owns the Work; nil when it is unassigned.
+    public let owner: String?
+    /// The Work above this one, nearest first.
+    public let lineage: [WorkId]
+    public let openChildren: Int
+    public var placements: [Placement]
+    /// Why the owner Machine could not be read; its execution is unknown, not idle.
+    public let unread: String?
+    public var ended: Bool
+    public var owned: Bool
+    public var auto: Bool
+    public var attended: Bool
+
+    public init(id: WorkId, identifier: String? = nil, title: String, owner: String? = nil, lineage: [WorkId] = [],
+                openChildren: Int = 0, placements: [Placement] = [], unread: String? = nil, ended: Bool = false,
+                owned: Bool? = nil) {
+        self.id = id
+        self.identifier = identifier
+        self.title = title
+        self.owner = owner
+        self.lineage = lineage
+        self.openChildren = openChildren
+        self.placements = placements
+        self.unread = unread
+        self.ended = ended
+        self.owned = owned ?? (owner != nil)
+        auto = placements.contains { $0.execution.auto }
+        attended = placements.contains { $0.execution.attended }
+    }
+
+    /// The owner's reading first, so its Session and Workspace are the ones shown.
+    private var ordered: [Placement] {
+        placements.sorted { ($0.machine == owner ? 0 : 1) < ($1.machine == owner ? 0 : 1) }
+    }
+
+    /// The Session to open: the Work's saved primary, else one running now, else
+    /// the first the Work has.
+    public var primarySession: String? {
+        if let saved = ordered.compactMap(\.execution.primarySessionId).first { return saved }
+        let sessions = ordered.flatMap(\.execution.sessions)
+        return (sessions.first { $0.state == .active || $0.state == .detached } ?? sessions.first)?.id
+    }
+
+    public var location: WorkspaceIdentity? {
+        workspace.map { WorkspaceIdentity(machineId: $0.machine, worktree: $0.workspace.path) }
+    }
+
+    /// The open Workspace, the owner's first.
+    public var workspace: (machine: String, workspace: Workspace)? {
+        for placement in ordered {
+            if let workspace = placement.execution.workspaces.first(where: { $0.endedAt == nil }) {
+                return (placement.machine, workspace)
+            }
+        }
+        return nil
+    }
+
+    /// The primary Run and the Machine carrying it, the owner's first.
+    public var primaryRun: (machine: String, status: RunStatus)? {
+        for placement in ordered {
+            if let status = placement.execution.primaryRun { return (placement.machine, status) }
+        }
+        return nil
+    }
+
+    /// The Run to pause, while one is running and not already held.
+    public var runningRun: (machine: String, status: RunStatus)? {
+        guard !ended, state != .held, let run = primaryRun, run.status.state == .running else { return nil }
+        return run
+    }
+
+    /// The most pressing of the Machines' answers.
+    public var state: WorkExecutionStatus? {
+        let order: [WorkExecutionStatus] = [.ready, .running, .waiting, .held, .idle]
+        return order.first { state in placements.contains { $0.execution.status == state } }
+    }
+
+    private var started: Bool {
+        owned && (unread != nil || placements.contains { placement in
+            placement.execution.primaryRun != nil || !placement.execution.workspaces.isEmpty
+                || !placement.execution.sessions.isEmpty
+        })
+    }
+
+    public func belongs(to list: TaskList) -> Bool {
+        if list == .done { return ended }
+        guard !ended else { return false }
+        return switch list {
+        case .started: started
+        case .backlog: !started
+        case .available:
+            state == .ready || placements.contains { $0.execution.sessions.contains { $0.availability == .available } }
+        case .busy: state == .running
+        case .done: false
+        }
+    }
+
+    public var workingGroup: WorkingGroup { auto && state != .held ? .shipping : .active }
+
+    public var status: TaskRowStatus? {
+        if let unread { return .unavailable([unread]) }
+        guard !ended, let state else { return nil }
+        return .execution(state, sentence: placements.first { $0.execution.status == state }?.execution.sentence)
+    }
+
+    /// The Machine's sentence while something is happening or asked.
+    public var context: String? {
+        guard !ended, let state, state != .idle, state != .held else { return nil }
+        return ordered.first { $0.execution.status == state }?.execution.sentence
+    }
+}
+
+/// One repository's Tasks, in `work.ls` order.
+public struct RepositoryTasks: Equatable, Sendable {
+    /// The repository Work's ID.
+    public let repository: String
+    public let name: String
+    public let tasks: [MobileTaskRow]
+
+    public init(repository: String, name: String, tasks: [MobileTaskRow]) {
+        self.repository = repository
+        self.name = name
+        self.tasks = tasks
+    }
+}
+
+/// Work that groups Tasks inside a repository.
+public struct MobileWave: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let repository: String
+}
+
+/// Every Task the paired Machine lists, with the Machines that run them.
+public struct MobileTaskTree: Equatable, Sendable {
+    public let repositories: [RepositoryTasks]
+    public let waves: [MobileWave]
+    public let machineLabels: [String: String]
+
+    /// A Task is Work with a tracker issue, or with nothing under it. A tracker
+    /// project, or untracked Work with children, is a Wave.
+    init(works: [Work], machines: [MachineReading<MachineState>]) {
+        let byID = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var children: [WorkId: [Work]] = [:]
+        for work in works {
+            if let parent = work.parentId { children[parent, default: []].append(work) }
+        }
+        var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
+        var unread: [String: String] = [:]
+        var labels: [String: String] = [:]
+        for machine in machines {
+            labels[machine.machine] = machine.label
+            let state: MachineState
+            switch machine.reading {
+            case .live(let value), .cached(_, let value): state = value
+            case .unreachable(_, let reason):
+                unread[machine.machine] = reason
+                continue
+            }
+            for execution in state.works {
+                placements[execution.workId, default: []].append(.init(machine: machine.machine, execution: execution))
+            }
+        }
+
+        var order: [WorkId] = []
+        var tasks: [WorkId: [MobileTaskRow]] = [:]
+        var waves: [MobileWave] = []
+        for work in works where !work.isRepository {
+            var lineage: [WorkId] = []
+            var repository: WorkId?
+            var next = work.parentId
+            while let id = next, !lineage.contains(id), let parent = byID[id] {
+                lineage.append(id)
+                if parent.isRepository { repository = id; break }
+                next = parent.parentId
+            }
+            guard let repository else { continue }
+            let below = children[work.id] ?? []
+            let tracked = work.tracker.map { $0.kind != "project" }
+            if tracked == false || (tracked == nil && !below.isEmpty) {
+                if work.ended == nil {
+                    waves.append(MobileWave(id: work.id.rawValue, name: work.shortName ?? work.title,
+                                            repository: repository.rawValue))
+                }
+                continue
+            }
+            let owner = work.owner?.machineId
+            if tasks[repository] == nil { order.append(repository) }
+            tasks[repository, default: []].append(MobileTaskRow(
+                id: work.id, identifier: work.tracker?.identifier, title: work.title, owner: owner, lineage: lineage,
+                openChildren: below.count { $0.ended == nil }, placements: placements[work.id] ?? [],
+                unread: placements[work.id] == nil ? owner.flatMap { unread[$0] } : nil,
+                ended: work.ended != nil, owned: work.owner != nil))
+        }
+        repositories = order.map { id in
+            let work = byID[id]
+            return RepositoryTasks(repository: id.rawValue, name: work?.shortName ?? work?.title ?? "Repository",
+                                   tasks: tasks[id] ?? [])
+        }
+        self.waves = waves.sorted { $0.name < $1.name }
+        machineLabels = labels
+    }
+}
+
+extension PendingChanges {
+    /// `rows` with the changes the reading at `readAt` does not show yet.
+    public func apply(to rows: [MobileTaskRow], readAt: Revisions?) -> [MobileTaskRow] {
+        var rows = rows
+        for change in uncovered(at: readAt) {
+            guard let task = change.command.task else { continue }
+            for index in rows.indices where rows[index].id.rawValue == task || rows[index].identifier == task {
+                switch change.command {
+                case .complete, .abandon: rows[index].ended = true
+                case .reopen: rows[index].ended = false
+                case .claim: rows[index].owned = true
+                case .unassign: rows[index].owned = false
+                case .auto(_, let on): rows[index].auto = on
+                case .attend(_, let on): rows[index].attended = on
+                case .pause:
+                    for placement in rows[index].placements.indices {
+                        rows[index].placements[placement].execution.status = .held
+                    }
+                case .run, .interrupt, .memory: break
+                }
+            }
+        }
+        return rows
+    }
+}

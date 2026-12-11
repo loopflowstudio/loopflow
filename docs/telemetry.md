@@ -7,8 +7,9 @@ channel. Telemetry shows what each conversation cost, what each command did,
 what is running, and whether Loopflow's own records are sound. Desktop's
 Telemetry view shows the same records; it keeps no copy of its own.
 
-In **Go → Telemetry**, the usage card shows up to 30 of the latest inputs
-across all repositories in the last 30 days, beside ledger health and provider retention.
+In **Go → Telemetry**, Desktop shows 30-day usage by Skill and Top Work (`—`
+for unpriced cost) beside Ledger Health (`machine.doctor`); check provider
+transcript retention with `lf machine doctor`.
 
 Missing evidence stays missing. Usage a provider never reported reads as `-`,
 never as zero, and a process with no exit record is unknown, not still running.

@@ -41,6 +41,20 @@ impl TaskPeer {
         }))
     }
 
+    /// The SSH route to that Machine.
+    pub fn machine(&self) -> Result<Machine> {
+        match &self.registered {
+            Some(machine) => Ok(machine.clone()),
+            None => {
+                owner_machine(
+                    self.runs_on.machine.id.as_ref().ok_or_else(|| {
+                        anyhow!("{} has no Machine ID", self.runs_on.machine.name())
+                    })?,
+                )
+            }
+        }
+    }
+
     pub fn connect(
         &self,
         repo: &Path,
@@ -53,14 +67,7 @@ impl TaskPeer {
             selection: Selection::capture(repo, None)?,
             secrets: Secrets::default(),
         };
-        let machine =
-            match &self.registered {
-                Some(machine) => machine.clone(),
-                None => owner_machine(self.runs_on.machine.id.as_ref().ok_or_else(|| {
-                    anyhow!("{} has no Machine ID", self.runs_on.machine.name())
-                })?)?,
-            };
-        loopflow_execution::machine::client::Connection::open_on(&machine, sender, until)
+        loopflow_execution::machine::client::Connection::open_on(&self.machine()?, sender, until)
     }
 
     pub fn deadline() -> Instant {
@@ -114,6 +121,23 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
         return Ok(false);
     };
     Ok(store.saved_local_machine()?.id == *id)
+}
+
+/// The Work a Task selector names, for an operation addressed by its ID.
+pub fn addressed_work(selector: &str) -> Result<loopflow_model::id::WorkId> {
+    use loopflow_model::id::WorkId;
+    if let Ok(work) = WorkId::parse(selector) {
+        return Ok(work);
+    }
+    let missing = || {
+        loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            format!("Work {selector} was not found"),
+        )
+    };
+    let store = read_registry()?.ok_or_else(missing)?;
+    let task = store.resolve_task_id(selector, None)?.ok_or_else(missing)?;
+    Ok(WorkId::parse(task.as_str())?)
 }
 
 /// The route to `work`: on `machine` when named, else wherever it runs.
@@ -559,6 +583,9 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             target: Some(target),
             ..
         }) if cli.task.as_ref() == Some(target) => None,
+        Some(Commands::Task {
+            cmd: TaskCommand::Detail { issue, .. },
+        }) => Some(issue),
         // Auto is turned on where the Task runs; `off` routes itself.
         Some(Commands::Task {
             cmd:
@@ -614,8 +641,6 @@ pub struct Forward {
     pub machine: MachineId,
     args: Vec<String>,
     pub(super) route: Option<TaskExecutionRoute>,
-    /// The Wave a bare resume resolved here, which the destination opens.
-    pub(super) wave: Option<String>,
     /// The repository the destination resolves its own checkout from.
     pub(super) repository: Option<RepositoryId>,
 }
@@ -755,7 +780,6 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
             machine: route.machine_id.clone(),
             args: forwarded,
             route: Some(route),
-            wave: None,
             repository: None,
         }));
     }
@@ -799,7 +823,6 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         machine: route.machine_id.clone(),
         args: forwarded,
         route: Some(route),
-        wave: None,
         repository: None,
     }))
 }
@@ -842,7 +865,6 @@ fn moved_session(cli: &Cli, args: &[String]) -> Result<Option<Forward>> {
         machine,
         args: args[1..].to_vec(),
         route: None,
-        wave: None,
         repository: None,
     }))
 }
@@ -992,7 +1014,6 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
         machine,
         args: forwarded,
         route: None,
-        wave,
         repository: Some(repository),
     }))
 }
@@ -1231,7 +1252,10 @@ mod tests {
 
     #[test]
     fn presentation_commands_do_not_route_to_the_execution_machine() {
-        for argv in [["desktop", "state"].as_slice(), ["open"].as_slice()] {
+        for argv in [
+            ["desktop", "shell", "t", "--id", "s"].as_slice(),
+            ["open"].as_slice(),
+        ] {
             let cli = Cli::try_parse_from(["lf", "--work", "LOO-427"].iter().chain(argv)).unwrap();
             assert_eq!(launch_task(&cli), None);
         }

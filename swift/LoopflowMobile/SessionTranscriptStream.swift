@@ -362,7 +362,7 @@ public final class SessionTranscriptStream {
     }
 
     public func forkTurn(afterOID: String) async throws -> TurnFork {
-        try await client.query.forkTurn(session: sessionID, afterOID: afterOID)
+        try await client.query.forkTurn(session: sessionID, task: route.task, machine: route.machine, afterOID: afterOID)
     }
 
     public func loadHarnessCatalog(machine: String, refresh: Bool) async throws -> HarnessCatalog {

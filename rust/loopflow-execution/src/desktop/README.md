@@ -9,8 +9,9 @@ plain: no hooks or steers, and an `lf` typed in it is bare.
 
 `desktop::shells` owns creation receipts, startup resources and Close policy.
 The private `lf desktop shell <task> --id <shell>` viewer asks this Machine's
-server (`task.shell.start`, `task.shell.attach`, `task.shell.close`), which runs
-the shell wherever the Task runs and bridges its terminal back. It needs no
+server for the Task's Workspace where the Task runs (`workspace.ls`), then uses
+`workspace.shell.start`, `.attach` and `.close`; the server bridges the terminal
+back. The held shell is named `<workspace>.<shell>`. It needs no
 macOS UI and works on Linux without the app. Swift supplies Desktop's bundled
 shell integration. An unreachable Machine never opens a local shell. After a
 move, `--close --started-on <machine>` still ends the shell on the Machine that

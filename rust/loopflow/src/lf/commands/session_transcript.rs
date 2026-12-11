@@ -23,16 +23,17 @@ pub(super) fn run(
     json: bool,
     follow: bool,
 ) -> Result<()> {
+    let work = task.map(super::work_route::addressed_work).transpose()?;
     let read = match more {
         Some(more) => Read::SessionTranscriptChunk {
             session_id: id.into(),
-            work_id: task.map(str::to_owned),
+            work_id: work,
             more: more.into(),
             machine: None,
         },
         None => Read::SessionTranscript {
             session_id: id.into(),
-            work_id: task.map(str::to_owned),
+            work_id: work,
             before: before.map(str::to_owned),
             machine: None,
         },

@@ -4,8 +4,18 @@ use serde::{Deserialize, Serialize};
 use super::UnixSeconds;
 use super::{Checkpoint, RunStatus, SessionStatus, Workspace};
 use crate::durable::MachineId;
-use crate::id::WorkId;
+use crate::id::{LfSessionId, WorkId};
 use crate::revisions::Revisions;
+
+/// What `work.auto` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkAutoChange {
+    pub machine_id: MachineId,
+    /// Auto was on before this.
+    pub was_on: bool,
+    pub execution: WorkExecution,
+}
 
 /// What `work.attend` answers: the Machine that was changed and what it now
 /// shows. The envelope's `revisions` say what a reading must have seen.
@@ -47,12 +57,18 @@ pub struct WorkExecution {
     pub work_id: WorkId,
     /// Attending routes checkpoints to the person on this Machine.
     pub attended: bool,
+    /// Auto runs the Task through checkpoints and merges with nobody waited for.
+    pub auto: bool,
     pub status: WorkExecutionStatus,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
     pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<Workspace>,
     pub sessions: Vec<SessionStatus>,
+    /// The Work's saved primary conversation. It outlives a stopped
+    /// terminal, so `sessions` need not list it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub primary_session_id: Option<LfSessionId>,
     pub sentence: String,
 }
 

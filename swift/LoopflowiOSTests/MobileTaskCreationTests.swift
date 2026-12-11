@@ -59,7 +59,7 @@ final class MobileTaskCreationTests: XCTestCase {
         await model.submit()
         let original = try XCTUnwrap(model.draft.submission)
         let opening = await model.openTask()
-        XCTAssertEqual(opening?.task.id, client.task.work.id)
+        XCTAssertEqual(opening?.task.id, client.task.id.rawValue)
         let restored = MobileTaskCreation(client: client, store: store)
         XCTAssertEqual(restored.draft.submission, original)
         XCTAssertEqual(restored.draft.outcome, model.draft.outcome)
@@ -85,7 +85,7 @@ final class MobileTaskCreationTests: XCTestCase {
         await model.submit()
         let opened = await model.openTask()
         let opening = try XCTUnwrap(opened)
-        XCTAssertEqual(client.log, ["task.create"], "Start sends the creation and reads nothing after it")
+        XCTAssertEqual(client.log, ["work.create"], "Start sends the creation and reads nothing after it")
         XCTAssertEqual(opening.task.id, created.receipt.task.id)
         XCTAssertEqual(opening.task.primarySession, try XCTUnwrap(created.receipt.sessionId))
         XCTAssertEqual(opening.task.title, created.receipt.task.title)
@@ -118,7 +118,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertFalse(model.starting, "Rechecking the same request is not starting one")
         client.reply?.resume()
         await recovery.value
-        XCTAssertEqual(client.log, ["task.create", "creation.get"])
+        XCTAssertEqual(client.log, ["work.create", "creation.get"])
     }
 
     func testLateAndRepeatedPresentationPreserveANewerDraft() async throws {
@@ -134,13 +134,13 @@ final class MobileTaskCreationTests: XCTestCase {
         let newer = MobileTaskCreation(client: client, store: store)
         XCTAssertTrue(newer.saveForLater())
         newer.editText("Do not replace this newer idea")
-        newer.selectRepository("/work/second")
+        newer.selectRepository(.second)
         XCTAssertTrue(newer.saveDraft())
         opening.presented()
         opening.presented()
         let saved = try store.load()
         XCTAssertEqual(saved.text, "Do not replace this newer idea")
-        XCTAssertEqual(saved.directory, "/work/second")
+        XCTAssertEqual(saved.repository, .second)
         XCTAssertTrue(saved.savedRequests.isEmpty)
         XCTAssertNil(saved.submission)
     }
@@ -176,26 +176,26 @@ final class MobileTaskCreationTests: XCTestCase {
         await model.prepare()
         XCTAssertFalse(model.canCreate)
 
-        client.repositories = [PortfolioRepo(path: "/work/first", error: nil),
-                               PortfolioRepo(path: "/archive/first", error: nil),
-                               PortfolioRepo(path: "/offline/first", error: "Repository is unavailable")]
+        client.repositories = [MobileRepository(.first, path: "/work/first"),
+                               MobileRepository(.archive, path: "/archive/first"),
+                               MobileRepository(.offline, path: "/offline/first", error: "Repository is unavailable")]
         await model.prepare()
         let picker = MobileRepositoryPicker(model: model)
         let unavailable = try picker.inspect().find(text: "/offline/first").find(ViewType.Button.self, relation: .parent)
         XCTAssertTrue(unavailable.isDisabled())
         try picker.inspect().find(text: "/archive/first").find(ViewType.Button.self, relation: .parent).tap()
-        XCTAssertEqual(try store.load().directory, "/archive/first", "Equal names must still select the exact path")
+        XCTAssertEqual(try store.load().repository, .archive, "Equal names must still select the exact repository")
         XCTAssertEqual(try store.load().text, "Keep this idea while I connect a repository")
         XCTAssertTrue(model.canCreate)
 
-        client.repositories = [PortfolioRepo(path: "/work/first", error: nil)]
+        client.repositories = [MobileRepository(.first, path: "/work/first")]
         await model.prepare()
-        XCTAssertEqual(model.draft.directory, "/archive/first", "Refresh cannot silently retarget a saved draft")
+        XCTAssertEqual(model.draft.repository, .archive, "Refresh cannot silently retarget a saved draft")
         XCTAssertFalse(model.canCreate)
         client.contextFailure = "Machine went offline"
         await model.prepare()
         XCTAssertEqual(model.error, "Machine went offline")
-        XCTAssertEqual(try store.load().directory, "/archive/first")
+        XCTAssertEqual(try store.load().repository, .archive)
         XCTAssertEqual(model.draft.text, "Keep this idea while I connect a repository")
         XCTAssertTrue(client.requests.isEmpty)
     }
@@ -203,9 +203,9 @@ final class MobileTaskCreationTests: XCTestCase {
     func testRepositoryPickerRendersPathsErrorsAndEmptyState() async throws {
         let client = try await CreationClient()
         client.repositories = [
-            PortfolioRepo(path: "/Users/developer/src/loopflow", error: nil),
-            PortfolioRepo(path: "/Users/developer/experiments/loopflow", error: nil),
-            PortfolioRepo(path: "/Volumes/Projects/website", error: "This repository is unavailable on the Machine."),
+            MobileRepository(.first, path: "/Users/developer/src/loopflow"),
+            MobileRepository(.second, path: "/Users/developer/experiments/loopflow"),
+            MobileRepository(.offline, path: "/Volumes/Projects/website", error: "This repository is unavailable on the Machine."),
         ]
         let store = temporaryStore()
         defer { try? FileManager.default.removeItem(at: store.url.deletingLastPathComponent()) }
@@ -246,7 +246,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertNil(model.draft.submission)
         XCTAssertEqual(model.savedRequest(original.id)?.submission, original)
         model.editText("A different idea, still being edited")
-        model.selectRepository("/work/second")
+        model.selectRepository(.second)
         XCTAssertTrue(model.canCreate)
         XCTAssertTrue(model.saveDraft())
 
@@ -256,12 +256,12 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertEqual(client.requests, [original, original])
         XCTAssertEqual(restored.savedRequest(original.id)?.outcome?.state, .started)
         let opened = await restored.openTask(savedRequestID: original.id)
-        XCTAssertEqual(opened?.task.id, client.task.work.id)
+        XCTAssertEqual(opened?.task.id, client.task.id.rawValue)
         opened?.presented()
         let remaining = try store.load()
         XCTAssertTrue(remaining.savedRequests.isEmpty)
         XCTAssertEqual(remaining.text, "A different idea, still being edited")
-        XCTAssertEqual(remaining.directory, "/work/second")
+        XCTAssertEqual(remaining.repository, .second)
         XCTAssertNil(remaining.submission)
         await restored.submit(savedRequestID: original.id)
         XCTAssertEqual(client.requests.count, 2, "A removed request cannot fall back to submitting the new draft")
@@ -286,10 +286,10 @@ final class MobileTaskCreationTests: XCTestCase {
         let restored = MobileTaskCreation(client: client, store: store)
         XCTAssertFalse(restored.storageUnavailable)
         XCTAssertEqual(restored.draft.submission, submission)
-        XCTAssertEqual(restored.draft.outcome?.taskId, client.task.work.id)
+        XCTAssertEqual(restored.draft.outcome?.taskId, client.task.id.rawValue)
         XCTAssertNil(restored.draft.outcome?.receipt)
         let opened = await restored.openTask()
-        XCTAssertEqual(opened?.task.id, client.task.work.id)
+        XCTAssertEqual(opened?.task.id, client.task.id.rawValue)
         XCTAssertEqual(client.requests.count, 1, "Opening the existing Task must not repeat creation")
     }
 
@@ -372,13 +372,6 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertTrue(try store.load().savedRequests.isEmpty)
     }
 
-    func testExistingLocalDraftGainsEmptyRecoveryList() throws {
-        let draft = try JSONDecoder().decode(MobileTaskDraft.self,
-            from: Data(#"{"text":"An unfinished idea","directory":"/work/first","machineID":"machine-a"}"#.utf8))
-        XCTAssertEqual(draft.text, "An unfinished idea")
-        XCTAssertTrue(draft.savedRequests.isEmpty)
-    }
-
     func testSaveForLaterButtonAndSavedRecoveryScreens() async throws {
         let client = try await CreationClient()
         let store = temporaryStore()
@@ -412,7 +405,7 @@ final class MobileTaskCreationTests: XCTestCase {
         try detail.inspect().find(button: "Check status").tap()
         let deadline = Date().addingTimeInterval(2)
         while opened == nil && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(opened?.task.id, client.task.work.id)
+        XCTAssertEqual(opened?.task.id, client.task.id.rawValue)
         XCTAssertNotNil(model.savedRequest(id), "A read is not presentation")
         opened?.presented()
         XCTAssertEqual(model.draft.text, "An unrelated draft must remain here")
@@ -466,7 +459,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertEqual(try store.load().submission, original)
         task?.presented()
         XCTAssertNil(try store.load().submission)
-        XCTAssertEqual(restored.draft.directory, original.directory)
+        XCTAssertEqual(restored.draft.repository, original.repository)
     }
 
     func testFailedAndUnknownStartsKeepFiledTaskWithoutRepeatingCreation() async throws {
@@ -484,7 +477,7 @@ final class MobileTaskCreationTests: XCTestCase {
             await restored.submit()
             XCTAssertEqual(client.requests.count, 1)
             let opened = await restored.openTask()
-            XCTAssertEqual(opened?.task.id, client.task.work.id)
+            XCTAssertEqual(opened?.task.id, client.task.id.rawValue)
         }
     }
 
@@ -517,12 +510,12 @@ final class MobileTaskCreationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: store.url.deletingLastPathComponent()) }
         let model = MobileTaskCreation(client: client, store: store)
         await model.prepare()
-        model.selectRepository("/work/second")
+        model.selectRepository(.second)
         model.editText("A saved idea")
         XCTAssertTrue(model.saveDraft())
         let restored = MobileTaskCreation(client: client, store: store)
         await restored.prepare()
-        XCTAssertEqual(restored.draft.directory, "/work/second")
+        XCTAssertEqual(restored.draft.repository, .second)
         XCTAssertEqual(restored.draft.text, "A saved idea")
         client.loseReply = true
         await restored.submit()
@@ -599,7 +592,7 @@ final class MobileTaskCreationTests: XCTestCase {
 
 @MainActor
 private final class CreationClient: MobileTaskCreationClient {
-    let task: WorkViewPlan.Content
+    let task: MobileTaskRow
     var machineID = "machine-a"
     var requests: [MobileTaskSubmission] = []
     var loseReply = false
@@ -609,7 +602,7 @@ private final class CreationClient: MobileTaskCreationClient {
     var delayRead = false
     var readReply: CheckedContinuation<Void, Never>?
     var outcome: MobileTaskOutcome?
-    var repositories = [PortfolioRepo(path: "/work/first", error: nil), PortfolioRepo(path: "/work/second", error: nil)]
+    var repositories = [MobileRepository(.first, path: "/work/first"), MobileRepository(.second, path: "/work/second")]
     var contextFailure: String?
     var presented: [UUID] = []
     /// Start's answer; nil answers with the fixture reading's Task.
@@ -618,12 +611,11 @@ private final class CreationClient: MobileTaskCreationClient {
     var log: [String] = []
 
     init() async throws {
-        let url = try XCTUnwrap(Bundle(for: MobileTaskCreationTests.self).url(forResource: "task-reading", withExtension: "json"))
-        guard case .response(_, _, let result, _) = try ServerMessage(line: Data(contentsOf: url)) else {
-            throw RegistryQueryError("task-reading.json is not a response")
-        }
-        let plan = try result.decode(WorkViewPlan.self)
-        task = try XCTUnwrap(mobileTasks(plan).first)
+        let execution = HeldServer.execution(1, status: "idle", session: "session_fixture_1", workspace: nil,
+                                             sentence: "Idle.")
+        task = MobileTaskRow(id: WorkId(HeldServer.task(1)), identifier: "LOO-1", title: "Session input study",
+            placements: [.init(machine: "machine-a", execution: try JSONDecoder().decode(
+                WorkExecution.self, from: JSONSerialization.data(withJSONObject: execution)))])
     }
 
     func creationContext() async throws -> MobileCreationContext {
@@ -632,7 +624,7 @@ private final class CreationClient: MobileTaskCreationClient {
     }
 
     func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
-        log.append("task.create")
+        log.append("work.create")
         let outcome = try await send(submission)
         if let created { return MobileTaskStart(created) }
         return MobileTaskStart(outcome: outcome, task: MobileTask(task))
@@ -670,10 +662,21 @@ private final class CreationClient: MobileTaskCreationClient {
     }
 
     func result(_ state: String) throws -> MobileTaskOutcome {
-        let object: [String: Any] = ["task_id": task.work.id, "state": state,
-            "receipt": ["task": ["id": task.work.id, "identifier": "LOO-TEST", "title": "Keyboard"],
+        let object: [String: Any] = ["task_id": task.id.rawValue, "state": state,
+            "receipt": ["task": ["id": task.id.rawValue, "identifier": "LOO-TEST", "title": "Keyboard"],
                         "milestone": "admitted", "graph": "code", "session_id": task.primarySession as Any],
             "message": NSNull()]
         return try JSONDecoder().decode(MobileTaskOutcome.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+}
+
+private extension WorkId {
+    static let first = WorkId("repo_first"), second = WorkId("repo_second")
+    static let archive = WorkId("repo_archive"), offline = WorkId("repo_offline")
+}
+
+private extension MobileRepository {
+    init(_ id: WorkId, path: String, error: String? = nil) {
+        self.init(id: id, name: URL(fileURLWithPath: path).lastPathComponent, path: path, error: error)
     }
 }

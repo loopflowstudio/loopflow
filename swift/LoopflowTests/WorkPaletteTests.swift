@@ -140,10 +140,8 @@ struct WorkPaletteTests {
                                (.error, "Error"), (.done, "Finished"), (.idle, "Available")] {
             let report = ProgramStatusReport(state: state, id: nil, kind: nil, progress: nil,
                                              app: nil, title: nil, msg: nil)
-            for selected in [false, true] {
-                for focused in [false, true] {
+            for focused in [false, true] {
                     let view = try #require(StatusMark(status: ProgramStatusRecords(seen: true, records: [report])))
-                        .workSelection(selected)
                         .keyboardFocusRing(focused)
                         .modifier(AppAppearance(appearance: appearance))
                     let inspected = try view.inspect()
@@ -154,10 +152,7 @@ struct WorkPaletteTests {
                     #expect(try ring.opacity() == (focused ? 1 : 0))
                     #expect(try ring.strokeStyle().lineWidth == 2)
                     #expect(!ring.allowsHitTesting())
-                    let edges = shapes.filter { (try? $0.fixedWidth()) == 2 }
-                    #expect(edges.count == (selected ? 1 : 0))
                 }
-            }
         }
         #expect(StatusMark(status: ProgramStatusRecords(seen: false, records: [])) == nil)
     }

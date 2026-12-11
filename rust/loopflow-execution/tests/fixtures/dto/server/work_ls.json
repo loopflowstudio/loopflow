@@ -7,7 +7,5 @@
     "depth": 1,
     "include_ended": false
   },
-  "select": null,
-  "sender": null,
   "idempotency_key": null
 }

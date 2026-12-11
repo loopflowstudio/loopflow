@@ -1,1 +1,1 @@
-{"type":"request","id":"apply-1","operation":{"kind":"plan.apply","protocol_version":4,"scope":{"kind":"repository","work_id":"repo_11111111111111111111111111111111"},"sender_machine":"home_22222222222222222222222222222222","sender_seq":1,"records":[]},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"apply-1","operation":{"kind":"plan.apply","protocol_version":4,"scope":{"kind":"repository","work_id":"repo_11111111111111111111111111111111"},"sender_machine":"home_22222222222222222222222222222222","sender_seq":1,"records":[]},"idempotency_key":null}

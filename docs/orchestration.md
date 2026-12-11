@@ -326,10 +326,10 @@ reads or answers the stop.
   The checkpoint falls back to you when there is no such Session.
 - Unattending Work (`lf unattend <ID>`) also makes any idle, unviewed Task
   conversation eligible for clean dormant shutdown once its turn settles.
-- Attending a child redirects any waiting checkpoint to you immediately.
-
-The addressee decides who is told. It is not a permission: any conversation
-asked to continue a checkpoint may run `lf run`, and the answer records it.
+- Attending a child redirects any waiting checkpoint to you in `lf ready` and
+  notifications immediately. `addressee` controls routing rather than locking
+  who may advance the stop; atomic `(run_step_id, generation)` CAS guarantees
+  only one reply advances the Run.
 
 Replies check `(run_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
@@ -353,7 +353,7 @@ summarizing what ships, any in-place fixes, and decision cards (`File Task` or
 `Drop`) for real scope or trade-off calls (click `Fix here` on a card to pull
 one into the PR). If the worker recommends delivery, you can still reply “Fix
 keyboard focus first.” The build loop runs again with that feedback. Open the
-review with `lf page show .lf/scratch/ship-review.html` or in Desktop Files,
+review with `lf page show .lf/scratch/ship-review.html`,
 then use `⌘↩` to send your choices to the Task. If a worker reports that it is
 blocked, the reason stays visible until you resolve it. Delivery merges the
 PR and completes the Task.
@@ -476,7 +476,7 @@ compile it into a self-contained page with `lf page build`.
 ```bash
 lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
 lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
-lf page show .lf/scratch/ship-review.html                    # show in browser or Desktop Files
+lf page show .lf/scratch/ship-review.html                    # show in your browser
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or

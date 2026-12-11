@@ -1,1 +1,1 @@
-{"type":"request","id":"work_link_resolve","operation":{"directory":"/Users/test/code/loopflow","kind":"work.link.resolve","url":"url"},"select":null,"sender":null,"idempotency_key":null}
+{"type":"request","id":"work_link_resolve","operation":{"directory":"/Users/test/code/loopflow","kind":"work.link.resolve","url":"url"},"idempotency_key":null}

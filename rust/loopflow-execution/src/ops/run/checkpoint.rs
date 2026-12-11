@@ -1,4 +1,4 @@
-//! Answer a waiting checkpoint by its exact step and generation. The answer
+//! Answer a waiting checkpoint by its step and generation. The answer
 //! and the Run's next cursor commit together, so of two devices replying at
 //! once exactly one advances the Run and the other reads the winning answer.
 
@@ -52,9 +52,9 @@ pub(in crate::ops) async fn reply(
         result: CheckpointReplyResult::AlreadyAnswered { answer },
         start: None,
     };
-    let read = || {
+    let read = |generation| {
         sqlite
-            .checkpoint(&request.run_step_id, request.generation, work)
+            .checkpoint(&request.run_step_id, generation, work)
             .map_err(|error| {
                 if work.is_none() && matches!(error, crate::store::StoreError::NotFound) {
                     return Error::new(
@@ -68,15 +68,26 @@ pub(in crate::ops) async fn reply(
                 written(error)
             })
     };
-    let (task, arrival) = match read()? {
+    let (task, arrival, generation) = match read(request.generation)? {
         CheckpointReading::Answered(answer) => return Ok(answered(answer)),
-        CheckpointReading::Waiting { task, arrival, .. } => (task, arrival),
+        CheckpointReading::Waiting {
+            task,
+            arrival,
+            generation,
+            ..
+        } => (task, arrival, generation),
+    };
+    // The cursor prepared below belongs to the stop just read, so the answer
+    // is fenced to it even when the caller named none.
+    let request = &CheckpointReplyRequest {
+        generation: Some(generation),
+        ..request.clone()
     };
     // A concurrent winner may already be carrying the Run this reply would
     // start, which refuses preparation: its answer is then the reply.
     let (task, selection, next) = match prepare(store, &task, arrival, request, merges) {
         Ok(prepared) => prepared,
-        Err(error) => match read()? {
+        Err(error) => match read(Some(generation))? {
             CheckpointReading::Answered(answer) => return Ok(answered(answer)),
             CheckpointReading::Waiting { .. } => return Err(error),
         },

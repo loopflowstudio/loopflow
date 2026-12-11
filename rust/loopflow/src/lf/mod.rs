@@ -774,10 +774,7 @@ Writing rules:
         #[command(subcommand)]
         cmd: SkillCommand,
     },
-    /// Select Work and control Loopflow Desktop panes
-    #[command(
-        after_help = "Targets: root --work sets the base view; -p names a part of it (shell:2, a tile 3 or LOO-519, LOO-519/shell:2); --window picks the window. Each part resolves by full ID, case-insensitive label, 1-based position, then ID suffix. Without them a command acts on the terminal it runs in. Scripts should pass the IDs receipts return; positions are for people.\n\nExit status: 0 success, 1 failure, 2 bad arguments, expression or verb arguments, 3 missing or ambiguous Work, window, pane or tab (nothing changed), 4 Desktop unreachable (not running, not macOS, or not answering its socket), 130 interrupted."
-    )]
+    /// Open a Work's shell
     Desktop {
         #[command(subcommand)]
         cmd: DesktopCommand,
@@ -922,7 +919,7 @@ impl Commands {
                         ..
                     },
             } => true,
-            Self::Desktop { cmd } => !matches!(cmd, DesktopCommand::Shell { .. }),
+            Self::Desktop { .. } => false,
             Self::Session { cmd } => matches!(
                 cmd,
                 SessionCommand::Resume { .. }
@@ -1052,91 +1049,11 @@ pub enum RepoCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum DesktopCommand {
-    /// Desktop's Task shell viewer: the local server runs the shell wherever the Task runs; does not contact the GUI.
+    /// Loopflow's Task shell viewer: the local server runs the shell wherever the Task runs.
     #[command(hide = true)]
     Shell {
         #[command(flatten)]
         args: ShellArgs,
-    },
-
-    /// List the window's Work by position (as ⌘1–9 select it) and each one's panes
-    Ls {
-        /// Desktop window: ID, position or ID suffix (default: this terminal's window)
-        #[arg(long, value_name = "WINDOW")]
-        window: Option<String>,
-    },
-    /// Read actual windows and panes without launching, focusing, or acquiring clients
-    State {},
-    /// List the verbs Desktop performs, with their arguments and default keys
-    Actions {},
-    /// Stream window, pane and destination changes; the first change is every window
-    Events {},
-    /// Wait for a shell tab's command to finish (exits with its status), else for the pane to appear
-    #[command(
-        after_help = "Exit status: the command's status when waiting on a shell tab, 1 when --for elapses, otherwise as for lf desktop."
-    )]
-    Wait {
-        /// Longest wait, e.g. 30s, 5m (default: no limit)
-        #[arg(long = "for", value_name = "DURATION", value_parser = loopflow_execution::config::parse_duration)]
-        timeout: Option<std::time::Duration>,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Perform any registry action by name, as `lf desktop actions` lists them
-    #[command(
-        after_help = "Arguments are KEY=VALUE pairs. `-p` may name a view part \
-(`backlog`, `session`, `tiles` on an area view), which must accept the action:\n  \
-lf desktop do page -p tiles page=2\n  lf desktop do zoom -p backlog on=true"
-    )]
-    Do {
-        /// Action name from `lf desktop actions`
-        action: String,
-        /// Action arguments as KEY=VALUE
-        args: Vec<String>,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Insert literal text at a terminal's cursor (stdin when omitted); never submits
-    Send {
-        /// Unicode text without control characters (use send-key for Enter/Tab)
-        text: Option<String>,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Send one key to a terminal, without following focus
-    SendKey {
-        #[arg(value_enum)]
-        key: commands::desktop::DesktopKey,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Print a terminal's text, without following focus
-    Capture {
-        #[arg(long, value_enum, default_value = "screen")]
-        region: commands::desktop::DesktopTextRegion,
-        /// Drop trailing spaces and blank lines
-        #[arg(long)]
-        trim: bool,
-        #[arg(long, default_value_t = 65536)]
-        max_bytes: usize,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Add a shell tab at the Work's location and type LINE into it, as if typed; focus stays put
-    Run {
-        /// One shell line, e.g. 'cargo test -p loopflow'; omitted opens an empty shell
-        line: Option<String>,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
-    },
-    /// Show the Work's Files, optionally presenting a checkout-relative path
-    Files {
-        #[arg(value_name = "PATH[:LINE[-END]]")]
-        path: Option<String>,
-        #[arg(long, requires = "path", value_parser = ["read", "diff"])]
-        mode: Option<String>,
-        #[command(flatten)]
-        target: DesktopTargetArgs,
     },
 }
 
@@ -1159,7 +1076,7 @@ impl Commands {
             Self::CarryRun => true,
             Self::Flow { cmd } => matches!(cmd, FlowCommand::Run(_)),
             Self::Skill { cmd } => cmd.changes_work(),
-            Self::Desktop { cmd } => cmd.changes_work(),
+            Self::Desktop { .. } => true,
             Self::Ws { .. } => true,
             Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
@@ -1244,28 +1161,6 @@ impl SkillCommand {
     }
 }
 
-impl DesktopCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Ls { .. }
-            | Self::State { .. }
-            | Self::Actions { .. }
-            | Self::Events { .. }
-            | Self::Wait { .. }
-            | Self::Capture { .. }
-            // Presenting a file moves a view, not Work.
-            | Self::Files { .. } => false,
-            // Input reaches a Session or shell, and an action named at
-            // runtime may do anything.
-            Self::Shell { .. }
-            | Self::Do { .. }
-            | Self::Send { .. }
-            | Self::SendKey { .. }
-            | Self::Run { .. } => true,
-        }
-    }
-}
-
 #[derive(Debug, Subcommand)]
 pub enum HolderCommand {
     /// Hold PTYs and their agents until the last one ends.
@@ -1282,14 +1177,14 @@ pub enum PageCommand {
         #[arg(long, value_name = "REV")]
         base: Option<String>,
     },
-    /// Show a compiled review page in Desktop Files or the browser, or print its loopback URL
+    /// Show a compiled review page in the browser, or print its loopback URL
     Show {
         /// Path to the compiled HTML page
         page: PathBuf,
         /// Where to open the page (default: automatic based on caller host)
         #[arg(long, value_enum, default_value_t = PageHost::Auto)]
         host: PageHost,
-        /// Print the loopback URL without opening a browser or Desktop
+        /// Print the loopback URL without opening a browser
         #[arg(long)]
         print: bool,
     },
@@ -1298,7 +1193,6 @@ pub enum PageCommand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum PageHost {
     Auto,
-    Desktop,
     Browser,
 }
 
@@ -1421,21 +1315,6 @@ impl SelfCommand {
             Self::SyncSkills { .. } => true,
         }
     }
-}
-
-/// Which part of the view on screen a command acts on. `-p` is a path: a view part
-/// (`backlog`, `session`, `tiles` on a Wave view), a pane (`session`, `shell`,
-/// `browser`, `shell:2`), a Dashboard or Wave view tile (`3`, `LOO-519`), or `TILE/PANE`. `query:ID/TILE` and `working-tasks/TILE` name a
-/// saved record's tile by Work key without Desktop. Root `--task`/`--wave` set the
-/// base view; without either, a command acts on the terminal it runs in (`LF_TERMINAL_ID`).
-#[derive(Args, Debug, Clone, Default)]
-pub struct DesktopTargetArgs {
-    /// Pane path: a view part (backlog), session, shell:2, a tile (3, LOO-519) or TILE/PANE; each part resolves by ID, label, position, ID suffix
-    #[arg(short = 'p', long = "pane", value_name = "PATH")]
-    pub pane: Option<String>,
-    /// Desktop window: ID, position or ID suffix
-    #[arg(long, value_name = "WINDOW")]
-    pub window: Option<String>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -3175,8 +3054,7 @@ mod tests {
         let Some(Commands::Desktop { cmd }) = cli.command else {
             panic!("Desktop runtime command");
         };
-        assert!(crate::lf::commands::desktop::runs_without_desktop(&cmd));
-        assert!(cmd.changes_work());
+        assert!(matches!(cmd, DesktopCommand::Shell { .. }));
         let mut command = Cli::command();
         let task = command.find_subcommand_mut("task").unwrap();
         assert!(task.find_subcommand("shell").is_none());
@@ -3192,8 +3070,7 @@ mod tests {
                 .command
                 .is_some_and(|command| command.changes_work())
         };
-        assert!(!records(&["desktop", "state"]));
-        assert!(records(&["desktop", "send", "hello"]));
+        assert!(records(&["desktop", "shell", "t", "--id", "s"]));
         assert!(records(&["task", "create", "--title", "x"]));
         assert!(!records(&["task", "status", "x"]));
     }

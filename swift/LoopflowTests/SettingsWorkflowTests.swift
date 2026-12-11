@@ -14,15 +14,12 @@ struct SettingsWorkflowTests {
         var navigation = SettingsNavigation()
         let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
-                                    appearance: appearance, checkout: nil, portfolio: PortfolioService())
+                                    appearance: appearance, checkout: nil)
         let split = try window.inspect().find(ViewType.NavigationSplitView.self)
         let sidebar = try split.sidebarView()
         #expect(try sidebar.findAll(ViewType.Label.self).map { try $0.title().find(ViewType.Text.self).string() } ==
             ["General", "Appearance", "Shortcuts", "Agents", "Machines", "Mobile", "Project & Wave Config"])
         #expect(sidebar.findAll(ViewType.Divider.self).count == 2)
-        _ = try split.detailView().find(ViewType.Toggle.self) { toggle in
-            try toggle.labelView().text().string() == "Autosave Task Files"
-        }
 
         navigation.search = "  CuTs "
         let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
@@ -46,15 +43,13 @@ struct SettingsWorkflowTests {
         var navigation = SettingsNavigation()
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
-                                    checkout: nil, portfolio: PortfolioService())
+                                    checkout: nil)
         let matches: [(String, SettingsMatch)] = [
-            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
+            ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
             ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
             ("Find position", .chatFindCorner), ("Live tail", .chatLiveTail),
             ("Content size", .contentSize), ("Code size", .codeSize), ("Notifications", .notifications),
             ("Next Waiting Work", .shortcut(WorkAction.nextWaiting.shortcut)),
-            ("Previous File Location", .shortcut(try #require(DesktopAction.named("files-back").shortcuts.first))),
-
         ]
         for (query, result) in matches {
             navigation.search = query
@@ -84,58 +79,11 @@ struct SettingsWorkflowTests {
         #expect(Typography.textSize > Typography.metaSize)
     }
 
-    @Test(arguments: [true, false])
-    func autosaveWritesTheTaskFilePreferenceAndUndoRestoresItsPreviousState(keyboard: Bool) throws {
-        let suite = "loopflow-settings-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let notices = NoticeCenter()
-        let manager = UndoManager()
-        manager.groupsByEvent = false
-        manager.beginUndoGrouping()
-        let view = AutosaveToggle(notices: notices, undoManager: manager, defaults: defaults)
-        let toggle = try view.inspect().find(ViewType.Toggle.self)
-        #expect(try toggle.isOn())
-        try toggle.tap()
-        manager.endUndoGrouping()
-        #expect(!defaults.savesTaskFilesAutomatically)
-        #expect(try !AutosaveToggle(notices: notices, undoManager: manager, defaults: defaults).inspect().find(ViewType.Toggle.self).isOn())
-        let undo = try #require(notices.current?.action)
-        #expect(undo.title == "Undo")
-        if keyboard { manager.undo() } else { undo.perform() }
-        #expect(defaults.savesTaskFilesAutomatically)
-        #expect(defaults.object(forKey: "taskFilesAutosave") == nil)
-    }
-
     private func waitFor(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition() {
             try #require(ContinuousClock.now < deadline, sourceLocation: sourceLocation)
             try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    @Test func legacyWaveSettingsDoNotOfferASharedFileEdit() async throws {
-        try await withThemeServer { location, paths in
-            let repo = paths.config.deletingLastPathComponent().appending(path: "project").resolvingSymlinksInPath()
-            let wave = repo.appending(path: ".lf/wave/scan")
-            try FileManager.default.createDirectory(at: wave, withIntermediateDirectories: true)
-            let goal = wave.appending(path: "GOAL.md")
-            let yaml = wave.appending(path: "config.yaml")
-            let original = "---\nid: 6155f18a-1b7f-418c-9af3-8d6fa5ce4989\nagent: codex\n---\nKeep scanning.\n"
-            try Data(original.utf8).write(to: goal)
-            let model = ScopedSettingsModel(location: location)
-            model.select(checkout: repo.path, wave: "scan")
-            async let _: Void = model.observe()
-            try await waitFor { model.file != nil }
-            let mine = try #require(model.file)
-            #expect(mine.owner == .personalWave)
-            #expect(throws: RegistryQueryError.self) { try mine.prepareForOpening() }
-
-            model.destination = .sharedWave
-            #expect(model.file == nil)
-            #expect(!FileManager.default.fileExists(atPath: yaml.path))
-            #expect(try String(contentsOf: goal, encoding: .utf8) == original)
         }
     }
 
@@ -148,7 +96,7 @@ struct SettingsWorkflowTests {
             let model = ScopedSettingsModel(location: location)
             model.select(checkout: repo.path)
             let notices = NoticeCenter()
-            let pane = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], waves: [], notices: notices)
+            let pane = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], projects: SettingsProjects(), notices: notices)
             func row() throws -> InspectableView<ViewType.ClassifiedView> {
                 try pane.inspect().find(viewWithId: "merge_method")
             }
@@ -239,8 +187,7 @@ struct SettingsWorkflowTests {
             let personal = ScopedSettingsModel(location: location)
             var navigation = SettingsNavigation()
             let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
-                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: repo.path,
-                portfolio: PortfolioService(), personal: personal, project: model)
+                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: repo.path, personal: personal, project: model)
             func pane(_ pane: SettingsPane) throws -> ScopedSettings {
                 navigation.open(pane)
                 return try window.inspect().find(ScopedSettings.self).actualView()
@@ -363,7 +310,7 @@ struct SettingsWorkflowTests {
             model.select(checkout: paths.config.deletingLastPathComponent().path)
             let notices = NoticeCenter()
             func pane(_ key: String?) -> ScopedSettings {
-                ScopedSettings(model: model, pane: .project, checkouts: [], waves: [], notices: notices, highlightedKey: key)
+                ScopedSettings(model: model, pane: .project, checkouts: [], projects: SettingsProjects(), notices: notices, highlightedKey: key)
             }
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 240),
                                   styleMask: [.titled], backing: .buffered, defer: false)
@@ -400,41 +347,33 @@ struct SettingsWorkflowTests {
         }
     }
 
-    @Test func machineRowsShowTheServedIdentityCheckAndEndedRental() async throws {
-        let wire = try JSONDecoder().decode([String: JSONValue].self, from: loadFixtureData("machine_status.json"))
-        let sample = try #require(JSONDecoder().decode([MachineConnectionStatus].self, from: JSONEncoder().encode(wire["status"])).first)
-        let id = sample.machine.id
-        let read = ServedRead.machineStatus(machine: id)
-        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(read)) == wire["read"])
+    @Test func machineRowsShowAnUnansweredConnectionAndAnEndedRental() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "settings-machines-\(UUID())")
         let bin = root.appending(path: "bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let id = "home_11111111111111111111111111111111"
         let ssh = bin.appending(path: "ssh")
-        func answering(_ id: String) throws {
-            try Data("#!/bin/sh\necho 'lf 0.16.0'\necho '\(id)'\n".utf8).write(to: ssh)
+        func answering(_ script: String) throws {
+            try Data("#!/bin/sh\n\(script)\n".utf8).write(to: ssh)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ssh.path)
         }
-        try answering(id)
+        try answering("echo 'lf 0.16.0'\necho '\(id)'")
         let lf = try BuiltLf(home: root, overriding: ["PATH": bin.path + ":/usr/bin:/bin"])
         _ = try await lf.run(["machine", "add", "builder", "--json"])
+        try answering("echo 'host is down' >&2\nexit 255")
         let server = LocalServerFixture(lf)
         let location = server.location()
         let checks = MachineConnectionChecks()
         do {
-            let scope = try await ServerClient.read(.configScope(directory: nil, wave: nil, target: .general), location: location)
+            let scope = try await ServerClient.read(.configScope(directory: nil, workId: nil, target: .general), location: location)
                 .decode(ConfigurationScope.self)
             let declaration = try #require(scope.files.first?.slots["machines"]?.declared)
             let pane = MachineConnections(location: location, declaration: declaration, connections: checks)
             _ = try MachineConnectionRow(name: "builder", health: .checking).inspect().find(text: "Checking…")
             await checks.refresh(declaration, location: location)
             _ = try pane.inspect().find(text: "builder")
-            _ = try pane.inspect().find(text: "Reachable")
-            try answering("home_22222222222222222222222222222222")
-            await checks.refresh(declaration, location: location)
-            let wrongHost = try pane.inspect()
-            _ = try wrongHost.find(text: "Connection error")
-            #expect(try wrongHost.findAll(ViewType.Text.self).contains { try $0.string().contains("identity changed") })
+            _ = try pane.inspect().find(text: "Connection error")
             _ = try await lf.run([root.appending(path: "loopflow.db").path, """
                 INSERT INTO rentals(id,ondemand,provider,provider_name,by_hand,hardware,usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
                 VALUES('rent_test','code','daytona','fixture',0,'{"vcpus":4,"memory_gb":8,"disk_gb":10,"gpu":null,"spot":false}',
@@ -453,7 +392,6 @@ struct SettingsWorkflowTests {
         let large = TypographyScale(contentSize: 99, codeSize: 0)
         #expect(large.contentSize == 20)
         #expect(large.codeSize == 11)
-        #expect(large.appKitCodeFont.pointSize == 11)
         for size in TypographyScale.contentRange {
             let scale = TypographyScale(contentSize: size)
             #expect(scale.paneTitleSize >= CGFloat(size + 2))

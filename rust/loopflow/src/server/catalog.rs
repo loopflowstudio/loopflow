@@ -54,8 +54,6 @@ impl Serialize for Callers {
 pub(crate) enum Audience {
     Public,
     Internal,
-    /// Scheduled for deletion once its last client moves.
-    Legacy,
 }
 
 /// How a client retries after losing the answer.
@@ -81,6 +79,30 @@ pub(crate) enum Settings {
     Unplaced,
 }
 
+/// Which Machine runs a kind, from the `work_id` and `machine` the request
+/// names. A request another Machine sent always runs where it arrived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Runs {
+    /// The Machine that received it.
+    Here,
+    /// Every connected Machine, which only a local client may ask.
+    AllMachines,
+    /// The named `machine`, else here; a Workspace ID is on one Machine.
+    OnMachine,
+    /// The named `machine`, else wherever the Session's, Run's or Steer's
+    /// Work runs.
+    OnSession,
+    /// Wherever the Work runs; a named `machine` pins that route. Without a
+    /// Work, the named `machine`.
+    OnWork,
+    /// Wherever the Work runs, refused unless that is the named `machine`: a
+    /// reply to what one owner showed never follows the Work to another.
+    OnPinnedWork,
+    /// The Machine that writes the Work's ownership.
+    OnHub,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OperationSpec {
     pub(crate) kind: &'static str,
@@ -90,8 +112,7 @@ pub(crate) struct OperationSpec {
     pub(crate) audience: Audience,
     pub(crate) replay: Replay,
     pub(crate) settings: Settings,
-    /// Reads every connected Machine, which only a local client may ask.
-    pub(crate) all_machines: bool,
+    pub(crate) runs: Runs,
 }
 
 impl OperationSpec {
@@ -111,16 +132,12 @@ impl OperationSpec {
         self.audience = Audience::Internal;
         self
     }
-    const fn legacy(mut self) -> Self {
-        self.audience = Audience::Legacy;
-        self
-    }
     const fn replay(mut self, replay: Replay) -> Self {
         self.replay = replay;
         self
     }
-    const fn all_machines(mut self) -> Self {
-        self.all_machines = true;
+    const fn runs(mut self, runs: Runs) -> Self {
+        self.runs = runs;
         self
     }
 }
@@ -134,7 +151,7 @@ const fn row(kind: &'static str, effect: Effect, replay: Replay) -> OperationSpe
         audience: Audience::Public,
         replay,
         settings: Settings::Sender,
-        all_machines: false,
+        runs: Runs::Here,
     }
 }
 
@@ -160,54 +177,38 @@ const fn answer(kind: &'static str) -> OperationSpec {
     row(kind, Effect::Read, Replay::Body)
 }
 
+use Runs::{AllMachines, OnHub, OnMachine, OnPinnedWork, OnSession, OnWork};
+
 pub(crate) const CATALOG: &[OperationSpec] = &[
     // Shared reads.
-    read("harness.catalog").resident().internal(),
-    read("session.history.get").legacy(),
-    read("session.transcript").resident(),
-    read("session.transcript.chunk").resident(),
-    read("session.turn_diffs").resident(),
-    read("work.proof").resident(),
-    read("session.continuity").resident(),
-    read("session.live_tail").resident(),
-    read("session.show").resident(),
-    read("steer.get").resident(),
-    read("checkpoint.get").resident(),
-    read("creation.get").resident(),
-    read("desktop.view.list").legacy(),
-    read("view.select").legacy(),
-    read("session.list").legacy(),
-    read("plan.board").legacy(),
-    read("task.detail").legacy(),
-    read("session.card").legacy(),
-    read("task.get").legacy(),
+    read("harness.catalog")
+        .runs(OnSession)
+        .resident()
+        .internal(),
+    read("session.transcript").runs(OnSession).resident(),
+    read("session.transcript.chunk").runs(OnSession).resident(),
+    read("session.turn_diffs").runs(OnSession).resident(),
+    read("work.proof").runs(OnWork).resident(),
+    read("session.continuity").runs(OnSession).resident(),
+    read("session.live_tail").runs(OnSession).resident(),
+    read("session.show").runs(OnSession).resident(),
+    read("steer.get").runs(OnSession).resident(),
+    read("checkpoint.get").runs(OnMachine).resident(),
+    read("creation.get").runs(OnSession).resident(),
     read("work.show"),
     read("work.ls"),
-    read("sync.status").legacy(),
-    read("task.status").legacy(),
-    read("task.changes").legacy(),
-    read("task.diff").legacy(),
-    read("task.file").legacy(),
-    read("task.files.symbols").legacy(),
-    read("task.files.grep").legacy(),
-    read("task.files.find").legacy(),
-    read("task.files").legacy(),
-    read("task.files.watch").legacy(),
-    read("wave.list").legacy(),
     read("machine.state").resident(),
-    read("machines.state").all_machines(),
-    read("workspace.ls").resident(),
-    read("workspace.file.read").resident(),
-    read("workspace.files.ls").resident(),
-    read("workspace.files.find").resident(),
-    read("workspace.files.grep").resident(),
-    read("workspace.files.symbols").resident(),
-    read("workspace.files.watch").resident(),
-    read("run.show").resident(),
-    read("run.ls"),
-    read("session.ls").resident(),
-    read("machine.self").legacy(),
-    read("desktop.portfolio").legacy(),
+    read("machines.state").runs(AllMachines),
+    read("workspace.ls").runs(OnWork).resident(),
+    read("workspace.file.read").runs(OnMachine).resident(),
+    read("workspace.files.ls").runs(OnMachine).resident(),
+    read("workspace.files.find").runs(OnMachine).resident(),
+    read("workspace.files.grep").runs(OnMachine).resident(),
+    read("workspace.files.symbols").runs(OnMachine).resident(),
+    read("workspace.files.watch").runs(OnMachine).resident(),
+    read("run.show").runs(OnSession).resident(),
+    read("run.ls").runs(OnWork),
+    read("session.ls").runs(OnWork).resident(),
     read("config.catalog"),
     read("config.show"),
     read("skill.show"),
@@ -215,134 +216,86 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("flow.show"),
     read("memory.budget"),
     read("server.status"),
-    read("config.settings").legacy(),
-    read("config.scope").legacy(),
+    read("config.scope"),
     read("config.get"),
     read("usage.report"),
     read("config.explain"),
-    read("desktop.layout").legacy(),
-    read("desktop.view.get").legacy(),
-    read("task.runs").legacy(),
-    read("graph.run.get").legacy(),
-    read("session.usage").legacy(),
-    read("task.context").legacy(),
-    read("wave.plan").legacy(),
-    read("task.list").legacy(),
     read("machine.ls"),
-    read("machine.status").legacy(),
-    read("session.history").legacy(),
-    read("plan.list").legacy(),
     read("repo.tracker"),
     read("memory.ls"),
     read("work.link.resolve"),
     read("work.link.ls"),
-    read("work.diff"),
+    read("work.diff").runs(OnWork),
+    read("work.changes").runs(OnWork),
     read("repo.path"),
-    read("wave.graph").legacy(),
-    read("session.retention").legacy(),
     read("machine.doctor"),
     read("repo.ci"),
     read("skill.ls"),
-    read("task.wait").legacy(),
     // Shared writes.
-    write("task.create").replay(Replay::Body).legacy(),
     write("memory.add"),
     write("memory.edit"),
     write("memory.promote"),
     write("memory.retire"),
-    write("task.complete").legacy(),
-    write("task.reopen").legacy(),
-    write("task.update").legacy(),
-    write("task.abandon").legacy(),
-    write("task.claim").legacy(),
-    write("task.unassign").legacy(),
     // Admission recovers its IDs from a receipt and reads the Run live.
-    write("run.admit").replay(Replay::Body),
+    write("run.admit").runs(OnWork).replay(Replay::Body),
     // The checkpoint itself holds its winning answer and sender.
-    write("run.answer").replay(Replay::Body),
+    write("run.answer").runs(OnPinnedWork).replay(Replay::Body),
     // The body's `creation_id` is its identity.
     write("work.create").replay(Replay::Body),
-    write("work.attend"),
+    write("work.attend").runs(OnWork),
+    write("work.auto").runs(OnWork),
     write("work.complete"),
     write("work.reopen"),
     write("work.abandon"),
     write("work.update"),
-    write("work.claim"),
-    write("work.unassign"),
+    write("work.claim").runs(OnHub),
+    write("work.unassign").runs(OnHub),
     write("work.move"),
     write("work.link.add"),
     write("work.link.rm"),
     write("work.link.sync"),
-    write("run.pause"),
-    write("task.run").legacy(),
-    write("task.auto.on").legacy(),
-    write("task.auto.off").legacy(),
-    write("task.sync").legacy(),
-    write("task.pause").legacy(),
-    write("task.interrupt").legacy(),
-    write("task.move").legacy(),
-    write("task.save").replay(Replay::Body).legacy(),
-    write("steer.send"),
-    write("steer.retract").resident(),
-    write("session.turn_fork"),
-    write("session.rename"),
+    write("run.pause").runs(OnWork),
+    write("run.continue").runs(OnWork),
+    write("steer.send").runs(OnSession),
+    write("steer.retract").runs(OnSession).resident(),
+    write("session.turn_fork").runs(OnSession).resident(),
+    write("session.rename").runs(OnSession).resident(),
     write("session.status").only(Callers::LOCAL).internal(),
-    write("session.bind"),
-    write("session.resume").legacy(),
-    write("session.new").replay(Replay::Body).legacy(),
-    write("wave.rename").legacy(),
-    write("wave.remove").legacy(),
-    write("wave.machine").legacy(),
-    write("session.move").legacy(),
-    write("wave.create").legacy(),
-    write("wave.sync").legacy(),
-    write("wave.plan.connect").legacy(),
-    write("wave.plan.reteam").legacy(),
+    write("session.bind").runs(OnSession).resident(),
     write("flow.customize"),
     write("skill.customize"),
-    write("workspace.commit").resident(),
-    write("workspace.sync").resident(),
-    write("workspace.file.save").resident().replay(Replay::Body),
-    write("checkout.create").legacy(),
+    write("workspace.commit").runs(OnMachine).resident(),
+    write("workspace.sync").runs(OnMachine).resident(),
+    write("workspace.file.save")
+        .runs(OnMachine)
+        .resident()
+        .replay(Replay::Body),
     write("flow.run"),
     write("skill.run"),
-    write("desktop.portfolio.set").legacy(),
-    write("desktop.dashboard.query").legacy(),
-    write("desktop.dashboard.pin").legacy(),
-    write("desktop.dashboard.unpin").legacy(),
-    write("desktop.dashboard.rename").legacy(),
-    write("desktop.dashboard.hide").legacy(),
-    write("desktop.dashboard.show").legacy(),
-    write("desktop.dashboard.slots").legacy(),
-    write("desktop.dashboard.move").legacy(),
     write("config.set"),
     write("config.unset"),
     write("config.edit").replay(Replay::Body),
-    write("config.preview").legacy(),
-    write("config.promote").legacy(),
+    write("config.preview"),
+    write("config.promote"),
     write("config.theme"),
     // Server operations.
-    change("session.attach").unplaced(),
-    change("session.open").unplaced(),
-    change("session.switch").resident().legacy(),
-    change("session.restart").resident(),
-    change("session.image.save").resident(),
-    change("workspace.shell.start").resident(),
-    change("workspace.shell.attach").resident(),
-    change("workspace.shell.close").resident(),
-    change("task.shell.start").legacy(),
-    change("task.shell.attach").legacy(),
-    change("task.shell.close").legacy(),
+    change("session.attach").runs(OnSession).unplaced(),
+    change("session.open").runs(OnSession).unplaced(),
+    change("session.restart").runs(OnSession).resident(),
+    change("session.image.save").runs(OnSession).resident(),
+    change("workspace.shell.start").runs(OnMachine).resident(),
+    change("workspace.shell.attach").runs(OnMachine).resident(),
+    change("workspace.shell.close").runs(OnMachine).resident(),
     answer("server.mobile.status").only(Callers::LOCAL),
     change("server.mobile.configure").only(Callers::LOCAL),
     answer("page.url").only(Callers::LOCAL).internal(),
     answer("request.upload").unplaced().internal(),
     change("session.boundary").only(Callers::LOCAL).internal(),
-    change("session.draft.set").resident(),
-    change("session.draft.claim").resident(),
-    change("session.reading.handoff").resident(),
-    answer("steer.preview").resident(),
-    answer("session.steers").resident(),
+    change("session.draft.set").runs(OnSession).resident(),
+    change("session.draft.claim").runs(OnSession).resident(),
+    change("session.reading.handoff").runs(OnSession).resident(),
+    answer("steer.preview").runs(OnSession).resident(),
+    answer("session.steers").runs(OnSession).resident(),
     change("plan.sync").only(Callers::LOCAL).internal(),
     change("plan.apply")
         .resident()

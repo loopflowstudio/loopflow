@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use loopflow_model::contract::Checkpoint;
 use loopflow_model::durable::TaskId;
-use loopflow_model::id::{RunId, RunStepId, WorkspaceId};
+use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkspaceId};
 use rusqlite::{Connection, Params};
 
 use super::graph_inventory::run_columns;
@@ -33,7 +33,11 @@ pub struct WorkspaceFacts {
 pub struct WorkFacts {
     pub work: TaskId,
     pub open: bool,
+    /// The Task's auto setting is on.
+    pub auto: bool,
     pub held: bool,
+    /// The Task's saved primary conversation, until it is completed.
+    pub primary_session: Option<LfSessionId>,
     pub primary: Option<PrimaryPosition>,
     pub primary_unended: bool,
     /// The primary Run's newest unended step, and whether it is a stop.
@@ -219,7 +223,11 @@ fn work_facts_in(
         "WITH carried(work_id) AS ({carried})
          SELECT {attempt}, {SAVED_GRAPH_COLUMNS}, c.work_id,
                 l.open_at IS NOT NULL AS open,l.paused_at IS NOT NULL AS held,
+                EXISTS(SELECT 1 FROM task_auto m WHERE m.task_id=c.work_id AND m.state='on') AS auto,
                 (p.run_id IS NOT NULL AND p.ended_at IS NULL) AS primary_unended,
+                (SELECT ps.id FROM task_primary_sessions tp
+                 JOIN agent_sessions ps ON ps.id=tp.session_id
+                 WHERE tp.task_id=c.work_id AND ps.completed_at IS NULL) AS primary_session,
                 s.id AS step_id,s.stop_kind IS NOT NULL AS step_is_stop,
                 {PRIMARY_EXTERNAL_WAIT}
          FROM carried c
@@ -249,6 +257,10 @@ fn work_facts_in(
         works.push(WorkFacts {
             work: TaskId::from_raw(row.get::<_, String>("work_id")?),
             open: row.get("open")?,
+            auto: row.get("auto")?,
+            primary_session: row
+                .get::<_, Option<String>>("primary_session")?
+                .map(LfSessionId::from),
             held: row.get("held")?,
             primary,
             primary_unended: row.get("primary_unended")?,

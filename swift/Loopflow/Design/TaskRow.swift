@@ -34,6 +34,16 @@ public struct TaskRowStatus: Equatable, Sendable {
         TaskRowStatus(source: .lifecycle, word: state.label.capitalized, tone: nil, detail: nil, ask: nil)
     }
 
+    /// What the Machine running the Task says of it; `sentence` is its own.
+    public static func execution(_ state: WorkExecutionStatus, sentence: String?) -> TaskRowStatus {
+        let tone: WorkTone? = switch state {
+        case .running: .running
+        case .ready, .held: .warning
+        case .waiting, .idle: nil
+        }
+        return TaskRowStatus(source: .condition, word: state.rawValue.capitalized, tone: tone, detail: sentence, ask: nil)
+    }
+
     /// The Task's reading says it cannot be opened; `reasons` say why.
     public static func unavailable(_ reasons: [String]) -> TaskRowStatus {
         TaskRowStatus(source: .program, word: "Unavailable", tone: nil, detail: reasons.joined(separator: "\n"), ask: nil)
@@ -42,25 +52,6 @@ public struct TaskRowStatus: Equatable, Sendable {
     /// The status could not be read; `reason` says why.
     public static func unread(_ reason: String) -> TaskRowStatus {
         TaskRowStatus(source: .program, word: nil, tone: nil, detail: reason, ask: nil)
-    }
-}
-
-extension TaskRowStatus {
-    /// Where a Task stands: what its program reports when one does, else what
-    /// it needs, else its lifecycle. Whatever the word, a Task that needs
-    /// someone keeps the reason as its line.
-    public init(task: RoadmapTask, program: TaskRowStatus? = nil) {
-        let need = task.need
-        if let program {
-            self = program
-        } else if let need, need != .unknown {
-            self.init(source: .condition, word: need.title, tone: .warning, detail: task.condition.reason, ask: nil)
-        } else if task.lifecycle == .done && task.task.endedAt == nil {
-            self.init(source: .lifecycle, word: "Done, date unavailable", tone: nil, detail: nil, ask: nil)
-        } else {
-            self = .lifecycle(task.lifecycle)
-        }
-        if need != nil, !task.condition.reason.isEmpty { reason = task.condition.reason }
     }
 }
 
@@ -228,28 +219,5 @@ extension ProgramStatusState {
         case .idle: .available
         case .clear: .neutral
         }
-    }
-}
-
-extension Array where Element == WorkSelectionState {
-    public var programState: ProgramStatusState? {
-        if contains(.blocked) { return .blocked }
-        if contains(.error) { return .error }
-        if contains(.busy) { return .working }
-        if contains(.available) { return .idle }
-        return nil
-    }
-}
-
-extension WorkViewPlan.Content {
-    /// A Task's status from the states its list reading carries: what its
-    /// conversation reports, else its lifecycle. The reading carries no time
-    /// the status began and no ask, so neither is shown. `unavailable` says why
-    /// no conversation opens from here, which every Task without one lists, so
-    /// it is the word only when the reading gives no other.
-    public var status: TaskRowStatus? {
-        if let state = states.programState { return .program(state) }
-        if let state = states.lazy.compactMap({ TaskState(rawValue: $0.rawValue) }).first { return .lifecycle(state) }
-        return unavailable.isEmpty ? nil : .unavailable(unavailable)
     }
 }

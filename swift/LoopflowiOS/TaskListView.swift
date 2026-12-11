@@ -20,14 +20,12 @@ extension TaskList {
 @Observable
 final class TaskFeed {
     /// The last reading; while reads fail it keeps what the list showed and the Notice says why.
-    private(set) var tasks: Reading<[RepositoryTasks]> = .loading {
+    private(set) var tasks: Reading<MobileTaskTree> = .loading {
         didSet {
             notices.read("tasks", "Tasks", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
     }
-    private(set) var waves: [Wave] = []
-    private(set) var machineLabels: [String: String]?
     private(set) var receivedAt: Date?
     /// This Machine's changes shown before the reading that shows them.
     let pendingChanges: PendingChanges
@@ -62,56 +60,69 @@ final class TaskFeed {
                                         describe: machineConnectionMessage, transportReportsLink: true)
     }
 
-    var repositories: [RepositoryTasks] { tasks.value ?? [] }
+    var repositories: [RepositoryTasks] { tasks.value?.repositories ?? [] }
+    var waves: [MobileWave] { tasks.value?.waves ?? [] }
+    var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
     var loaded: Bool { tasks.value != nil }
     var failed: Bool { tasks.failure != nil }
     var emptyTitle: String { "No \(filter.title.lowercased()) Tasks" }
 
-    /// The Machine's Tasks with this phone's pending changes made.
+    /// The filtered Tasks with this phone's pending changes made.
     func shownRepositories(in repository: String = "") -> [RepositoryTasks] {
         let repositories = repository.isEmpty ? self.repositories : self.repositories.filter { $0.repository == repository }
-        guard !pendingChanges.changes.isEmpty else { return repositories }
         return repositories.map { entry in
-            RepositoryTasks(repository: entry.repository, path: entry.path,
-                            tasks: pendingChanges.apply(to: entry.tasks, readAt: tasks.readAt, wave: wave)
-                                .filter { $0.states.contains(filter.state) })
+            let rows = pendingChanges.apply(to: entry.tasks, readAt: tasks.readAt).filter { row in
+                row.belongs(to: filter) && wave.map { row.lineage.contains(WorkId($0)) } ?? true
+            }
+            return RepositoryTasks(repository: entry.repository, name: entry.name, tasks: rows)
         }
     }
 
+    /// One Task with this phone's pending changes made.
+    func row(_ id: String) -> MobileTaskRow? {
+        content(for: id).flatMap { pendingChanges.apply(to: [$0], readAt: tasks.readAt).first }
+    }
+
+    /// The nearest Wave above the Task.
+    func wave(of work: WorkId) -> String? {
+        guard let row = content(for: work.rawValue) else { return nil }
+        return row.lineage.first { id in waves.contains { $0.id == id.rawValue } }?.rawValue
+    }
+
     /// The parent a swipe is asking about: what happens to its open children.
-    var completing: WorkViewPlan.Content?
+    var completing: MobileTaskRow?
 
     /// The row leaves the list at once and the Notice offers Undo; a refusal brings
     /// it back and says why, its Show running `show` to open the Task. A swipe on a
     /// parent sends no `children`: the row stays and `completing` asks what happens to them.
-    func complete(_ task: WorkViewPlan.Content, children: TaskChildPolicy? = nil, show: @escaping @MainActor () -> Void) {
+    func complete(_ task: MobileTaskRow, children: TaskChildPolicy? = nil, show: @escaping @MainActor () -> Void) {
         completing = nil
-        if children == nil, (task.openChildren ?? 0) > 0 {
+        if children == nil, task.openChildren > 0 {
             completing = task
             return
         }
-        guard let directory = directory(of: task) else { return }
-        complete(issue: task.identifier ?? task.work.id, directory: directory, children: children, show: Notice.Action("Show", perform: show))
+        complete(task.id, issue: task.identifier ?? task.id.rawValue, children: children,
+                 show: Notice.Action("Show", perform: show))
     }
 
-    func complete(issue: String, directory: String, children: TaskChildPolicy? = nil, show: Notice.Action? = nil) {
-        if children == nil, let parent = content(for: issue), (parent.openChildren ?? 0) > 0 {
+    func complete(_ work: WorkId, issue: String, children: TaskChildPolicy? = nil, show: Notice.Action? = nil) {
+        if children == nil, let parent = content(for: issue), parent.openChildren > 0 {
             completing = parent
             return
         }
         notices.post(Notice("\(issue) completed", key: "complete-\(issue)", action: Notice.Action("Undo") { [weak self] in
             self?.change(.reopen(task: issue), issue: issue, verb: "reopened",
-                         write: .taskReopen(directory: directory, issue: issue))
+                         write: .workReopen(work: work))
         }))
         pendingChanges.make(.complete(task: issue), subject: issue, verb: "completed",
-                            write: .taskComplete(directory: directory, issue: issue, children: children), notices: notices,
+                            write: .workComplete(work: work, children: children), notices: notices,
                             show: show) { [weak self] in
             try? await self?.observation?.refresh()
         }
     }
 
-    private func content(for issue: String) -> WorkViewPlan.Content? {
-        repositories.lazy.flatMap(\.tasks).first { $0.identifier == issue || $0.work.id == issue }
+    private func content(for issue: String) -> MobileTaskRow? {
+        repositories.lazy.flatMap(\.tasks).first { $0.identifier == issue || $0.id.rawValue == issue }
     }
 
     /// Show `command` on the Task now and send `write`; a refusal undoes it and
@@ -122,17 +133,10 @@ final class TaskFeed {
         }
     }
 
-    /// The repository on the Machine whose reading listed `task`.
-    private func directory(of task: WorkViewPlan.Content) -> String? {
-        repositories.first { $0.tasks.contains { $0.work == task.work } }?.path
-    }
-
     /// A read failed: the list keeps what it showed.
     private func failed(_ message: String) {
         tasks = tasks.failed(message)
     }
-
-    private var subscription: String { "tasks-\(filter.rawValue)\(wave.map { "-\($0)" } ?? "")" }
 
     func start() async {
         client.reportControlLink(to: pendingChanges)
@@ -140,14 +144,13 @@ final class TaskFeed {
         let current = generation
         waiting = requested ?? Perf.begin("find_work", scenario: filter.rawValue)
         requested = nil
-        // The last reading under each filter, shown at once while the Machine answers.
-        let (subscription, saved) = (subscription, saved)
+        // The last reading, shown at once while the Machine answers.
+        let (saved, machine) = (saved, client.savedMachine.machineID)
         let (restored, savedAt) = await Task.detached(priority: .userInitiated) {
-            (saved.load(subscription).flatMap { try? RemoteTaskObservation.decode(frame: RawJSON($0)).reading },
-             saved.savedAt(subscription))
+            (RemoteTaskObservation.restore(saved, machine: machine), saved.savedAt("works"))
         }.value
         guard current == generation else { return }
-        if let restored, restored.failure == nil {
+        if let restored {
             tasks = restored
             receivedAt = savedAt
             Perf.launch("tasks_saved")
@@ -156,7 +159,7 @@ final class TaskFeed {
             receivedAt = nil
         }
         let observation = InteractionTrace.$current.withValue(waiting) {
-            client.observeTasks(expression: filter.expression(wave: wave), saved: saved, subscription: subscription)
+            client.observeTasks(saved: saved)
         }
         self.observation = observation
         reader = InteractionTrace.$current.withValue(waiting) { Task { [weak self] in
@@ -175,11 +178,6 @@ final class TaskFeed {
                     self.receivedAt = .now
                     Perf.launch("tasks_current")
                     self.reading += 1
-                    if self.waves.isEmpty, let found = try? await self.client.waves() { self.waves = found }
-                    if self.machineLabels == nil, let machines = try? await self.client.query.machines() {
-                        self.machineLabels = Dictionary(machines.map { ($0.id, $0.label ?? $0.id) },
-                                                        uniquingKeysWith: { first, _ in first })
-                    }
                 }
                 throw RegistryQueryError("Task updates ended.")
             } catch {
@@ -245,7 +243,7 @@ struct TaskListView: View {
     private struct TaskSectionRows: Identifiable {
         let repository: String
         let group: WorkingGroup?
-        let tasks: [WorkViewPlan.Content]
+        let tasks: [MobileTaskRow]
         var id: String { repository + "/" + (group?.rawValue ?? "") }
     }
 
@@ -254,7 +252,7 @@ struct TaskListView: View {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return feed.shownRepositories(in: repository).flatMap { entry -> [TaskSectionRows] in
             let tasks = term.isEmpty ? entry.tasks : entry.tasks.filter {
-                $0.title.localizedStandardContains(term) || $0.location?.cwd.localizedStandardContains(term) == true
+                $0.title.localizedStandardContains(term) || $0.location?.worktree.localizedStandardContains(term) == true
             }
             guard !tasks.isEmpty else { return [] }
             guard feed.filter == .started else {
@@ -270,14 +268,11 @@ struct TaskListView: View {
     private var title: String {
         guard !repository.isEmpty else { return "All repositories" }
         guard let wave = waves.first(where: { $0.id == feed.wave }) else { return name(repository) }
-        return "\(name(repository)) · \(wave.displayName)"
+        return "\(name(repository)) · \(wave.name)"
     }
 
     /// The shown repository's Waves; a Wave is chosen within a repository, as on Desktop.
-    private var waves: [Wave] {
-        guard let path = feed.repositories.first(where: { $0.repository == repository })?.path else { return [] }
-        return feed.waves.filter { $0.repo == path }.sorted { $0.displayName < $1.displayName }
-    }
+    private var waves: [MobileWave] { feed.waves.filter { $0.repository == repository } }
 
     var body: some View {
         @Bindable var feed = feed
@@ -286,11 +281,11 @@ struct TaskListView: View {
                 ForEach(sections) { section in
                     let quiet = section.tasks.filter { $0.primarySession == nil }
                     Section {
-                        ForEach(section.tasks.filter { $0.primarySession != nil }, id: \.work) { link($0) }
+                        ForEach(section.tasks.filter { $0.primarySession != nil }) { link($0) }
                         if !quiet.isEmpty {
                             // Started Tasks nobody has opened a conversation for stay one tap away.
                             DisclosureGroup("\(quiet.count) without a conversation") {
-                                ForEach(quiet, id: \.work) { link($0) }
+                                ForEach(quiet) { link($0) }
                             }
                             .font(Typography.meta)
                             .foregroundStyle(theme.palette.textSecondary)
@@ -359,7 +354,7 @@ struct TaskListView: View {
                         if !waves.isEmpty {
                             Picker("Wave", selection: $feed.wave) {
                                 Text("Every Wave").tag(String?.none)
-                                ForEach(waves) { Text($0.displayName).tag(String?.some($0.id)) }
+                                ForEach(waves) { Text($0.name).tag(String?.some($0.id)) }
                             }
                         }
                     } label: {
@@ -399,7 +394,7 @@ struct TaskListView: View {
             }
         }
         .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.identifier ?? $0.work.id, openChildren: $0.openChildren ?? 0) }
+            feed.completing.map { TaskChildPolicy.question(issue: $0.identifier ?? $0.id.rawValue, openChildren: $0.openChildren) }
                 ?? "Complete Task?",
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,
@@ -430,13 +425,13 @@ struct TaskListView: View {
         feed.repositories.first { $0.repository == repository }?.name ?? "Repository"
     }
 
-    func link(_ task: WorkViewPlan.Content) -> some View {
+    func link(_ task: MobileTaskRow) -> some View {
         Button {
             open(MobileTask(task))
         } label: {
             // The list reading carries no issue link: the whole row opens the Task.
-            TaskRow(id: task.work.id, title: task.title, identifier: task.identifier, status: task.status,
-                    auto: task.states.contains(.auto), context: task.graphStep)
+            TaskRow(id: task.id.rawValue, title: task.title, identifier: task.identifier, status: task.status,
+                    auto: task.auto, context: task.context)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }

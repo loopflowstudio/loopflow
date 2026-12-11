@@ -1,0 +1,1 @@
+{"type":"request","id":"config_promote","operation":{"kind":"config.promote","destination":{"kind":"personal_global"},"key":"key","work_id":null,"action":{"kind":"dismiss"}},"idempotency_key":null}

@@ -4,7 +4,7 @@ import SwiftUI
 /// The work inspected by one Settings subscription. Save in can change independently.
 struct SettingsWork: Equatable {
     var checkout: String?
-    var wave: String?
+    var wave: WorkId?
     var target = ConfigurationTarget.general
 
     func scope(for definition: ConfigurationDefinition) -> Self {
@@ -59,7 +59,7 @@ final class ScopedSettingsModel {
 
     var editsDisabled: Bool { saving || reading.failure != nil }
 
-    func select(checkout: String?, wave: String? = nil) {
+    func select(checkout: String?, wave: WorkId? = nil) {
         guard checkout != work.checkout || wave != work.wave else { return }
         work = SettingsWork(checkout: checkout, wave: wave)
     }
@@ -104,7 +104,7 @@ final class ScopedSettingsModel {
                     guard !Task.isCancelled, observation == id else { return }
                     catalogue = definitions
                 }
-                let scope = ServedRead.configScope(directory: work.checkout, wave: work.wave, target: work.target)
+                let scope = ServedRead.configScope(directory: work.checkout, workId: work.wave, target: work.target)
                 let subscription = ServerClient.subscribe(scope, location: location)
                 opened = subscription
                 stream = subscription
@@ -216,8 +216,8 @@ final class ScopedSettingsModel {
         catalogue.first { $0.key == key }?.title ?? key
     }
 
-    private func move(_ address: SettingDeclaration.ID, wave: String?, action: MoveAction) async throws -> MoveResult {
-        try await ServerClient.configuration(.configPromote(destination: address.destination, key: address.key, wave: wave, action: action),
+    private func move(_ address: SettingDeclaration.ID, wave: WorkId?, action: MoveAction) async throws -> MoveResult {
+        try await ServerClient.configuration(.configPromote(destination: address.destination, key: address.key, work: wave, action: action),
                                              location: location).decode()
     }
 

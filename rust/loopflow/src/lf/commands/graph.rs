@@ -168,7 +168,9 @@ impl StandaloneContinuation {
 }
 
 /// What `lf flow customize` wrote.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct Customized {
     /// The repository file that defines the Graph.
     pub path: std::path::PathBuf,
@@ -518,7 +520,7 @@ pub fn reply_checkpoint(
     };
     let request = CheckpointReplyRequest {
         run_step_id: step,
-        generation,
+        generation: Some(generation),
         value: args
             .decision
             .map_or(task::CONTINUE, |decision| decision.as_str())

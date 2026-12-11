@@ -1,7 +1,7 @@
 //! Task routing and what a command or operation sent over SSH carries.
 use crate::durable::TaskExecutionRoute;
 use crate::ops::task::remote::TaskSource;
-use crate::store::ownership::{task_execution_route, task_pause_route, TaskRoute};
+use crate::store::ownership::{task_execution_route, TaskRoute};
 use anyhow::{Context, Result};
 use loopflow_model::durable::TaskId;
 use loopflow_storage::sqlite::SqliteStore;
@@ -131,13 +131,6 @@ impl crate::machine::wire::Selection {
 /// Machine. Reads records only.
 pub fn remote_task(selector: &str, directory: Option<&Path>) -> Result<Option<TaskExecutionRoute>> {
     remote_task_via(selector, directory, task_execution_route)
-}
-
-pub fn remote_pause(
-    selector: &str,
-    directory: Option<&Path>,
-) -> Result<Option<TaskExecutionRoute>> {
-    remote_task_via(selector, directory, task_pause_route)
 }
 
 fn remote_task_via(

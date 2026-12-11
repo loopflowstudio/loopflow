@@ -72,17 +72,16 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         RegistryQuery.served(readDeadline: ServerLink.readDeadline) { [self] in try await connection() }
     }
 
-    /// Every repository's Tasks matching `expression`, kept current.
-    public func observeTasks(expression: String, saved: SavedReadings, subscription: String) -> RemoteTaskObservation {
-        RemoteTaskObservation(query: .viewSelect(expression: expression), saved: saved, subscription: subscription) { [self] in
-            try await connection()
-        }
+    /// Every repository's Tasks, kept current.
+    public func observeTasks(saved: SavedReadings) -> RemoteTaskObservation {
+        RemoteTaskObservation(saved: saved, machine: savedMachine.machineID) { observe($0) }
     }
 
-    /// One Task as `lf task show` reads it, kept current: each update is a whole reading as sent.
-    public func observeTask(issue: String) -> ServerWatch<RawJSON> {
-        // The Machine finds a Task by its ID from any directory, as Desktop asks.
-        observe(.taskGet(directory: "/", issue: issue))
+    /// A Work's unfinished Sessions on the Machine that runs it, headless ones
+    /// too, kept current.
+    public func observeSessions(work: WorkId, machine: String?) -> ServerWatch<SubscriptionFrame<SessionPage>> {
+        ServerLink.watchReadings(.sessionLs(work: work, headless: true, machine: machine, limit: 100),
+                                 as: SessionPage.self, retry: .persistent()) { [self] in try await connection() }
     }
 
     func observeReady() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {
@@ -119,11 +118,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
     }
 
-    /// The Machine's Waves that are still in use.
-    public func waves() async throws -> [Wave] {
-        try await query.allWaves().filter { $0.status != .abandoned }
-    }
-
     /// The Machine's `theme:` text; nil when it names none.
     public func themeChoice() async throws -> String? {
         try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
@@ -135,10 +129,31 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         enum CodingKeys: String, CodingKey { case ticket, expiresInMs = "expires_in_ms" }
     }
 
-    /// The Session the Task opens on: its saved primary, read from the Machine
-    /// that runs the Task. Nil before it has one.
+    /// The Session the Task opens on, as the Machines report it; nil before it
+    /// has one. An unreachable owner throws, so it never reads as none.
     public func primarySession(task: String) async throws -> String? {
-        try await query.taskDetail(issue: task).currentSession?.id
+        try await primarySession(of: query.workDetail(task).work)
+    }
+
+    private func primarySession(of work: Work) async throws -> String? {
+        let owner = work.owner?.machineId
+        var placements: [MobileTaskRow.Placement] = []
+        var unread: String?
+        let machines = try await connection().read(.machinesState(), deadline: ServerLink.readDeadline)
+            .decode([MachineReading<MachineState>].self)
+        for machine in machines {
+            switch machine.reading {
+            case .live(let state), .cached(_, let state):
+                placements += state.works.filter { $0.workId == work.id }
+                    .map { .init(machine: machine.machine, execution: $0) }
+            case .unreachable(_, let reason):
+                if machine.machine == owner { unread = reason }
+            }
+        }
+        let row = MobileTaskRow(id: work.id, title: work.title, owner: owner, placements: placements)
+        if let session = row.primarySession { return session }
+        if let unread { throw RegistryQueryError(unread) }
+        return nil
     }
 
     /// Open the byte stream without taking its grid. The view can close it
@@ -173,9 +188,12 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
     private func ticket(_ terminal: TerminalTarget, task: String) async throws -> Ticket {
-        let operation: ServerOperation = switch terminal {
-        case .session(let id): .sessionAttach(session: id, task: task)
-        case .shell: .taskShellAttach(issue: task, shellID: Self.shellID(task: task))
+        let operation: ServerOperation
+        switch terminal {
+        case .session(let id): operation = .sessionAttach(session: id, task: task)
+        case .shell:
+            let shell = try await shell(task: task)
+            operation = .workspaceShellAttach(shell.0, machine: shell.machine, shellID: shell.shellID)
         }
         do { return try await request(operation).decode(Ticket.self) }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
@@ -191,11 +209,15 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// phone's shell in the Task's checkout (repeating its ID starts nothing).
     func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry,
                progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
-        let operation: ServerOperation = switch terminal {
+        let operation: ServerOperation
+        switch terminal {
         case .session(let id):
-            .sessionOpen(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task)
+            operation = .sessionOpen(session: id, request: UUID().uuidString.lowercased(),
+                                     rows: size.rows, cols: size.columns, task: task)
         case .shell:
-            .taskShellStart(issue: task, shellID: Self.shellID(task: task), rows: size.rows, cols: size.columns)
+            let shell = try await shell(task: task)
+            operation = .workspaceShellStart(shell.0, machine: shell.machine, shellID: shell.shellID,
+                                             rows: size.rows, cols: size.columns)
         }
         // Starting a terminal can spawn its holder over SSH; wait for the server
         // rather than cancelling at the read deadline and leaving the outcome unknown.
@@ -206,10 +228,17 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     static func shellID(task: String) -> String { "mobile-\(task)" }
 
     public func creationContext() async throws -> MobileCreationContext {
-        let portfolio = try await query.portfolio()
-        if let error = portfolio.error { throw RegistryQueryError(error) }
-        let machineID = savedMachine.machineID
-        return MobileCreationContext(machineID: machineID, name: savedMachine.endpoint.host ?? "Machine", repositories: portfolio.repos)
+        var repositories: [MobileRepository] = []
+        for work in try await query.works() where work.isRepository && work.ended == nil {
+            var path: String?
+            var failure: String?
+            do { path = try await query.repositoryPath(work.id.rawValue) }
+            // A repository this Machine holds no checkout for stays listed with the reason.
+            catch let refusal as ServerError where refusal.code != nil { failure = refusal.message }
+            repositories.append(MobileRepository(id: work.id, name: work.shortName ?? work.title, path: path, error: failure))
+        }
+        return MobileCreationContext(machineID: savedMachine.machineID, name: savedMachine.endpoint.host ?? "Machine",
+                                     repositories: repositories)
     }
 
     /// Saved before it is sent, then sent once; the answer names the Task and
@@ -217,7 +246,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     public func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
-        let answer = try await journal.submit(taskCreate(submission, requestID: id), requestID: id)
+        let answer = try await journal.submit(workCreate(submission, requestID: id), requestID: id)
         do { return MobileTaskStart(try RegistryQuery.decode(TaskCreated.self, from: answer)) }
         catch { throw SubmittedCreationError(requestID: id, cause: error) }
     }
@@ -227,7 +256,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     public func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
-        let record = try await journal.record(taskCreate(submission, requestID: id), requestID: id)
+        let record = try await journal.record(workCreate(submission, requestID: id), requestID: id)
         guard let lookup = try await journal.reconcile(record) else {
             throw RegistryQueryError("This request is already being sent")
         }
@@ -243,9 +272,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             receipt: receipt, message: lookup.disposition == .inspect ? lookup.explanation : nil)
     }
 
-    private func taskCreate(_ submission: MobileTaskSubmission, requestID: String) -> ServedWrite {
-        .taskCreate(directory: submission.directory, requestID: requestID, title: nil,
-                    request: submission.request, wave: nil, parent: nil, graph: nil, session: nil, run: true)
+    private func workCreate(_ submission: MobileTaskSubmission, requestID: String) -> ServedWrite {
+        .workCreate(creationID: requestID, parent: submission.repository, title: nil,
+                    request: submission.request, flow: nil, session: nil, run: true)
     }
 
     /// The created Task is on screen: its saved creation is done.
@@ -255,17 +284,13 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     public func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask {
         try verifySubmission(submission)
-        guard let task = try await task(id: taskID, directory: submission.directory) else {
-            throw RegistryQueryError("The Task was created, but its workspace is not available yet. Try Open Task again.")
-        }
-        return task
+        return try await task(id: taskID)
     }
 
-    /// One Task's row as a reading of its repository lists it, with the
-    /// conversation it has now; nil when that reading does not list it.
-    public func task(id: String, directory: String) async throws -> MobileTask? {
-        let plan = try await query.viewPlan(expression: "task:\(id)", repoPath: directory)
-        return try mobileTasks(plan).first { $0.work.id == id }.map(MobileTask.init)
+    /// One Task as `work.show` reads it, with the conversation it has now.
+    public func task(id: String) async throws -> MobileTask {
+        let detail = try await query.workDetail(id)
+        return MobileTask(detail, primarySession: try await primarySession(of: detail.work))
     }
 
     private func verifySubmission(_ submission: MobileTaskSubmission) throws {
@@ -289,7 +314,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await connection().sendRawOperation(operation, requestID: requestID)
     }
 
-    private func connection() async throws -> ServerLink {
+    func connection() async throws -> ServerLink {
         while let cached = opening {
             let link = try await cached.value
             if await !link.isClosed { return link }

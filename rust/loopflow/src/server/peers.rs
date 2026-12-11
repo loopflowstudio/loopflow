@@ -83,9 +83,8 @@ impl PeerPool {
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
         let read_time = match operation {
-            ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
-                Some(READ_TIME)
-            }
+            ServerOperation::SessionAttach { .. }
+            | ServerOperation::WorkspaceShellAttach { .. } => Some(READ_TIME),
             _ => None,
         };
         self.request(
@@ -100,12 +99,18 @@ impl PeerPool {
         change: &Write,
         idempotency_key: Option<String>,
     ) -> Result<Response> {
-        if matches!(change, Write::RunAnswer { .. }) {
-            // Establish reachability before sending a reply. An idle read pipe
-            // can outlive the peer that supplied a cached checkpoint.
+        if matches!(
+            change,
+            Write::RunAnswer { .. }
+                | Write::RunContinue { .. }
+                | Write::WorkClaim { .. }
+                | Write::WorkUnassign { .. }
+        ) {
+            // A reply, a launch or an ownership change first establishes that
+            // the Machine is reachable now. An idle read pipe can outlive that.
             let mut connection = Connection::open_on(
                 machine,
-                sender.expect("a forwarded checkpoint carries its repository"),
+                sender.expect("a forwarded Work write carries its repository"),
                 None,
             )?;
             return connection
@@ -247,12 +252,7 @@ pub(super) struct PeerSubscription {
 }
 
 impl PeerSubscription {
-    pub async fn open(
-        machine: &Machine,
-        sender: Option<Sender>,
-        read: Read,
-        select: Option<Vec<String>>,
-    ) -> Result<Self> {
+    pub async fn open(machine: &Machine, sender: Option<Sender>, read: Read) -> Result<Self> {
         let connect = async {
             let mut child = tokio::process::Command::from(Pipe::command(machine)?)
                 .kill_on_drop(true)
@@ -284,14 +284,8 @@ impl PeerSubscription {
                         client::HANDSHAKE.as_secs()
                     )
                 })??;
-            peer.send(ClientMessage::Subscribe {
-                id: "task".into(),
-                operation: read,
-                select,
-                resume: None,
-                sender,
-            })
-            .await?;
+            peer.send(ClientMessage::watch("task".into(), read, sender, None))
+                .await?;
             anyhow::ensure!(
                 matches!(peer.receive().await?, ServerMessage::Response { .. }),
                 "expected subscription acknowledgement"
@@ -447,8 +441,9 @@ printf '%s\n' '{}'
     }
 
     fn read() -> Read {
-        Read::TaskChanges {
-            issue: "task_fixture".into(),
+        Read::WorkChanges {
+            work_id: loopflow_model::id::WorkId::new(),
+            machine: None,
             base: "HEAD".into(),
             head: None,
         }
@@ -503,7 +498,6 @@ printf '%s\n' '{}'
                 &machine,
                 None,
                 read.clone(),
-                None,
             ))
             .err()
             .expect("an unverified welcome must be rejected");
@@ -582,7 +576,7 @@ while IFS= read -r ignored; do :; done"#,
         let error = loopflow_execution::runtime::block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(60),
-                PeerSubscription::open(&machine, Some(sender(bin.path())), read(), None),
+                PeerSubscription::open(&machine, Some(sender(bin.path())), read()),
             )
             .await
             .expect("the server diagnoses the missing acknowledgement before the client gives up")
@@ -618,7 +612,6 @@ while IFS= read -r ignored; do :; done"#,
                 &machine,
                 Some(sender(bin.path())),
                 read(),
-                None,
             ))
             .err()
             .expect("the peer never sent a welcome");
@@ -637,10 +630,10 @@ while IFS= read -r ignored; do :; done"#,
         let bin = tempfile::tempdir().unwrap();
         let machine = machine();
         let _path = peer_script(bin.path(), Some(&machine.id), "IFS= read -r close");
-        let close = ServerOperation::TaskShellClose {
-            issue: "task_fixture".into(),
-            shell_id: "fixture-shell".into(),
+        let close = ServerOperation::WorkspaceShellClose {
+            workspace_id: loopflow_model::id::WorkspaceId::new(),
             machine: None,
+            shell_id: "fixture-shell".into(),
         };
         let error = PeerPool::default()
             .operate(

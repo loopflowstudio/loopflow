@@ -901,10 +901,8 @@ mod tests {
                 let operation = Operation::Server(operation);
                 client
                     .send(text(&ClientMessage::Request {
-                        select: None,
                         id: id.into(),
                         operation,
-                        sender: None,
                         idempotency_key: None,
                     }))
                     .await
@@ -940,10 +938,8 @@ mod tests {
             ] {
                 client
                     .send(text(&ClientMessage::Request {
-                        select: None,
                         id: id.into(),
                         operation: Operation::Server(operation),
-                        sender: None,
                         idempotency_key: None,
                     }))
                     .await
@@ -961,7 +957,6 @@ mod tests {
             // A Session without a held terminal is refused without starting a provider.
             client
                 .send(text(&ClientMessage::Request {
-                    select: None,
                     id: "terminal".into(),
                     operation: Operation::Server(ServerOperation::SessionAttach {
                         session_id: loopflow_model::id::LfSessionId::from("session_missing"),
@@ -969,7 +964,6 @@ mod tests {
                         work_id: None,
                         machine: None,
                     }),
-                    sender: None,
                     idempotency_key: None,
                 }))
                 .await
@@ -1014,7 +1008,7 @@ mod tests {
                 machine: None,
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
-                    generation: 1,
+                    generation: Some(1),
                     value: "continue".into(),
                 },
                 session_id: None,
@@ -1025,11 +1019,10 @@ mod tests {
                 "from": null, "agent": null, "approve": false}))
             .unwrap();
             for (id, operation) in [("checkpoint", operation), ("launch", admit)] {
-                let request = ClientMessage::Request {
+                let request = ClientMessage::PeerRequest {
                     id: id.into(),
                     operation,
-                    select: None,
-                    sender: Some(Sender {
+                    sender: Sender {
                         repository: RepositoryId::new(),
                         selection: Selection {
                             profile: Profile {
@@ -1051,7 +1044,7 @@ mod tests {
                             serde_json::json!({"LD_PRELOAD": "/tmp/planted"}),
                         )
                         .unwrap(),
-                    }),
+                    },
                     idempotency_key: None,
                 };
                 client.send(text(&request)).await.unwrap();

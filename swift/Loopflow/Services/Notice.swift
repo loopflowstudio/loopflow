@@ -70,15 +70,6 @@ public final class NoticeCenter {
         }
     }
 
-    /// Keep the Machine's refusal visible while the affected lists reread.
-    /// A later action or dismissal can still replace it.
-    func reread(keeping notice: Notice, _ refresh: @MainActor () async -> Void) async {
-        rereadingFor = notice.id
-        defer { if rereadingFor == notice.id { rereadingFor = nil } }
-        await refresh()
-    }
-
-    @ObservationIgnored private var rereadingFor: UUID?
 
     /// End the Notice keyed `key`: its condition is over, or its event no longer holds.
     public func clear(key: String) {
@@ -99,7 +90,7 @@ public final class NoticeCenter {
             return
         }
         guard previous == nil || heldFailures.contains(part) else { return }
-        if link != .connected || (rereadingFor != nil && event?.id == rereadingFor) {
+        if link != .connected {
             heldFailures.insert(part)
             return
         }

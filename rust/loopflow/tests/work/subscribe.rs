@@ -9,20 +9,11 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use loopflow::lf::commands::read::Read;
-#[cfg(target_os = "macos")]
-use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot};
-#[cfg(target_os = "macos")]
-use loopflow::server::wire::Operation;
-#[cfg(target_os = "macos")]
-use loopflow_execution::machine::client::Connection;
 use loopflow_execution::store::sqlite::SqliteStore;
 #[cfg(target_os = "macos")]
 use loopflow_execution::work::task::{TaskEventKind, TaskPr, TaskPrId};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::id::WaveId;
-#[cfg(target_os = "macos")]
-use loopflow_test_support::MachineServer;
 
 const PROJECT: &str = "95159066-9098-4d0b-8903-01459dc7ec14";
 
@@ -504,50 +495,6 @@ fn a_watch_ends_with_its_parent_while_stdin_stays_open() {
     drop(parent.stdin.take());
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn a_checkout_changed_on_disk_is_shown() {
-    let home = Machine::at(tempfile::tempdir().unwrap());
-    home.plan(1);
-    let worktree = home.start(1);
-    let lf = loopflow_test_support::lf_binary();
-    let _server = MachineServer::start(lf, home.path());
-    let socket = loopflow_execution::machine::socket_path_at(home.path()).unwrap();
-    let mut connection = Connection::open_at(&socket).unwrap();
-    let id = connection
-        .subscribe(
-            Operation::Read(Read::PlanList {
-                directory: home.repo().to_path_buf(),
-                wave: None,
-                task: None,
-                all: true,
-            }),
-            None,
-        )
-        .unwrap();
-    // The next reading in which FIX-1's observed checkout is
-    // `(dirty, has commits past its PR base)`.
-    let mut checkout = |expected: (bool, bool)| loop {
-        let frame = connection.reading(&id).unwrap().expect("planning ended");
-        let roadmap: RoadmapSnapshot = serde_json::from_value(frame["body"].clone()).unwrap();
-        let Evidence::Ok { items, .. } = roadmap.wave_tasks(&roadmap.waves[0]) else {
-            continue;
-        };
-        let progress = &items[0].condition.local_progress;
-        if (progress.dirty, progress.authored_commits) == (Some(expected.0), Some(expected.1)) {
-            return;
-        }
-    };
-    checkout((false, false));
-
-    std::fs::write(worktree.join("note.txt"), "draft").unwrap();
-    checkout((true, false));
-
-    git(&worktree, &["add", "note.txt"]);
-    git(&worktree, &["commit", "--quiet", "-m", "note"]);
-    checkout((false, true));
-}
-
 /// An offline completion and reopening reach an open client without a refresh:
 /// the Task leaves and rejoins the open Tasks, and its status follows.
 #[test]
@@ -661,14 +608,8 @@ fn planning_git_commands(home: &Path) -> Vec<String> {
 /// Read `plan.list --all` for the Machine at `home` with `commands` on PATH.
 fn plan_list_with(commands: &[(&str, &str)], home: &Path) {
     let _env = EnvGuard::with_lf_home(commands, home);
-    Read::PlanList {
-        directory: home.join("repo"),
-        wave: None,
-        task: None,
-        all: true,
-    }
-    .read()
-    .expect("read the planning snapshot");
+    loopflow::lf::commands::waves::show_snapshot(&home.join("repo"), None, None, true, false)
+        .expect("read the planning snapshot");
 }
 
 /// Every Desktop window waits on this reading. On October 18, 2026 Jack Heart's

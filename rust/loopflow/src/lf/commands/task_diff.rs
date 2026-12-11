@@ -34,8 +34,9 @@ pub fn run(
     }
     // From the Machine that runs the Task; the difftool above needs a checkout here.
     let snapshot: loopflow_execution::ops::task::TaskDiffSnapshot = serde_json::from_value(
-        super::read::Read::TaskDiff {
-            issue: issue.into(),
+        super::read::Read::WorkDiff {
+            work_id: super::work_route::addressed_work(issue)?,
+            machine: None,
             path: path.map(str::to_owned),
             base: base.into(),
             draft: draft.map(str::to_owned),

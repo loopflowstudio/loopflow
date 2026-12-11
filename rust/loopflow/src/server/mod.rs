@@ -1,7 +1,7 @@
 //! Standalone transport for shared reads and commands; owns no execution.
 mod answers;
 pub(crate) mod boundary;
-mod catalog;
+pub(crate) mod catalog;
 pub mod connect;
 mod continuity;
 mod idle_shutdown;
@@ -12,6 +12,8 @@ mod maintenance;
 pub mod mobile;
 mod outbox;
 pub(crate) mod page_grant;
+#[cfg(test)]
+mod pauses;
 mod peers;
 pub(crate) mod plan_sync;
 mod recovery;

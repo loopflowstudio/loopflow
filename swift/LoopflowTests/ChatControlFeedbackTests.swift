@@ -48,15 +48,6 @@ struct ChatControlFeedbackTests {
         #expect(hints.visible == target)
     }
 
-    @Test func paneHintsUseTheBindingForEachDetailsPage() {
-        #expect(DesktopAction.shortcut("toggle-chat") == "⇧⌘G")
-        #expect(DesktopAction.shortcut("zoom") == "⇧⌘↩")
-        #expect(DesktopAction.shortcut("close") == "⌘W")
-        #expect(DesktopAction.shortcut("details", args: ["page": "brief"]) == "⌥⌘1")
-        #expect(DesktopAction.shortcut("details", args: ["page": "diff"]) == "⌥⌘2")
-        #expect(DesktopAction.shortcut("details", args: ["page": "files"]) == "⌥⌘3")
-    }
-
     @Test func bothHapticsRespectEitherReduceMotionSetting() {
         var played: [NSHapticFeedbackManager.FeedbackPattern] = []
         for event in [MacHaptics.paneStageFocused, .submissionConfirmed] {

@@ -99,12 +99,18 @@ impl PeerPool {
         change: &Write,
         idempotency_key: Option<String>,
     ) -> Result<Response> {
-        if matches!(change, Write::RunAnswer { .. }) {
-            // Establish reachability before sending a reply. An idle read pipe
-            // can outlive the peer that supplied a cached checkpoint.
+        if matches!(
+            change,
+            Write::RunAnswer { .. }
+                | Write::RunContinue { .. }
+                | Write::WorkClaim { .. }
+                | Write::WorkUnassign { .. }
+        ) {
+            // A reply, a launch or an ownership change first establishes that
+            // the Machine is reachable now. An idle read pipe can outlive that.
             let mut connection = Connection::open_on(
                 machine,
-                sender.expect("a forwarded checkpoint carries its repository"),
+                sender.expect("a forwarded Work write carries its repository"),
                 None,
             )?;
             return connection

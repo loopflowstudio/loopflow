@@ -712,7 +712,6 @@ fn work_step2_single_writer_acceptance() {
             )
             .unwrap(),
         ),
-        (Read::SyncStatus, serde_json::to_value(status()).unwrap()),
     ] {
         assert_eq!(
             connection.request(Operation::Read(read)).unwrap().result,

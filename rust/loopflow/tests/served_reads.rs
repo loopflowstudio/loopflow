@@ -2277,19 +2277,13 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     .unwrap();
     let _server = Server::start(&directory, home.path());
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
-    let board = Read::PlanBoard {
-        directory: directory.clone(),
-        wave: None,
-        task: Some("INF-123".into()),
-        all: false,
-    };
     let detail = Read::TaskDetail {
         directory: directory.clone(),
         issue: "INF-123".into(),
     };
     let database = home.path().join("loopflow.db");
     let before = changes(&database);
-    for operation in [&board, &detail] {
+    for operation in [&detail] {
         let served = connection
             .request(Operation::Read(operation.clone()))
             .unwrap()
@@ -2309,45 +2303,6 @@ fn screen_reads_are_compact_passive_and_match_cli() {
         assert_declared_result(&kind, &served);
         assert_eq!(without_clock(served), without_clock(printed));
     }
-    let compact = board.read().unwrap();
-    let full = Read::PlanList {
-        directory: directory.clone(),
-        wave: None,
-        task: Some("INF-123".into()),
-        all: false,
-    }
-    .read()
-    .unwrap();
-    assert_eq!(
-        compact["tasks"]["items"][0]["identifier"], "INF-123",
-        "{compact}"
-    );
-    assert_eq!(
-        compact["tasks"]["items"][0]["section"],
-        full["tasks"]["items"][0]["section"]
-    );
-    assert!(
-        serde_json::to_vec(&compact).unwrap().len() < serde_json::to_vec(&full).unwrap().len() / 2
-    );
-    let whole_board = Read::PlanBoard {
-        directory: directory.clone(),
-        wave: None,
-        task: None,
-        all: false,
-    }
-    .read()
-    .unwrap();
-    assert_eq!(whole_board["tasks"]["items"].as_array().unwrap().len(), 2);
-    let wave_board = Read::PlanBoard {
-        directory: directory.clone(),
-        wave: Some("task-pr-tests".into()),
-        task: None,
-        all: false,
-    }
-    .read()
-    .unwrap();
-    assert_eq!(wave_board["tasks"]["items"].as_array().unwrap().len(), 1);
-    assert_eq!(wave_board["tasks"]["items"][0]["identifier"], "INF-123");
     let detail = detail.read().unwrap();
     assert_eq!(detail["task"]["identifier"], "INF-123");
     let addressed = Read::TaskDetail {
@@ -2575,12 +2530,6 @@ fn server_operations_match_their_lf_commands() {
     // Planning status also serves a Work folder without Git.
     let work_folder = home.path().join("folder");
     fs::create_dir_all(&work_folder).unwrap();
-    let all_plans = || Read::PlanList {
-        directory: "/".into(),
-        wave: None,
-        task: None,
-        all: true,
-    };
     let sessions = |headless| Read::SessionList {
         directory: repo.path().to_owned(),
         headless,
@@ -2616,10 +2565,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskGet { .. }
         | Read::WorkShow { .. }
         | Read::WorkList { .. }
-        | Read::SyncStatus
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
-        | Read::PlanBoard { .. }
         | Read::TaskChanges { .. }
         | Read::TaskDiff { .. }
         | Read::TaskFile { .. }
@@ -2647,9 +2594,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::FlowShow { .. }
         | Read::MemoryBudget { .. }
         | Read::ServerStatus {}
-        | Read::TaskList { .. }
         | Read::MachineList {}
-        | Read::PlanList { .. }
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
         | Read::WorkLinkResolve { .. }
@@ -2669,7 +2614,6 @@ fn server_operations_match_their_lf_commands() {
                     work_id: None,
                     machine: None,
                 },
-                Read::SyncStatus,
                 Read::WorkShow {
                     work_id: served_task(home.path()),
                 },
@@ -2680,12 +2624,6 @@ fn server_operations_match_their_lf_commands() {
                 Read::TaskDetail {
                     directory: repo.path().to_owned(),
                     issue: "INF-123".into(),
-                },
-                Read::PlanBoard {
-                    directory: repo.path().to_owned(),
-                    wave: None,
-                    task: None,
-                    all: false,
                 },
 
                 Read::TaskChanges {
@@ -2765,21 +2703,8 @@ fn server_operations_match_their_lf_commands() {
 
 
 
-                Read::TaskList {
-                    directory: repo.path().to_owned(),
-                    wave: "task-pr-tests".into(),
-                    after: None,
-                    closed: true,
-                },
                 Read::MachineList {},
 
-                all_plans(),
-                Read::PlanList {
-                    directory: repo.path().to_owned(),
-                    wave: None,
-                    task: Some("INF-123".into()),
-                    all: false,
-                },
                 Read::RepoTracker {
                     directory: repo.path().to_owned(),
                 },
@@ -2816,7 +2741,6 @@ fn server_operations_match_their_lf_commands() {
             ],
             [
 
-                all_plans(),
                 memory(),
                 sessions(false),
                 sessions(true),
@@ -2941,13 +2865,16 @@ fn server_operations_match_their_lf_commands() {
     // What a write changed, as the app reads it.
     let effect = |issue: &str| {
         without_clock(
-            Read::PlanList {
-                directory: directory.clone(),
-                wave: None,
-                task: Some(issue.into()),
-                all: false,
-            }
-            .read()
+            serde_json::to_value(
+                loopflow::lf::commands::waves::show_snapshot(
+                    &directory,
+                    None,
+                    Some(issue),
+                    false,
+                    false,
+                )
+                .unwrap(),
+            )
             .unwrap(),
         )
     };

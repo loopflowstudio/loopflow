@@ -569,7 +569,7 @@ pub fn desktop_closed_tasks(
 
 /// `lf plan list` joins saved planning with execution and delivery evidence.
 /// What `lf plan list` prints in `directory`.
-pub(crate) fn show_snapshot(
+pub fn show_snapshot(
     directory: &Path,
     wave: Option<&str>,
     task: Option<&str>,

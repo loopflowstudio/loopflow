@@ -1076,12 +1076,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         }
         TaskCommand::List(args) => loopflow::lf::commands::work::list(repo, args, json),
         TaskCommand::ClosedTasks { work, after, .. } => {
-            loopflow::lf::commands::screens::print(Read::TaskList {
-                directory: repo.to_path_buf(),
-                wave: work.clone(),
-                after: after.clone(),
-                closed: true,
-            })
+            loopflow::lf::commands::screens::print_answer(
+                &loopflow::lf::commands::waves::desktop_closed_tasks(repo, work, after.as_deref())?,
+            )
         }
         TaskCommand::Admit {
             issue,
@@ -1109,7 +1106,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
         }
-        TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print(Read::SyncStatus),
+        TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print_answer(
+            &loopflow_execution::ops::work::sync_status()?,
+        ),
         TaskCommand::Detail { issue, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskDetail {
                 directory: repo.to_owned(),
@@ -3239,12 +3238,12 @@ fn execute_command(
                 loopflow::lf::PlanCommand::Board {
                     wave, task, all, ..
                 },
-        }) => loopflow::lf::commands::screens::print(Read::PlanBoard {
-            directory: std::env::current_dir()?,
-            wave: wave.clone(),
-            task: task.clone(),
-            all: *all,
-        }),
+        }) => loopflow::lf::commands::screens::print_answer(&loopflow::lf::commands::screens::board(
+            &std::env::current_dir()?,
+            wave.as_deref(),
+            task.as_deref(),
+            *all,
+        )?),
         Some(Commands::Plan {
             cmd:
                 loopflow::lf::PlanCommand::List {
@@ -3265,12 +3264,15 @@ fn execute_command(
                 )
                 .map(drop)
             } else {
-                loopflow::lf::commands::screens::print(Read::PlanList {
-                    directory: std::env::current_dir()?,
-                    wave: wave.clone(),
-                    task: task.clone(),
-                    all: *all,
-                })
+                loopflow::lf::commands::screens::print_answer(
+                    &loopflow::lf::commands::waves::show_snapshot(
+                        &std::env::current_dir()?,
+                        wave.as_deref(),
+                        task.as_deref(),
+                        *all,
+                        false,
+                    )?,
+                )
             }
         }
 

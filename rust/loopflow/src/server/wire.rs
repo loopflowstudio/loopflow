@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub type ClientMessage = loopflow_execution::machine::wire::ClientMessage<Operation, Read>;
 
 /// What a request asks for, named by its `kind`: a dotted resource and verb
-/// (`task.complete`, `plan.list`).
+/// (`task.complete`, `work.ls`).
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Operation {

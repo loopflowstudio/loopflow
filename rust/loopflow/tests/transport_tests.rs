@@ -2930,7 +2930,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     );
     let mut service = ServerProof::start(&fixture, false);
     let instance = service.ready();
-    let roadmap = json!({"kind":"plan.list","directory":"/","wave":null,"task":null,"all":true});
+    let roadmap = json!({"kind":"work.ls","root":null,"depth":null,"include_ended":true});
     let mut watch = service.connect();
     let watched = watch
         .subscribe(

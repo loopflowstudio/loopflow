@@ -8222,19 +8222,6 @@ fn server_routed_task_workspace() {
         &serde_json::json!({"reason":"not_started","task_id":task})
     );
 
-    let board = client
-        .request(Read::PlanList {
-            directory: plan.local_path.clone(),
-            wave: None,
-            task: Some(task.to_string()),
-            all: false,
-        })
-        .unwrap()
-        .result;
-    let row = &board["tasks"]["items"][0];
-    assert_eq!(row["task"]["id"], task.as_str(), "{board}");
-    assert_eq!(row["runtime"]["owner"]["machine"]["id"], mini.id.as_str());
-    assert_eq!(row["reference"].get("workspace"), Some(&Value::Null));
     checkout(&peer, task.as_str(), &plan.remote_path);
     fs::write(plan.remote_path.join(file), "from mini\n").unwrap();
     git(&plan.remote_path, &["add", file]);

@@ -6048,11 +6048,10 @@ mod tests {
             let task = create_task(&store, &repo, "Subscribed");
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
-            let plans = Read::PlanList {
-                directory: "/".into(),
-                wave: None,
-                task: None,
-                all: true,
+            let plans = Read::WorkList {
+                root: None,
+                depth: None,
+                include_ended: true,
             };
             let initial = subscribe(&mut client, "plans", plans).await;
             assert!(initial["unavailable"].is_null(), "{initial}");

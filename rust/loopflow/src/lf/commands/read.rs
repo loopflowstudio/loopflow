@@ -239,15 +239,6 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
-    /// `lf plan board`: compact Task rows for a board.
-    #[serde(rename = "plan.board")]
-    #[schemars(extend("x-result" = generator.subschema_for::<super::screens::PlanBoard>()))]
-    PlanBoard {
-        directory: PathBuf,
-        wave: Option<String>,
-        task: Option<String>,
-        all: bool,
-    },
     /// `lf task detail <issue>`: one Task and its supporting detail.
     #[serde(rename = "task.detail")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::TaskDetail>()))]
@@ -271,10 +262,6 @@ pub enum Read {
         depth: Option<u32>,
         include_ended: bool,
     },
-    /// `lf work sync-status --json`: delivery for the Personal and repository channels.
-    #[serde(rename = "sync.status")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SyncStatus>()))]
-    SyncStatus,
     /// `lf --cwd <directory> task status <issue> --json`: one Task's status
     /// and its planning.
     #[serde(rename = "task.status")]
@@ -587,31 +574,10 @@ pub enum Read {
         destination: loopflow_execution::config::files::Destination,
         key: String,
     },
-    /// One page of a Wave's closed Tasks for the released Desktop. Only `closed` lists
-    /// exist; open Tasks are `plan.list`'s.
-    #[serde(rename = "task.list")]
-    #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::ClosedTaskPageSnapshot>()))]
-    TaskList {
-        directory: PathBuf,
-        wave: String,
-        after: Option<String>,
-        closed: bool,
-    },
     /// `lf machine list`: your registered Machines.
     #[serde(rename = "machine.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::machine::MachineListing>>()))]
     MachineList {},
-    /// `lf --cwd <directory> plan list [wave] [--task <task>] [--all]`:
-    /// Waves and Tasks. Read once, it first asks the tracker about each
-    /// repository read; its subscription reads the store.
-    #[serde(rename = "plan.list")]
-    #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::RoadmapSnapshot>()))]
-    PlanList {
-        directory: PathBuf,
-        wave: Option<String>,
-        task: Option<String>,
-        all: bool,
-    },
     /// `lf --cwd <directory> repo tracker`: where the repository's
     /// planning is exchanged. Its subscription exchanges it while it runs.
     #[serde(rename = "repo.tracker")]
@@ -728,27 +694,11 @@ impl Read {
                 at(directory, &["task", "detail", issue, "--json"])
             }
 
-            Self::PlanBoard {
-                directory,
-                wave,
-                task,
-                all,
-            } => {
-                let mut argv = at(directory, &["plan", "board"]);
-                argv.extend(wave.clone());
-                argv.extend(optional("--task", task.as_ref()));
-                if *all {
-                    argv.push("--all".into());
-                }
-                argv.push("--json".into());
-                argv
-            }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkShow { work_id } => words(&["work", "show", work_id.as_str(), "--json"]),
             Self::WorkList { .. } | Self::RunList { .. } | Self::SessionInventory { .. } => {
                 return None
             }
-            Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
             }
@@ -898,34 +848,9 @@ impl Read {
             }
 
             // `desktop layout` always prints JSON.
-            Self::TaskList {
-                directory,
-                wave,
-                after,
-                ..
-            } => {
-                let mut argv = at(directory, &["work", "closed-tasks", wave, "--json"]);
-                argv.extend(optional("--after", after.as_ref()));
-                argv
-            }
 
             Self::MachineList {} => words(&["machine", "list", "--json"]),
 
-            Self::PlanList {
-                directory,
-                wave,
-                task,
-                all,
-            } => {
-                let mut argv = at(directory, &["plan", "list"]);
-                argv.extend(wave.clone());
-                argv.extend(optional("--task", task.as_ref()));
-                if *all {
-                    argv.push("--all".into());
-                }
-                argv.push("--json".into());
-                argv
-            }
             Self::RepoTracker { directory } => at(directory, &["repo", "tracker", "--json"]),
             Self::MemoryList { directory, args } => {
                 let mut argv = at(directory, &["memory", "list", "--json"]);
@@ -1497,17 +1422,6 @@ impl Read {
                 };
                 value(&outcome)
             }
-            Self::PlanBoard {
-                directory,
-                wave,
-                task,
-                all,
-            } => value(&super::screens::board(
-                directory,
-                wave.as_deref(),
-                task.as_deref(),
-                *all,
-            )?),
             Self::TaskDetail { directory, issue } => {
                 value(&super::screens::task_detail(directory, issue)?)
             }
@@ -1538,7 +1452,6 @@ impl Read {
                 *depth,
                 *include_ended,
             )?),
-            Self::SyncStatus => value(&loopflow_execution::ops::work::sync_status()?),
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
             }
@@ -1740,34 +1653,9 @@ impl Read {
                 &loopflow_execution::engine::config::explain(destination, key)?,
             ),
 
-            Self::TaskList { closed: false, .. } => {
-                Err(invalid("only closed Tasks are listed; read plan.list for open ones").into())
-            }
-            Self::TaskList {
-                directory,
-                wave,
-                after,
-                closed: true,
-            } => value(&super::waves::desktop_closed_tasks(
-                directory,
-                wave,
-                after.as_deref(),
-            )?),
 
             Self::MachineList {} => value(&block_on(machines())??),
 
-            Self::PlanList {
-                directory,
-                wave,
-                task,
-                all,
-            } => value(&super::waves::show_snapshot(
-                directory,
-                wave.as_deref(),
-                task.as_deref(),
-                *all,
-                false,
-            )?),
             Self::RepoTracker { directory } => value(&super::tracker::read_status(directory)?),
             Self::MemoryList { directory, args } => {
                 value(&memory::read_list(directory, args.clone())?)
@@ -1810,7 +1698,6 @@ impl Read {
     pub(crate) fn directory_mut(&mut self) -> Option<&mut PathBuf> {
         match self {
             Self::SessionList { directory, .. }
-            | Self::PlanBoard { directory, .. }
             | Self::TaskDetail { directory, .. }
             | Self::TaskGet { directory, .. }
             | Self::TaskStatus { directory, .. }
@@ -1819,8 +1706,6 @@ impl Read {
             | Self::FlowList { directory }
             | Self::FlowShow { directory, .. }
             | Self::MemoryBudget { directory, .. }
-            | Self::TaskList { directory, .. }
-            | Self::PlanList { directory, .. }
             | Self::RepoTracker { directory }
             | Self::MemoryList { directory, .. }
             | Self::WorkLinkResolve { directory, .. }
@@ -1865,7 +1750,6 @@ impl Read {
             | Self::UsageReport { .. }
             | Self::WorkShow { .. }
             | Self::WorkList { .. }
-            | Self::SyncStatus
             | Self::MachineList {}
             | Self::RepoPath { .. }
             | Self::MachineDoctor {}
@@ -1885,7 +1769,7 @@ impl Read {
     ) -> anyhow::Result<Subscription> {
         let events = matches!(
             self,
-            Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::PlanList { .. }
+            Self::TaskGet { .. } | Self::TaskStatus { .. }
         );
         let transport = Transport::Pull {
             wake: Box::new(wake),
@@ -1954,12 +1838,6 @@ impl Read {
                 )
                 .into());
             }
-            Self::PlanList {
-                directory,
-                wave,
-                task,
-                all,
-            } => super::waves::subscribe_show(directory, wave, task, all, transport),
             Self::MemoryList { directory, args } => {
                 memory::subscribe_list(directory, args, transport)
             }

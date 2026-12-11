@@ -58,6 +58,7 @@ struct TaskWorkspaceView: View {
         var id: Self { self }
     }
 
+    private var work: WorkId { WorkId(task.id) }
     private var primarySession: String? { task.primarySession ?? begun }
     private var session: String? { selectedSession ?? primarySession }
     private var taskSessions: [TaskSession] {
@@ -144,7 +145,7 @@ struct TaskWorkspaceView: View {
             Button("Abandon Task", role: .destructive) {
                 let issue = row.task.identifier
                 feed.change(.abandon(task: issue), issue: issue, verb: "abandoned",
-                            write: .taskAbandon(directory: row.task.repo, issue: issue))
+                            write: .workAbandon(work: work))
             }
         } message: { _ in
             Text("Cancels the Task, closes its PRs and deletes its branches.")
@@ -364,14 +365,14 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder
     private func taskMetadata(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
-        let (issue, directory) = (row.task.identifier, row.task.repo)
+        let issue = row.task.identifier
         let pending = feed.pendingChanges.controlRequest(for: issue) != nil
         if feed.pendingChanges.acceptsChanges {
             if !row.isCompleted { workflowItems(row, actions, pending: pending) }
             if row.isCompleted {
                 Button("Reopen Task") {
                     feed.change(.reopen(task: issue), issue: issue, verb: "reopened",
-                                write: .taskReopen(directory: directory, issue: issue))
+                                write: .workReopen(work: work))
                 }
             } else {
                 if !actions.steps.isEmpty {
@@ -381,7 +382,7 @@ struct TaskWorkspaceView: View {
                 if actions.control?.action == .pause {
                     Button("Interrupt step") {
                         feed.change(.interrupt(task: issue), issue: issue, verb: "interrupted",
-                                    write: .taskInterrupt(directory: directory, issue: issue))
+                                    write: .taskInterrupt(directory: row.task.repo, issue: issue))
                     }
                         .disabled(pending)
                 } else if actions.canPause {
@@ -390,12 +391,12 @@ struct TaskWorkspaceView: View {
                 if row.isUnassigned {
                     Button("Claim Task") {
                         feed.change(.claim(task: issue, owner: nil), issue: issue, verb: "claimed",
-                                    write: .taskClaim(directory: directory, issue: issue))
+                                    write: .workClaim(work: work))
                     }
                 } else {
                     Button("Unassign Task") {
                         feed.change(.unassign(task: issue), issue: issue, verb: "unassigned",
-                                    write: .taskUnassign(directory: directory, issue: issue))
+                                    write: .workUnassign(work: work))
                     }
                 }
                 Button("Abandon…", role: .destructive) { confirmingAbandon = true }
@@ -425,7 +426,7 @@ struct TaskWorkspaceView: View {
     /// Run / Continue / Pause, Auto and Complete: the controls the header bar used to carry.
     @ViewBuilder
     private func workflowItems(_ row: RoadmapTask, _ actions: TaskActions, pending: Bool) -> some View {
-        let (issue, directory) = (row.task.identifier, row.task.repo)
+        let issue = row.task.identifier
         if let control = actions.control {
             switch control.action {
             case .run, .continue:
@@ -443,16 +444,16 @@ struct TaskWorkspaceView: View {
             Button(auto == .on ? "Turn Auto off" : "Turn Auto on") {
                 if auto == .on {
                     feed.change(.auto(task: issue, on: false), issue: issue, verb: "taken off auto",
-                                write: .taskAutoOff(directory: directory, issue: issue))
+                                write: .workAuto(work: work, auto: false, reason: nil, machine: nil))
                 } else {
                     feed.change(.auto(task: issue, on: true), issue: issue, verb: "put on auto",
-                                write: .taskAutoOn(directory: directory, issue: issue))
+                                write: .workAuto(work: work, auto: true, reason: nil, machine: nil))
                 }
             }
             .disabled((auto != .on && pending) || actions.autoRefusal != nil)
             .accessibilityIdentifier("task-auto")
         }
-        Button("Complete Task") { feed.complete(issue: issue, directory: directory) }
+        Button("Complete Task") { feed.complete(work, issue: issue) }
             .accessibilityIdentifier("task-complete")
         if let reason = actions.primaryRefusal ?? actions.autoRefusal {
             Text(reason).accessibilityIdentifier("task-actions-refusal")
@@ -546,7 +547,6 @@ struct TaskWorkspaceView: View {
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
         let row = _lastRow
         let initialDirectory = task.workspace?.worktree
-        let work = WorkId(task.id)
         return SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
             machine: lastRow?.ownerMachineId ?? workspace?.machineId, checkout: workspace?.worktree,
             directory: { row.wrappedValue?.task.repo ?? initialDirectory },

@@ -367,7 +367,7 @@ final class TaskFeedTests: XCTestCase {
 
         // Completing from the workspace checkmark asks the same question.
         feed.completing = nil
-        feed.complete(issue: "LOO-2", directory: "/repo")
+        feed.complete(WorkId("task_fixture_2"), issue: "LOO-2")
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertNil(feed.notices.current)
         let stillUnasked = await server.writes

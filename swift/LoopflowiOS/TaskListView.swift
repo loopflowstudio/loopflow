@@ -90,21 +90,21 @@ final class TaskFeed {
             completing = task
             return
         }
-        guard let directory = directory(of: task) else { return }
-        complete(issue: task.identifier ?? task.work.id, directory: directory, children: children, show: Notice.Action("Show", perform: show))
+        complete(WorkId(task.work.id), issue: task.identifier ?? task.work.id, children: children,
+                 show: Notice.Action("Show", perform: show))
     }
 
-    func complete(issue: String, directory: String, children: TaskChildPolicy? = nil, show: Notice.Action? = nil) {
+    func complete(_ work: WorkId, issue: String, children: TaskChildPolicy? = nil, show: Notice.Action? = nil) {
         if children == nil, let parent = content(for: issue), (parent.openChildren ?? 0) > 0 {
             completing = parent
             return
         }
         notices.post(Notice("\(issue) completed", key: "complete-\(issue)", action: Notice.Action("Undo") { [weak self] in
             self?.change(.reopen(task: issue), issue: issue, verb: "reopened",
-                         write: .taskReopen(directory: directory, issue: issue))
+                         write: .workReopen(work: work))
         }))
         pendingChanges.make(.complete(task: issue), subject: issue, verb: "completed",
-                            write: .taskComplete(directory: directory, issue: issue, children: children), notices: notices,
+                            write: .workComplete(work: work, children: children), notices: notices,
                             show: show) { [weak self] in
             try? await self?.observation?.refresh()
         }
@@ -120,11 +120,6 @@ final class TaskFeed {
         pendingChanges.make(command, subject: issue, verb: verb, write: write, notices: notices, show: nil) { [weak self] in
             try? await self?.observation?.refresh()
         }
-    }
-
-    /// The repository on the Machine whose reading listed `task`.
-    private func directory(of task: WorkViewPlan.Content) -> String? {
-        repositories.first { $0.tasks.contains { $0.work == task.work } }?.path
     }
 
     /// A read failed: the list keeps what it showed.

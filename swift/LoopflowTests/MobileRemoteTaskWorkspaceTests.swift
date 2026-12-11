@@ -146,6 +146,31 @@ struct MobileRemoteTaskWorkspaceTests {
         }
     }
 
+    @Test func thePhoneChangesWorkAnotherMachineOwnsByItsID() async throws {
+        try await withTwoMachines { world in
+            let client = try await world.phone()
+            let id = try await world.createTask("Changed from the phone")
+            _ = try await world.laptop.run(["task", "move", id, "--machine", "mini", "--json"], cwd: world.repo)
+            let work = WorkId(id)
+            func change(_ write: ServedWrite) async throws -> Work {
+                _ = try await client.change(write, requestID: UUID().uuidString)
+                return try await client.query.workDetail(id).work
+            }
+
+            _ = try await change(.workAuto(work: work, auto: false, reason: nil, machine: nil))
+            // Ownership is recorded where the Work runs; the laptop's saved copy follows by sync.
+            func ownerOnMini() async throws -> String? {
+                try await world.mini.json(["work", "show", id, "--json"], cwd: world.repo, as: WorkDetail.self).work.owner?.person
+            }
+            _ = try await change(.workUnassign(work: work))
+            #expect(try await ownerOnMini() == nil)
+            _ = try await change(.workClaim(work: work))
+            #expect(try await ownerOnMini() != nil)
+            #expect(try await change(.workComplete(work: work, children: nil)).ended?.reason == .completed)
+            #expect(try await change(.workReopen(work: work)).ended == nil)
+        }
+    }
+
     @Test func aMoveIsFollowedAndAnOldShellAsksForANewOne() async throws {
         try await withTwoMachines { world in
             let client = try await world.phone()

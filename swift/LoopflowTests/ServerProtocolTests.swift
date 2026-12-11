@@ -677,6 +677,9 @@ struct ServerProtocolTests {
             ("work_complete", .workComplete(work: work, children: nil)),
             ("work_reopen", .workReopen(work: work)),
             ("work_move", .workMove(work: work, machine: "home_00000000000000000000000000000002")),
+            ("work_abandon", .workAbandon(work: work)),
+            ("work_claim", .workClaim(work: work)),
+            ("work_unassign", .workUnassign(work: work)),
         ]
         for (name, write) in writes {
             #expect(try encoded(.request(id: name, operation: .command(write), idempotencyKey: name)) == value(name), "\(name)")

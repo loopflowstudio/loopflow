@@ -395,6 +395,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskUnassign(directory: String, issue: String)
     case workComplete(work: WorkId, children: TaskChildPolicy?)
     case workReopen(work: WorkId)
+    case workAbandon(work: WorkId)
+    case workClaim(work: WorkId)
+    case workUnassign(work: WorkId)
     case workMove(work: WorkId, machine: String)
     /// Hold the Work behind its current Run.
     case runPause(work: WorkId, run: RunId, machine: String?)
@@ -500,6 +503,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .workComplete(let work, let children):
             return ["work", "complete", work.rawValue] + (children.map { ["--children", $0.rawValue] } ?? []) + ["--json"]
         case .workReopen(let work): return ["work", "reopen", work.rawValue, "--json"]
+        case .workAbandon, .workClaim, .workUnassign: return nil
         case .workMove(let work, let machine): return ["work", "move", work.rawValue, "--machine", machine, "--json"]
         case .runPause: return nil
         case .runAdmit(let request):
@@ -644,6 +648,12 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("work.complete", ["work_id": work, "children": children?.rawValue])
         case .workReopen(let work):
             TaggedFields("work.reopen", ["work_id": work])
+        case .workAbandon(let work):
+            TaggedFields("work.abandon", ["work_id": work])
+        case .workClaim(let work):
+            TaggedFields("work.claim", ["work_id": work])
+        case .workUnassign(let work):
+            TaggedFields("work.unassign", ["work_id": work])
         case .runPause(let work, let run, let machine):
             TaggedFields("run.pause", ["work_id": work, "run_id": run.rawValue, "stop": false, "machine": machine])
         case .workMove(let work, let machine):

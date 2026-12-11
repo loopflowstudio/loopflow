@@ -173,9 +173,12 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
     private func ticket(_ terminal: TerminalTarget, task: String) async throws -> Ticket {
-        let operation: ServerOperation = switch terminal {
-        case .session(let id): .sessionAttach(session: id, task: task)
-        case .shell: .taskShellAttach(issue: task, shellID: Self.shellID(task: task))
+        let operation: ServerOperation
+        switch terminal {
+        case .session(let id): operation = .sessionAttach(session: id, task: task)
+        case .shell:
+            let shell = try await shell(task: task)
+            operation = .workspaceShellAttach(shell.0, machine: shell.machine, shellID: shell.shellID)
         }
         do { return try await request(operation).decode(Ticket.self) }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
@@ -191,11 +194,15 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// phone's shell in the Task's checkout (repeating its ID starts nothing).
     func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry,
                progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
-        let operation: ServerOperation = switch terminal {
+        let operation: ServerOperation
+        switch terminal {
         case .session(let id):
-            .sessionOpen(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task)
+            operation = .sessionOpen(session: id, request: UUID().uuidString.lowercased(),
+                                     rows: size.rows, cols: size.columns, task: task)
         case .shell:
-            .taskShellStart(issue: task, shellID: Self.shellID(task: task), rows: size.rows, cols: size.columns)
+            let shell = try await shell(task: task)
+            operation = .workspaceShellStart(shell.0, machine: shell.machine, shellID: shell.shellID,
+                                             rows: size.rows, cols: size.columns)
         }
         // Starting a terminal can spawn its holder over SSH; wait for the server
         // rather than cancelling at the read deadline and leaving the outcome unknown.
@@ -289,7 +296,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await connection().sendRawOperation(operation, requestID: requestID)
     }
 
-    private func connection() async throws -> ServerLink {
+    func connection() async throws -> ServerLink {
         while let cached = opening {
             let link = try await cached.value
             if await !link.isClosed { return link }

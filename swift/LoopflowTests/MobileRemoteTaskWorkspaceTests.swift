@@ -23,7 +23,7 @@ struct MobileRemoteTaskWorkspaceTests {
             await files.load("")
             #expect(files.notStarted)
             do {
-                _ = try await client.query.taskChanges(issue: task.id)
+                _ = try await client.query.workChanges(work: WorkId(task.id))
                 Issue.record("Changes of an unstarted Task must say Not started")
             } catch let refusal as ServerError { #expect(refusal.notStarted, "\(refusal)") }
             let shell = TerminalLink(client: client, task: task, target: .shell)
@@ -47,18 +47,19 @@ struct MobileRemoteTaskWorkspaceTests {
             #expect(files.checkout == checkout.path)
             let entries = try #require(files.listing("")).entries.map(\.path)
             #expect(entries.contains("document.txt"), "\(entries)")
-            let document = try await client.query.taskFile(issue: task.id, path: "document.txt")
+            let document = try await client.file(task: task.id, path: "document.txt")
             #expect(document.content == "unchanged on mini\n")
 
             // Changes: mini's uncommitted hunk.
-            let changes = try await client.query.taskChanges(issue: task.id)
+            let changes = try await client.query.workChanges(work: WorkId(task.id))
             #expect(changes.files.map(\.path).contains("notes.txt"), "\(changes.files)")
-            let diff = try await client.query.taskDiff(issue: task.id, path: "notes.txt")
+            let diff = try await client.query.workDiff(work: WorkId(task.id), path: "notes.txt")
             #expect(diff.patch.contains("+changed on mini"), "\(diff.patch)")
 
             // Try again gets as far as the first start, but the connection drops.
             await disconnect.arm()
-            world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
+            let held = try await client.heldShell(task.id)
+            world.trackShell(task.id, id: held, on: world.miniID)
             let shellScreen = TerminalScreen(shell)
             await shell.open()
             guard case .disconnected = shell.state else {
@@ -92,7 +93,7 @@ struct MobileRemoteTaskWorkspaceTests {
             try await sessionScreen.waitFor("mini received hello in \(checkout.path)")
             viewer.send(Data("quit\r".utf8))
             try await eventually("the Session ends", showing: { "\(viewer.state)" }) { viewer.state == .ended }
-            try await world.closeShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
+            try await world.closeShell(task.id, id: held, on: world.miniID)
 
             // Mini goes away: the open watch and a new read both name it.
             // Keep ssh offline whenever mini's server is stopped so a watch retry
@@ -128,7 +129,8 @@ struct MobileRemoteTaskWorkspaceTests {
             let laptopCheckout = try await world.laptop.json(["task", "checkout", task.id, "--json"], cwd: world.repo,
                                                              as: Checkout.self).worktree
             let size = TerminalGeometry(columns: 80, rows: 24)
-            world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.laptopID)
+            let laptopShell = try await client.heldShell(task.id)
+            world.trackShell(task.id, id: laptopShell, on: world.laptopID)
             // Open an already-running shell so attaching is what turns off auto-start.
             try await client.start(.shell, task: task.id, size: size)
             let shell = TerminalLink(client: client, task: task, target: .shell)
@@ -152,19 +154,28 @@ struct MobileRemoteTaskWorkspaceTests {
                     && files.listing("")?.entries.map(\.path).contains("mini.txt") == true
             }
             #expect(files.checkout == moved.path)
-            let changes = try await client.query.taskChanges(issue: task.id)
+            let changes = try await client.query.workChanges(work: WorkId(task.id))
             #expect(changes.files.map(\.path).contains("mini.txt"), "\(changes.files)")
 
             // The phone's shell was started on the laptop. Reattaching reaches mini,
             // which never started it: the shell has ended there, and New shell starts one in mini's checkout.
-            world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
+            let miniShell = try await client.heldShell(task.id)
+            world.trackShell(task.id, id: miniShell, on: world.miniID)
             await shell.open()
             try #require(shell.state == .ended, "Reopening after a move must offer New shell")
             await shell.start()
             try await screen.checkDirectory(moved.path)
-            try await world.closeShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
-            try await world.closeShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.laptopID)
+            try await world.closeShell(task.id, id: miniShell, on: world.miniID)
+            try await world.closeShell(task.id, id: laptopShell, on: world.laptopID)
         }
+    }
+}
+
+private extension RemoteMobileClient {
+    /// The name the owning Machine holds the phone's shell under: its Workspace and the phone's own ID.
+    func heldShell(_ task: String) async throws -> String {
+        let shell = try await shell(task: task)
+        return "\(shell.0.rawValue).\(shell.shellID)"
     }
 }
 
@@ -208,7 +219,7 @@ private actor ShellStartDisconnect {
         guard armed,
               let request = try JSONSerialization.jsonObject(with: message) as? [String: Any],
               let operation = request["operation"] as? [String: Any],
-              operation["kind"] as? String == "task.shell.start" else { return false }
+              operation["kind"] as? String == "workspace.shell.start" else { return false }
         armed = false
         return true
     }

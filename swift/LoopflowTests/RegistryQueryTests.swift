@@ -181,7 +181,7 @@ struct RegistryQueryTests {
 
     @Test("The Workspace list falls back to the local worktree listing")
     func workspaceListFallback() {
-        #expect(ServedRead.workspaceLs.argv == ["worktree", "ls", "--json"])
+        #expect(ServedRead.workspaceLs().argv == ["worktree", "ls", "--json"])
     }
 
     @Test("A Graph log subscribes to the Task alone; the server reads it wherever the Task runs")

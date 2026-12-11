@@ -556,13 +556,13 @@ struct TaskWorkspaceView: View {
                 else { sheet.present(.fileReference(path: path)) }
             }, openDeepLink: openDeepLink, reviewComments: reviewComments,
             readPage: { path, maxBytes in
-                try await client.query.taskFile(issue: task.id, path: path, maxBytes: maxBytes)
+                try await client.file(task: task.id, path: path, maxBytes: maxBytes)
             },
             openPage: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else { sheet.present(.reviewPage(path: path)) }
             }, readPatch: { before, after in
-                try await client.query.taskDiff(issue: task.id, path: nil, base: before, head: after)
+                try await client.query.workDiff(work: work, base: before, head: after)
             }, readyCheckpoint: link == .connected ? ready.readyTarget(for: work) : nil,
             checkpoint: (submit: { value, target, id in
                 guard feed.pendingChanges.link == .connected, ready.canReply(to: target) else {
@@ -704,7 +704,7 @@ struct TaskChangesView: View {
 
     private func load() async {
         do {
-            changes = .value(try await client.query.taskChanges(issue: task.id))
+            changes = .value(try await client.query.workChanges(work: WorkId(task.id)))
             notStarted = false
             receivedAt = .now
         } catch let refusal as ServerError where refusal.notStarted {
@@ -809,7 +809,7 @@ struct TaskFileView: View {
     }
 
     private func load() async {
-        do { file = .value(try await client.query.taskFile(issue: task.id, path: path)) } catch {
+        do { file = .value(try await client.file(task: task.id, path: path)) } catch {
             file = .failed(machineConnectionMessage(error))
         }
     }
@@ -860,7 +860,7 @@ struct TaskDiffView: View {
     }
 
     private func load() async {
-        do { diff = .value(try await client.query.taskDiff(issue: task.id, path: path)) } catch {
+        do { diff = .value(try await client.query.workDiff(work: WorkId(task.id), path: path)) } catch {
             diff = .failed(machineConnectionMessage(error))
         }
     }

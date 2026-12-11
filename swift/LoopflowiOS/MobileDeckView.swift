@@ -282,7 +282,7 @@ struct MobileDeckView: View {
                     throw RegistryQueryError("The linked Task is unavailable on this Machine.")
                 }
                 if let path = target.path {
-                    let file = try await client.query.taskFile(issue: task.id, path: path)
+                    let file = try await client.file(task: task.id, path: path)
                     guard file.state != .missing else {
                         throw RegistryQueryError("The file could not be found in the Task’s checkout.")
                     }

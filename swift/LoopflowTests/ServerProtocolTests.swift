@@ -557,10 +557,6 @@ struct ServerProtocolTests {
             session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
             rows: 40, cols: 60, task: "task_00000000000000000000000000000001"), idempotencyKey: nil)) == value("session_open"))
         let issue = "task_00000000000000000000000000000001"
-        #expect(try encoded(.request(id: "shell-1", operation: .taskShellStart(
-            issue: issue, shellID: "mobile-\(issue)", rows: 40, cols: 60), idempotencyKey: nil)) == value("task_shell_start"))
-        #expect(try encoded(.request(id: "shell-2", operation: .taskShellAttach(
-            issue: issue, shellID: "mobile-\(issue)"), idempotencyKey: nil)) == value("task_shell_attach"))
         #expect(try encoded(.subscribe(id: "tasks-1", operation: .viewSelect(expression: "kind:task state:open"), resume: nil)) == value("view_select"))
     }
 
@@ -582,7 +578,14 @@ struct ServerProtocolTests {
             ("repo_path", .read(.repoPath(id: "id"))),
             ("repo_tracker", .read(.repoTracker(directory: directory))),
             ("work_link_resolve", .read(.workLinkResolve(directory: directory, url: "url"))),
-            ("workspace_ls", .read(.workspaceLs)),
+            ("workspace_ls", .read(.workspaceLs())),
+            ("workspace_files_ls", .read(.workspaceFilesLs(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
+                                                             machine: nil, path: "src/lib.rs", cursor: nil, showIgnored: false))),
+            ("workspace_files_watch", .read(.workspaceFilesWatch(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"), machine: nil))),
+            ("workspace_shell_start", .workspaceShellStart(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
+                                                           machine: nil, shellID: "one", rows: 1, cols: 1)),
+            ("workspace_shell_attach", .workspaceShellAttach(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
+                                                             machine: nil, shellID: "one")),
             ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false, work: nil, machine: nil))),
             ("session_rename", .command(.sessionRename(id: session, name: "name", work: nil, machine: nil))),
         ]
@@ -823,7 +826,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workLs(), .workspaceLs, .syncStatus, .sessionShow(session: "session_fixture", task: nil),
+        for read in [ServedRead.workLs(), .workspaceLs(), .syncStatus, .sessionShow(session: "session_fixture", task: nil),
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), idempotencyKey: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

@@ -50,9 +50,11 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workDiff(work: WorkId, path: String?, base: String, head: String?, draft: String?, machine: String?)
     case workspaceFileRead(WorkspaceId, machine: String?, path: String, at: String?, maxBytes: UInt64?)
     case workspaceFilesFind(WorkspaceId, machine: String?, query: String?, limit: UInt?)
+    case workspaceFilesLs(WorkspaceId, machine: String?, path: String, cursor: String?, showIgnored: Bool)
+    case workspaceFilesWatch(WorkspaceId, machine: String?)
     case workLs(root: WorkId? = nil, depth: UInt32? = nil, includeEnded: Bool = false)
     case machinesState(status: [WorkExecutionStatus]? = nil)
-    case workspaceLs
+    case workspaceLs(work: WorkId? = nil, machine: String? = nil)
     case runShow(RunId, task: String?, machine: String? = nil)
     case syncStatus
     case usageReport(work: WorkId?, from: String, before: String)
@@ -137,7 +139,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workLs: return nil
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
-        case .workspaceLs: return ["worktree", "ls", "--json"]
+        case .workspaceLs(nil, nil): return ["worktree", "ls", "--json"]
+        case .workspaceLs: return nil
         case .runShow(let id, _, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "show", id.rawValue, "--json"]
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
@@ -163,7 +166,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
                 + (showIgnored ? ["--show-ignored"] : [])
         case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity,
              .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet, .workChanges,
-             .workDiff, .workspaceFileRead, .workspaceFilesFind:
+             .workDiff, .workspaceFileRead, .workspaceFilesFind,
+             .workspaceFilesLs, .workspaceFilesWatch:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -284,8 +288,13 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workLs(let root, let depth, let includeEnded):
             TaggedFields("work.ls", ["root": root, "depth": depth, "include_ended": includeEnded])
         case .machinesState(let status): TaggedFields("machines.state", ["status": status])
-        case .workspaceLs:
-            TaggedFields("workspace.ls", ["work_id": nil as String?, "machine": nil as String?])
+        case .workspaceLs(let work, let machine):
+            TaggedFields("workspace.ls", ["work_id": work, "machine": machine])
+        case .workspaceFilesLs(let workspace, let machine, let path, let cursor, let showIgnored):
+            TaggedFields("workspace.files.ls", ["workspace_id": workspace.rawValue, "machine": machine,
+                                                "path": path, "cursor": cursor, "show_ignored": showIgnored])
+        case .workspaceFilesWatch(let workspace, let machine):
+            TaggedFields("workspace.files.watch", ["workspace_id": workspace.rawValue, "machine": machine])
         case .runShow(let id, let task, let machine): TaggedFields("run.show", ["run_id": id, "work_id": task, "machine": machine])
         case .syncStatus: TaggedFields("sync.status")
         case .usageReport(let work, let from, let before):
@@ -1227,6 +1236,26 @@ public struct RegistryQuery: Sendable {
     /// from 0; Rust renumbers its siblings and moves it in Linear.
     public func rankTask(issue: String, rank: Int, cwd: String) async throws {
         _ = try await write(.taskUpdate(directory: cwd, issue: issue, notes: nil, rank: rank))
+    }
+
+    /// What the Work's checkout changed, without patches, from wherever the Work runs.
+    public func workChanges(work: WorkId, base: String = "parent", head: String? = nil,
+                            machine: String? = nil) async throws -> TaskChangesSnapshot {
+        try await serve(.workChanges(work: work, base: base, head: head, machine: machine))
+            .decode(TaskChangesSnapshot.self)
+    }
+
+    /// One Work's Workspaces on the Machine that runs it.
+    public func workspaces(of work: WorkId, machine: String?) async throws -> [Workspace] {
+        try await serve(.workspaceLs(work: work, machine: machine)).decode(WorkspaceList.self).workspaces
+    }
+
+    /// One page of a Workspace directory's immediate entries, directories first;
+    /// `cursor` is the previous page's `nextCursor`. The empty path is the root.
+    public func workspaceFiles(_ workspace: WorkspaceId, machine: String?, directory: String,
+                               cursor: String? = nil) async throws -> TaskDirectory {
+        try await serve(.workspaceFilesLs(workspace, machine: machine, path: directory.isEmpty ? "." : directory,
+                                            cursor: cursor, showIgnored: false)).decode(TaskDirectory.self)
     }
 
     /// One Work's complete patch, or the patch for a selected changed file.

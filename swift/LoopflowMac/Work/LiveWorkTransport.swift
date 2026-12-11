@@ -219,7 +219,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     private func workspace(_ id: WorkspaceId) async throws -> Workspace {
-        let list: WorkspaceList = try await read(.workspaceLs)
+        let list: WorkspaceList = try await read(.workspaceLs())
         guard let checkout = list.workspaces.first(where: { $0.id == id && $0.endedAt == nil }) else {
             throw RegistryQueryError("Workspace \(id.rawValue) is no longer available on this Machine.")
         }

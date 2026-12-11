@@ -243,18 +243,17 @@ public enum ServerOperation: Encodable, Sendable {
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
     case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?, machine: String? = nil)
-    /// Start a Task shell named `shellID` in the checkout of the Machine that runs
-    /// the Task, answered `{terminal_id}`; repeating `shellID` starts nothing.
-    /// A Task with no checkout is `not_found {reason: "not_started"}`.
-    case taskShellStart(issue: String, shellID: String, rows: Int, cols: Int)
-    /// A ticket for a Task shell's running terminal, like `sessionAttach`; an
-    /// ended or unknown shell is `not_found`.
-    case taskShellAttach(issue: String, shellID: String)
+    /// Start a shell named `shellID` in a Workspace, answered `{terminal_id}`;
+    /// repeating `shellID` starts nothing.
+    case workspaceShellStart(WorkspaceId, machine: String?, shellID: String, rows: Int, cols: Int)
+    /// A ticket for a Workspace shell's running terminal, like `sessionAttach`;
+    /// an ended or unknown shell is `not_found`.
+    case workspaceShellAttach(WorkspaceId, machine: String?, shellID: String)
 
     private enum Keys: String, CodingKey {
         case kind, bytes, request, rows, cols, machine, settings, terminalID = "terminal_id"
         case sessionID = "session_id", workID = "work_id"
-        case issue, shellID = "shell_id", bootstrap, command
+        case shellID = "shell_id", workspaceID = "workspace_id", bootstrap, command
         case placement
         case query, change
     }
@@ -320,20 +319,22 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode(machine, forKey: .machine)
             try box.encodeNil(forKey: .settings)
             try box.encodeNil(forKey: .placement)
-        case .taskShellStart(let issue, let shellID, let rows, let cols):
+        case .workspaceShellStart(let workspace, let machine, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("task.shell.start", forKey: .kind)
-            try box.encode(issue, forKey: .issue)
+            try box.encode("workspace.shell.start", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)
             try box.encode(rows, forKey: .rows)
             try box.encode(cols, forKey: .cols)
             // A login shell with no Ghostty startup: the phone draws it itself.
             try box.encodeNil(forKey: .bootstrap)
             try box.encode([String](), forKey: .command)
-        case .taskShellAttach(let issue, let shellID):
+        case .workspaceShellAttach(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("task.shell.attach", forKey: .kind)
-            try box.encode(issue, forKey: .issue)
+            try box.encode("workspace.shell.attach", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)
         }
     }

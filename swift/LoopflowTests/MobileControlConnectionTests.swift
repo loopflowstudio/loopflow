@@ -41,8 +41,9 @@ struct MobileControlConnectionTests {
             }
         }
         #expect(redeemed == (["closed", "ended"].contains(next) ? ["ticket-1"] : ["ticket-1", "ticket-2"]))
-        #expect(await peer.operations == (next == "closed" ? [.string("task.shell.attach")]
-                                         : [.string("task.shell.attach"), .string("task.shell.attach")]))
+        // Each ticket first looks up which Machine and Workspace hold the shell.
+        let attach = ["work.show", "workspace.ls", "workspace.shell.attach"].map(JSONValue.string)
+        #expect(await peer.operations == (next == "closed" ? attach : attach + attach))
     }
 
     @Test func idleControlLossAndReturnDoNotNeedATaskListReading() async throws {
@@ -137,12 +138,17 @@ private actor PhoneControlPeer: ServerCarrier {
             guard case .string(let id) = request["id"] else { throw RegistryQueryError("Missing request ID") }
             let kind = request["operation"]["kind"]
             operations.append(kind)
-            if kind == .string("task.shell.attach") && terminalEnds && operations.count == 2 {
+            let attaches = operations.filter { $0 == .string("workspace.shell.attach") }.count
+            if kind == .string("workspace.shell.attach") && terminalEnds && attaches == 2 {
                 response = ["type": "error", "id": id, "code": "not_found",
                             "message": "Shell ended", "data": NSNull(), "revisions": NSNull()]
             } else {
-                let result: [String: Any] = if kind == .string("task.shell.attach") {
-                    ["ticket": "ticket-\(operations.count)", "expires_in_ms": 1]
+                let result: [String: Any] = if kind == .string("workspace.shell.attach") {
+                    ["ticket": "ticket-\(attaches)", "expires_in_ms": 1]
+                } else if kind == .string("work.show") {
+                    try Self.fixture("contract_work", key: "detail")
+                } else if kind == .string("workspace.ls") {
+                    try Self.fixture("contract_workspace")
                 } else {
                     ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live"]
                 }
@@ -154,6 +160,15 @@ private actor PhoneControlPeer: ServerCarrier {
 
     func receive() async -> Data? {
         await responses.first { _ in true }
+    }
+
+    private static func fixture(_ name: String, key: String? = nil) throws -> [String: Any] {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../tests/fixtures/dto/\(name).json").standardized
+        let value = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+        let object = try #require(value as? [String: Any])
+        guard let key else { return object }
+        return try #require(object[key] as? [String: Any])
     }
 
     nonisolated func close() {

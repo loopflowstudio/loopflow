@@ -2071,31 +2071,31 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
     conforms(&declared("config.catalog"), &answer["result"]);
 
     write(
-        serde_json::json!({"type": "subscribe", "id": "history", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "resume": null}),
+        serde_json::json!({"type": "subscribe", "id": "watch", "operation": {"kind": "repo.tracker", "directory": repo.path()}, "resume": null}),
         true,
     );
     let mut subscribed = false;
     let mut answered = false;
     while !(subscribed && answered) {
         let message = receive().unwrap();
-        assert_eq!(message["id"], "history", "{message}");
+        assert_eq!(message["id"], "watch", "{message}");
         match message["type"].as_str().unwrap() {
             "response" => {
                 assert!(message["result"].is_null());
                 subscribed = true;
                 write(
-                    serde_json::json!({"type": "mark", "id": "history", "mark": 1}),
+                    serde_json::json!({"type": "mark", "id": "watch", "mark": 1}),
                     true,
                 );
             }
             "reading" => {
-                conforms(&declared("session.history"), &message["frame"]["body"]);
+                conforms(&declared("repo.tracker"), &message["frame"]["body"]);
                 answered |= message["frame"]["answers"] == 1;
             }
             other => panic!("unexpected {other}: {message}"),
         }
     }
-    write(serde_json::json!({"type": "cancel", "id": "history"}), true);
+    write(serde_json::json!({"type": "cancel", "id": "watch"}), true);
 
     for kind in [
         "pr.abandon",
@@ -2123,14 +2123,14 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
             if message["id"] == kind {
                 break message;
             }
-            assert_eq!(message["id"], "history");
+            assert_eq!(message["id"], "watch");
         };
         assert_eq!(refused["type"], "error");
         assert_eq!(refused["code"], "invalid");
         assert_eq!(refused["data"]["kind"], kind);
     }
     write(
-        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "idempotency_key": null}),
+        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "config.catalog"}, "idempotency_key": null}),
         true,
     );
     let after = loop {
@@ -2140,7 +2140,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
         }
     };
     assert_eq!(after["type"], "response", "{after}");
-    conforms(&declared("session.history"), &after["result"]);
+    conforms(&declared("config.catalog"), &after["result"]);
 }
 
 #[test]

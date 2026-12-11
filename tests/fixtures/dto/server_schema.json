@@ -24325,6 +24325,15 @@
           "x-result": {
             "$ref": "#/$defs/TaskRun"
           },
+          "x-result-example": {
+            "graph_process": "85c31c1e-850c-4821-878d-55527b6dba46",
+            "issue": "LOO-1",
+            "log": "/Users/maya/.lf/logs/graph-85c31c1e-850c-4821-878d-55527b6dba46.log",
+            "merges": false,
+            "run": "code from implement",
+            "run_id": "run_12345678901234567890123456789012",
+            "state": "running"
+          },
           "x-subscribable": false
         },
         {

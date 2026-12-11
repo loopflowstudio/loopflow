@@ -6507,7 +6507,7 @@ fn session_image_save_requires_an_existing_checkout_and_open_session() {
 }
 
 #[test]
-fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
+fn a_queued_restart_is_superseded_by_an_explicit_agent_on_open() {
     use loopflow::server::wire::ServerOperation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
@@ -6528,8 +6528,8 @@ fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
 
     let missing_confirmation = serde_json::json!({
-        "kind": "session.switch", "session": id, "work": null, "machine": null,
-        "agent": "claude:sonnet",
+        "kind": "session.restart", "session_id": id, "work_id": null, "machine": null,
+        "agent": "claude:sonnet", "fresh_thread": false, "creation_id": "",
     });
     let error = client
         .request(missing_confirmation)
@@ -8399,7 +8399,7 @@ fn server_routed_task_workspace() {
     let routed = receipt(Some(task.to_string()));
     assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
-    assert_eq!(peer_client(), (connection_id.clone(), requests + 6));
+    assert_eq!(peer_client(), (connection_id.clone(), requests + 5));
 
     let save = |base: &Value| Write::TaskSave {
         directory: plan.local_path.clone(),
@@ -8423,7 +8423,7 @@ fn server_routed_task_workspace() {
         fs::read_to_string(plan.local_path.join(file)).unwrap(),
         "old laptop copy"
     );
-    assert_eq!(peer_client(), (connection_id, requests + 8));
+    assert_eq!(peer_client(), (connection_id, requests + 7));
     let changes = client
         .request(Read::TaskChanges {
             issue: task.to_string(),

@@ -79,7 +79,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     fs::write(&source, r#"<h1>Ship review</h1>
 <button data-lf='{"kind":"work.create","title":"Declared follow-up"}'>File follow-up</button>
 <button data-lf='{"kind":"server.diagnostics"}'>Diagnostics</button>
-<button data-lf='{"kind":"machine.self"}'>Machine</button>
+<button data-lf='{"kind":"machines.state","status":null}'>Machines</button>
 <button data-lf='{"kind":"session.attach","session_id":"session_fixture"}'>Terminal</button>
 <button data-lf='{"kind":"request.upload","bytes":65536}'>Upload</button>
 <button data-lf='{"kind":"config.set","destination":{"kind":"personal_global"},"key":"theme","value":"dark"}'>Config</button>
@@ -338,7 +338,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(declared("Declared follow-up", &repository_work, true)),
             request(serde_json::json!({"kind": "performance.write", "change": declared("Declared follow-up", &repository_work, false)})),
             serde_json::json!({
-                "type": "subscribe", "id": "page-action", "operation": {"kind": "machine.self"},
+                "type": "subscribe", "id": "page-action", "operation": {"kind": "machines.state", "status": null},
                 "resume": null,
             }),
         ] {

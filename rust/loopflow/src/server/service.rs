@@ -3462,9 +3462,15 @@ mod tests {
     use tokio::sync::{mpsc, Semaphore};
     use tokio_util::codec::{Framed, LinesCodec};
 
-    /// A subscription that needs no directory and reads an empty home.
+    /// A subscription that needs no directory. A test that reads from it creates
+    /// the store first.
     fn empty() -> Read {
         Read::MachineStateGet { status: None }
+    }
+
+    fn create_store() -> loopflow_storage::sqlite::SqliteStore {
+        let path = loopflow_execution::store::database_path_from_env().unwrap();
+        loopflow_execution::store::opening::open_ephemeral(&path).unwrap()
     }
 
     // Hold a worker after it queues its response, before the JoinSet can reap it.
@@ -4644,6 +4650,7 @@ mod tests {
     #[test]
     fn reconnect_resumes_an_unchanged_watch_without_a_complete_reading() {
         with_empty_home(async {
+            create_store();
             let mut first = Client::connect();
             first.hello(REVISION, REVISION).await;
             first
@@ -4769,6 +4776,7 @@ mod tests {
     #[test]
     fn cancel_ends_a_subscription_while_a_sibling_request_answers() {
         with_empty_home(async {
+            create_store();
             let mut client = Client::connect();
             assert!(matches!(
                 client.hello(REVISION, REVISION).await,
@@ -4989,7 +4997,7 @@ mod tests {
             ));
             client
                 .writer
-                .write_all(b"{\"type\":\"subscribe\",\"id\":\"w\",\"operation\":{\"kind\":\"task.complete\",\"directory\":\"/r\",\"issue\":\"A-1\",\"children\":null}}\n")
+                .write_all(b"{\"type\":\"subscribe\",\"id\":\"w\",\"operation\":{\"kind\":\"work.complete\",\"work_id\":\"task_11111111111111111111111111111111\",\"children\":null}}\n")
                 .await
                 .unwrap();
             let ServerMessage::Error {
@@ -5048,26 +5056,26 @@ mod tests {
     #[test]
     fn typed_events_share_connection_order_survive_selection_and_stop_on_cancel() {
         with_empty_home(async {
-            use loopflow_model::durable::{Author, WorkRef};
-            use loopflow_storage::work::task::TaskId;
-            let path = loopflow_execution::store::database_path_from_env().unwrap();
-            let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute_batch(include_str!(
-                    "../../../loopflow-execution/tests/fixtures/saved_selection_work.sql"
-                ))
+            use loopflow_model::durable::{Author, TaskId, WorkRef};
+            let store = create_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let task = TaskId::new();
+            store
+                .create_task(&loopflow_storage::work::task::NewTask {
+                    parent_task_id: None,
+                    repository_id: loopflow_execution::repository::location::ensure_repository(
+                        &store,
+                        repo.path().to_str().unwrap(),
+                    )
+                    .unwrap(),
+                    id: task.clone(),
+                    project_id: None,
+                    title: "Watched".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
                 .unwrap();
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute_batch(
-                    "UPDATE tasks SET project_id=NULL;
-                 INSERT OR IGNORE INTO machines(id,is_local,created_at,observed_at)
-                 VALUES('home_11111111111111111111111111111111',1,1,1);",
-                )
-                .unwrap();
-            let task = TaskId::parse("task_11111111111111111111111111111111").unwrap();
-            let work = WorkRef::Task(task);
+            let work = WorkRef::Task(task.clone());
             store
                 .save_steer(&work, &Author::User, "historical")
                 .unwrap();
@@ -5078,8 +5086,8 @@ mod tests {
                     .send(&ClientMessage::Subscribe {
                         id: id.into(),
                         operation: Read::TaskStatus {
-                            directory: "/".into(),
-                            issue: "FIX-1".into(),
+                            directory: repo.path().into(),
+                            issue: task.to_string(),
                         },
                         resume: None,
                     })
@@ -5316,6 +5324,7 @@ mod tests {
     #[test]
     fn late_checkpoint_preserves_terminal_reading_and_end() {
         with_empty_home(async {
+            create_store();
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
             let pause = super::subscription_measurement::pause("terminal", "terminal-delivery");

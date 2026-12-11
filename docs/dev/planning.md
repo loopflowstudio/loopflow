@@ -85,9 +85,9 @@ effective links. The link's owning Work and tracker identify the reorder
 group. When there is no Project link, the nearest named Work or repository
 root supplies that group.
 
-Each Desktop `wave.sync` tick reads the Linear Team delta and drains pending
-saves. A linked Wave scans its full Project inventory on first refresh and when
-the saved inventory is an hour old. The Desktop Wave refresh can force the scan. Inventory
+A Wave sync reads the Linear Team delta and drains pending
+saves. A linked Wave scans its full Project inventory on first sync and when
+the saved inventory is an hour old. Inventory
 pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
 comments, completions, and moves. A tracker event or an exact read confirms removal.
 

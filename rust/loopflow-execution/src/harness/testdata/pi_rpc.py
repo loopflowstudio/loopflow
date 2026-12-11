@@ -156,8 +156,6 @@ if "--mode" not in args:
                     "printed": [],
                     "inbox": None,
                 },
-                "select": None,
-                "sender": None,
                 "idempotency_key": None,
             }
         )

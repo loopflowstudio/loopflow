@@ -1,4 +1,4 @@
-Read when the change touches Task creation, `--run` launches, served `task.create` or what a launched conversation receives.
+Read when the change touches Task creation, `--run` launches, served `work.create` or what a launched conversation receives.
 
 # Served launches on a private Machine
 
@@ -33,5 +33,5 @@ Give `repo` a bare `origin` and push `main`, plus `.lf/graphs/qa.yaml` (`- cmd: 
 ```
 
 The first line is a hello at the build's revision (`lf server describe` names it):
-`{"type":"hello","revision":17,"min_revision":17,"client":{"kind":"desktop","platform":"macos","name":"qa","version":"0"}}`.
-Each request carries the whole envelope: `{"type":"request","id":"1","operation":{…},"select":null,"sender":null,"idempotency_key":null}`. A creation names itself inside the operation (`creation_id` on `work.create`, `request_id` on the legacy `task.create`) and takes no envelope key. Operation shapes are in `tests/fixtures/dto/server_schema.json` under `$defs.Read` / `$defs.Write` (every key is required, null ones included). Replaying a creation with the same ID returns the first answer and files nothing new. A hello below the oldest revision gets `{"type":"error","code":"incompatible",…}`.
+`{"type":"hello","revision":32,"min_revision":32,"client":{"kind":"desktop","platform":"macos","name":"qa","version":"0"}}`.
+Each request carries the whole envelope: `{"type":"request","id":"1","operation":{…},"idempotency_key":null}`. A creation names itself inside the operation (`creation_id` on `work.create`) and takes no envelope key. Operation shapes are in `tests/fixtures/dto/server_schema.json` under `$defs.Read` / `$defs.Write` (every key is required, null ones included). Replaying a creation with the same ID returns the first answer and files nothing new. A hello below the oldest revision gets `{"type":"error","code":"incompatible",…}`.

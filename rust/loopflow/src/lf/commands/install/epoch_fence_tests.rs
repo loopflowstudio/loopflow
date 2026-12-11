@@ -64,7 +64,7 @@ def peer(conn):
                 if operation.startswith('plan.'):
                     value = db.execute('PRAGMA user_version').fetchone()[0]
                 else:
-                    assert operation == 'machine.self'
+                    assert operation == 'config.catalog'
                     if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'work_links'").fetchone():
                         reply(type='error', id=message['id'], code='unavailable',
                               message='work schema is missing', data=None, revisions=None)

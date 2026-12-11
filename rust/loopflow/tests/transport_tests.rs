@@ -3193,9 +3193,11 @@ fn server_mobile_setup_repairs_obsolete_settings_and_occupied_ports() {
         serde_yaml_ng::from_str(&std::fs::read_to_string(&saved).unwrap()).unwrap();
     assert_eq!(persisted, first);
     assert_eq!(std::fs::read_to_string(&preferences).unwrap(), unrelated);
-    let machine = service.request(json!({"kind":"machine.self"}));
-    assert!(machine["id"].is_string(), "{machine}");
-    assert_eq!(service.connect().welcome().machine.as_ref(), Some(&machine));
+    let machine = service.connect().welcome().machine.clone();
+    assert!(
+        machine.as_ref().is_some_and(|m| m["id"].is_string()),
+        "{machine:?}"
+    );
 
     let port = reqwest::Url::parse(first["endpoint"].as_str().unwrap())
         .unwrap()

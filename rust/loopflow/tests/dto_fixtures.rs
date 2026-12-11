@@ -43,7 +43,7 @@ fn session_switch_requires_outcome_and_keeps_nullable_fields() {
     use serde_json::{from_str, from_value, to_value, Value};
 
     let answer: Value = from_str(include_str!(
-        "../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"
+        "../../loopflow-execution/tests/fixtures/dto/server/session_restart_answer.json"
     ))
     .unwrap();
     let wire = &answer["result"];

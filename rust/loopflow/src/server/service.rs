@@ -398,7 +398,12 @@ pub(super) async fn run(
         loopback: loopback_handle,
     };
     tokio::spawn(server.identity.clone().read_until_known(|| {
-        loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
+        loopflow_execution::journal::request::isolate(|| {
+            let machine = loopflow_execution::runtime::block_on(
+                loopflow_execution::machine::connection::local_machine(),
+            )?;
+            Ok(serde_json::to_value(machine)?)
+        })
     }));
     let remote =
         super::remote::manage(super::mobile::configured(), remote_requests, server.clone());
@@ -2865,26 +2870,6 @@ async fn served(
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
-        Operation::Server(ServerOperation::SessionSwitch {
-            session,
-            work,
-            machine,
-            agent,
-            confirm_restart,
-        }) => {
-            let restart = SessionRestart {
-                session,
-                agent: Some(agent),
-                fresh_thread: false,
-                confirm_restart,
-                creation_id: String::new(),
-            };
-            let work = work
-                .map(|work| loopflow_model::id::WorkId::parse(&work))
-                .transpose()
-                .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
-            restart_session(restart, work, machine, origin, hosted, reservation).await
-        }
         Operation::Server(ServerOperation::SessionRestart {
             session_id: session,
             work_id,
@@ -3478,14 +3463,8 @@ mod tests {
     use tokio_util::codec::{Framed, LinesCodec};
 
     /// A subscription that needs no directory and reads an empty home.
-    fn history() -> Read {
-        Read::SessionHistory(crate::lf::commands::activity::HistoryWindow {
-            since: "7d".into(),
-            limit: 50,
-            wave: None,
-            project: None,
-            task: None,
-        })
+    fn empty() -> Read {
+        Read::MachineStateGet { status: None }
     }
 
     // Hold a worker after it queues its response, before the JoinSet can reap it.
@@ -4670,7 +4649,7 @@ mod tests {
             first
                 .send(&ClientMessage::Subscribe {
                     id: "first".into(),
-                    operation: history(),
+                    operation: empty(),
                     resume: None,
                 })
                 .await;
@@ -4694,7 +4673,7 @@ mod tests {
             next.hello(REVISION, REVISION).await;
             next.send(&ClientMessage::Subscribe {
                 id: "new-id".into(),
-                operation: history(),
+                operation: empty(),
                 resume: Some(checkpoint.clone()),
             })
             .await;
@@ -4728,7 +4707,7 @@ mod tests {
             for (id, resume) in [("unknown", Some("unknown".to_owned())), ("fresh", None)] {
                 next.send(&ClientMessage::Subscribe {
                     id: id.into(),
-                    operation: history(),
+                    operation: empty(),
                     resume,
                 })
                 .await;
@@ -4771,7 +4750,7 @@ mod tests {
         assert_ne!(baseline, checkpoint(&original, &frame("changed", 1, None)));
         for changed in [
             scope("restarted-server", &query),
-            scope("first-server", &history()),
+            scope("first-server", &empty()),
             scope(
                 "first-server",
                 &Read::SessionList {
@@ -4799,7 +4778,7 @@ mod tests {
             client
                 .send(&ClientMessage::Subscribe {
                     id: "ps".into(),
-                    operation: history(),
+                    operation: empty(),
                     resume: None,
                 })
                 .await;
@@ -5098,9 +5077,9 @@ mod tests {
                 client
                     .send(&ClientMessage::Subscribe {
                         id: id.into(),
-                        operation: Read::TaskWait {
+                        operation: Read::TaskStatus {
+                            directory: "/".into(),
                             issue: "FIX-1".into(),
-                            until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
                         },
                         resume: None,
                     })
@@ -5112,7 +5091,7 @@ mod tests {
                 let ServerMessage::Reading { frame, .. } = client.receive().await.unwrap() else {
                     panic!("missing baseline")
                 };
-                assert_eq!(frame["body"]["reached"], false, "{frame}");
+                assert!(frame["body"].is_object(), "{frame}");
             }
             store
                 .save_steer(&work, &Author::User, "first occurrence")
@@ -5225,7 +5204,7 @@ mod tests {
                     } else {
                         ClientMessage::Subscribe {
                             id: n.to_string(),
-                            operation: history(),
+                            operation: empty(),
                             resume: None,
                         }
                     };
@@ -5282,7 +5261,7 @@ mod tests {
                 None => {
                     let line = serde_json::to_string(&ClientMessage::Subscribe {
                         id: "after".into(),
-                        operation: history(),
+                        operation: empty(),
                         resume: None,
                     })
                     .unwrap()
@@ -5337,35 +5316,6 @@ mod tests {
     #[test]
     fn late_checkpoint_preserves_terminal_reading_and_end() {
         with_empty_home(async {
-            let path =
-                std::path::PathBuf::from(std::env::var_os("LF_HOME").unwrap()).join("loopflow.db");
-            let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
-            let repo = loopflow_test_support::TestRepo::new();
-            let task = loopflow_model::durable::TaskId::new();
-            store
-                .create_task(&loopflow_storage::work::task::NewTask {
-                    parent_task_id: None,
-                    repository_id: loopflow_execution::repository::location::ensure_repository(
-                        &store,
-                        repo.path().to_str().unwrap(),
-                    )
-                    .unwrap(),
-                    id: task.clone(),
-                    project_id: None,
-                    title: "Completed wait".into(),
-                    description: String::new(),
-                    due_date: None,
-                })
-                .unwrap();
-            store
-                .conn
-                .lock()
-                .unwrap()
-                .execute(
-                    "UPDATE tasks SET planning_state='completed' WHERE id=?1",
-                    [task.as_str()],
-                )
-                .unwrap();
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
             let pause = super::subscription_measurement::pause("terminal", "terminal-delivery");
@@ -5373,9 +5323,11 @@ mod tests {
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "terminal".into(),
-                    operation: Read::TaskWait {
-                        issue: task.to_string(),
-                        until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
+                    // A Session nobody has ends its subscription with one null reading.
+                    operation: Read::SessionShow {
+                        session_id: "session_00000000000040008000000000000000".into(),
+                        work_id: None,
+                        machine: None,
                     },
                 })
                 .await;
@@ -5404,7 +5356,7 @@ mod tests {
                 panic!("final reading was lost")
             };
             assert_eq!(id, "terminal");
-            assert_eq!(frame["body"]["reached"], true);
+            assert!(frame["body"].is_null(), "{frame}");
             assert!(frame["answers"].is_null());
             assert!(
                 matches!(client.receive().await.unwrap(), ServerMessage::Ended { id } if id == "terminal")
@@ -5573,7 +5525,7 @@ mod tests {
                     .send(&ClientMessage::Subscribe {
                         resume: None,
                         id: "slow".into(),
-                        operation: history(),
+                        operation: empty(),
                     })
                     .await;
                 pause.queued.await.unwrap();
@@ -5588,15 +5540,9 @@ mod tests {
                         resume: None,
                         id: "peer".into(),
                         // Another argument, so it does not share the paused reader.
-                        operation: Read::SessionHistory(
-                            crate::lf::commands::activity::HistoryWindow {
-                                since: "1d".into(),
-                                limit: 50,
-                                wave: None,
-                                project: None,
-                                task: None,
-                            },
-                        ),
+                        operation: Read::MachineStateGet {
+                            status: Some(Vec::new()),
+                        },
                     })
                     .await;
                 assert!(
@@ -5665,7 +5611,7 @@ mod tests {
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "shared".into(),
-                    operation: history(),
+                    operation: empty(),
                 })
                 .await;
             setup.entered.await.unwrap();
@@ -5673,14 +5619,14 @@ mod tests {
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "same-socket".into(),
-                    operation: history(),
+                    operation: empty(),
                 })
                 .await;
             second
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "shared".into(),
-                    operation: history(),
+                    operation: empty(),
                 })
                 .await;
             for client in [&mut first, &mut second] {
@@ -5770,7 +5716,7 @@ mod tests {
                 .send(&ClientMessage::Subscribe {
                     resume: None,
                     id: "queued".into(),
-                    operation: history(),
+                    operation: empty(),
                 })
                 .await;
             pause.queued.await.unwrap();

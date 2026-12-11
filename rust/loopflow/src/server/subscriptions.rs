@@ -967,7 +967,6 @@ impl Producer {
             return Ok(());
         };
         match query {
-            Read::TaskFilesWatch { issue } => return self.files(issue).await,
             Read::WorkspaceFilesWatch { workspace_id, .. } => {
                 let task = tokio::task::spawn_blocking(move || {
                     loopflow_execution::ops::workspace::task_of(&workspace_id)
@@ -1203,14 +1202,8 @@ mod tests {
     use loopflow_storage::sqlite::SqliteStore;
 
     /// A subscription that needs no directory and reads an empty home.
-    fn history() -> Read {
-        Read::SessionHistory(crate::lf::commands::activity::HistoryWindow {
-            since: "7d".into(),
-            limit: 50,
-            wave: None,
-            project: None,
-            task: None,
-        })
+    fn empty() -> Read {
+        Read::MachineStateGet { status: None }
     }
 
     async fn receive(messages: &mut mpsc::Receiver<crate::server::outbox::Frame>) -> ServerMessage {
@@ -1741,10 +1734,10 @@ while IFS= read -r ignored; do :; done"#,
                 let registry = Arc::new(Subscriptions::default());
                 let setup = pause("first", "setup");
                 let before = meter::snapshot();
-                let mut first = Consumer::new(&registry, "first", history());
+                let mut first = Consumer::new(&registry, "first", empty());
                 setup.entered.await.unwrap();
-                let mut second = Consumer::new(&registry, "second", history());
-                let mut quiet = Consumer::new(&registry, "quiet", history());
+                let mut second = Consumer::new(&registry, "second", empty());
+                let mut quiet = Consumer::new(&registry, "quiet", empty());
                 setup.release.send(()).unwrap();
                 first.initial().await;
                 second.initial().await;
@@ -1952,79 +1945,12 @@ while IFS= read -r ignored; do :; done"#,
     }
 
     #[test]
-    fn failed_read_recovers_and_terminal_joins_receive_fresh_final_readings() {
-        with_store(|store| {
-            Box::pin(async move {
-                let registry = Arc::new(Subscriptions::default());
-                let id = loopflow_model::durable::TaskId::new();
-                let read = Read::TaskWait {
-                    issue: id.to_string(),
-                    until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
-                };
-                let mut first = Consumer::new(&registry, "terminal", read.clone());
-                assert!(first.initial().await["unavailable"].is_string());
-                let repo = loopflow_test_support::TestRepo::new();
-                // Hold the reader before creating the Task so it cannot deliver
-                // an unsolicited reading between creation and completion.
-                let held = pause("terminal", "pull");
-                assert!(first.member.checkpoint(8));
-                held.entered.await.unwrap();
-                store
-                    .create_task(&loopflow_storage::work::task::NewTask {
-                        parent_task_id: None,
-                        repository_id: loopflow_execution::repository::location::ensure_repository(
-                            &store,
-                            repo.path().to_str().unwrap(),
-                        )
-                        .unwrap(),
-                        id: id.clone(),
-                        project_id: None,
-                        title: "Recovered".into(),
-                        description: String::new(),
-                        due_date: None,
-                    })
-                    .unwrap();
-                store
-                    .conn
-                    .lock()
-                    .unwrap()
-                    .execute(
-                        "UPDATE tasks SET planning_state='completed' WHERE id=?1",
-                        [id.as_str()],
-                    )
-                    .unwrap();
-                // Join and another checkpoint while a terminal read is in flight.
-                let mut joined = Consumer::new(&registry, "joined", read.clone());
-                assert!(first.member.checkpoint(0));
-                held.release.send(()).unwrap();
-                let recovered = first.reading().await;
-                assert!(recovered["unavailable"].is_null(), "{recovered}");
-                assert_eq!(recovered["answers"], 0);
-                assert_eq!(recovered["body"]["reached"], true);
-                assert_eq!(joined.initial().await["body"]["reached"], true);
-                assert!(matches!(first.next().await, ServerMessage::Ended { .. }));
-                assert!(matches!(joined.next().await, ServerMessage::Ended { .. }));
-                assert!(!first.member.checkpoint(9));
-                assert!(super::lock(&registry.demands).is_empty());
-                let mut replacement = Consumer::new(&registry, "terminal", read);
-                drop(first);
-                drop(joined);
-                assert_eq!(replacement.initial().await["body"]["reached"], true);
-                assert!(matches!(
-                    replacement.next().await,
-                    ServerMessage::Ended { .. }
-                ));
-            })
-        });
-    }
-
-    #[test]
     fn setup_errors_do_not_poison_the_next_admission() {
         with_store(|_store| {
             Box::pin(async {
                 let registry = Arc::new(Subscriptions::default());
                 for _ in 0..4 {
-                    let mut refused = Consumer::new(&registry, "reuse", Read::MachineSelf);
+                    let mut refused = Consumer::new(&registry, "reuse", Read::ConfigCatalog {});
                     assert!(matches!(refused.next().await, ServerMessage::Error { .. }));
                     assert!(super::lock(&registry.demands).is_empty());
                     let mut valid = Consumer::new(&registry, "reuse", sessions());

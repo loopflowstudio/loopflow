@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use super::{launch, Error, ErrorCode, Result};
 use crate::ops::task::{TaskControlResult, TaskSnapshot, TaskWaitUntil};
 use crate::ops::task_ownership::OwnershipChange;
-use crate::read_stream::{Subscription, Transport};
 use loopflow_model::durable::TaskOwnership;
 use loopflow_model::id::{LfProcessId, RunId};
 
@@ -293,28 +292,6 @@ pub fn wait(
         Ok(None) => Err(missing(issue)),
         Err(error) => Err(Error::refused(&error.into(), ErrorCode::Unavailable)),
     }
-}
-
-/// `task.wait` as a subscription: a reading whenever the Task changes, the
-/// last one `reached`.
-pub fn subscribe_wait(
-    issue: String,
-    until: TaskWaitUntil,
-    merges: fn(&[String]) -> bool,
-    transport: Transport,
-) -> anyhow::Result<Option<Subscription>> {
-    crate::read_stream::start(
-        crate::read_stream::Watch::State,
-        (issue, until),
-        move |store, (issue, until): (String, TaskWaitUntil)| async move {
-            let store = crate::read_stream::require_store(store)?;
-            match crate::ops::task::task_wait_reading(&store, &issue, until, merges).await? {
-                Some((task, reached)) => Ok(Waited { reached, task }),
-                None => Err(missing(&issue).into()),
-            }
-        },
-        transport,
-    )
 }
 
 fn written(error: impl Into<anyhow::Error>) -> Error {

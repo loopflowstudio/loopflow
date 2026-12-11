@@ -758,8 +758,9 @@ def _measure(
         )
     violations += _check_budgets(phases, WRITE_SECONDS, "desktop_server")
     if args.native:
-        with _connect(server.socket, server.revision) as (seed, _):
-            machine_id = seed.request("native-owner", {"kind": "machine.self"})["id"]
+        with _connect(server.socket, server.revision) as (seed, welcome):
+            # The measured requests above have already made the server read itself.
+            machine_id = welcome["machine"]["id"]
             native_tree = _subscribe(seed, WORK_TREE, "native-tree")["body"]
         facts["native_cached_works"] = len(native_tree["works"])
         violations += _measure_native(

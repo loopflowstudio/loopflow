@@ -71,7 +71,7 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "session_restart", operation: change, idempotencyKey: nil))
                 == value("session_restart"))
         guard case .response(_, _, let catalogBody, _) = try message("harness_catalog_answer"),
-              case .response(_, _, let switchBody, _) = try message("session_switch_answer") else {
+              case .response(_, _, let switchBody, _) = try message("session_restart_answer") else {
             Issue.record("Missing switcher answers")
             return
         }
@@ -84,14 +84,14 @@ struct ServerProtocolTests {
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(catalog))
                 == JSONDecoder().decode(JSONValue.self, from: loadFixtureData("harness_models.json")))
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(result))
-                == value("session_switch_answer")["result"])
+                == value("session_restart_answer")["result"])
     }
 
     @Test func harnessCatalogAndSessionSwitchRequireTheirStatusFields() throws {
         let catalog = try value("harness_catalog_answer")["result"]["harnesses"]
         guard case .array(let entries) = catalog,
               case .object(var entry) = try #require(entries.first),
-              case .object(var switched) = try value("session_switch_answer")["result"] else {
+              case .object(var switched) = try value("session_restart_answer")["result"] else {
             Issue.record("Missing switcher fixtures")
             return
         }

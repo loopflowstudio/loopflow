@@ -25,20 +25,11 @@ use loopflow_model::durable::{Machine, MachineId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_storage::sqlite::work_tree::WorkLink;
 
-/// Moving a Task changes its Wave membership or its Machine ownership.
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-#[serde(untagged)]
-#[schemars(inline)]
-pub(crate) enum TaskMoveResult {
-    Wave(Box<loopflow_execution::ops::task::TaskEdit>),
-    Machine(Box<loopflow_model::durable::TaskOwnership>),
-}
-
 // Each result type supplies both its response variant and its schema. Dispatch
 // constructs that variant before the server serializes it, so returning a
 // different Rust type is a compile error.
 macro_rules! writes {
-    (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
+    (run($this:ident, $directory:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
         $(#[$meta:meta])*
         $name:ident $fields:tt
         => $output:ty;
@@ -133,8 +124,7 @@ macro_rules! writes {
                     super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
                 }
                 if let Self::TaskSave { issue, .. }
-                | Self::SessionResume { task: Some(issue), .. }
-                | Self::SessionNew { task: Some(issue), .. } = &self
+                | Self::SessionResume { task: Some(issue), .. } = &self
                 {
                     super::work_route::require_peer_task(&sender.repository, issue)?;
                 }
@@ -146,7 +136,6 @@ macro_rules! writes {
                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
                 let $environment = environment.as_slice();
                 let $directory = $this.directory();
-                let $task_repo = |issue: &str| loopflow_execution::ops::task::task_repository($directory, Some(issue));
                 match $this {
                     $(Self::$name $binding => {
                         let result: $output = $run;
@@ -159,48 +148,7 @@ macro_rules! writes {
 }
 
 writes! {
-    run(self, directory, task_repo, remote, environment, origin, steering, key);
-    /// File or adopt a Task, with a durable request identity; optionally start it.
-    #[serde(rename = "task.create")]
-    TaskCreate {
-        directory: PathBuf,
-        request_id: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        title: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        request: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        wave: Option<String>,
-        /// The Task this one is filed from, by ID or identifier; `null` files top-level.
-        #[serde(deserialize_with = "Option::deserialize")]
-        parent: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        graph: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        session: Option<String>,
-        run: bool,
-    } => super::task_create::TaskCreated;
-    { request_id, title, request, wave, parent, graph, session, run, .. } => {
-    // Served, planning exchange starts once the answer is written.
-    let created = loopflow_execution::engine::creation::create(
-        request_id,
-        loopflow_execution::engine::creation::TaskCreation {
-            directory: directory.to_path_buf(),
-            title: title.clone(),
-            request: request.clone(),
-            wave: wave.clone(),
-            parent: parent.clone(),
-            graph: graph.clone(),
-            session: session.clone(),
-            worktree: None,
-            run: *run,
-            agent: None,
-            approve: false,
-        },
-    )?;
-    super::task_create::answer(request_id, created.receipt, created.session)?
-    },
-
+    run(self, directory, remote, environment, origin, steering, key);
     /// `lf work create`: file Work under `parent_id`, a repository's Work for
     /// top-level, with a durable creation identity; `run` also starts it.
     #[serde(rename = "work.create")]
@@ -274,63 +222,6 @@ writes! {
     #[serde(rename = "memory.retire")]
     MemoryRetire { directory: PathBuf, id: String } => MemorySaved;
     { id, .. } => memory::write(directory, MemoryChange::Retire { id })?,
-
-    /// `lf task complete <issue> [--children rehome|abandon]`.
-    #[serde(rename = "task.complete")]
-    TaskComplete {
-        directory: PathBuf,
-        issue: String,
-        /// What happens to open children; `null` refuses while any are open.
-        #[serde(deserialize_with = "Option::deserialize")]
-        children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
-    } => super::waves::TaskCompleted;
-    { issue, children, .. } => complete(&task_repo(issue)?, issue, *children)?,
-
-    /// `lf task reopen <issue>`.
-    #[serde(rename = "task.reopen")]
-    TaskReopen { directory: PathBuf, issue: String } => loopflow_storage::work::task::Task;
-    { issue, .. } => loopflow_execution::ops::task::task_reopen(issue, None)?,
-
-    /// `lf task edit <issue> [--notes=<notes>] [--rank=<rank>]`: a new brief,
-    /// a new position in its Project, or both.
-    #[serde(rename = "task.update")]
-    TaskUpdate {
-        directory: PathBuf,
-        issue: String,
-        notes: Option<String>,
-        rank: Option<u32>,
-    } => loopflow_execution::ops::task::TaskEdit;
-    { issue, notes, rank, .. } => update(&task_repo(issue)?, issue, notes, *rank)?,
-
-    /// `lf task abandon <issue>`: cancels the Task and removes its PRs and
-    /// branches.
-    #[serde(rename = "task.abandon")]
-    TaskAbandon { directory: PathBuf, issue: String } => String;
-    { issue, .. } => abandon(&task_repo(issue)?, issue)?,
-
-    /// `lf task claim <issue> --json`.
-    #[serde(rename = "task.claim")]
-    TaskClaim { directory: PathBuf, issue: String } => loopflow_model::durable::TaskOwnership;
-    { issue, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::ownership(
-            directory,
-            issue,
-            loopflow_execution::ops::task_ownership::OwnershipChange::Claim,
-        )?,
-    },
-
-    /// `lf task unassign <issue> --json`.
-    #[serde(rename = "task.unassign")]
-    TaskUnassign { directory: PathBuf, issue: String } => loopflow_model::durable::TaskOwnership;
-    { issue, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::ownership(
-            directory,
-            issue,
-            loopflow_execution::ops::task_ownership::OwnershipChange::Unassign,
-        )?,
-    },
 
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]
@@ -491,21 +382,6 @@ writes! {
     } => loopflow_model::contract::WorkAutoChange;
     { work_id, auto, reason, .. } => super::work::set_auto(work_id, *auto, reason.as_deref(), environment)?,
 
-    /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
-    /// detached: the Graph process it started, or where the Task now waits.
-    /// `approve` is `-b`: every step headless to `end`; it writes no auto.
-    #[serde(rename = "task.run")]
-    TaskRun {
-        directory: PathBuf,
-        issue: String,
-        #[serde(flatten)]
-        request: task::TaskRunRequest,
-    } => task::TaskRun;
-    { issue, request, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::run(directory, issue, request, environment)?,
-    },
-
     /// `lf run <ID> [--from <step>]`: continue Work's primary Run, or start
     /// one, on the Machine that runs it, or on `machine`. A `null` `flow`,
     /// `from` or `agent` keeps what the Work would run next.
@@ -532,66 +408,6 @@ writes! {
             decision: None,
             reason: None,
         }, environment)?,
-    },
-
-    /// `lf task auto on <issue> --json`, started detached: turns auto on and returns the run, as
-    /// `task.run` does. Nothing else turns auto on.
-    #[serde(rename = "task.auto.on")]
-    TaskAutoOn { directory: PathBuf, issue: String } => task::TaskRun;
-    { issue, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::auto_on(directory, issue, environment)?,
-    },
-
-    /// `lf task auto off <issue> --json`: turns the Task's auto setting off.
-    #[serde(rename = "task.auto.off")]
-    TaskAutoOff {
-        directory: PathBuf,
-        issue: String,
-        /// Why, saved as a comment on the Task.
-        #[serde(deserialize_with = "Option::deserialize")]
-        reason: Option<String>,
-    } => task::AutoOff;
-    { issue, reason, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::auto_off(issue, reason.as_deref())?,
-    },
-
-    /// `lf work link sync <issue>`: exchange the Task with its tracker now.
-    /// Answers what the command prints.
-    #[serde(rename = "task.sync")]
-    TaskSync {
-        directory: PathBuf,
-        issue: String,
-    } => String;
-    { issue, .. } => super::tracker::sync_task(&task_repo(issue)?, issue)?,
-
-    /// Stop work and hold the Task on its execution Machine. Returns the pause receipt.
-    #[serde(rename = "task.pause")]
-    TaskPause { directory: PathBuf, issue: String } => String;
-    { issue, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => loopflow_execution::ops::task::pause::pause(issue)?,
-    },
-
-    /// `lf task interrupt <issue> --json`.
-    #[serde(rename = "task.interrupt")]
-    TaskInterrupt { directory: PathBuf, issue: String } => loopflow_execution::ops::task::TaskControlResult;
-    { issue, .. } => task::interrupt(issue)?,
-
-    /// `lf task move <issue> --wave <wave>`, or `--no-wave` without one.
-    #[serde(rename = "task.move")]
-    TaskMove {
-        directory: PathBuf,
-        issue: String,
-        wave: Option<String>,
-        machine: Option<String>,
-    } => TaskMoveResult;
-    { issue, wave, machine, .. } => match machine {
-        Some(machine) => TaskMoveResult::Machine(Box::new(loopflow_execution::ops::work_move::move_task(issue, machine, None, continue_work)?)),
-        None => TaskMoveResult::Wave(Box::new(loopflow_execution::ops::task::task_move_membership(
-            &task_repo(issue)?, issue, wave.as_deref(),
-        )?)),
     },
 
     /// `lf task save <issue> <path> --revision <revision> --json`, with
@@ -731,134 +547,6 @@ writes! {
     } => loopflow_execution::ops::session::SessionRecord;
     { .. } => self.prepare_session(remote)?,
 
-    /// `lf [--agent <agent>] session restart <id> --prepare --json`: the
-    /// conversation on a fresh provider thread, not yet started.
-    #[serde(rename = "session.new")]
-    SessionNew {
-        directory: PathBuf,
-        request_id: String,
-        id: String,
-        /// The Task whose conversation this is; it is prepared where that Task runs.
-        #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::ops::session::SessionRecord;
-    { .. } => self.prepare_session(remote)?,
-
-    #[serde(rename = "wave.rename")]
-    WaveRename {
-        directory: PathBuf,
-        wave: String,
-        name: String,
-    } => loopflow_execution::ops::wave_lifecycle::WaveRenamed;
-    { wave, name, .. } => loopflow_execution::runtime::block_on(
-        loopflow_execution::ops::wave_lifecycle::rename(directory, wave, Some(name), None),
-    )?,
-
-    #[serde(rename = "wave.remove")]
-    WaveRemove {
-        directory: PathBuf,
-        wave: String,
-        preview: bool,
-    } => loopflow_execution::ops::wave_lifecycle::WaveRemoval;
-    { wave, preview, .. } => loopflow_execution::ops::wave_lifecycle::remove(directory, wave, *preview)?,
-
-    #[serde(rename = "wave.machine")]
-    WaveMachine {
-        directory: PathBuf,
-        wave: String,
-        machine: String,
-    } => loopflow_execution::engine::config::Declaration;
-    { wave, machine, .. } => loopflow_execution::engine::config::set(
-        &loopflow_execution::config::files::Destination::PersonalWave {
-            repository: directory.to_path_buf(),
-            wave: wave.clone(),
-        },
-        "machine",
-        machine,
-    )?,
-
-    /// `lf --agent <agent> session restart --all --on <harness[:model]>
-    /// --json`: the open Sessions the selector names continue on the agent;
-    /// the report says which moved, which move after their turn, and which
-    /// were skipped.
-    #[serde(rename = "session.move")]
-    SessionMove {
-        directory: PathBuf,
-        on: Option<String>,
-        agent: String,
-    } => loopflow_execution::ops::session::moves_bulk::MoveReport;
-    {
-        on, agent, ..
-    } => super::session::moved(on.as_deref(), agent, steering)?,
-
-    /// Register a Wave and save its objective. An existing Wave keeps its identity.
-    #[serde(rename = "wave.create")]
-    WaveCreate {
-        directory: PathBuf,
-        wave: String,
-        objective: Option<String>,
-    } => loopflow_execution::ops::wave_lifecycle::WaveAdded;
-    {
-        wave, objective, ..
-    } => {
-        let repo = loopflow_execution::repo::require_repo_root(directory, "this command")?;
-
-        loopflow_execution::runtime::block_on(loopflow_execution::ops::wave_lifecycle::add(
-            &repo,
-            wave,
-            objective.as_deref(),
-        ))?
-    },
-
-    /// Refresh the selected Wave's planning for Desktop.
-    #[serde(rename = "wave.sync")]
-    WaveSync { directory: PathBuf, wave: String } => Option<crate::lf::commands::waves::WaveDetailSnapshot>;
-    { wave, .. } => {
-        let refreshed = super::ops::refresh_status(
-            directory, Some(wave), loopflow_execution::ops::planning_sync::WaveInventory::IfStale,
-        )?;
-        super::waves::desktop_status(directory, refreshed.as_deref().unwrap_or(wave))?
-    },
-
-    /// Connect Waves to the repository's Linear Team. Returns one receipt per Wave.
-    #[serde(rename = "wave.plan.connect")]
-    WavePlanConnect {
-        directory: PathBuf,
-        #[serde(deserialize_with = "Option::deserialize")]
-        wave: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        project: Option<String>,
-        all: bool,
-        #[serde(deserialize_with = "Option::deserialize")]
-        team_key: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        team_name: Option<String>,
-    } => Vec<loopflow_execution::ops::linear::LinearInitResult>;
-    {
-        wave,
-        project,
-        all,
-        team_key,
-        team_name,
-        ..
-    } => loopflow_execution::engine::wave::planning_connect(
-        directory,
-        wave.as_deref(),
-        project.as_deref(),
-        *all,
-        team_key.as_deref(),
-        team_name.as_deref(),
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// Plan or apply the tracker moves onto the repository's Linear Team.
-    #[serde(rename = "wave.plan.reteam")]
-    WavePlanReteam { directory: PathBuf, apply: bool } => loopflow_execution::ops::linear::LinearReteamResult;
-    { apply, .. } => {
-        loopflow_execution::engine::wave::planning_reteam(directory, *apply, &loopflow_execution::engine::Diagnostics)?
-    },
-
     /// `lf flow customize <name>` in `directory`.
     #[serde(rename = "flow.customize")]
     FlowCustomize { directory: PathBuf, name: String } => super::graph::Customized;
@@ -964,30 +652,6 @@ writes! {
         let task = loopflow_execution::ops::workspace::task_of(workspace_id)?;
         loopflow_execution::ops::task::task_save(task.as_str(), path, revision, &content)?
     },
-
-    /// `lf worktree create <name> [--plan] [--persistent] [--stack] --json`.
-    #[serde(rename = "checkout.create")]
-    CheckoutCreate {
-        directory: PathBuf,
-        name: String,
-        preview: bool,
-        persistent: bool,
-        stack: bool,
-    } => loopflow_execution::engine::checkout::Checkout;
-    {
-        name,
-        preview,
-        persistent,
-        stack,
-        ..
-    } => loopflow_execution::engine::checkout::create(
-        directory,
-        name,
-        *preview,
-        *persistent,
-        *stack,
-        &loopflow_execution::engine::Diagnostics,
-    )?,
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the
     /// Process carrying the Graph.
@@ -1100,38 +764,14 @@ writes! {
 macro_rules! directory_of {
     ($write:expr) => {
         match $write {
-            Write::TaskCreate { directory, .. }
-            | Write::MemoryAdd { directory, .. }
+            Write::MemoryAdd { directory, .. }
             | Write::MemoryEdit { directory, .. }
             | Write::MemoryPromote { directory, .. }
             | Write::MemoryRetire { directory, .. }
-            | Write::TaskComplete { directory, .. }
-            | Write::TaskReopen { directory, .. }
-            | Write::TaskAbandon { directory, .. }
-            | Write::TaskUpdate { directory, .. }
-            | Write::TaskClaim { directory, .. }
-            | Write::TaskUnassign { directory, .. }
-            | Write::TaskRun { directory, .. }
-            | Write::TaskAutoOn { directory, .. }
-            | Write::TaskAutoOff { directory, .. }
-            | Write::TaskSync { directory, .. }
-            | Write::TaskPause { directory, .. }
-            | Write::TaskInterrupt { directory, .. }
-            | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
             | Write::SessionResume { directory, .. }
-            | Write::SessionNew { directory, .. }
-            | Write::SessionMove { directory, .. }
-            | Write::WaveCreate { directory, .. }
-            | Write::WaveRename { directory, .. }
-            | Write::WaveRemove { directory, .. }
-            | Write::WaveMachine { directory, .. }
-            | Write::WaveSync { directory, .. }
-            | Write::WavePlanConnect { directory, .. }
-            | Write::WavePlanReteam { directory, .. }
             | Write::FlowCustomize { directory, .. }
             | Write::SkillCustomize { directory, .. }
-            | Write::CheckoutCreate { directory, .. }
             | Write::FlowRun { directory, .. }
             | Write::SkillRun { directory, .. } => Some(directory),
             Write::WorkCreate { .. }
@@ -1454,15 +1094,9 @@ impl Write {
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
     /// A Work steer handles its carrier fallback inside `steer_task` instead.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
-        use loopflow_execution::machine::task::{
-            remote_ownership_writer, remote_pause, remote_task,
-        };
+        use loopflow_execution::machine::task::{remote_ownership_writer, remote_task};
         let (route, launching) = match self {
-            Self::SessionResume { .. } | Self::SessionNew { .. } => return self.remote_session(),
-            Self::TaskRun { issue, .. } | Self::TaskAutoOn { issue, .. } => {
-                (remote_task(issue, None)?, true)
-            }
-            Self::TaskPause { issue, directory } => (remote_pause(issue, Some(directory))?, false),
+            Self::SessionResume { .. } => return self.remote_session(),
             Self::WorkAttend {
                 work_id, machine, ..
             }
@@ -1515,10 +1149,7 @@ impl Write {
                 work_id: Some(work),
                 ..
             } => (remote_task(work.as_str(), None)?, false),
-            Self::TaskAutoOff { issue, .. } => (remote_task(issue, None)?, false),
-            Self::TaskClaim { issue, .. } | Self::TaskUnassign { issue, .. } => {
-                (remote_ownership_writer(issue, None)?, false)
-            }
+
             Self::WorkClaim { work_id } | Self::WorkUnassign { work_id } => {
                 (remote_ownership_writer(work_id.as_str(), None)?, false)
             }
@@ -1527,10 +1158,7 @@ impl Write {
         let Some(route) = route else {
             return Ok(None);
         };
-        let source = if matches!(
-            self,
-            Self::TaskAutoOn { .. } | Self::WorkAuto { auto: true, .. }
-        ) {
+        let source = if matches!(self, Self::WorkAuto { auto: true, .. }) {
             loopflow_execution::runtime::block_on(
                 loopflow_execution::machine::task::resolve_task_source(Some(
                     route.task_id.as_str(),
@@ -1540,14 +1168,7 @@ impl Write {
             None
         };
         let mut write = self.clone();
-        if let Self::TaskRun { issue, .. }
-        | Self::TaskSave { issue, .. }
-        | Self::TaskAutoOn { issue, .. }
-        | Self::TaskPause { issue, .. }
-        | Self::TaskAutoOff { issue, .. }
-        | Self::TaskClaim { issue, .. }
-        | Self::TaskUnassign { issue, .. } = &mut write
-        {
+        if let Self::TaskSave { issue, .. } = &mut write {
             *issue = route.task_id.to_string();
         }
         let machine = find_machine(route.machine_id.as_str())?;
@@ -1560,9 +1181,6 @@ impl Write {
     fn remote_session(&self) -> anyhow::Result<Option<Remote>> {
         let (directory, task) = match self {
             Self::SessionResume {
-                directory, task, ..
-            }
-            | Self::SessionNew {
                 directory, task, ..
             } => (directory, task),
             _ => return Ok(None),
@@ -1606,9 +1224,7 @@ impl Write {
                 })?,
         };
         let mut write = self.clone();
-        if let (Self::SessionResume { task, .. } | Self::SessionNew { task, .. }, Some(route)) =
-            (&mut write, &route)
-        {
+        if let (Self::SessionResume { task, .. }, Some(route)) = (&mut write, &route) {
             *task = Some(route.task_id.to_string());
         }
         if let Self::SessionResume { wave: resumed, .. } = &mut write {
@@ -1619,7 +1235,7 @@ impl Write {
         Ok(Some(remote))
     }
 
-    /// `session.resume` / `session.new`: the conversation prepared where it
+    /// `session.resume`: the conversation prepared where it
     /// lives, no provider started.
     fn prepare_session(
         &self,
@@ -1666,27 +1282,7 @@ impl Write {
                 words.extend(["--prepare", "--json"]);
                 words
             }
-            Self::SessionNew {
-                id,
-                agent,
-                request_id,
-                ..
-            } => {
-                let mut words = Vec::new();
-                if let Some(agent) = agent {
-                    words.extend(["--agent", agent]);
-                }
-                words.extend([
-                    "session",
-                    "restart",
-                    id,
-                    "--prepare",
-                    "--json",
-                    "--request-id",
-                    request_id,
-                ]);
-                words
-            }
+
             _ => anyhow::bail!("not a Session preparation"),
         };
         args.extend(words.into_iter().map(str::to_owned));
@@ -2468,34 +2064,17 @@ mod tests {
         use serde_json::json;
 
         let running: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../loopflow-execution/tests/fixtures/dto/server/task_auto_on_answer.json"
+            "../../../../loopflow-execution/tests/fixtures/dto/server/task_running.json"
         ))
         .unwrap();
-        // `task.auto.on` answers as `task.run` does.
         for expected in [
             running["result"].clone(),
             json!({"state": "ended", "issue": "LOO-1"}),
         ] {
             let result: TaskRun = serde_json::from_value(expected.clone()).unwrap();
-            let actual = serde_json::to_value(WriteResult::TaskAutoOn(Box::new(result))).unwrap();
+            let actual = serde_json::to_value(WriteResult::RunContinue(Box::new(result))).unwrap();
             assert_eq!(actual, expected);
-            assert_result_schema("task.auto.on", &actual);
-        }
-        for (kind, answer, expected) in [
-            (
-                "wave.plan.connect",
-                WriteResult::WavePlanConnect(Box::default()),
-                json!([]),
-            ),
-            (
-                "task.abandon",
-                WriteResult::TaskAbandon(Box::new("LOO-1".to_owned())),
-                json!("LOO-1"),
-            ),
-        ] {
-            let actual = serde_json::to_value(answer).unwrap();
-            assert_eq!(actual, expected);
-            assert_result_schema(kind, &actual);
+            assert_result_schema("run.continue", &actual);
         }
     }
 

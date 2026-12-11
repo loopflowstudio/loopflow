@@ -738,19 +738,6 @@ struct HeldTask {
     since: i64,
 }
 
-/// Health of a registered connection, using the CLI's identity check and deadline.
-pub(super) async fn status_by_id(
-    id: &loopflow_model::durable::MachineId,
-) -> anyhow::Result<Vec<MachineStatus>> {
-    static PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    let _permit = PROBES.acquire().await?;
-    let store = existing_store().await?;
-    let machine = loopflow_execution::store::machines::machine_by_id(&store.sqlite, id)?
-        .filter(|machine| machine.label.is_some())
-        .ok_or_else(|| anyhow!("Machine {id} is no longer registered"))?;
-    Ok(vec![connection_status(&store, machine).await?])
-}
-
 async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<MachineStatus> {
     let (state, remote_version, error) = if let Some(ended) = rental_ended(store, &machine.id)? {
         (ConnectionState::EndedRental, None, Some(ended))

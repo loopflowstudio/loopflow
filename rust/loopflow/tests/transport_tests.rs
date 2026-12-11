@@ -4866,7 +4866,9 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
     let mut client = service.connect();
-    client.request(Operation::Read(Read::MachineSelf)).unwrap();
+    client
+        .request(Operation::Read(Read::ConfigCatalog {}))
+        .unwrap();
     std::fs::remove_file(fixture.endpoint("machine")).unwrap();
     let mut fence = EpochFence::lock(fixture.home.path()).unwrap();
     assert!(fence.was_running().unwrap());
@@ -4878,7 +4880,9 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
         .try_wait()
         .unwrap()
         .is_some());
-    assert!(client.request(Operation::Read(Read::MachineSelf)).is_err());
+    assert!(client
+        .request(Operation::Read(Read::ConfigCatalog {}))
+        .is_err());
     assert!(!fixture.endpoint("machine").exists());
     let competing = service.command(&["server", "run"]).output().unwrap();
     assert!(!competing.status.success(), "{competing:?}");

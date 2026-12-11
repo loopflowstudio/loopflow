@@ -382,15 +382,6 @@ pub struct RoadmapSnapshot {
     pub waves: Vec<WaveRoadmap>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct WaveRoadmap {
-    /// The graph the Wave's Tasks take up by default.
-    pub graph: Option<String>,
-    pub wave: WaveSnapshot,
-    /// The Wave's one Project; `None` for a Wave that has made none yet.
-    pub project: Reading<Option<ProjectSummary>>,
-}
-
 impl RoadmapSnapshot {
     /// The Tasks of one Wave, in plan order.
     pub fn wave_tasks<'a>(&'a self, wave: &WaveRoadmap) -> Evidence<&'a RoadmapTask> {
@@ -408,6 +399,17 @@ impl RoadmapSnapshot {
         }
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct WaveRoadmap {
+    /// The graph the Wave's Tasks take up by default.
+    pub graph: Option<String>,
+    pub wave: WaveSnapshot,
+    /// The Wave's one Project; `None` for a Wave that has made none yet.
+    pub project: Reading<Option<ProjectSummary>>,
+}
+
+impl RoadmapSnapshot {}
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ProjectSummary {
@@ -516,45 +518,6 @@ fn scope_waves_to_repo(waves: Vec<Wave>, directory: &Path, all: bool) -> Result<
         .collect())
 }
 
-/// The released Desktop Wave inventory, when this Machine has a registry.
-pub async fn desktop_waves() -> Result<Option<Vec<WaveSnapshot>>> {
-    let Some(store) = open_existing_store().await?.map(std::sync::Arc::new) else {
-        return Ok(None);
-    };
-    Ok(Some(wave_snapshots(&store).await?))
-}
-
-/// Wave rows for Desktop's sidebar.
-async fn wave_snapshots(store: &SharedStore) -> Result<Vec<WaveSnapshot>> {
-    let waves = store
-        .list_waves(None)
-        .await
-        .map_err(|err| anyhow!("failed to read wave registry: {err}"))?;
-    let mut snapshots = Vec::with_capacity(waves.len());
-    let mut checkouts = Checkouts::default();
-    for wave in waves {
-        let checkout = wave_repository(&wave, &mut checkouts)?;
-        snapshots.push(snapshot_wave(store, &wave, &checkout).await?);
-    }
-    snapshots.sort_by(|a, b| a.repo.cmp(&b.repo).then(a.name.cmp(&b.name)));
-    Ok(snapshots)
-}
-
-/// One Wave's stored plan for Desktop, or None without a registry.
-pub fn desktop_status(directory: &Path, wave: &str) -> Result<Option<WaveDetailSnapshot>> {
-    loopflow_execution::runtime::block_on(read_status(directory, wave))
-}
-
-/// One Wave's status; None without a registry.
-async fn read_status(directory: &Path, wave: &str) -> Result<Option<WaveDetailSnapshot>> {
-    let Some(store) = open_existing_store().await?.map(std::sync::Arc::new) else {
-        return Ok(None);
-    };
-    let wave =
-        loopflow_execution::work::wave::context::resolve_in(&store, directory, Some(wave)).await?;
-    Ok(Some(wave_detail(&store, &wave).await?))
-}
-
 /// The released Desktop's `task.list` keeps its closed-page payload.
 pub fn desktop_closed_tasks(
     directory: &Path,
@@ -601,38 +564,6 @@ pub fn desktop_closed_tasks(
             page.tasks = snapshot_task_details(&store, tasks.iter().collect(), false, &shared)?;
         }
         Ok(page)
-    })
-}
-
-/// One Wave's stored planning and execution evidence.
-pub(crate) async fn wave_detail(store: &SharedStore, wave: &Wave) -> Result<WaveDetailSnapshot> {
-    let repository_waves = store
-        .list_waves(Some(wave.repo()))
-        .await
-        .map_err(|err| anyhow!("failed to read repository Waves: {err}"))?;
-    let mut checkouts = Checkouts::default();
-    validate_linear_ownership(store, &repository_waves, &mut checkouts).await?;
-    let checkout = wave_repository(wave, &mut checkouts)?;
-    let snapshot = snapshot_wave(store, wave, &checkout).await?;
-    let shared = SharedTaskReads::read(store).await?;
-    let tasks = wave_tasks(store, wave, true, &shared).await?;
-    Ok(WaveDetailSnapshot {
-        history: Evidence::from_result(
-            crate::lf::commands::session_history::collect_recent_history(
-                &store.sqlite,
-                crate::lf::commands::WorkFilter {
-                    wave: Some(wave.slug()),
-                    project: None,
-                    task: None,
-                    ..Default::default()
-                },
-            ),
-        ),
-        wave: snapshot,
-        project: project_planning(store, wave).await,
-        tasks,
-        setup: loopflow_execution::work::wave::setup::read_wave_setup(store, wave, &checkout)
-            .await?,
     })
 }
 
@@ -1610,22 +1541,6 @@ impl SharedTaskReads {
                 .clone()),
         }
     }
-}
-
-/// A Wave's open Tasks, in plan order.
-async fn wave_tasks(
-    store: &SharedStore,
-    wave: &Wave,
-    probe_pr_empty: bool,
-    shared: &SharedTaskReads,
-) -> Result<Evidence<RoadmapTask>> {
-    let tasks = store.list_open_tasks(Some(wave.id())).await?;
-    Ok(Evidence::complete(snapshot_tasks(
-        store,
-        tasks,
-        probe_pr_empty,
-        shared,
-    )?))
 }
 
 fn age_secs(since: &str, now: time::OffsetDateTime) -> Option<i64> {
@@ -3494,6 +3409,15 @@ mod tests {
             .is_some());
     }
 
+    async fn open_rows(
+        store: &super::SharedStore,
+        wave: &super::Wave,
+        shared: &super::SharedTaskReads,
+    ) -> super::Evidence<super::RoadmapTask> {
+        let tasks = store.list_open_tasks(Some(wave.id())).await.unwrap();
+        super::Evidence::complete(super::snapshot_tasks(store, tasks, false, shared).unwrap())
+    }
+
     #[tokio::test]
     async fn project_deletion_stays_absent_from_wave_and_roadmap_planning() {
         let directory = tempfile::tempdir().unwrap();
@@ -3547,9 +3471,7 @@ mod tests {
         store.seed_inventory(snapshot.clone(), None).await.unwrap();
         // Old applied abandonment receipts do not imply native deletion.
         let shared = super::SharedTaskReads::read(&store).await.unwrap();
-        let before = super::wave_tasks(&store, &wave, false, &shared)
-            .await
-            .unwrap();
+        let before = open_rows(&store, &wave, &shared).await;
         assert!(matches!(before, super::Evidence::Ok { items, .. } if items.len() == 2));
         let removed = store.get_task_by_issue("FIX-1").await.unwrap().unwrap();
         store.sqlite.delete_task(&removed.id).unwrap();
@@ -3561,9 +3483,7 @@ mod tests {
             .await
             .unwrap(),
         );
-        let detail = super::wave_tasks(&reopened, &wave, false, &shared)
-            .await
-            .unwrap();
+        let detail = open_rows(&reopened, &wave, &shared).await;
         let super::Evidence::Ok { items, .. } = detail else {
             panic!("planning unavailable");
         };

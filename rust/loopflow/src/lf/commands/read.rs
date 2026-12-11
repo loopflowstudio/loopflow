@@ -16,18 +16,13 @@ use std::sync::Arc;
 use clap::{Args, FromArgMatches};
 use serde::{Deserialize, Serialize};
 
-use super::activity::HistoryWindow;
-use super::graph_inventory;
 use super::machine::machines;
 use super::memory::{self, ListArgs};
-use super::usage;
-use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
 use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
-use loopflow_execution::machine::connection::local_machine;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 use loopflow_execution::ops::machine_state;
 use loopflow_execution::ops::task::{
@@ -120,10 +115,6 @@ pub enum Read {
         machine: Option<MachineId>,
         refresh: bool,
     },
-    /// `lf session show <id> --history`: one Session's history, as display text.
-    #[serde(rename = "session.history.get")]
-    #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
-    SessionHistoryGet { id: String },
     /// A bounded page of a Session's conversation. Only the live tail subscribes.
     #[serde(rename = "session.transcript")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionTranscriptPage>()))]
@@ -261,10 +252,6 @@ pub enum Read {
     #[serde(rename = "task.detail")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::TaskDetail>()))]
     TaskDetail { directory: PathBuf, issue: String },
-    /// `lf session show <id>`: a passive reading of one recorded Session.
-    #[serde(rename = "session.card")]
-    #[schemars(extend("x-result" = generator.subschema_for::<super::screens::SessionCard>()))]
-    SessionCard { id: String },
     /// `lf --cwd <directory> task pane <issue>`: the Task pane.
     #[serde(rename = "task.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::DesktopTaskPane>()))]
@@ -393,14 +380,6 @@ pub enum Read {
         cursor: Option<String>,
         show_ignored: bool,
     },
-    /// Subscribe to changes in a Task checkout. A new revision invalidates the file tree.
-    #[serde(rename = "task.files.watch")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFilesRevision>()))]
-    TaskFilesWatch { issue: String },
-    /// The Machine-wide Desktop Wave inventory, excluding removed areas.
-    #[serde(rename = "wave.list")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::waves::WaveSnapshot>>()))]
-    WaveList,
     /// This Machine's Works, Workspaces and Sessions.
     #[serde(rename = "machine.state")]
     #[schemars(extend("x-result" = generator.subschema_for::<MachineState>()))]
@@ -534,25 +513,10 @@ pub enum Read {
         after: Option<String>,
         limit: u32,
     },
-    /// `lf machine id`: this Machine's identity.
-    #[serde(rename = "machine.self")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
-    MachineSelf,
     /// `lf config catalog --json`: every typed setting and its policies.
     #[serde(rename = "config.catalog")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::config::catalog::Definition>>()))]
     ConfigCatalog {},
-    /// `lf --cwd <directory> [--work <work>] config settings [--skill|--graph
-    /// [--step]] --json`: effective settings and their sources.
-    #[serde(rename = "config.settings")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::engine::config::Inspection>>()))]
-    ConfigSettings {
-        directory: PathBuf,
-        wave: Option<String>,
-        skill: Option<String>,
-        flow: Option<String>,
-        step: Option<String>,
-    },
     /// Effective settings and editable declarations for Global, a checkout or a Wave.
     #[serde(rename = "config.scope")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::engine::config::Scope>()))]
@@ -623,38 +587,6 @@ pub enum Read {
         destination: loopflow_execution::config::files::Destination,
         key: String,
     },
-    /// `lf --cwd <directory> task runs <task> [--after <after>]`: one page of
-    /// the Graphs that ran for a Task.
-    #[serde(rename = "task.runs")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::durable::GraphProcessPage>()))]
-    TaskRuns {
-        directory: PathBuf,
-        task: String,
-        after: Option<String>,
-    },
-    /// `lf graph show <id>`: one Graph that ran, with its steps.
-    #[serde(rename = "graph.run.get")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::durable::GraphProcessDetail>()))]
-    GraphRunGet { id: String },
-    /// `lf usage --days <days> [--wave|--project|--task …]`: the Session
-    /// inputs recorded in that window, by Work.
-    #[serde(rename = "session.usage")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::session_record::SessionHistory>>()))]
-    SessionUsage {
-        days: u32,
-        wave: Option<String>,
-        project: Option<String>,
-        task: Option<String>,
-    },
-    /// `lf usage <task> --context`: what each of that Task's Session inputs was
-    /// made of.
-    #[serde(rename = "task.context")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::context_usage::ContextReport>()))]
-    TaskContext { task: String },
-    /// One Wave's saved planning and execution evidence for Desktop.
-    #[serde(rename = "wave.plan")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::lf::commands::waves::WaveDetailSnapshot>>()))]
-    WavePlan { directory: PathBuf, wave: String },
     /// One page of a Wave's closed Tasks for the released Desktop. Only `closed` lists
     /// exist; open Tasks are `plan.list`'s.
     #[serde(rename = "task.list")]
@@ -669,16 +601,6 @@ pub enum Read {
     #[serde(rename = "machine.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::machine::MachineListing>>()))]
     MachineList {},
-    /// Check one registered connection by its durable identity.
-    #[serde(rename = "machine.status")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<super::machine::MachineStatus>>()))]
-    MachineStatus {
-        machine: loopflow_model::durable::MachineId,
-    },
-    /// `lf session ls --finished`: what Sessions did, by Work.
-    #[serde(rename = "session.history")]
-    #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::activity::WorkActivitySnapshot>()))]
-    SessionHistory(HistoryWindow),
     /// `lf --cwd <directory> plan list [wave] [--task <task>] [--all]`:
     /// Waves and Tasks. Read once, it first asks the tracker about each
     /// repository read; its subscription reads the store.
@@ -708,17 +630,6 @@ pub enum Read {
     #[serde(rename = "repo.path")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
     RepoPath { id: RepositoryId },
-    /// The graph a new Task in the selected Wave or repository would take up.
-    #[serde(rename = "wave.graph")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WaveGraph>()))]
-    WaveGraph {
-        directory: PathBuf,
-        wave: Option<String>,
-    },
-    /// `lf machine doctor --retention`: how much Session history providers keep.
-    #[serde(rename = "session.retention")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::transcript::summary::RetentionSummary>()))]
-    SessionRetention,
     /// `lf machine doctor`: the ledger's self-audit.
     #[serde(rename = "machine.doctor")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::doctor::DoctorReport>()))]
@@ -742,15 +653,6 @@ pub enum Read {
         directory: PathBuf,
         path: Vec<String>,
     },
-    /// `lf task wait <issue> --until <until> --timeout 0s --json`: the Task now
-    /// and whether it reached `until`. Wake, it reads on each change and
-    /// ends after the reading that reached it.
-    #[serde(rename = "task.wait")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::engine::task::Waited>()))]
-    TaskWait {
-        issue: String,
-        until: loopflow_execution::ops::task::TaskWaitUntil,
-    },
 }
 
 impl Read {
@@ -766,10 +668,7 @@ impl Read {
     pub fn argv(&self) -> Option<Vec<String>> {
         Some(match self {
             Self::HarnessCatalog { .. }
-            | Self::WaveList
             | Self::MachineStateGet { .. }
-            | Self::WavePlan { .. }
-            | Self::WaveGraph { .. }
             | Self::SteerGet { .. }
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
@@ -780,7 +679,7 @@ impl Read {
             | Self::SessionLiveTail { .. }
             | Self::SessionShow { .. }
             | Self::CheckpointGet { .. } => return None,
-            Self::SessionHistoryGet { id } => words(&["session", "show", id, "--history"]),
+
             Self::SessionTranscript {
                 session_id: id,
                 work_id: task,
@@ -828,7 +727,7 @@ impl Read {
             Self::TaskDetail { directory, issue } => {
                 at(directory, &["task", "detail", issue, "--json"])
             }
-            Self::SessionCard { id } => words(&["session", "show", id, "--json"]),
+
             Self::PlanBoard {
                 directory,
                 wave,
@@ -948,8 +847,6 @@ impl Read {
                 argv
             }
             // No command streams it; this is the read each revision repeats.
-            Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
-            Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::MachinesState { status }
                 if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
             {
@@ -999,48 +896,8 @@ impl Read {
             Self::ConfigExplain { destination, key } => {
                 destination_argv(destination, &["config", "explain", key, "--json"])
             }
-            Self::ConfigSettings {
-                directory,
-                wave,
-                skill,
-                flow: graph,
-                step,
-            } => {
-                let mut argv = optional("--work", wave.as_ref());
-                argv.extend(at(directory, &["config", "settings", "--json"]));
-                argv.extend(optional("--skill", skill.as_ref()));
-                argv.extend(optional("--graph", graph.as_ref()));
-                argv.extend(optional("--step", step.as_ref()));
-                argv
-            }
+
             // `desktop layout` always prints JSON.
-            Self::TaskRuns {
-                directory,
-                task,
-                after,
-            } => {
-                let mut argv = at(directory, &["graph", "list", "--runs", "--for-task", task]);
-                argv.extend(optional("--after", after.as_ref()));
-                argv.push("--json".into());
-                argv
-            }
-            Self::GraphRunGet { id } => words(&["graph", "show", id, "--json"]),
-            Self::SessionUsage {
-                days,
-                wave,
-                project,
-                task,
-            } => {
-                let mut argv = words(&["usage", "--days", &days.to_string()]);
-                // One Work names the scope; a Task is narrower than its Wave.
-                argv.extend(optional("--work", task.as_ref().or(wave.as_ref())));
-                argv.extend(optional("--project", project.as_ref()));
-                argv.push("--json".into());
-                argv
-            }
-            Self::TaskContext { task } => {
-                words(&["usage", task, "--context", "--days", "0", "--json"])
-            }
             Self::TaskList {
                 directory,
                 wave,
@@ -1051,15 +908,9 @@ impl Read {
                 argv.extend(optional("--after", after.as_ref()));
                 argv
             }
-            Self::MachineStatus { machine } => {
-                words(&["machine", "status", machine.as_str(), "--json"])
-            }
+
             Self::MachineList {} => words(&["machine", "list", "--json"]),
-            Self::SessionHistory(window) => {
-                let mut argv = window.argv();
-                argv.push("--json".into());
-                argv
-            }
+
             Self::PlanList {
                 directory,
                 wave,
@@ -1091,7 +942,7 @@ impl Read {
                 at(directory, &["open", url, "--link", "--json"])
             }
             Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
-            Self::SessionRetention => words(&["machine", "doctor", "--retention", "--json"]),
+
             Self::MachineDoctor {} => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
                 let mut argv = words(&["repo", "ci", "--since", since]);
@@ -1127,23 +978,6 @@ impl Read {
                 argv
             }
             Self::ServerStatus {} => words(&["server", "status"]),
-            Self::TaskWait { issue, until } => {
-                let until = match until {
-                    loopflow_execution::ops::task::TaskWaitUntil::Breakpoint => "breakpoint",
-                    loopflow_execution::ops::task::TaskWaitUntil::Open => "submitted",
-                    loopflow_execution::ops::task::TaskWaitUntil::Terminal => "terminal",
-                };
-                words(&[
-                    "task",
-                    "wait",
-                    issue,
-                    "--until",
-                    until,
-                    "--timeout",
-                    "0s",
-                    "--json",
-                ])
-            }
         })
     }
 
@@ -1258,9 +1092,7 @@ impl Read {
                     super::ssh::localize_remote_session(session, machine, Some(route))?;
                 }
             }
-            Self::TaskFilesWatch { .. } => {
-                replace_present(reading, "/machine_label", &label);
-            }
+
             _ => {}
         }
         Ok(())
@@ -1384,7 +1216,6 @@ impl Read {
             self,
             Self::TaskGet { .. }
                 | Self::TaskStatus { .. }
-                | Self::TaskFilesWatch { .. }
                 | Self::SteerGet {
                     work_id: Some(_),
                     machine: None,
@@ -1434,7 +1265,6 @@ impl Read {
         match self {
             Self::TaskGet { issue, .. }
             | Self::TaskDetail { issue, .. }
-            | Self::TaskRuns { task: issue, .. }
             | Self::SessionList {
                 task: Some(issue), ..
             }
@@ -1449,7 +1279,6 @@ impl Read {
             | Self::TaskChanges { issue, .. }
             | Self::TaskDiff { issue, .. }
             | Self::TaskFile { issue, .. }
-            | Self::TaskFilesWatch { issue }
             | Self::TaskFiles { issue, .. }
             | Self::TaskFind { issue, .. }
             | Self::TaskGrep { issue, .. }
@@ -1536,12 +1365,7 @@ impl Read {
             Self::HarnessCatalog { refresh, .. } => {
                 value(&*loopflow_execution::observe::harness_catalog(*refresh))
             }
-            Self::SessionHistoryGet { id } => value(&super::history::render(
-                id,
-                false,
-                None,
-                super::session_history::SessionView::Summary,
-            )?),
+
             Self::SteerGet {
                 steer_id: steer, ..
             } => {
@@ -1687,7 +1511,7 @@ impl Read {
             Self::TaskDetail { directory, issue } => {
                 value(&super::screens::task_detail(directory, issue)?)
             }
-            Self::SessionCard { id } => value(&super::screens::session_card(id)?),
+
             Self::SessionList {
                 directory,
                 after,
@@ -1765,14 +1589,7 @@ impl Read {
                 cursor,
                 show_ignored,
             } => value(&task_files(issue, path, cursor.as_deref(), *show_ignored)?),
-            Self::TaskFilesWatch { .. } => {
-                Err(invalid("task.files.watch requires a subscription").into())
-            }
-            Self::WaveList => {
-                let waves = block_on(desktop_waves())??;
-                value(&waves.unwrap_or_default())
-            }
-            Self::MachineSelf => value(&block_on(local_machine())??),
+
             Self::MachineStateGet { status } => {
                 let mut state = machine_state::machine()?;
                 if let Some(status) = status {
@@ -1851,19 +1668,7 @@ impl Read {
                     ..Default::default()
                 })?)
             }
-            Self::ConfigSettings {
-                directory,
-                wave,
-                skill,
-                flow: graph,
-                step,
-            } => value(&loopflow_execution::engine::config::settings(
-                directory,
-                wave.as_deref(),
-                skill.as_deref(),
-                graph.as_deref(),
-                step.as_deref(),
-            )?),
+
             Self::ConfigScope {
                 directory,
                 work_id,
@@ -1934,47 +1739,7 @@ impl Read {
             Self::ConfigExplain { destination, key } => value(
                 &loopflow_execution::engine::config::explain(destination, key)?,
             ),
-            Self::TaskRuns {
-                directory,
-                task,
-                after,
-            } => value(&graph_inventory::page(
-                directory,
-                &graph_inventory::GraphProcessInventoryArgs {
-                    runs: true,
-                    for_task: Some(task.clone()),
-                    after: after.clone(),
-                    ..Default::default()
-                },
-            )?),
-            Self::GraphRunGet { id } => value(&graph_inventory::detail(id)?),
-            Self::SessionUsage {
-                days,
-                wave,
-                project,
-                task,
-            } => value(&usage::sessions(
-                *days,
-                super::WorkFilter {
-                    wave: wave.as_deref(),
-                    project: project.as_deref(),
-                    task: task.as_deref(),
-                    ..Default::default()
-                },
-                None,
-            )?),
-            Self::TaskContext { task } => {
-                let filter = super::WorkFilter {
-                    wave: None,
-                    project: None,
-                    task: Some(task),
-                    ..Default::default()
-                };
-                value(&usage::context_report(&usage::sessions(0, filter, None)?)?)
-            }
-            Self::WavePlan { directory, wave } => {
-                value(&super::waves::desktop_status(directory, wave)?)
-            }
+
             Self::TaskList { closed: false, .. } => {
                 Err(invalid("only closed Tasks are listed; read plan.list for open ones").into())
             }
@@ -1988,11 +1753,9 @@ impl Read {
                 wave,
                 after.as_deref(),
             )?),
-            Self::MachineStatus { machine } => {
-                value(&block_on(super::machine::status_by_id(machine))??)
-            }
+
             Self::MachineList {} => value(&block_on(machines())??),
-            Self::SessionHistory(window) => value(&super::activity::snapshot(window)?),
+
             Self::PlanList {
                 directory,
                 wave,
@@ -2024,22 +1787,7 @@ impl Read {
                     })?;
                 Ok(repo.to_string().into())
             }
-            Self::WaveGraph { directory, wave } => {
-                let repo = loopflow_execution::repo::working_directory_in(directory)?;
-                value(&block_on(loopflow_execution::ops::task::wave_graph(
-                    &repo,
-                    wave.as_deref(),
-                    wave.is_some(),
-                ))??)
-            }
-            Self::SessionRetention => value(
-                &super::history_transcript::retention_summary()?.ok_or_else(|| {
-                    not_found(
-                        "No Sessions recorded.",
-                        serde_json::json!({ "resource": "sessions" }),
-                    )
-                })?,
-            ),
+
             Self::MachineDoctor {} => value(&super::doctor::report()?),
             Self::RepoCi { since, wave, repo } => value(&loopflow_execution::engine::repo::ci(
                 since,
@@ -2054,11 +1802,6 @@ impl Read {
                     .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
                 value(&entries)
             }
-            Self::TaskWait { issue, until } => value(&loopflow_execution::engine::task::waited(
-                issue,
-                *until,
-                crate::lf::navigation::command_merges,
-            )?),
         }
     }
 
@@ -2071,24 +1814,19 @@ impl Read {
             | Self::TaskDetail { directory, .. }
             | Self::TaskGet { directory, .. }
             | Self::TaskStatus { directory, .. }
-            | Self::ConfigSettings { directory, .. }
             | Self::ConfigShow { directory, .. }
             | Self::SkillShow { directory, .. }
             | Self::FlowList { directory }
             | Self::FlowShow { directory, .. }
             | Self::MemoryBudget { directory, .. }
-            | Self::TaskRuns { directory, .. }
-            | Self::WavePlan { directory, .. }
             | Self::TaskList { directory, .. }
             | Self::PlanList { directory, .. }
             | Self::RepoTracker { directory }
             | Self::MemoryList { directory, .. }
             | Self::WorkLinkResolve { directory, .. }
-            | Self::WaveGraph { directory, .. }
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
             Self::HarnessCatalog { .. }
-            | Self::SessionHistoryGet { .. }
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
@@ -2102,17 +1840,13 @@ impl Read {
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::CheckpointGet { .. }
-            | Self::SessionCard { .. }
             | Self::TaskChanges { .. }
             | Self::TaskDiff { .. }
             | Self::TaskFile { .. }
             | Self::TaskFind { .. }
             | Self::TaskGrep { .. }
             | Self::TaskSymbols { .. }
-            | Self::TaskFilesWatch { .. }
             | Self::TaskFiles { .. }
-            | Self::WaveList
-            | Self::MachineSelf
             | Self::RunShow { .. }
             | Self::RunList { .. }
             | Self::SessionInventory { .. }
@@ -2132,18 +1866,11 @@ impl Read {
             | Self::WorkShow { .. }
             | Self::WorkList { .. }
             | Self::SyncStatus
-            | Self::GraphRunGet { .. }
-            | Self::SessionUsage { .. }
-            | Self::TaskContext { .. }
             | Self::MachineList {}
-            | Self::MachineStatus { .. }
-            | Self::SessionHistory(_)
             | Self::RepoPath { .. }
-            | Self::SessionRetention
             | Self::MachineDoctor {}
             | Self::RepoCi { .. }
-            | Self::ServerStatus {}
-            | Self::TaskWait { .. } => None,
+            | Self::ServerStatus {} => None,
         }
     }
 
@@ -2158,10 +1885,7 @@ impl Read {
     ) -> anyhow::Result<Subscription> {
         let events = matches!(
             self,
-            Self::TaskGet { .. }
-                | Self::TaskStatus { .. }
-                | Self::TaskWait { .. }
-                | Self::PlanList { .. }
+            Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::PlanList { .. }
         );
         let transport = Transport::Pull {
             wake: Box::new(wake),
@@ -2200,7 +1924,7 @@ impl Read {
             Self::TaskStatus { directory, issue } => {
                 super::waves::subscribe_task_status(&directory, issue, transport)
             }
-            Self::SessionHistory(window) => super::activity::subscribe(window, transport),
+
             Self::SteerGet {
                 steer_id: steer, ..
             } => {
@@ -2282,12 +2006,7 @@ impl Read {
                 &super::tracker::status_repository(&directory)?,
                 transport,
             ),
-            Self::TaskWait { issue, until } => loopflow_execution::engine::task::subscribe_wait(
-                issue,
-                until,
-                crate::lf::navigation::command_merges,
-                transport,
-            ),
+
             other => {
                 let message = match other.argv() {
                     Some(argv) => format!("`lf {}` has no --subscribe", argv.join(" ")),
@@ -2302,17 +2021,8 @@ impl Read {
     /// Whether a successful subscription reading ends this read.
     pub fn ends_after(&self, body: &serde_json::Value) -> bool {
         match self {
-            Self::TaskWait { .. } => body["reached"] == serde_json::Value::Bool(true),
             Self::SessionShow { .. } => body.is_null(),
             _ => false,
-        }
-    }
-
-    /// The body paths [`Self::ends_after`] reads.
-    pub(super) fn ending_paths(&self) -> &'static [&'static str] {
-        match self {
-            Self::TaskWait { .. } => &["reached"],
-            _ => &[],
         }
     }
 
@@ -2895,22 +2605,6 @@ mod tests {
                 format!("lf open --work {}", route.task_id)
             );
             assert_eq!(detail["current_session"]["task_ids"][0], local.as_str());
-        }
-
-        #[test]
-        fn a_files_watch_names_the_owner_by_this_machines_label() {
-            let machine = mini();
-            let route = route_on(&machine);
-            let mut files = json!({ "task_id": route.task_id.as_str(), "machine_label": null, "root": "/workspace/app.loo-7" });
-            Read::TaskFilesWatch {
-                issue: "LOO-7".into(),
-            }
-            .localize_peer_reading(&mut files, &machine, &route)
-            .unwrap();
-            assert_eq!(
-                files,
-                json!({ "task_id": route.task_id.to_string(), "machine_label": "mini", "root": "/workspace/app.loo-7" })
-            );
         }
     }
 }

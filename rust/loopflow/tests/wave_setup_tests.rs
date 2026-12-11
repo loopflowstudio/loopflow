@@ -293,39 +293,6 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
         "codex:o3"
     );
     assert_eq!(launch_agent(repo.path(), home.path(), None), "codex");
-
-    let _env = crate::support::EnvGuard::with_lf_home(&[], home.path());
-    let setup = |wave: &str| {
-        loopflow::lf::commands::read::Read::WavePlan {
-            directory: repo.path().into(),
-            wave: wave.into(),
-        }
-        .read()
-        .unwrap()["setup"]
-            .clone()
-    };
-    let infra = setup("infra");
-    assert_eq!(infra["graph"]["value"], "code");
-    assert_eq!(infra["graph"]["source"], "personal");
-    assert_eq!(infra["auto"]["value"], "on");
-    assert_eq!(infra["auto"]["scope"], "work");
-    assert_eq!(infra["agent"]["value"], "claude");
-    assert_eq!(infra["skill_agents"]["probe"]["value"], "claude:opus");
-    assert_eq!(infra["tasks_machine"]["value"], here.as_str());
-    assert_eq!(infra["tasks_machine"]["source"], "personal");
-    assert_eq!(infra["session_machine"]["source"], "builtin");
-
-    let research = setup("research");
-    assert_eq!(research["graph"]["value"], "repo-flow");
-    assert_eq!(research["graph"]["source"], "repository");
-    assert_eq!(research["agent"]["value"], "codex:o3");
-    assert_eq!(research["agent"]["source"], "personal");
-    assert_eq!(research["tasks_machine"]["source"], "builtin");
-
-    let plain = setup("plain");
-    assert_eq!(plain["graph"]["source"], "repository");
-    assert_eq!(plain["agent"]["value"], "codex");
-    assert_eq!(plain["agent"]["source"], "repository");
 }
 
 #[test]

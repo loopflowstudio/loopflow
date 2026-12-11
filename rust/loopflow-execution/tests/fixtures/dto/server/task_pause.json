@@ -1,1 +1,0 @@
-{"type":"request","id":"pause-1","operation":{"kind":"task.pause","directory":"/repo","issue":"LOO-1"},"idempotency_key":null}

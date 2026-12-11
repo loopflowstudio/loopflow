@@ -1,8 +1,7 @@
 //! Desktop Wave and roadmap reads preserve saved planning and execution evidence.
 
 use crate::test_linear_input::{InventoryFixture, SeedLinearSqlite};
-use crate::test_support::{planning, EnvGuard};
-use loopflow::lf::commands::read::Read;
+use crate::test_support::planning;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -103,20 +102,8 @@ fn seed_started_project(home: &Path) -> Project {
     project
 }
 
-fn status_json(home: &Path, wave: &str) -> serde_json::Value {
-    let gh = std::fs::read_to_string(home.join("bin/gh")).ok();
-    let commands = gh.as_deref().map(|script| [("gh", script)]);
-    let _env = EnvGuard::with_lf_home(commands.as_ref().map_or(&[], |commands| commands), home);
-    Read::WavePlan {
-        directory: home.join("repo"),
-        wave: wave.into(),
-    }
-    .read()
-    .expect("read the Desktop Wave plan")
-}
-
-/// A roadmap Wave holding its share of the roadmap's Tasks, as the Desktop Wave plan
-/// shows them; the roadmap writes each Task once.
+/// A roadmap Wave holding its share of the roadmap's Tasks; the roadmap writes
+/// each Task once.
 fn roadmap_wave(roadmap: &serde_json::Value, wave: &serde_json::Value) -> serde_json::Value {
     let mut view = wave.clone();
     let mut tasks = roadmap["tasks"].clone();
@@ -125,6 +112,12 @@ fn roadmap_wave(roadmap: &serde_json::Value, wave: &serde_json::Value) -> serde_
     }
     view["tasks"] = tasks;
     view
+}
+
+/// The one Wave `wave` as `lf plan list` shows it.
+fn wave_json(home: &Path, wave: &str) -> serde_json::Value {
+    let roadmap = roadmap_json(home, wave);
+    roadmap_wave(&roadmap, &roadmap["waves"][0])
 }
 
 fn roadmap_json(home: &Path, wave: &str) -> serde_json::Value {
@@ -385,8 +378,7 @@ fn seed_previous_release_task_pr(home: &Path) {
 fn wave_status_and_roadmap_list_a_started_project_without_tasks() {
     let home = tempfile::tempdir().expect("tempdir");
     let project = seed_started_project(home.path());
-    let status = status_json(home.path(), "infrastructure");
-    let roadmap = roadmap_json(home.path(), "infrastructure");
+    let view = wave_json(home.path(), "infrastructure");
     let expected_project = serde_json::json!({
         "state": "ok",
         "value": {
@@ -400,12 +392,10 @@ fn wave_status_and_roadmap_list_a_started_project_without_tasks() {
             "url": null
         }
     });
-    for view in [&status, &roadmap_wave(&roadmap, &roadmap["waves"][0])] {
-        assert_eq!(view["project"], expected_project);
-        assert_eq!(view["wave"]["status"], "ready");
-        assert_eq!(view["tasks"]["state"], "ok");
-        assert_eq!(view["tasks"]["items"], serde_json::json!([]));
-    }
+    assert_eq!(view["project"], expected_project);
+    assert_eq!(view["wave"]["status"], "ready");
+    assert_eq!(view["tasks"]["state"], "ok");
+    assert_eq!(view["tasks"]["items"], serde_json::json!([]));
 }
 
 #[test]
@@ -439,82 +429,29 @@ fn all_roadmaps_ignore_inherited_wave_from_a_gui_launch() {
 }
 
 #[test]
-fn wave_list_keeps_abandoned_registrations_until_they_are_removed() {
-    let home = tempfile::tempdir().unwrap();
-    let current = seed(home.path(), "current");
-    let abandoned = seed(home.path(), "accidental");
-    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    let work = loopflow_execution::durable::WorkRef::Wave(abandoned.id().clone());
-    store.abandon(&work, "accidental registration").unwrap();
-    let _env = EnvGuard::with_lf_home(&[], home.path());
-    let rows = Read::WaveList.read().unwrap();
-    let mut ids: Vec<&str> = rows
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["id"].as_str().unwrap())
-        .collect();
-    ids.sort();
-    let mut expected = vec![current.id().as_str(), abandoned.id().as_str()];
-    expected.sort();
-    assert_eq!(
-        ids, expected,
-        "a stray abandoned Wave stays listed for Remove Wave"
-    );
-    assert!(store.get_wave(abandoned.id()).unwrap().is_some());
-}
-
-#[test]
-fn a_wave_with_no_runs_reports_an_empty_reading_not_a_missing_one() {
-    let home = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir_all(home.path()).expect("home");
-    let database = home.path().join("loopflow.db");
-    let store = loopflow_execution::store::open_sqlite(&database).expect("open store");
-    std::fs::create_dir_all(home.path().join("repo")).expect("repo");
-    let wave = Wave::new(
-        WaveId::new(),
-        "audit-c".to_string(),
-        home.path().join("repo").display().to_string(),
-    );
-    loopflow_execution::work::wave::bootstrap::upsert_wave(&store, &wave).expect("register wave");
-
-    let status = status_json(home.path(), "audit-c");
-
-    assert_eq!(status["wave"]["status"], "ready");
-    assert_eq!(status["history"]["state"], "ok");
-    assert_eq!(status["history"]["items"], serde_json::json!([]));
-    assert_eq!(status["history"]["truncated"], false);
-}
-
-#[test]
 fn orphaned_task_work_preserves_status_and_roadmap_evidence() {
     {
         let home = tempfile::tempdir().expect("tempdir");
         seed_stale_project_work(home.path(), false);
-        let status = status_json(home.path(), "product");
-        let roadmap = roadmap_json(home.path(), "product");
-        let wave = &roadmap_wave(&roadmap, &roadmap["waves"][0]);
-        for view in [&status, wave] {
-            assert_eq!(view["project"]["state"], "ok");
-            let project = &view["project"]["value"];
-            assert_eq!(
-                project["tracker_id"],
-                "95159066-9098-4d0b-8903-01459dc7ec14"
-            );
-            assert_eq!(project["slug"], "auditability");
-            assert_eq!(project["status"], "started");
-            assert!(project.get("graph").is_none());
-            assert_eq!(view["tasks"]["state"], "ok");
-            let tasks = view["tasks"]["items"].as_array().unwrap();
-            assert_eq!(tasks.len(), 2);
-            assert!(tasks
-                .iter()
-                .any(|task| task["task"]["identifier"] == "PRD-52"));
-            assert!(tasks
-                .iter()
-                .any(|task| task["task"]["identifier"] == "W2-127"));
-        }
-        assert_eq!(wave["project"], status["project"]);
+        let view = wave_json(home.path(), "product");
+        assert_eq!(view["project"]["state"], "ok");
+        let project = &view["project"]["value"];
+        assert_eq!(
+            project["tracker_id"],
+            "95159066-9098-4d0b-8903-01459dc7ec14"
+        );
+        assert_eq!(project["slug"], "auditability");
+        assert_eq!(project["status"], "started");
+        assert!(project.get("graph").is_none());
+        assert_eq!(view["tasks"]["state"], "ok");
+        let tasks = view["tasks"]["items"].as_array().unwrap();
+        assert_eq!(tasks.len(), 2);
+        assert!(tasks
+            .iter()
+            .any(|task| task["task"]["identifier"] == "PRD-52"));
+        assert!(tasks
+            .iter()
+            .any(|task| task["task"]["identifier"] == "W2-127"));
     }
 }
 
@@ -523,7 +460,7 @@ fn provider_inventory_loss_preserves_saved_planning_in_both_views() {
     for payload in [None, Some("{}"), Some("not-json")] {
         let home = tempfile::tempdir().unwrap();
         seed_stale_project_work(home.path(), false);
-        let before = status_json(home.path(), "product");
+        let before = wave_json(home.path(), "product");
         let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
         if let Some(payload) = payload {
             conn.execute("UPDATE tracker_projects SET team_ids=?1", [payload])
@@ -531,44 +468,41 @@ fn provider_inventory_loss_preserves_saved_planning_in_both_views() {
         } else {
             conn.execute("DELETE FROM tracker_wave_sync", []).unwrap();
         }
-        let status = status_json(home.path(), "product");
-        let roadmap = roadmap_json(home.path(), "product");
-        for view in [&status, &roadmap_wave(&roadmap, &roadmap["waves"][0])] {
-            assert_eq!(view["project"], before["project"]);
-            assert_eq!(view["tasks"]["state"], "ok");
-            let tasks = view["tasks"]["items"].as_array().unwrap();
-            assert_eq!(tasks.len(), 2);
-            for task in tasks {
-                let previous = before["tasks"]["items"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|old| old["task"]["id"] == task["task"]["id"])
-                    .unwrap();
-                let mut content = task["task"].clone();
-                let mut previous_content = previous["task"].clone();
-                content.as_object_mut().unwrap().remove("tracker_state");
-                previous_content
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("tracker_state");
-                assert_eq!(content, previous_content);
-                if payload.is_some() && task["task"]["tracker_id"] == PRD_52_ISSUE_ID {
-                    assert_eq!(
-                        task["task"]["tracker_state"],
-                        serde_json::json!({
-                            "state": "invalid", "synced_at": previous["task"]["tracker_state"]["synced_at"]
-                        })
-                    );
-                } else {
-                    assert_eq!(
-                        task["task"]["tracker_state"],
-                        previous["task"]["tracker_state"]
-                    );
-                }
-                assert_eq!(task["runtime"], previous["runtime"]);
-                assert_eq!(task["reference"], previous["reference"]);
+        let view = wave_json(home.path(), "product");
+        assert_eq!(view["project"], before["project"]);
+        assert_eq!(view["tasks"]["state"], "ok");
+        let tasks = view["tasks"]["items"].as_array().unwrap();
+        assert_eq!(tasks.len(), 2);
+        for task in tasks {
+            let previous = before["tasks"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|old| old["task"]["id"] == task["task"]["id"])
+                .unwrap();
+            let mut content = task["task"].clone();
+            let mut previous_content = previous["task"].clone();
+            content.as_object_mut().unwrap().remove("tracker_state");
+            previous_content
+                .as_object_mut()
+                .unwrap()
+                .remove("tracker_state");
+            assert_eq!(content, previous_content);
+            if payload.is_some() && task["task"]["tracker_id"] == PRD_52_ISSUE_ID {
+                assert_eq!(
+                    task["task"]["tracker_state"],
+                    serde_json::json!({
+                        "state": "invalid", "synced_at": previous["task"]["tracker_state"]["synced_at"]
+                    })
+                );
+            } else {
+                assert_eq!(
+                    task["task"]["tracker_state"],
+                    previous["task"]["tracker_state"]
+                );
             }
+            assert_eq!(task["runtime"], previous["runtime"]);
+            assert_eq!(task["reference"], previous["reference"]);
         }
     }
 }
@@ -619,12 +553,10 @@ fn reserved_session_does_not_claim_task_in_status_and_roadmap() {
                 )
                 .unwrap();
         }
-        let status = status_json(home.path(), "product");
         let roadmap = roadmap_json(home.path(), "product");
-        for task in [&status["tasks"]["items"][0], &roadmap["tasks"]["items"][0]] {
-            assert_eq!(task["task"]["identifier"], "PRD-52");
-            owners.push(task["runtime"]["owner"].clone());
-        }
+        let task = &roadmap["tasks"]["items"][0];
+        assert_eq!(task["task"]["identifier"], "PRD-52");
+        owners.push(task["runtime"]["owner"].clone());
     }
     // A bound conversation is not a claim; it leaves the recorded owner as it was.
     assert!(
@@ -647,15 +579,6 @@ fn persisted_merge_request_without_copy_keeps_status_and_roadmap_readable() {
             connection.execute("DELETE FROM tracker_items", []).unwrap();
         }
 
-        let status = status_json(home.path(), "product");
-        let status_task = &status["tasks"]["items"][0];
-        assert_eq!(status_task["task"]["identifier"], "PRD-52");
-        assert_eq!(
-            status_task["pr"]["publication"]["presentation"],
-            serde_json::Value::Null
-        );
-        assert_eq!(status_task["pr"]["publication"]["merge"]["mode"], "user");
-
         let roadmap = roadmap_json(home.path(), "product");
         assert_eq!(roadmap["tasks"]["state"], "ok");
         let roadmap_task = &roadmap["tasks"]["items"][0];
@@ -672,15 +595,6 @@ fn persisted_merge_request_without_copy_keeps_status_and_roadmap_readable() {
 fn previous_release_merge_request_migrates_into_readable_status_and_roadmap() {
     let home = tempfile::tempdir().expect("tempdir");
     seed_previous_release_task_pr(home.path());
-
-    let status = status_json(home.path(), "product");
-    let status_task = &status["tasks"]["items"][0];
-    assert_eq!(status_task["task"]["identifier"], "PRD-52");
-    assert_eq!(
-        status_task["pr"]["publication"]["presentation"],
-        serde_json::Value::Null
-    );
-    assert_eq!(status_task["pr"]["publication"]["merge"]["mode"], "user");
 
     let roadmap = roadmap_json(home.path(), "product");
     assert_eq!(roadmap["tasks"]["state"], "ok");
@@ -840,8 +754,8 @@ fn ordinary_task_due_date_is_visible_before_checkout() {
     planning.snapshot.items.push(child.clone());
     planning.synced_at += 1;
     store.seed_inventory(&planning).unwrap();
-    let status = status_json(home.path(), "product");
-    let row = status["tasks"]["items"]
+    let roadmap = roadmap_json(home.path(), "product");
+    let row = roadmap["tasks"]["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -855,12 +769,4 @@ fn ordinary_task_due_date_is_visible_before_checkout() {
         "current planning owns the date, not the original filing"
     );
     assert_eq!(row["task"]["status"], "unstarted");
-    let roadmap = roadmap_json(home.path(), "product");
-    let roadmap_child = roadmap["tasks"]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["task"]["tracker_id"] == child.id)
-        .unwrap();
-    assert_eq!(roadmap_child["task"], row["task"]);
 }

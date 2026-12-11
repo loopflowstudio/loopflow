@@ -800,29 +800,6 @@ pub(crate) fn bound(id: &str, task: &str, preview: bool) -> anyhow::Result<Sessi
     })
 }
 
-/// The report `lf session restart --all --json` prints for the selector and agent.
-pub(crate) fn moved(
-    on: Option<&str>,
-    agent: &str,
-    steering: loopflow_execution::engine::steer::SteerDeliveryContext<'_>,
-) -> anyhow::Result<loopflow_execution::ops::session::moves_bulk::MoveReport> {
-    use loopflow_execution::ops::session::moves_bulk::{move_sessions, parse_target};
-    let target = parse_target(Some(agent))?;
-    let filter = loopflow_execution::session::SessionFilter {
-        on: on.map(str::to_owned),
-        repo: None,
-        ..Default::default()
-    };
-    let store = loopflow_execution::runtime::block_on(open_shared_store())?;
-    let terminals = match steering {
-        loopflow_execution::engine::steer::SteerDeliveryContext::Server(terminals) => terminals,
-        loopflow_execution::engine::steer::SteerDeliveryContext::Offline => None,
-    };
-    move_sessions(&store, &filter, |id| {
-        crate::server::session_runtime::switch_agent(&store, terminals, id, &target, true)
-    })
-}
-
 /// What `lf session list --json` prints for `filter`.
 pub(crate) fn read_once(
     filter: &loopflow_execution::session::SessionFilter,

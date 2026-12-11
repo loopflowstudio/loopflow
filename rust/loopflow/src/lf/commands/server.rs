@@ -29,9 +29,7 @@ struct Selected {
 }
 
 impl Selected {
-    fn new(read: &super::read::Read, mut paths: Vec<String>) -> Self {
-        // What ends a subscription stays in its frames whatever is selected.
-        paths.extend(read.ending_paths().iter().map(|path| path.to_string()));
+    fn new(read: &super::read::Read, paths: Vec<String>) -> Self {
         Self {
             paths,
             clock: read.reading_clock(),

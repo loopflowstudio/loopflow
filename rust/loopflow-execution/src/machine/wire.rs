@@ -304,18 +304,6 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
     },
-    /// Change the agent of an interactive Session on its owning Machine.
-    #[serde(rename = "session.switch")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
-    SessionSwitch {
-        session: LfSessionId,
-        #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<loopflow_model::durable::MachineId>,
-        agent: String,
-        confirm_restart: bool,
-    },
     /// `lf session restart`: the Session continues on `agent`, or with
     /// `fresh_thread` on a new provider thread seeded with what the last knew.
     #[serde(rename = "session.restart")]
@@ -967,12 +955,9 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/bulk.json"),
             include_str!("../../tests/fixtures/dto/server/admitted.json"),
             include_str!("../../tests/fixtures/dto/server/task_running.json"),
-            include_str!("../../tests/fixtures/dto/server/task_auto_on_answer.json"),
             include_str!("../../tests/fixtures/dto/server/task_auto_off_answer.json"),
             include_str!("../../tests/fixtures/dto/server/steer_sent.json"),
             include_str!("../../tests/fixtures/dto/server/session_boundary_answer.json"),
-            include_str!("../../tests/fixtures/dto/server/wave_plan_connected.json"),
-            include_str!("../../tests/fixtures/dto/server/wave_plan_reteamed.json"),
             include_str!("../../tests/fixtures/dto/server/repo_ci_report.json"),
             include_str!("../../tests/fixtures/dto/server/launched.json"),
             include_str!("../../tests/fixtures/dto/server/checkout_committed.json"),

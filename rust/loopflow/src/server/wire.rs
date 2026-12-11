@@ -216,7 +216,6 @@ mod tests {
                 "../../../loopflow-execution/tests/fixtures/dto/server/status_request.json"
             ),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/subscribe.json"),
-            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_wait.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ticket.json"),
         ]) {
             let message: ClientMessage =

@@ -1,11 +1,7 @@
 //! Desktop Wave lifecycle, saved Work identity, and legacy area import.
 
-use std::cell::OnceCell;
 use std::path::Path;
 
-use loopflow::lf::commands::write::Write;
-use loopflow::server::wire::Operation;
-use loopflow_test_support::MachineServer;
 use std::process::{Command, Output};
 
 use loopflow_test_support::TestRepo;
@@ -13,7 +9,6 @@ use serde_json::Value;
 
 /// One repository and one `LF_HOME`, so every command shares a planning store.
 struct Lab {
-    server: OnceCell<MachineServer>,
     repo: TestRepo,
     home: tempfile::TempDir,
 }
@@ -21,7 +16,6 @@ struct Lab {
 impl Lab {
     fn new() -> Self {
         Self {
-            server: OnceCell::new(),
             repo: TestRepo::new(),
             home: tempfile::tempdir().unwrap(),
         }
@@ -68,29 +62,20 @@ impl Lab {
         self.lf_in(self.path(), args)
     }
 
-    fn write(&self, change: Write) -> anyhow::Result<Value> {
-        self.server.get_or_init(|| {
-            MachineServer::start(loopflow_test_support::lf_binary(), self.home.path())
-        });
-        crate::support::request_on_machine(self.home.path(), Operation::Write(change))
-    }
-
     fn create_wave(&self, name: &str) -> Value {
-        self.write(Write::WaveCreate {
-            directory: self.path().into(),
-            wave: name.into(),
-            objective: None,
-        })
-        .unwrap()
+        let _env = crate::support::EnvGuard::with_lf_home(&[], self.home.path());
+        let added = loopflow_execution::runtime::block_on(
+            loopflow_execution::ops::wave_lifecycle::add(self.path(), name, None),
+        )
+        .unwrap();
+        serde_json::to_value(added).unwrap()
     }
 
     fn remove_wave(&self, wave: &str, preview: bool) -> Value {
-        self.write(Write::WaveRemove {
-            directory: self.path().into(),
-            wave: wave.into(),
-            preview,
-        })
-        .unwrap()
+        let _env = crate::support::EnvGuard::with_lf_home(&[], self.home.path());
+        let removal =
+            loopflow_execution::ops::wave_lifecycle::remove(self.path(), wave, preview).unwrap();
+        serde_json::to_value(removal).unwrap()
     }
 
     fn task(&self, wave: &str, title: &str) -> String {

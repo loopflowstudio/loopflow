@@ -1,6 +1,5 @@
-use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot, WaveDetailSnapshot};
+use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot};
 
-const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.json");
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
@@ -244,75 +243,7 @@ fn task_comments_keep_authorship_and_require_every_field() {
 }
 
 #[test]
-fn wave_detail_preserves_graph_and_machine() {
-    let snapshot: WaveDetailSnapshot = serde_json::from_str(WAVE_DETAIL).unwrap();
-    assert_eq!(
-        snapshot.wave.machine.as_ref().unwrap().label.as_deref(),
-        Some("mini")
-    );
-    assert_eq!(snapshot.setup.graph.value.as_deref(), Some("code"));
-    assert_eq!(
-        snapshot.setup.skill_agents["implement"].source,
-        loopflow_execution::config::ConfigSource::Repository
-    );
-    let loopflow::lf::commands::waves::Reading::Ok {
-        value: Some(project),
-    } = &snapshot.project
-    else {
-        panic!("missing Project")
-    };
-    assert_eq!(project.sync.actions[1].change, "order");
-    let Evidence::Ok { items: tasks, .. } = &snapshot.tasks else {
-        panic!("missing Tasks")
-    };
-    assert_eq!(tasks[0].task.sync.actions[0].change, "create");
-    assert_eq!(tasks[0].task.id, tasks[0].runtime.as_ref().unwrap().work_id);
-    assert!(tasks[0].runtime.as_ref().unwrap().provider.is_none());
-    assert_eq!(tasks[0].task.tracker_id.as_deref(), Some("issue-1"));
-    assert_eq!(
-        tasks[0].task.parent_id.as_deref(),
-        Some(snapshot.wave.id.as_str())
-    );
-    assert_eq!(tasks[1].task.parent_id.as_ref(), Some(&tasks[0].task.id));
-    let Evidence::Ok { items: runs, .. } = &snapshot.history else {
-        panic!("fixture contains recorded Runs");
-    };
-    assert_eq!(runs[0].first_provider_attempt_at, Some(1784052010));
-    assert_eq!(
-        runs[0].task_pr_id.as_ref().map(|id| id.as_str()),
-        Some("pr_33333333333333333333333333333333")
-    );
-
-    let loopflow::lf::commands::waves::Reading::Ok {
-        value: Some(project),
-    } = &snapshot.project
-    else {
-        panic!("missing Project")
-    };
-    assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
-
-    let encoded = serde_json::to_string(&snapshot).unwrap();
-    let decoded: WaveDetailSnapshot = serde_json::from_str(&encoded).unwrap();
-    assert_eq!(
-        serde_json::to_value(&decoded.project).unwrap(),
-        serde_json::to_value(&snapshot.project).unwrap()
-    );
-}
-
-#[test]
-fn status_keeps_task_runtime_alongside_project_status() {
-    let snapshot: WaveDetailSnapshot = serde_json::from_str(WAVE_DETAIL).unwrap();
-    let Evidence::Ok { items, .. } = snapshot.tasks else {
-        panic!("available tasks")
-    };
-    assert_eq!(items[0].runtime.as_ref().unwrap().reason, "ready");
-    let encoded = serde_json::from_str::<serde_json::Value>(WAVE_DETAIL).unwrap();
-    assert_eq!(encoded["project"]["value"]["status"], "started");
-}
-
-#[test]
-fn status_and_roadmap_round_trip_and_keep_workspace_facts() {
-    let detail: WaveDetailSnapshot = serde_json::from_str(WAVE_DETAIL).unwrap();
+fn roadmap_round_trips_and_keeps_workspace_facts() {
     let roadmap: RoadmapSnapshot = serde_json::from_str(ROADMAP).unwrap();
     // Each Task is written once, under the roadmap; Waves do not repeat them.
     assert_eq!(
@@ -345,22 +276,6 @@ fn status_and_roadmap_round_trip_and_keep_workspace_facts() {
     let pr = items[1].reference.pull_request.as_ref().unwrap();
     assert_eq!(pr.number, 899);
     assert_eq!(pr.phase, loopflow_model::plan::PublishedPrPhase::Open);
-    let Evidence::Ok {
-        items: detail_tasks,
-        ..
-    } = &detail.tasks
-    else {
-        panic!("fixture has Task evidence")
-    };
-    assert_eq!(
-        detail_tasks[0]
-            .reference
-            .workspace
-            .as_ref()
-            .unwrap()
-            .local_exists,
-        Some(true)
-    );
 }
 
 #[test]

@@ -17,7 +17,6 @@ use crate::lf::commands::task_row::{
 use loopflow_execution::durable::{TaskSection, TaskState};
 use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
-use loopflow_execution::session_record::SessionHistory;
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
@@ -53,20 +52,6 @@ pub struct WaveSnapshot {
     pub retirement_reason: Option<String>,
     /// Local execution placement and its route; absent for unplaced planning.
     pub machine: Option<Machine>,
-}
-
-/// Desktop Wave plan with current planning,
-/// Task conditions and Session history. Wire type; no defaults.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct WaveDetailSnapshot {
-    pub wave: WaveSnapshot,
-    /// The Wave's one Project; `None` for a Wave that has made none yet.
-    pub project: Reading<Option<ProjectSummary>>,
-    pub tasks: Evidence<RoadmapTask>,
-    /// This Wave's Machine-local Session history, newest first.
-    pub history: Evidence<SessionHistory>,
-    /// What the Wave's Tasks run, where, and which logins pay, with each source.
-    pub setup: loopflow_execution::work::wave::setup::WaveSetup,
 }
 
 /// A reading, or the reason there is none. "We looked and found nothing" and

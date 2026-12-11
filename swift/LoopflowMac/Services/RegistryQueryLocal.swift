@@ -6,12 +6,8 @@ import Foundation
 import Loopflow
 
 enum RegistryQueryLocal {
-    static let shared = RegistryQuery(runWithInput: { args, cwd, input in
-        try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd, input: input)
-    }, serve: { query in
+    static let shared = RegistryQuery(serve: { query in
         try await ServerClient.read(query)
-    }, write: { change in
-        try await ServerClient.write(change)
     }, change: { change, requestID in
         try await ServerClient.change(change, requestID: requestID)
     }, operate: { operation in

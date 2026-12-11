@@ -131,15 +131,12 @@ struct LocalWaveAgentLauncherTests {
     }
 
     #if !SWIFT_PACKAGE
-    @Test("the hosted app executes its bundled lf and decodes the reply")
+    @Test("the hosted app executes its bundled lf")
     func hostedBundleExecutes() async throws {
         let helper = try LocalWaveAgentLauncher.machineLf().path
         #expect(FileManager.default.isExecutableFile(atPath: helper))
-        let query = RegistryQuery { args, cwd in
-            try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd)
-        }
-
-        #expect(try await !query.localMachineId().isEmpty)
+        let version = try await LocalWaveAgentLauncher.queryLf(["--version"], cwd: nil)
+        #expect(version.hasPrefix("lf "))
     }
     #endif
 

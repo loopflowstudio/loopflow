@@ -793,7 +793,7 @@ private struct WorkReviewPageSheet: View {
                         guard let repository = page.repository else {
                             throw RegistryQueryError("This operation needs a local repository checkout.")
                         }
-                        return try await query.repositoryPath(id: repository.rawValue)
+                        return try await query.repositoryPath(repository.rawValue)
                     }) : nil
                 TaskHTMLView(html: html, baseURL: baseURL, bridge: bridge, onOpenDeepLink: openDeepLink)
             } else if let failure {

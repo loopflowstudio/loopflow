@@ -188,7 +188,7 @@ enum CheckoutBrowserFixture {
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }
-        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+        })
     }
 }
 #endif

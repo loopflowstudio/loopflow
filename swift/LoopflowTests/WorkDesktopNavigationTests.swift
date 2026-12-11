@@ -624,7 +624,7 @@ struct WorkDesktopNavigationTests {
             let query = RegistryQuery(serve: { read in
                 guard case .workLinkResolve = read else { throw RegistryQueryError("Expected a Work link") }
                 return ReadOutput(response)
-            }) { _, _ in throw RegistryQueryError("Expected a served read") }
+            })
 
             try await store.openChatLink(pageLink, using: query)
             #expect(store.canvas == .page(.work(work)))

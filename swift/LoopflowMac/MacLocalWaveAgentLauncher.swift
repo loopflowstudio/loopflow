@@ -80,25 +80,19 @@ enum LocalWaveAgentLauncher {
 
     /// Run the selected Machine's `lf` and return stdout. Desktop uses this
     /// for socket discovery and CLI-only reads. Throws on spawn or command failure.
-    static func queryLf(_ subargs: [String], cwd: String?, input: String? = nil) async throws -> String {
+    static func queryLf(_ subargs: [String], cwd: String?) async throws -> String {
         let work = InteractionTrace.current?.work
         let counted = work?.cliRead() == true
         defer { if counted { work?.requestFinished() } }
         let lfPath = try machineLf().path
         let result: (status: Int32, stdout: String, stderr: String)
         do {
-            result = try await run([lfPath] + subargs, cwd: cwd, input: input)
+            result = try await run([lfPath] + subargs, cwd: cwd)
         } catch let error as LocalLfError {
             // A spawn failure or the 30 s deadline; cancellation is counted as a kill.
             DesktopLog.home.warn("lf read failed", ["verb": LaunchJournal.verb(subargs),
                                                     "error": error.errorDescription ?? "unknown"])
             throw error
-        }
-        // `lf machine doctor --json` exits 1 when a check fails, but its stdout is the
-        // report the telemetry dashboard must show. A red monitor cannot hide
-        // itself behind the query runner's generic non-zero handling.
-        if subargs == ["machine", "doctor", "--json"], !result.stdout.isEmpty {
-            return result.stdout
         }
         guard result.status == 0 else {
             let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,7 +103,7 @@ enum LocalWaveAgentLauncher {
             let message = detail.isEmpty
                 ? "lf \(subargs.joined(separator: " ")) failed (\(result.status))"
                 : detail
-            throw RegistryQueryError(message, stdout: result.stdout)
+            throw RegistryQueryError(message)
         }
         return result.stdout
     }

@@ -41,10 +41,9 @@ struct BuiltLf: Sendable {
     /// Desktop reads and subscriptions over `server`, already running or not.
     func query(_ server: LocalServerFixture) -> RegistryQuery {
         let location = server.location()
-        return RegistryQuery(runWithInput: { args, cwd, input in
-            try await run(args, cwd: cwd.map(URL.init(fileURLWithPath:)), input: input)
-        }, serve: { try await ServerClient.read($0, location: location)
-        }, write: { try await ServerClient.write($0, location: location)
+        return RegistryQuery(serve: { try await ServerClient.read($0, location: location)
+        }, change: { try await ServerClient.change($0, requestID: $1, location: location)
+        }, operate: { try await ServerClient.request($0, location: location)
         }, subscribeRead: { ServerClient.subscribe($0, location: location)
         }) { args, cwd in
             try await run(args, cwd: cwd.map(URL.init(fileURLWithPath:)))

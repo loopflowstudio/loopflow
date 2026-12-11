@@ -1,25 +1,9 @@
-// RegistryQuery — typed `lf` reads over the machine registry.
-//
-// History and explicit lookups are one-shot queries. What a window shows is kept
-// current by the same reads `--subscribe` streams, one served subscription per part.
-//
-// On macOS the Work subscriptions, `ServedRead` reads and `ServedWrite` writes run
-// through the local server; other commands run the `lf`
-// selected for the Machine.
-// Every read decodes shared wire types into app models. There is no HTTP
-// fallback; remote reads use the same CLI with explicit Machine selectors.
-
 import Foundation
 
-/// One `lf` query failed — the subprocess errored, or its JSON didn't decode.
-/// `stdout` is what a failed command printed before it exited, such as the
-/// receipt of a Task filed before its run failed.
 public struct RegistryQueryError: LocalizedError, Sendable {
     public let message: String
-    public let stdout: String
-    public init(_ message: String, stdout: String = "") {
+    public init(_ message: String) {
         self.message = message
-        self.stdout = stdout
     }
     public var errorDescription: String? { message }
 }
@@ -76,61 +60,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         let format = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day().dateSeparator(.dash)
         return .usageReport(work: work, from: today.addingTimeInterval(-29 * 86_400).formatted(format),
                             before: today.addingTimeInterval(86_400).formatted(format))
-    }
-
-    /// The equivalent `lf` command where one exists, `--json` included.
-    public var argv: [String]? {
-        switch self {
-        case .sessionTranscript(let id, let task, let before, let machine):
-            return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
-        case .sessionTranscriptChunk(let id, let task, let more, let machine):
-            return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
-        case .creationGet(let requestID, let task, let machine):
-            return ["server", "receipt", requestID] + argument("--task", task) + argument("--origin-machine", machine) + ["--json"]
-        case .workShow(let work):
-            return ["work", "show", work, "--json"]
-        case .workLs: return nil
-        case .machinesState(nil): return ["machine", "state", "--json"]
-        case .machinesState: return nil
-        case .workspaceLs(nil, nil): return ["worktree", "ls", "--json"]
-        case .workspaceLs: return nil
-        case .runShow(let id, _, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "show", id.rawValue, "--json"]
-        case .usageReport, .configExplain: return nil
-        case .steerGet, .sessionContinuity,
-             .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet, .workChanges,
-             .workDiff, .workspaceFileRead, .workspaceFilesFind,
-             .workspaceFilesLs, .workspaceFilesWatch, .sessionLs:
-            return nil
-        case .configShow(_, let skill, let flow, let step):
-            var argv = ["config", "show", "--json"] + argument("--skill", skill)
-            argv += argument("--flow", flow)
-            return argv + argument("--step", step)
-        case .configScope(let directory, let workId, let target):
-            return argument("--work", workId?.rawValue) + ["config", "scope", "--json"] + target.arguments
-                + (directory == nil ? ["--global"] : [])
-        case .flowLs:
-            return ["flow", "ls", "--json"]
-        case .machineLs:
-            return ["machine", "list", "--json"]
-        case .memoryLs(_, let args):
-            return ["memory", "list", "--json"] + args.target.flags
-                + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
-        case .repoTracker:
-            return ["repo", "tracker", "--json"]
-        case .workLinkResolve(_, let url):
-            return ["open", url, "--link", "--json"]
-        case .repoPath(let id):
-            return ["repo", "path", id]
-        case .machineDoctor:
-            return ["machine", "doctor", "--json"]
-        case .skillLs:
-            return nil
-        }
-    }
-
-    /// The directory `argv` reads from; Rust's `--cwd`.
-    public var cwd: String? {
-        tagged.fields.first { $0.key == "directory" }?.value as? String
     }
 
     private var tagged: TaggedFields {
@@ -273,68 +202,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         }
     }
 
-    /// The equivalent `lf` command where one exists, without its `--cwd`.
-    public var argv: [String]? {
-        switch self {
-        case .workCreate, .workAttend, .workAuto, .runAnswer, .steerSend, .steerRetract, .workspaceSync, .sessionTurnFork:
-            return nil
-        case .memoryAdd(_, let target, _):
-            return ["memory", "add", "--json"] + target.flags
-        case .memoryEdit(_, let id, _):
-            return ["memory", "edit", id, "--json"]
-        case .memoryPromote(_, let id, let target):
-            return ["memory", "promote", id, "--json"] + target.flags
-        case .memoryRetire(_, let id):
-            return ["memory", "retire", id, "--json"]
-        case .skillRun(_, let name, let message, let agent):
-            let launch = ["--batch"] + argument("--agent", agent) + ["skill", "run"]
-            if name.hasPrefix("-") {
-                return launch + ["--", name] + argument(nil, message)
-            }
-            return launch + [name] + (message.map { ["--", $0] } ?? [])
-        case .workComplete(let work, let children):
-            return ["work", "complete", work.rawValue] + (children.map { ["--children", $0.rawValue] } ?? []) + ["--json"]
-        case .workReopen(let work): return ["work", "reopen", work.rawValue, "--json"]
-        case .workAbandon, .workClaim, .workUnassign: return nil
-        case .workMove(let work, let machine): return ["work", "move", work.rawValue, "--machine", machine, "--json"]
-        case .runPause, .runContinue: return nil
-        case .runAdmit(let request):
-            guard request.machine == nil else { return nil }
-            var argv = request.approve ? ["--batch"] : []
-            argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.creationId)"]
-            if let from = request.from { argv.append("--from=\(from)") }
-            switch request.flow {
-            case .inline(let yaml):
-                return argv + ["--flow=\(yaml)", "--", request.workId]
-            case .named(let name):
-                return argv + ["--", request.workId, name]
-            case nil:
-                return argv + ["--", request.workId]
-            }
-        case .sessionRename(let id, let name, _, _): return ["session", "rename", "--json", "--", id, name]
-        case .sessionStatus(let id, let terminal, let agentProcess, let stream, let sequence, _):
-            return ["session", "observe-status", "--json", id, "--terminal", terminal, "--stream", stream,
-                    "--sequence", String(sequence)] + argument("--agent-process", agentProcess)
-        case .sessionBind(let id, let task, let preview, _, _):
-            return ["session", "bind", "--json", "--task", task] + (preview ? ["--dry-run"] : []) + ["--", id]
-        case .flowCustomize(_, let name): return ["flow", "customize", name, "--json"]
-        }
-    }
-
-    /// The directory `argv` runs in; Rust's `--cwd`.
-    public var cwd: String {
-        tagged.fields.first { $0.key == "directory" }?.value as? String ?? "/"
-    }
-
-    public var input: String? {
-        switch self {
-        case .memoryAdd(_, _, let body), .memoryEdit(_, _, let body): body
-        case .sessionStatus(_, _, _, _, _, let records):
-            (try? JSONEncoder().encode(records)).map { String(decoding: $0, as: UTF8.self) }
-        default: nil
-        }
-    }
-
     private var tagged: TaggedFields {
         switch self {
         case .workAuto(let work, let auto, let reason, let machine):
@@ -465,63 +332,32 @@ public struct ReadOutput: Sendable {
 }
 
 public struct RegistryQuery: Sendable {
-    private var run: RegistryRunner
-    private var runWithInput: @Sendable ([String], String?, String) async throws -> String
-    /// What a `ServedRead`'s `argv` prints: served in the app when the
-    /// transport can, else run.
-    private var serve: @Sendable (ServedRead) async throws -> ReadOutput
-    /// What a `ServedWrite`'s `argv` prints: made in the app when the
-    /// transport can, else run.
-    private var write: @Sendable (ServedWrite) async throws -> String
-    /// A change under its request ID, with its result and any advanced revisions.
-    private var change: @Sendable (ServedWrite, String) async throws -> ServerAnswer
+    private let run: RegistryRunner
+    private let serve: @Sendable (ServedRead) async throws -> ReadOutput
+    private let change: @Sendable (ServedWrite, String) async throws -> ServerAnswer
     private let operate: @Sendable (ServerOperation) async throws -> RawJSON
-    /// A served subscription; nil where the transport has none (the CLI).
     private let observeRead: (@Sendable (ServedRead) -> LineSubscription)?
 
     public init(
-        runWithInput: @escaping @Sendable ([String], String?, String) async throws -> String = { _, _, _ in
-            throw RegistryQueryError("Draft comparison is unavailable on this transport")
+        serve: @escaping @Sendable (ServedRead) async throws -> ReadOutput = { _ in
+            throw RegistryQueryError("This read requires a Machine server")
         },
-        serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
-        write: (@Sendable (ServedWrite) async throws -> String)? = nil,
-        change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil,
+        change: @escaping @Sendable (ServedWrite, String) async throws -> ServerAnswer = { _, _ in
+            throw RegistryQueryError("This write requires a Machine server")
+        },
         operate: @escaping @Sendable (ServerOperation) async throws -> RawJSON = { _ in
             throw RegistryQueryError("This operation requires a Machine server")
         },
         subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
-        run: @escaping RegistryRunner
+        run: @escaping RegistryRunner = { args, _ in
+            throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
+        }
     ) {
-        self.runWithInput = runWithInput
-        self.serve = serve ?? { query in
-            guard let argv = query.argv else { throw RegistryQueryError("This read requires a Machine server") }
-            let output = try await run(argv, query.cwd)
-            // These CLI commands print bare text. Their served reads return JSON strings.
-            switch query {
-            case .repoPath:
-                let path = output.hasSuffix("\n") ? String(output.dropLast()) : output
-                return ReadOutput(RawJSON(try JSONEncoder().encode(path)))
-            default:
-                return ReadOutput(output)
-            }
-        }
-        let write = write ?? { change in
-            guard let argv = change.argv else { throw RegistryQueryError("This write requires a Machine server") }
-            if let input = change.input { return try await runWithInput(argv, change.cwd, input) }
-            return try await run(argv, change.cwd)
-        }
-        self.write = write
-        self.change = change ?? { change, _ in
-            let stdout = try await write(change)
-            return ServerAnswer(result: RawJSON(Data(stdout.utf8)), revisions: nil)
-        }
+        self.serve = serve
+        self.change = change
         self.run = run
         self.operate = operate
         self.observeRead = subscribeRead
-    }
-
-    public func repositoryPath(id: String) async throws -> String {
-        try await serve(.repoPath(id: id)).decode(String.self)
     }
 
     /// Resolve a public Work address through Rust's repository and Work owners.
@@ -533,9 +369,6 @@ public struct RegistryQuery: Sendable {
         }
         return link
     }
-
-    // Task content reads and saves address the Task by issue and run outside its
-    // checkout, so a Desktop poll is never counted as the Task's execution.
 
     /// Planning and local spend, without the Machine's Workspace or Run.
     public func workDetail(_ work: String) async throws -> WorkDetail {
@@ -553,10 +386,14 @@ public struct RegistryQuery: Sendable {
         try await serve(.runShow(id, task: work.rawValue, machine: machine)).decode(Run.self)
     }
 
+    private func write<T: Decodable>(_ command: ServedWrite, as type: T.Type = T.self) async throws -> T {
+        try await ReadOutput(operate(.command(command))).decode(type)
+    }
+
     /// After a lost reply, resubmit the exact request to the same Machine.
     /// The body identifies the admission. Its answer describes the Run now.
     public func admitRun(_ request: RunAdmitRequest) async throws -> RunAdmitResult {
-        try await Self.decode(RunAdmitResult.self, from: write(.runAdmit(request)))
+        try await write(.runAdmit(request))
     }
 
     public func harnessCatalog(task: String? = nil, machine: String? = nil, refresh: Bool = false) async throws -> HarnessCatalog {
@@ -648,7 +485,7 @@ public struct RegistryQuery: Sendable {
     public func customizeGraph(_ name: String, cwd: String?) async throws -> String {
         // Without a repository it customizes from `/`, where the app runs.
         struct Customized: Decodable { let path: String }
-        return try Self.decode(Customized.self, from: await write(.flowCustomize(directory: cwd ?? "/", name: name))).path
+        return try await write(.flowCustomize(directory: cwd ?? "/", name: name), as: Customized.self).path
     }
 
     /// Send `change` under `requestID`; a repeat under it gets the first answer.
@@ -721,13 +558,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func forkTurn(session: String, task: String?, machine: String?, afterOID: String) async throws -> TurnFork {
-        try Self.decode(TurnFork.self, from: await write(
-            .sessionTurnFork(session: session, afterOID: afterOID, task: task, machine: machine)))
-    }
-
-    public func bindSession(id: String, taskId: String) async throws -> SessionRecord {
-        let stdout = try await write(.sessionBind(id: id, task: taskId, preview: false, work: nil, machine: nil))
-        return try Self.decode(SessionRecord.self, from: stdout)
+        try await write(.sessionTurnFork(session: session, afterOID: afterOID, task: task, machine: machine))
     }
 
     public func usageReport() async throws -> UsageReport {
@@ -830,10 +661,4 @@ public struct DoctorCheck: Decodable, Sendable, Identifiable {
     public let name: String
     public let status: String
     public let detail: String
-}
-
-/// `[flag, value]` for a present value, the bare value with no flag, nothing when absent.
-private func argument(_ flag: String?, _ value: String?) -> [String] {
-    guard let value else { return [] }
-    return (flag.map { [$0] } ?? []) + [value]
 }

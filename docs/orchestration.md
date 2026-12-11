@@ -356,7 +356,7 @@ summarizing what ships, any in-place fixes, and decision cards (`File Task` or
 `Drop`) for real scope or trade-off calls (click `Fix here` on a card to pull
 one into the PR). If the worker recommends delivery, you can still reply “Fix
 keyboard focus first.” The build loop runs again with that feedback. Open the
-review with `lf page show .lf/scratch/ship-review.html` or in Desktop Files,
+review with `lf page show .lf/scratch/ship-review.html`,
 then use `⌘↩` to send your choices to the Task. If a worker reports that it is
 blocked, the reason stays visible until you resolve it. Delivery merges the
 PR and completes the Task.
@@ -479,7 +479,7 @@ compile it into a self-contained page with `lf page build`.
 ```bash
 lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
 lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
-lf page show .lf/scratch/ship-review.html                    # show in browser or Desktop Files
+lf page show .lf/scratch/ship-review.html                    # show in your browser
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or

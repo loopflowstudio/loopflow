@@ -648,10 +648,10 @@ struct SessionTranscriptStoreTests {
         return SessionTranscriptStore(key: key, query: query)
     }
 
-    private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
+    private func registry(serve: @escaping @Sendable (ServedRead) async throws -> ReadOutput = { _ in throw RegistryQueryError("Unexpected read") },
                           subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil,
                           liveTail: (@Sendable (ServedRead) -> LineSubscription)? = nil,
-                          change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil) -> RegistryQuery {
+                          change: @escaping @Sendable (ServedWrite, String) async throws -> ServerAnswer = { _, _ in throw RegistryQueryError("Unexpected write") }) -> RegistryQuery {
         let transcriptReads = subscribe.map { subscribe in
             let read: @Sendable (ServedRead) -> LineSubscription = { read in
                 if case .sessionLiveTail = read, let liveTail { return liveTail(read) }
@@ -665,9 +665,7 @@ struct SessionTranscriptStoreTests {
             }
             return read
         }
-        return RegistryQuery(serve: serve, change: change, subscribeRead: transcriptReads) { _, _ in
-            throw RegistryQueryError("Unexpected CLI invocation")
-        }
+        return RegistryQuery(serve: serve, change: change, subscribeRead: transcriptReads)
     }
 
     private func frame(_ body: Data, answers: Int? = nil) -> Data {

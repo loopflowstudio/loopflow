@@ -559,7 +559,7 @@ struct WorkDesktopTests {
                     {"session_id":"\#(id)","session":{"interactive":true,"title":"Review","skill":null,
                     "ended_at":null,"harness":null,"model":null,"model_switch":null},"conversation":null}
                     """#)
-            }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+            })
             let deck = WorkSessionDeckStore(query: query, transcripts: transcripts)
             let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
             let transcript = await transcripts.open(key, query: query)

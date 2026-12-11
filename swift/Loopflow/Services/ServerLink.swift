@@ -564,17 +564,13 @@ extension RegistryQuery {
     public static func served(readDeadline: Duration?, link: @escaping @Sendable () async throws -> ServerLink) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await link().read(read, deadline: readDeadline)
-        }, write: { change in
-            String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
             try await link().write(change, requestID: requestID)
         }, operate: { operation in
             try await link().request(operation)
         }, subscribeRead: { read in
             ServerLink.lines(read, connect: link)
-        }) { args, _ in
-            throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
-        }
+        })
     }
 }
 

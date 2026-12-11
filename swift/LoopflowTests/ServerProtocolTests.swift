@@ -61,11 +61,9 @@ struct ServerProtocolTests {
 
     @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
         let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
-        let session = "session_00000000000000000000000000000001"
         let change = ServerOperation.sessionRestart(
             session: "session_00000000000040008000000000000000", work: nil, machine: nil, agent: nil,
             confirmRestart: false, creationID: "creation-1")
-        #expect(read.argv == nil)
         #expect(try encoded(.request(id: "harness-catalog-1", operation: .read(read), idempotencyKey: nil))
                 == value("harness_catalog"))
         #expect(try encoded(.request(id: "session_restart", operation: change, idempotencyKey: nil))
@@ -156,7 +154,6 @@ struct ServerProtocolTests {
         let write = ServedWrite.sessionTurnFork(
             session: "session_00000000000000000000000000000001",
             afterOID: "9876543210987654321098765432109876543210", task: nil, machine: nil)
-        #expect(write.argv == nil)
         #expect(try encoded(.request(id: "turn-fork-1", operation: .command(write), idempotencyKey: nil))
             == value("session_turn_fork"))
         guard case .response(let id, _, let result, _) = try message("session_turn_forked") else {
@@ -194,7 +191,6 @@ struct ServerProtocolTests {
         let phone = ContinuitySeat(id: "seat_iphone_1", device: "iPhone")
         let key = TranscriptItemKey(sourceGen: "gen_1", recordLocator: "line:18", partOrdinal: 0)
         let read = ServedRead.sessionContinuity(session: session, task: nil)
-        #expect(read.argv == nil)
         let requests: [(String, String, ServerOperation)] = [
             ("session_continuity", "session-continuity-1", .read(read)),
             ("session_draft_set", "session-draft-set-1", .sessionDraftSet(
@@ -266,7 +262,6 @@ struct ServerProtocolTests {
         let task = WorkId("task_00000000000040008000000000000001")
         let write = ServedWrite.steerSend(target: .work(workId: task), body: "Ship the smallest slice first",
                                           delivery: .afterTurn, work: nil)
-        #expect(write.argv == nil)
         #expect(try encoded(.request(id: "steer-2", operation: .command(write), idempotencyKey: nil))
                 == value("steer_send"))
         guard case .response(_, _, let result, _) = try message("steer_sent") else {
@@ -284,7 +279,6 @@ struct ServerProtocolTests {
         #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer_id", "work_id", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
         let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "task_00000000000000000000000000000001")
-        #expect(read.argv == nil)
         #expect(try encoded(.request(id: "steer-get-1", operation: .read(read), idempotencyKey: nil))
                 == value("steer_get"))
         #expect(try encoded(.subscribe(id: "steer-get-1", operation: read, resume: nil)) == .object([
@@ -547,7 +541,6 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "open-1", operation: .sessionOpen(
             session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
             rows: 40, cols: 60, task: "task_00000000000000000000000000000001"), idempotencyKey: nil)) == value("session_open"))
-        let issue = "task_00000000000000000000000000000001"
     }
 
     @Test func plainRequestsMatchTheSharedFixtures() throws {
@@ -625,7 +618,6 @@ struct ServerProtocolTests {
         inline.removeValue(forKey: "kind")
         let decoded = try JSONDecoder().decode(RunAdmitRequest.self, from: JSONSerialization.data(withJSONObject: inline))
         #expect(decoded.flow == .inline(yaml: flow))
-        #expect(ephemeral.argv?.contains("--flow=\(flow)") == true)
     }
 
 

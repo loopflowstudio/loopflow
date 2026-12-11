@@ -534,7 +534,7 @@ loopback browser connections receive `invalid`.
 
 Beside the private Unix socket, `lf server` listens on a loopback-only TCP port
 (`127.0.0.1`, the same port each start when it is free). Running
-`lf page show .lf/scratch/ship-review.html` outside Desktop asks the server over
+`lf page show .lf/scratch/ship-review.html` asks the server over
 the local Unix socket to mint a per-page 32-byte random capability URL
 (`http://127.0.0.1:<port>/<token>/f/<path>`, held only in memory, up to 256
 active grants per server lifetime) and opens it in your browser so `⌘↩` and

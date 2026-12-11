@@ -260,10 +260,7 @@ final class ContinuityMachine {
             }
             return LineSubscription(lines: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() },
                                     unreadable: { nil })
-        }) { _, _ in
-            Issue.record("Continuity should never run a CLI command")
-            throw RegistryQueryError("No CLI")
-        }
+        })
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .read)), receivedAt: receivedAt)
         let controller = SessionContinuityController(model: model, query: query, session: session, task: route,

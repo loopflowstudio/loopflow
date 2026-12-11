@@ -110,7 +110,7 @@ lf usage LOO-12                                      # cross-Machine Hub spend r
 lf usage LOO-12 --context                            # step context breakdown by source
 lf usage session_675c                                # native turns for one Session
 lf memory budget --work LOO-12                       # active memory and scratch against authoring budgets
-lf page show .lf/scratch/ship-review.html            # open a compiled review page in browser or Desktop Files
+lf page show .lf/scratch/ship-review.html            # open a compiled review page in your browser
 ```
 
 `lf open`, `lf resume`, `lf steer`, and `lf usage` share one positional

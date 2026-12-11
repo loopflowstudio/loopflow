@@ -433,7 +433,7 @@ struct ServerClientTests {
         let link = try await ServerLink.open(.unix(path: peer.path))
         let query = RegistryQuery.served(readDeadline: .milliseconds(20)) { link }
         do {
-            _ = try await query.repositoryPath(id: "repo_fixture")
+            _ = try await query.repositoryPath("repo_fixture")
             Issue.record("An unanswered read returned")
         } catch {
             #expect(error.localizedDescription == ServerLink.unanswered)
@@ -678,9 +678,7 @@ struct ServerClientTests {
             return true
         }
         let query = RegistryQuery(serve: { try await ServerClient.read($0, location: peer.location) },
-                                  write: { try await ServerClient.write($0, location: peer.location) }) { _, _ in
-            throw RegistryQueryError("Unexpected CLI call")
-        }
+                                  operate: { try await ServerClient.request($0, location: peer.location) })
         do {
             _ = try await query.works()
             Issue.record("A Work list without works decoded")
@@ -695,7 +693,7 @@ struct ServerClientTests {
             #expect(error.code == .invalid)
             #expect(error.message.contains("work.proof"))
         }
-        #expect(try await query.repositoryPath(id: "repo_fixture") == "/repo")
+        #expect(try await query.repositoryPath("repo_fixture") == "/repo")
         #expect(try await query.customizeGraph("code", cwd: "/repo") == "/repo/code.yaml")
     }
 

@@ -20,9 +20,6 @@ struct SettingsWorkflowTests {
         #expect(try sidebar.findAll(ViewType.Label.self).map { try $0.title().find(ViewType.Text.self).string() } ==
             ["General", "Appearance", "Shortcuts", "Agents", "Machines", "Mobile", "Project & Wave Config"])
         #expect(sidebar.findAll(ViewType.Divider.self).count == 2)
-        _ = try split.detailView().find(ViewType.Toggle.self) { toggle in
-            try toggle.labelView().text().string() == "Autosave Task Files"
-        }
 
         navigation.search = "  CuTs "
         let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
@@ -48,13 +45,11 @@ struct SettingsWorkflowTests {
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
                                     checkout: nil)
         let matches: [(String, SettingsMatch)] = [
-            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
+            ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
             ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
             ("Find position", .chatFindCorner), ("Live tail", .chatLiveTail),
             ("Content size", .contentSize), ("Code size", .codeSize), ("Notifications", .notifications),
             ("Next Waiting Work", .shortcut(WorkAction.nextWaiting.shortcut)),
-            ("Previous File Location", .shortcut(try #require(DesktopAction.named("files-back").shortcuts.first))),
-
         ]
         for (query, result) in matches {
             navigation.search = query
@@ -82,29 +77,6 @@ struct SettingsWorkflowTests {
         #expect(InterfaceDensity.allCases.map(\.requestPadV) == [4, 7])
         #expect(Typography.paneTitleSize > Typography.textSize)
         #expect(Typography.textSize > Typography.metaSize)
-    }
-
-    @Test(arguments: [true, false])
-    func autosaveWritesTheTaskFilePreferenceAndUndoRestoresItsPreviousState(keyboard: Bool) throws {
-        let suite = "loopflow-settings-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let notices = NoticeCenter()
-        let manager = UndoManager()
-        manager.groupsByEvent = false
-        manager.beginUndoGrouping()
-        let view = AutosaveToggle(notices: notices, undoManager: manager, defaults: defaults)
-        let toggle = try view.inspect().find(ViewType.Toggle.self)
-        #expect(try toggle.isOn())
-        try toggle.tap()
-        manager.endUndoGrouping()
-        #expect(!defaults.savesTaskFilesAutomatically)
-        #expect(try !AutosaveToggle(notices: notices, undoManager: manager, defaults: defaults).inspect().find(ViewType.Toggle.self).isOn())
-        let undo = try #require(notices.current?.action)
-        #expect(undo.title == "Undo")
-        if keyboard { manager.undo() } else { undo.perform() }
-        #expect(defaults.savesTaskFilesAutomatically)
-        #expect(defaults.object(forKey: "taskFilesAutosave") == nil)
     }
 
     private func waitFor(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
@@ -420,7 +392,6 @@ struct SettingsWorkflowTests {
         let large = TypographyScale(contentSize: 99, codeSize: 0)
         #expect(large.contentSize == 20)
         #expect(large.codeSize == 11)
-        #expect(large.appKitCodeFont.pointSize == 11)
         for size in TypographyScale.contentRange {
             let scale = TypographyScale(contentSize: size)
             #expect(scale.paneTitleSize >= CGFloat(size + 2))

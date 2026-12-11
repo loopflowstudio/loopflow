@@ -13,10 +13,7 @@ struct OffscreenSnapshotHarnessTests {
     private enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
         case workArea = "LoopflowMac.WorkWindowView · Area"
-        case navigator = "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
         case chat = "Loopflow.SessionChatView"
-        case pane = "LoopflowMac.WorkspacePanesView · Chat"
-        case tui = "LoopflowMac.WorkspacePanesView · TUI"
         case picker = "Loopflow.HarnessModelPicker"
         case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
         case checkpoint = "Loopflow.SessionChatView · Checkpoint"
@@ -50,14 +47,9 @@ struct OffscreenSnapshotHarnessTests {
         static let all = [
             work,
             workArea,
-            Surface(group: "desktop", name: "navigator", scene: .navigator,
-                    viewports: [("narrow", 900, 720), ("wide", 1440, 900)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
-            Surface(group: "desktop", name: "pane", scene: .pane,
-                    viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
-            Surface(group: "desktop", name: "tui", scene: .tui, viewports: [("split", 1120, 720)]),
             Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
             mobileChat,
@@ -115,60 +107,6 @@ struct OffscreenSnapshotHarnessTests {
             #expect(colors.count > 16)
         }
         #expect(surface.viewports.allSatisfy { backgrounds[$0.name]?.count == themes.count })
-    }
-
-    @Test(arguments: InterfaceDensity.allCases, [520, 960])
-    func paneTitleStartsOnTheChatRail(density: InterfaceDensity, width: Int) async throws {
-        bootstrapLoopflowApp()
-        let fixtures = try await Fixtures()
-        let bitmap = try render(fixtures.pane, size: NSSize(width: width, height: 720),
-                                theme: .dark, density: density)
-        let paneWidth = CGFloat(width) - 2 * PaneGeometry.spacing
-        let columnWidth = min(paneWidth, InterfaceDensity.columnMax)
-        let rail = (CGFloat(width) - columnWidth) / 2 + density.columnInset + density.textInset
-        let stripTop = Int(PaneGeometry.spacing * 2)
-        let stripBottom = stripTop + Int(density.stripHeight * 2)
-        let titleStart = try #require((0..<(width * 2 / 3)).first { x in
-            ((stripTop + 4)..<(stripBottom - 4)).contains { y in
-                guard let ink = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
-                return ink.redComponent > 0.55
-            }
-        })
-        // Allow the leading glyph's side bearing and antialiasing.
-        #expect(abs(CGFloat(titleStart) / 2 - rail) <= 2)
-    }
-
-    @Test(arguments: InterfaceDensity.allCases)
-    func tuiFocusChangesTheFrameAndLeavesTheTerminalGround(density: InterfaceDensity) async throws {
-        bootstrapLoopflowApp()
-        let fixtures = try await Fixtures()
-        let width = 1120
-        let height = 720
-        let inset = Int(PaneGeometry.spacing)
-        let strip = inset + Int(density.stripHeight)
-        let dockY = height - inset - 2
-        let bottomGutterY = height - inset / 2
-        for theme in try resolveThemes(Self.defaultThemes) {
-            let bitmap = try render(fixtures.tui, size: NSSize(width: width, height: height),
-                                    theme: theme, density: density)
-            func pixel(_ x: Int, _ y: Int) -> NSColor? { bitmap.colorAt(x: x * 2, y: y * 2) }
-            func expectFill(_ fill: ThemeRGB, at x: Int, _ y: Int) throws {
-                let actual = try #require(pixel(x, y)?.usingColorSpace(.sRGB))
-                let channels = fill.channels
-                #expect(abs(actual.redComponent - channels[0]) < 0.01)
-                #expect(abs(actual.greenComponent - channels[1]) < 0.01)
-                #expect(abs(actual.blueComponent - channels[2]) < 0.01)
-            }
-            let left = width / 4
-            let right = width * 3 / 4
-            #expect(pixel(left, strip - 2) != pixel(right, strip - 2))
-            #expect(pixel(left, strip - 1) != pixel(left, strip - 2))
-            #expect(pixel(right, strip - 1) != pixel(right, strip - 2))
-            try expectFill(theme.terminal.background, at: left, height / 2)
-            #expect(pixel(left, height / 2) == pixel(right, height / 2))
-            try expectFill(theme.palette.definition.stage, at: right, dockY)
-            #expect(pixel(right, bottomGutterY) == pixel(width / 2, height / 2))
-        }
     }
 
     private func resolveThemes(_ names: String) throws -> [ThemeDefinition] {
@@ -336,11 +274,7 @@ struct OffscreenSnapshotHarnessTests {
         let roadmap: RoadmapSnapshot
         let tasks: [RoadmapTask]
         let work: TaskOverview
-        let workActivity: WorkActivitySnapshot
-        let repository: String
         let active: RoadmapTask
-        let pane: WorkspacePanesView
-        let tui: WorkspacePanesView
 
         private static let liveTail = [
             "Test Case 'TaskRowStatusTests.testWaiting' started.",
@@ -352,71 +286,7 @@ struct OffscreenSnapshotHarnessTests {
             roadmap = try decoder.decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
             tasks = roadmap.tasks.items.filter { !$0.isCompleted }
             active = try #require(tasks.first { $0.lifecycle == .moving })
-            repository = try #require(roadmap.waves.first?.wave.repo)
             work = try decoder.decode(TaskOverview.self, from: loadFixtureData("task_work.json"))
-            workActivity = try WorkFixture.emptyWorkActivity()
-
-            let checkout = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
-            let location = WorkspaceIdentity(machineId: "snapshot-machine", worktree: checkout)
-            let key = WorkWorkspaceKey(repository: repository, kind: .task, id: active.id)
-            let query = RegistryQuery { _, _ in throw RegistryQueryError("Snapshots read only from fixtures") }
-            let notices = NoticeCenter()
-            let context = PaneContext(notices: { notices }, showsSidebar: { true })
-            let taskID = active.id
-            let title = "Roadmap review"
-            func session() throws -> SessionRecord {
-                var wire = try loadFixture("session.json")
-                wire["id"] = "snapshot-\(UUID())"
-                wire["title"] = title
-                wire["provider"] = "agy"
-                wire["cwd"] = checkout
-                wire["workspace"] = ["machine_id": location.machineId, "worktree": checkout,
-                                     "task_id": taskID, "unavailable": NSNull()]
-                wire["program_status"] = ["seen": true, "records": [["state": "idle"]]]
-                // Preparation selects the TUI branch. The unattached AppKit host
-                // never starts a surface, even if the renderer builds its mount.
-                wire["open_argv"] = ["/usr/bin/false"]
-                return try decoder.decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
-            }
-            func workspace(_ layout: LayoutNode) -> SessionsWorkspace {
-                SessionsWorkspace(key: .legacy(key), title: title, location: location,
-                                  localMachineId: location.machineId, layout: layout)
-            }
-            func view(_ workspace: SessionsWorkspace, _ sessions: SessionsStore) -> WorkspacePanesView {
-                WorkspacePanesView(workspace: workspace, isFocused: true, sessions: sessions,
-                                   context: context, onFocus: { _, _ in })
-            }
-            func state(_ record: SessionRecord) -> PaneState {
-                PaneState(content: .session(id: record.id, location: location))
-            }
-
-            let chat = try session()
-            let chatPane = state(chat)
-            let chatWorkspace = workspace(.leaf(chatPane))
-            let chatSessions = chatWorkspace.sessionStore(repoPath: checkout, query: query)
-            chatSessions.reconcile([chat])
-            let transcriptKey = try #require(SessionTranscriptKey(pane: chatPane, workspace: chatWorkspace))
-            await SessionTranscriptRegistry.shared.open(transcriptKey, in: chatSessions).model
-                .apply(.available(Self.chatTranscript(running: false)))
-            pane = view(chatWorkspace, chatSessions)
-
-            let focused = try session()
-            let unfocused = try session()
-            let focusedPane = state(focused)
-            let unfocusedPane = state(unfocused)
-            let tuiWorkspace = workspace(.split(.vertical, first: .leaf(focusedPane),
-                                                second: .leaf(unfocusedPane), ratio: 0.5))
-            let tuiSessions = tuiWorkspace.sessionStore(repoPath: checkout, query: query)
-            tuiSessions.reconcile([focused, unfocused])
-            tuiSessions.adoptPreparation(focused)
-            tuiSessions.adoptPreparation(unfocused)
-            // The offscreen render samples the dock before SwiftUI's view task runs.
-            for pane in [focusedPane, unfocusedPane] {
-                let key = try #require(SessionTranscriptKey(pane: pane, workspace: tuiWorkspace))
-                await SessionTranscriptRegistry.shared.open(key, in: tuiSessions)
-            }
-            tui = view(tuiWorkspace, tuiSessions)
         }
 
         // The offscreen render samples the Session panes before SwiftUI's view task runs.
@@ -436,11 +306,8 @@ struct OffscreenSnapshotHarnessTests {
             switch scene {
             case .work: WorkWindowView(store: try #require(workStore), deck: deck)
             case .workArea: WorkWindowView(store: try #require(areaStore), deck: deck)
-            case .navigator: desktopNavigator()
             case .chat: try chat()
             case .picker: try picker()
-            case .pane: pane
-            case .tui: tui
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
             case .checkpoint, .pageCard, .pinnedDiff, .provenance: EmptyView()
@@ -559,35 +426,6 @@ struct OffscreenSnapshotHarnessTests {
 
             default:
                 return nil
-            }
-        }
-
-        private func desktopNavigator() -> some View {
-            WaveOrigin.remember(origin: repository)
-            let model = WorkModel(query: RegistryQuery { _, _ in
-                throw RegistryQueryError("Snapshots read only from fixtures")
-            }, repoPath: repository, cache: nil)
-            model.applyFixture(
-                roadmap: .available(roadmap),
-                waves: .available(roadmap.waves.map { $0.wave.toWave() }),
-                workActivity: .available(workActivity),
-                repos: [PortfolioRepo(path: repository, error: nil)],
-                fixed: true
-            )
-            let plan = fixtureViewPlan(owner: .init(repository: repository, kind: .repository, id: repository),
-                members: tasks.map { task in
-                    WorkViewPlan.Content(work: .init(repository: repository, kind: .task, id: task.id),
-                        title: task.task.title, states: Array(task.selectionStates) + [.working],
-                        identifier: task.task.identifier, workingGroup: .active, graphStep: nil,
-                        primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
-                })
-            model.applyTaskList(plan, wave: nil, reason: "")
-            model.select(.task(id: active.id))
-            return HStack(spacing: 0) {
-                WorkNavigator(model: model, onOpenSession: { _ in })
-                    .frame(width: 290)
-                Divider()
-                WorkSurfaceView(model: model)
             }
         }
 

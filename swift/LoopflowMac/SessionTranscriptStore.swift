@@ -21,19 +21,6 @@ struct SessionTranscriptKey: Hashable {
     }
 }
 
-extension SessionTranscriptKey {
-    @MainActor
-    init?(pane: PaneState, workspace: SessionsWorkspace) {
-        guard let sessionId = pane.sessionId else { return nil }
-        task = workspace.key.taskId
-        // The Task route stays the same when the owner changes.
-        machineId = task == nil
-            ? pane.content.location?.machineId ?? workspace.location?.machineId ?? workspace.localMachineId
-            : nil
-        self.sessionId = sessionId
-    }
-}
-
 @MainActor
 @Observable
 final class SessionTranscriptRegistry {
@@ -68,11 +55,6 @@ final class SessionTranscriptRegistry {
     func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { stores[key] }
 
     @discardableResult
-    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) async -> SessionTranscriptStore {
-        await open(key, query: sessions.query)
-    }
-
-    @discardableResult
     func open(_ key: SessionTranscriptKey, query: RegistryQuery) async -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
         let cache = ChatTranscriptTailCache(directory: self.directory.appending(path: "session-chat-tails").appending(component: key.route))
@@ -83,58 +65,6 @@ final class SessionTranscriptRegistry {
                                            state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
-    }
-}
-
-extension SessionsStore {
-    func interactiveSession(in pane: PaneState) -> SessionItem? {
-        guard let id = pane.sessionId else { return nil }
-        return sessions.first { $0.id == id && $0.record.interactive }
-    }
-
-    func showsTerminal(in pane: PaneState, for item: SessionItem) -> Bool {
-        guard item.surface?.workspace?.identity == pane.content.location, let terminal = pane.terminal else { return false }
-        return surfaces.hasSurface(terminal)
-    }
-
-    func sessionMode(_ key: SessionTranscriptKey, in pane: PaneState) -> SessionChatStateStore.Mode {
-        guard SessionTranscriptRegistry.shared.mode(for: key) != .chat,
-              let item = interactiveSession(in: pane) else { return .chat }
-        return switch item.state {
-        case .opening, .prepared, .failed: .tui
-        case .live: showsTerminal(in: pane, for: item) ? .tui : .chat
-        case .pending, .ended: .chat
-        }
-    }
-
-    func showSessionMode(_ mode: SessionChatStateStore.Mode, in pane: PaneState, workspace: SessionsWorkspace) {
-        guard let key = SessionTranscriptKey(pane: pane, workspace: workspace),
-              let item = interactiveSession(in: pane) else { return }
-        let registry = SessionTranscriptRegistry.shared
-        if mode != sessionMode(key, in: pane), let model = registry.store(for: key)?.model {
-            switch mode {
-            case .tui:
-                model.saveChatViewport()
-                if let terminal = pane.terminal { surfaces.enterTerminal(terminal, from: model) }
-            case .chat:
-                if let terminal = pane.terminal { surfaces.returnToChat(terminal, model: model) }
-                else { model.returnToChat(offset: nil, atBottom: false) { nil } }
-            }
-        }
-        registry.setMode(mode, for: key)
-        guard mode == .tui else {
-            release(item.id)
-            return
-        }
-        workspace.visit()
-        guard !showsTerminal(in: pane, for: item), item.state != .opening else { return }
-
-        Perf.userAction(.taskWorkspaceReady, scenario: "session", id: item.id,
-                        repository: repoPath, liveSessions: sessions.count, owner: workspace.performanceOwner) {
-            beginPaneLoad(item.id)
-            Perf.acknowledged(.taskWorkspaceReady, id: item.id, owner: workspace.performanceOwner)
-            selectTerminal(item)
-        }
     }
 }
 

@@ -96,19 +96,16 @@ struct SessionTranscriptStoreTests {
     @Test func chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: Self.task),
-                                          title: "Task", location: nil, localMachineId: "local")
-        let pane = PaneState(content: .session(id: Self.session, location: nil))
-        let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let identity = SessionTranscriptKey(machineId: nil, sessionId: Self.session, task: Self.task)
         let first = SessionTranscriptRegistry(directory: directory)
         #expect(first.mode(for: identity) == nil)
         first.setMode(.chat, for: identity)
         let (lines, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         defer { frames.finish() }
-        let sessions = workspace.sessionStore(repoPath: "/checkout", query: registry(subscribe: { _ in
+        let query = registry(subscribe: { _ in
             LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
-        }))
-        let store = await first.open(identity, in: sessions)
+        })
+        let store = await first.open(identity, query: query)
         let host = UUID()
         store.activate(host)
         frames.yield(try frame(page(items: [message(1, "Stop here"), message(2, "Later")])))
@@ -119,8 +116,8 @@ struct SessionTranscriptStoreTests {
 
         let reopened = SessionTranscriptRegistry(directory: directory)
         #expect(reopened.mode(for: identity) == .chat)
-        async let firstWindow = reopened.open(identity, in: sessions)
-        let secondWindow = await reopened.open(identity, in: sessions)
+        async let firstWindow = reopened.open(identity, query: query)
+        let secondWindow = await reopened.open(identity, query: query)
         let storeFromFirstWindow = await firstWindow
         #expect(storeFromFirstWindow === secondWindow)
         let model = secondWindow.model
@@ -199,10 +196,7 @@ struct SessionTranscriptStoreTests {
     @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "../task"),
-                                          title: "Task", location: nil, localMachineId: "local")
-        let pane = PaneState(content: .session(id: "../session", location: nil))
-        let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let identity = SessionTranscriptKey(machineId: nil, sessionId: "../session", task: "../task")
         let state = SessionChatStateStore(directory: directory, key: identity)
         state.setPlace(key(1))
         state.flush()

@@ -654,6 +654,28 @@ private struct WorkSessionPane: View {
         }
     }
 
+    private func openTerminalLink(_ link: TerminalHyperlink) {
+        switch link {
+        case .defaultApp(let url):
+            if !NSWorkspace.shared.open(url) { store.notices.post(Notice("No app could open the link.")) }
+        case .externalScheme(let url):
+            store.notices.post(Notice("Terminal links cannot start apps. Open it yourself: \(url.absoluteString)"))
+        case .work(let url):
+            openDeepLink(url)
+        case .file(let file):
+            // A path in a remote Session names a file on that Machine.
+            guard address.machine == store.localMachineId else {
+                store.notices.post(Notice("This file is on \(store.machineName(address.machine))."))
+                return
+            }
+            // Reveal rather than launch, so a replaced or command-bearing file never executes.
+            do { NSWorkspace.shared.activateFileViewerSelecting([try file.openableURL()]) }
+            catch { store.notices.post(Notice(error.localizedDescription)) }
+        case .refused(let reason):
+            store.notices.post(Notice(reason))
+        }
+    }
+
     private func openReference(_ reference: MarkdownReference) {
         switch reference {
         case .task(let id):
@@ -692,7 +714,8 @@ private struct WorkSessionPane: View {
                             }
                         }
                     },
-                    onSurfaceFailed: { message = $0 }, onFocus: { focus(true) })
+                    onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
+                    onOpenLink: openTerminalLink)
                     .padding(PaneGeometry.inset)
             } else if readingAttachment {
                 SessionOpeningView(screen: nil)

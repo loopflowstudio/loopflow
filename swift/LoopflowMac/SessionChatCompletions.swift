@@ -26,7 +26,7 @@ final class SessionChatCompletions {
                 inventory = try await find(text)
                 try Task.checkCancellation()
             }
-            let paths = TaskFilePicker.ranked(inventory.paths, matching: text)
+            let paths = Self.ranked(inventory.paths, matching: text)
             return ChatCompletions(paths.lazy.map { ChatCompletionCandidate(token: "@" + $0) },
                 note: inventory.truncated ? "Some paths aren’t listed. Keep typing to search the checkout." : nil)
         } catch {
@@ -52,17 +52,6 @@ final class SessionChatCompletions {
         return Self.match(names.map { ChatCompletionCandidate(token: "$" + $0) }, text: text)
     }
 
-    static func work(matching text: String, items: [RoadmapTask]) -> ChatCompletions {
-        match(items.flatMap { task -> [ChatCompletionCandidate] in
-            let title = task.task.title
-            var candidates = [ChatCompletionCandidate(token: "#" + task.task.identifier, detail: title)]
-            if let pr = task.reference.pullRequest {
-                candidates.append(ChatCompletionCandidate(token: "#\(pr.number)", detail: title))
-            }
-            return candidates
-        }, text: text)
-    }
-
     static func work(matching text: String, works: some Sequence<Work>, pullRequest: PullRequest?) -> ChatCompletions {
         var linked = works.compactMap { work in
             work.tracker?.identifier.map { ChatCompletionCandidate(token: "#" + $0, detail: work.title) }
@@ -71,6 +60,25 @@ final class SessionChatCompletions {
             linked.insert(ChatCompletionCandidate(token: "#\(number)", detail: "Pull request"), at: 0)
         }
         return match(linked, text: text)
+    }
+
+    /// Subsequence matches, scratch files first, then name matches and the tightest spans.
+    static func ranked(_ candidates: [String], matching text: String) -> [String] {
+        let needle = text.lowercased()
+        return candidates.compactMap { path -> (Int, Int, Int, String)? in
+            let lower = path.lowercased()
+            let scalars = lower.unicodeScalars
+            var cursor = scalars.startIndex
+            var start = cursor
+            for (i, scalar) in needle.unicodeScalars.enumerated() {
+                guard let hit = scalars[cursor...].firstIndex(of: scalar) else { return nil }
+                if i == 0 { start = hit }
+                cursor = scalars.index(after: hit)
+            }
+            let priority = path.hasPrefix(".lf/scratch/") ? 0 : 1
+            let name = (lower as NSString).lastPathComponent
+            return (priority, name.contains(needle) ? 0 : 1, lower.utf8.distance(from: start, to: cursor), path)
+        }.sorted(by: <).map(\.3)
     }
 
     private static func match(_ candidates: [ChatCompletionCandidate], text: String) -> ChatCompletions {

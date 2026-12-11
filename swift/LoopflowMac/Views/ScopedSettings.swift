@@ -26,10 +26,6 @@ struct ScopedSettings: View {
                 }
             }
             if pane == .general {
-                Section("Task Files") {
-                    AutosaveToggle(notices: notices, undoManager: undoManager)
-                        .settingsRow(SettingsMatch.autosave.id, highlighted: highlightedKey)
-                }
                 Section("Chat") {
                     Picker(SettingsMatch.chatBusySendMode.title, selection: $busySendMode) {
                         ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in

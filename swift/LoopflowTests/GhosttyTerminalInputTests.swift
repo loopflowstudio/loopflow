@@ -468,49 +468,6 @@ struct GhosttyTerminalInputTests {
         #expect(terminal.surface == surface)
     }
 
-    @Test("Shell-launched sessions focus their live terminal; another window holds no view of them")
-    @MainActor
-    func shellSessionAttachment() async throws {
-        _ = NSApplication.shared
-        let manager = GhosttyManager.shared
-        manager.initialize()
-        let registry = SessionsWorkspaceRegistry(localMachineId: fixtureMachineId)
-        let workspace = fixtureWork(registry, fixtureWorkspace(NSTemporaryDirectory()))
-        let store = SessionsStore(repoPath: NSTemporaryDirectory(), surfaces: registry.surfaces)
-        var views: [GhosttyMetalView] = []
-        defer { for view in views { view.handleSurfaceClose() } }
-        var records: [SessionRecord] = []
-        for id in ["one", "two"] {
-            workspace.multiplexer.newShell(location: workspace.location)
-            let pane = workspace.multiplexer.focusedPane.content.selectedShell!.id
-            let view = registry.surfaces.view(for: .shell(pane, machineId: fixtureMachineId))
-            view.frame = CGRect(x: 0, y: 0, width: 600, height: 300)
-            view.workingDirectory = NSTemporaryDirectory()
-            view.command = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", "printf 'attachment-ready\\n'; exec /bin/cat"], env: [:])
-            view.createSurface(manager: manager)
-            views.append(view)
-            _ = try #require(view.surface)
-            let data = try JSONSerialization.data(withJSONObject: [
-                "id": id, "run_id": id, "interactive": true, "work": NSNull(), "title": id,
-                "workspace": ["machine_id": fixtureMachineId, "worktree": NSTemporaryDirectory(), "task_id": NSNull(), "unavailable": NSNull()],
-                "detail": "test", "cwd": NSTemporaryDirectory(), "state": "active",
-                "work_path": NSNull(), "action": sessionActionFixture(state: "active"), "blocked": false, "title_source": "generated", "ended": NSNull(), "start": NSNull(), "outlook": NSNull(), "status_line": NSNull(), "graph_membership": ["kind": "independent"], "task_ids": [], "agent_process_id": "44444444-4444-4444-8444-444444444444", "turn": NSNull(), "raw": false, "terminal_ids": [pane], "open_argv": ["unused"],
-            ])
-            records.append(try JSONDecoder().decode(SessionRecord.self, from: data))
-        }
-        store.reconcile(records)
-        for record in records {
-            #expect(store.sessions.first { $0.id == record.id }?.state == .live)
-            await store.select(record.id)
-            #expect(store.sessions.first { $0.id == record.id }?.surface == record)
-            #expect(store.localTerminal(for: record) == .shell(record.terminalIds[0], machineId: fixtureMachineId))
-        }
-        let otherWindow = SessionsStore(repoPath: NSTemporaryDirectory())
-        otherWindow.reconcile(records)
-        #expect(otherWindow.sessions.allSatisfy { $0.state == .pending && $0.surface == nil })
-        #expect(registry.surfaces.hasSurface(.shell(records[0].terminalIds[0], machineId: fixtureMachineId)))
-    }
-
     @Test("text and block selection replace each other, and copy follows the one shown")
     @MainActor
     func commandBlockClickAndCopy() async throws {

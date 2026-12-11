@@ -93,18 +93,6 @@ struct TaskHTMLBridge {
     }
 }
 
-extension TaskHTMLBridge {
-    init(store: TaskFilesStore, path: String) {
-        self.init(comments: store.comments, path: path, localDirectoryOverride: { [weak store] in
-            guard let store, store.machine != nil else { return nil }
-            return store.localRepository ?? store.measurementRepository
-        }, sendOperation: { [weak store] operation, id in
-            guard let store else { throw RegistryQueryError("The review page closed.") }
-            return try await store.sendPageOperation(operation, id)
-        })
-    }
-}
-
 private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
     let bridge: TaskHTMLBridge
 
@@ -128,11 +116,7 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
 struct TaskHTMLView: View {
     let html: String
     let baseURL: URL?
-    var find: FileFind?
     var bridge: TaskHTMLBridge? = nil
-    var pageIndex = 0
-    var pageCount = 1
-    var ready: () -> Void = {}
     var onOpenDeepLink: (@MainActor (URL) -> Void)?
 
     @State private var page: WebPage?
@@ -142,8 +126,6 @@ struct TaskHTMLView: View {
     /// Offsets during a load are the page settling, not the person scrolling.
     @State private var loading = false
     @State private var loadToken = 0
-    @State private var loaded = 0
-    @State private var searched = false
 
     var body: some View {
         Group {
@@ -155,7 +137,6 @@ struct TaskHTMLView: View {
                     }
             } else if rulesUnavailable {
                 Text("Page unavailable: network blocking could not be set up.")
-                    .task(id: find?.query) { find?.receive(page: pageIndex, count: 0, expected: pageCount) }
             } else {
                 Color.clear
             }
@@ -169,84 +150,7 @@ struct TaskHTMLView: View {
                     arguments: ["state": ReviewPageBridge.foundationState(state)], contentWorld: .page)
             }
         }
-        .task(id: FileFind.Scan(query: find?.query, revision: loaded)) {
-            guard let page, loaded > 0 else { return }
-            let needle = find?.query ?? ""
-            guard !needle.isEmpty || searched else { return }
-            searched = !needle.isEmpty
-            let count = try? await page.callJavaScript(Self.searchScript, arguments: ["needle": needle],
-                                                       contentWorld: .defaultClient) as? Int
-            guard let find, !needle.isEmpty, !Task.isCancelled, find.query == needle else { return }
-            find.receive(page: pageIndex, count: count ?? 0, expected: pageCount)
-            await revealMatch()
-        }
-        .task(id: find?.current) { await revealMatch() }
     }
-
-    private func revealMatch() async {
-        guard let page, let find, !find.query.isEmpty else { return }
-        let index: Int
-        if case .html(let side, let occurrence) = find.current?.cell, side == pageIndex { index = occurrence }
-        else { index = -1 }
-        _ = try? await page.callJavaScript(Self.revealScript, arguments: ["index": index, "needle": find.query],
-                                           contentWorld: .defaultClient)
-    }
-
-    static let searchScript = #"""
-    CSS.highlights.delete("lf-find");
-    const ranges = [];
-    globalThis.fileFind = {needle, ranges};
-    if (!needle || !document.body) return 0;
-    if (!globalThis.fileFindStyle) {
-        const style = new CSSStyleSheet();
-        style.replaceSync("::highlight(lf-find) { background: Highlight; color: HighlightText }");
-        document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
-        globalThis.fileFindStyle = style;
-    }
-    const pattern = new RegExp(RegExp.escape(needle), "giu");
-    // Inline markup can divide one word or phrase among several text nodes.
-    let block, nodes = [], text = "";
-    function flush() {
-        let i = 0;
-        for (const hit of text.matchAll(pattern)) {
-            const start = hit.index, end = start + hit[0].length;
-            while (nodes[i].end <= start) i++;
-            const range = new Range();
-            range.setStart(nodes[i].node, start - nodes[i].start);
-            while (nodes[i].end < end) i++;
-            range.setEnd(nodes[i].node, end - nodes[i].start);
-            ranges.push(range);
-        }
-        nodes = [];
-        text = "";
-    }
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-        const node = walker.currentNode;
-        if (node.nodeName === "BR") { flush(); continue; }
-        if (node.nodeType !== Node.TEXT_NODE || !node.length) continue;
-        let parent = node.parentElement;
-        if (!parent?.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
-        while (parent.parentElement && ["inline", "contents"].includes(getComputedStyle(parent).display)) parent = parent.parentElement;
-        if (parent !== block) { flush(); block = parent; }
-        nodes.push({node, start: text.length, end: text.length + node.length});
-        text += node.data;
-    }
-    flush();
-    return ranges.length;
-    """#
-
-    static let revealScript = #"""
-    const result = globalThis.fileFind;
-    if (!result || result.needle !== needle) return;
-    CSS.highlights.delete("lf-find");
-    const range = result.ranges[index];
-    if (!range) return;
-    CSS.highlights.set("lf-find", new Highlight(range));
-    range.startContainer.parentElement.scrollIntoView({block: "nearest"});
-    const rect = range.getBoundingClientRect();
-    if (rect.top < 0 || rect.bottom > innerHeight) scrollBy(0, rect.top - innerHeight / 2);
-    """#
 
     private func show() async {
         loadToken += 1
@@ -275,8 +179,6 @@ struct TaskHTMLView: View {
         defer { if loadToken == token { loading = false } }
         guard await Self.load(page, html: html, baseURL: baseURL), !Task.isCancelled else { return }
         position.scrollTo(point: restore)
-        loaded += 1
-        ready()
     }
 
     /// Whether the page finished loading; a superseded or failed load reports false.
@@ -286,6 +188,46 @@ struct TaskHTMLView: View {
             for try await _ in page.load(html: html, baseURL: baseURL ?? URL(string: "about:blank")!) {}
             return true
         } catch { return false }
+    }
+}
+
+private extension WKUserContentController {
+    /// Embedded documents may move focus within their own fields once they
+    /// have the keyboard. Loading one must not move AppKit's first responder.
+    func keepEmbeddedPageFocusLocal() {
+        addUserScript(WKUserScript(source: #"""
+        (() => {
+            window.focus = () => {};
+            const focus = HTMLElement.prototype.focus;
+            HTMLElement.prototype.focus = function (...args) {
+                if (document.hasFocus()) focus.apply(this, args);
+            };
+            const withheld = new WeakSet();
+            function hold(el) {
+                if (!el.hasAttribute("autofocus") || el.inert) return;
+                el.inert = true;
+                withheld.add(el);
+            }
+            function release() {
+                for (const el of document.querySelectorAll("[inert]"))
+                    if (withheld.delete(el)) el.inert = false;
+            }
+            // Removing the attribute does not cancel WebKit's queued autofocus.
+            new MutationObserver(records => {
+                if (document.hasFocus()) return;
+                for (const record of records) {
+                    if (record.type === "attributes") hold(record.target);
+                    else for (const node of record.addedNodes) {
+                        if (!(node instanceof Element)) continue;
+                        hold(node);
+                        node.querySelectorAll("[autofocus]").forEach(hold);
+                    }
+                }
+            }).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ["autofocus"]});
+            window.addEventListener("focus", release);
+            window.addEventListener("pointerdown", release, {capture: true});
+        })();
+        """#, injectionTime: .atDocumentStart, forMainFrameOnly: false))
     }
 }
 

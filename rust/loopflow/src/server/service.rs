@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::answers::{Answer, Fence, Remembered};
-use super::catalog::{self, Callers, Effect, OperationSpec, Replay, Settings};
+use super::catalog::{self, Callers, Effect, OperationSpec, Replay, Runs, Settings};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
@@ -945,18 +945,12 @@ fn admit(
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
 pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
-    if let Some(issue) = read.workspace_task_mut() {
-        crate::lf::commands::work_route::require_peer_task(repository, issue)
+    if let Some(work) = read.routing_work() {
+        crate::lf::commands::work_route::require_peer_task(repository, work)
             .map_err(unavailable)?;
     }
-    if let Some(work) = read.addressed_work() {
-        crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
-            .map_err(unavailable)?;
-    }
-    if let Some((work, machine)) = read.checkout_work() {
-        crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
-            .map_err(unavailable)?;
-        if let Some(machine) = machine {
+    if catalog::of(&read).runs == Runs::OnWork {
+        if let Some(machine) = read.pinned_machine() {
             crate::lf::commands::work_route::require_local_machine(machine).map_err(unavailable)?;
         }
     }
@@ -1179,7 +1173,7 @@ pub(super) async fn session<C: Carrier>(
             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
             continue;
         }
-        if listed.machine && spec.all_machines {
+        if listed.machine && spec.runs == Runs::AllMachines {
             send(
                 lines,
                 &ServerMessage::error(Some(id), all_machines_requires_local()),

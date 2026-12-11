@@ -3235,7 +3235,7 @@ pub(crate) async fn reconcile_task_completion(
     Ok(())
 }
 
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct TaskEdit {
     pub id: String,
     pub sync: loopflow_storage::planning_sync::TrackerSync,

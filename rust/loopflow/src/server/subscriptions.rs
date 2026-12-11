@@ -133,7 +133,7 @@ impl Subscriptions {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let (latest, receiver) = watch::channel(Latest::default());
                 let revisions = (key.origin == SubscriptionOrigin::Local
-                    && (query.follows_task() || matches!(query, Read::MachinesState { .. })))
+                    && (query.routing_work().is_some() || matches!(query, Read::MachinesState { .. })))
                 .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
                     Producer {
@@ -664,7 +664,7 @@ impl Producer {
         mut revisions: watch::Receiver<Option<StoreRevisions>>,
     ) -> Result<()> {
         let resolve = || {
-            let mut query = query.clone();
+            let query = query.clone();
             tokio::task::spawn_blocking(move || query.peer_route())
         };
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);

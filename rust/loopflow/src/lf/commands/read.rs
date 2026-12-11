@@ -10,6 +10,7 @@
 //! Reads only read: they change no Work and leave no journal trace. The app's
 //! writes are [`super::write::Write`]s.
 
+use crate::server::catalog::{self, Runs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -520,6 +521,66 @@ pub enum Read {
     },
 }
 
+/// The `work_id` and `machine` a read is routed by, borrowed as `$read` is.
+macro_rules! address_of {
+    ($read:expr) => {
+        match $read {
+            Read::HarnessCatalog {
+                work_id, machine, ..
+            }
+            | Read::CreationGet {
+                work_id, machine, ..
+            } => (work_id.as_ref().map(String::as_str), Some(machine)),
+            Read::SessionTranscript {
+                work_id, machine, ..
+            }
+            | Read::SessionTranscriptChunk {
+                work_id, machine, ..
+            }
+            | Read::SessionTurnDiffs {
+                work_id, machine, ..
+            }
+            | Read::SessionContinuity {
+                work_id, machine, ..
+            }
+            | Read::SessionLiveTail {
+                work_id, machine, ..
+            }
+            | Read::SessionShow {
+                work_id, machine, ..
+            }
+            | Read::SteerGet {
+                work_id, machine, ..
+            }
+            | Read::RunShow {
+                work_id, machine, ..
+            }
+            | Read::WorkspaceList { work_id, machine }
+            | Read::RunList {
+                work_id, machine, ..
+            }
+            | Read::SessionInventory {
+                work_id, machine, ..
+            } => (work_id.as_ref().map(WorkId::as_str), Some(machine)),
+            Read::WorkProof { work_id, machine }
+            | Read::WorkDiff {
+                work_id, machine, ..
+            }
+            | Read::WorkChanges {
+                work_id, machine, ..
+            } => (Some(work_id.as_str()), Some(machine)),
+            Read::CheckpointGet { machine, .. }
+            | Read::WorkspaceFile { machine, .. }
+            | Read::WorkspaceFiles { machine, .. }
+            | Read::WorkspaceFind { machine, .. }
+            | Read::WorkspaceGrep { machine, .. }
+            | Read::WorkspaceSymbols { machine, .. }
+            | Read::WorkspaceFilesWatch { machine, .. } => (None, Some(machine)),
+            _ => (None, None),
+        }
+    };
+}
+
 /// The Task whose checkout a Workspace file read names.
 fn task_of(id: &WorkspaceId) -> anyhow::Result<String> {
     Ok(loopflow_execution::ops::workspace::task_of(id)?.to_string())
@@ -817,41 +878,25 @@ impl Read {
         Ok(())
     }
 
+    /// The Machine to send this read to as it stands, taken off it. `None`
+    /// leaves the read to follow its Work, or to run here.
     pub(crate) fn take_machine(&mut self) -> Option<MachineId> {
-        match self {
-            Self::HarnessCatalog { machine, .. }
-            | Self::RunShow { machine, .. }
-            | Self::SessionTranscript { machine, .. }
-            | Self::SessionTranscriptChunk { machine, .. }
-            | Self::SessionContinuity { machine, .. }
-            | Self::SessionTurnDiffs { machine, .. }
-            | Self::SessionLiveTail { machine, .. }
-            | Self::SessionShow { machine, .. }
-            | Self::SteerGet { machine, .. }
-            | Self::RunList {
-                work_id: None,
-                machine,
-                ..
-            }
-            | Self::SessionInventory {
-                work_id: None,
-                machine,
-                ..
-            }
-            | Self::CreationGet { machine, .. }
-            | Self::CheckpointGet { machine, .. }
-            | Self::WorkspaceList {
-                work_id: None,
-                machine,
-            }
-            | Self::WorkspaceFile { machine, .. }
-            | Self::WorkspaceFiles { machine, .. }
-            | Self::WorkspaceFind { machine, .. }
-            | Self::WorkspaceGrep { machine, .. }
-            | Self::WorkspaceSymbols { machine, .. }
-            | Self::WorkspaceFilesWatch { machine, .. } => machine.take(),
-            _ => None,
+        let runs = catalog::of(self).runs;
+        let (work, machine) = address_of!(self);
+        if runs == Runs::OnWork && work.is_some() {
+            return None;
         }
+        machine?.take()
+    }
+
+    /// The `machine` this read names.
+    pub(crate) fn pinned_machine(&self) -> Option<&MachineId> {
+        address_of!(self).1.and_then(Option::as_ref)
+    }
+
+    /// The Work this read follows to the Machine that runs it.
+    pub(crate) fn routing_work(&self) -> Option<&str> {
+        address_of!(self).0
     }
 
     /// The Workspace this read names, which the hosting Machine resolves.
@@ -863,50 +908,6 @@ impl Read {
             | Self::WorkspaceGrep { workspace_id, .. }
             | Self::WorkspaceSymbols { workspace_id, .. }
             | Self::WorkspaceFilesWatch { workspace_id, .. } => Some(workspace_id),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn follows_task(&self) -> bool {
-        matches!(
-            self,
-            Self::SteerGet {
-                work_id: Some(_),
-                machine: None,
-                ..
-            } | Self::SessionContinuity {
-                work_id: Some(_),
-                machine: None,
-                ..
-            } | Self::SessionLiveTail {
-                work_id: Some(_),
-                machine: None,
-                ..
-            } | Self::SessionShow {
-                work_id: Some(_),
-                machine: None,
-                ..
-            } | Self::SessionTranscript {
-                work_id: Some(_),
-                before: None,
-                machine: None,
-                ..
-            }
-        )
-    }
-
-    /// The Work a Session, Run or Steer read names. Without a named Machine
-    /// the read follows that Work's Run.
-    pub(crate) fn addressed_work(&self) -> Option<&WorkId> {
-        match self {
-            Self::SessionTranscript { work_id, .. }
-            | Self::SessionTranscriptChunk { work_id, .. }
-            | Self::SessionTurnDiffs { work_id, .. }
-            | Self::SessionContinuity { work_id, .. }
-            | Self::SessionLiveTail { work_id, .. }
-            | Self::SessionShow { work_id, .. }
-            | Self::SteerGet { work_id, .. }
-            | Self::RunShow { work_id, .. } => work_id.as_ref(),
             _ => None,
         }
     }
@@ -925,50 +926,12 @@ impl Read {
         }
     }
 
-    /// The Work whose checkout answers this read, on the Machine that runs it
-    /// or the one named.
-    pub(crate) fn checkout_work(&self) -> Option<(&WorkId, Option<&MachineId>)> {
-        match self {
-            Self::WorkProof { work_id, machine }
-            | Self::WorkspaceList {
-                work_id: Some(work_id),
-                machine,
-            }
-            | Self::WorkDiff {
-                work_id, machine, ..
-            }
-            | Self::WorkChanges {
-                work_id, machine, ..
-            }
-            | Self::RunList {
-                work_id: Some(work_id),
-                machine,
-                ..
-            }
-            | Self::SessionInventory {
-                work_id: Some(work_id),
-                machine,
-                ..
-            } => Some((work_id, machine.as_ref())),
-            _ => None,
-        }
-    }
-
     pub(crate) fn peer_route(
-        &mut self,
+        &self,
     ) -> anyhow::Result<Option<loopflow_execution::durable::TaskExecutionRoute>> {
-        use loopflow_execution::machine::task;
-        if let Some((work, machine)) = self.checkout_work() {
-            return super::work_route::route_to(work.as_str(), machine);
-        }
-        if let Some(work) = self.addressed_work() {
-            return task::remote_task(work.as_str(), None);
-        }
-        let directory = self.directory_mut().cloned();
-        let Some(issue) = self.workspace_task_mut() else {
-            return Ok(None);
-        };
-        task::remote_task(issue, directory.as_deref())
+        let (work, machine) = address_of!(self);
+        let machine = machine.and_then(Option::as_ref);
+        work.map_or(Ok(None), |work| super::work_route::route_to(work, machine))
     }
 
     pub(crate) fn address_peer(

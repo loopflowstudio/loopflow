@@ -741,7 +741,7 @@ pub(crate) fn renamed(id: &str, name: &str) -> anyhow::Result<SessionRecord> {
 }
 
 /// The snapshot a Session's Program Status now holds.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub(crate) struct StatusRecorded {
     pub stream: String,
     pub sequence: i64,
@@ -914,7 +914,7 @@ fn list_remote_task(
             },
         })
     };
-    let mut first = page(args.after.clone())?;
+    let first = page(args.after.clone())?;
     if first.peer_route()?.is_none() {
         return Ok(false);
     }

@@ -112,7 +112,7 @@ pub(crate) struct MemoryReading {
     plan_error: Option<String>,
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub(crate) struct MemorySaved {
     pub(crate) id: MemoryId,
 }

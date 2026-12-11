@@ -19,7 +19,7 @@ to `attended` with crash-safe `work.attend` receipts and `MachineState.read_at`
 owner fences, `run.answer` makes `generation` optional (atomic CAS by default,
 exact-generation fence when passed; `addressee` is routing-only and
 `answered_by` is provenance-only), and a single checked operation catalog drives
-dispatch authority and `lf server describe --json`
+dispatch authority, routing (`x-runs`), and `lf server describe --json`
 metadata. One additive SQLite migration adds `work_attend_receipts`; no manual
 data cleanup is required.
 
@@ -43,6 +43,10 @@ Custom clients must move off removed legacy operations:
 Subscriptions send no `event` messages: `task.shipped`, `task.steer` and
 `graph.step_finished` are removed. Read the current state from the subscribed
 reading.
+
+A `session.ls` subscription with a `work_id` now reads from the Machine that
+runs the Work, as the request does. It previously listed only this Machine's
+Sessions.
 
 A request with a property its operation does not take (including `select` or
 `sender` on `request` / `subscribe`), or missing a required-nullable property,

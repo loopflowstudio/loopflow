@@ -183,7 +183,7 @@ fn explain_target(directory: &Path, key: &str) -> Result<(String, Option<Skill>)
 }
 
 /// The same theme declaration read by the phone, with its exact slot for Desktop edits.
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ThemeDeclaration {
     #[serde(flatten)]
     pub declaration: Declaration,
@@ -230,7 +230,7 @@ pub fn settings(
     inspect(&repo, wave, skill, graph, step)
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Declaration {
     pub path: PathBuf,
     pub key: String,

@@ -26,8 +26,8 @@ CLI `--select` filters at the output edge). Every operation uses typed IDs
 client `directory` parameters, separates frame `id`, envelope `idempotency_key`,
 and body `creation_id` with explicit per-operation replay rules, exposes
 `WorkExecution.attended` and `MachineState.read_at` owner fences, and publishes
-every operation's authority metadata (`x-effect`, `x-subscribable`,
-`x-callers`, `x-audience`, `x-replay`) from a single checked catalog
+every operation's authority and routing metadata (`x-effect`, `x-subscribable`,
+`x-callers`, `x-audience`, `x-replay`, `x-runs`) from a single checked catalog
 in `lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
 servers on the Machines you connect to together so they speak revision 32
 (clients on revision 31 or earlier receive `incompatible`).

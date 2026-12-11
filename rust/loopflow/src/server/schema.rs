@@ -53,6 +53,7 @@ fn add_catalog(schema: &mut Value) {
             arm["x-callers"] = json!(spec.callers);
             arm["x-audience"] = json!(spec.audience);
             arm["x-replay"] = json!(spec.replay);
+            arm["x-runs"] = json!(spec.runs);
         }
     }
 }
@@ -891,6 +892,30 @@ mod tests {
             .map(|spec| spec.kind)
             .collect();
         assert!(unrecorded.is_empty(), "no recorded request: {unrecorded:?}");
+    }
+
+    /// A kind that takes a `machine` says how it routes by it, and one that
+    /// routes has the field to route by.
+    #[test]
+    fn runs_matches_the_address_each_kind_takes() {
+        // These name where something goes, which routing never reads.
+        const DESTINATION: [&str; 2] = ["work.move", "rental.route"];
+        let schema = super::describe();
+        for (kind, arm) in operations(&schema) {
+            let runs = arm["x-runs"].as_str().unwrap();
+            let takes = |key: &str| arm["properties"].get(key).is_some();
+            let by_machine = matches!(
+                runs,
+                "on_machine" | "on_session" | "on_work" | "on_pinned_work"
+            );
+            // `run.admit` is its request type, flattened behind a reference.
+            if kind != "run.admit" && !DESTINATION.contains(&kind.as_str()) {
+                assert_eq!(takes("machine"), by_machine, "{kind} runs {runs}");
+                if matches!(runs, "on_work" | "on_pinned_work" | "on_hub") {
+                    assert!(takes("work_id"), "{kind} runs {runs}");
+                }
+            }
+        }
     }
 
     #[test]

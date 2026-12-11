@@ -4,6 +4,7 @@
 //! Session another Machine runs goes to that Machine's server as this same
 //! value, over SSH, with the [`Sender`] it runs with there.
 
+use crate::server::catalog::{self, Runs, Settings};
 use std::path::{Path, PathBuf};
 
 use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
@@ -25,11 +26,67 @@ use loopflow_model::durable::{Machine, MachineId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_storage::sqlite::work_tree::WorkLink;
 
+/// The `work_id` and `machine` a write is routed by, borrowed as `$write` is.
+/// `run.admit` routes by its own receipt, and a Work steer finds its readers
+/// where `steer_task` saves it.
+macro_rules! address_of {
+    ($write:expr) => {
+        match $write {
+            Write::WorkAttend {
+                work_id, machine, ..
+            }
+            | Write::WorkAuto {
+                work_id, machine, ..
+            }
+            | Write::RunPause {
+                work_id, machine, ..
+            }
+            | Write::RunContinue {
+                work_id, machine, ..
+            } => (Some(work_id.as_str()), Some(machine)),
+            Write::RunAnswer {
+                work_id, machine, ..
+            }
+            | Write::SteerRetract {
+                work_id, machine, ..
+            }
+            | Write::SessionRename {
+                work_id, machine, ..
+            }
+            | Write::SessionBind {
+                work_id, machine, ..
+            }
+            | Write::SessionTurnFork {
+                work_id, machine, ..
+            } => (work_id.as_ref().map(WorkId::as_str), Some(machine)),
+            Write::SteerSend {
+                target,
+                work_id,
+                machine,
+                ..
+            } => (
+                work_id
+                    .as_ref()
+                    .filter(|_| matches!(target, SteerTarget::Session { .. }))
+                    .map(WorkId::as_str),
+                Some(machine),
+            ),
+            Write::WorkspaceCommit { machine, .. }
+            | Write::WorkspaceSync { machine, .. }
+            | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
+            Write::WorkClaim { work_id } | Write::WorkUnassign { work_id } => {
+                (Some(work_id.as_str()), None)
+            }
+            _ => (None, None),
+        }
+    };
+}
+
 // Each result type supplies both its response variant and its schema. Dispatch
 // constructs that variant before the server serializes it, so returning a
 // different Rust type is a compile error.
 macro_rules! writes {
-    (run($this:ident, $directory:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
+    (run($this:ident, $directory:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
         $(#[$meta:meta])*
         $name:ident $fields:tt
         => $output:ty;
@@ -103,19 +160,13 @@ macro_rules! writes {
                 if let Some(workspace) = self.workspace_id() {
                     super::work_route::require_peer_workspace(&sender.repository, workspace)?;
                 }
-                if let Self::RunAnswer { work_id: Some(work), machine: Some(expected), .. } = &self {
+                let runs = catalog::of(&self).runs;
+                let (work, machine) = address_of!(&self);
+                if let Some(expected) = machine.and_then(Option::as_ref) {
                     super::work_route::require_local_machine(expected)?;
-                    super::work_route::pinned_work_route(work.as_str(), None, expected)?;
-                }
-                if let Self::WorkAttend { machine: Some(expected), .. }
-                | Self::WorkAuto { machine: Some(expected), .. }
-                | Self::RunPause { machine: Some(expected), .. }
-                | Self::RunContinue { machine: Some(expected), .. }
-                | Self::SessionRename { machine: Some(expected), .. }
-                | Self::SessionBind { machine: Some(expected), .. }
-                | Self::SessionTurnFork { machine: Some(expected), .. } = &self
-                {
-                    super::work_route::require_local_machine(expected)?;
+                    if let (Runs::OnPinnedWork, Some(work)) = (runs, work) {
+                        super::work_route::pinned_work_route(work, None, expected)?;
+                    }
                 }
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
@@ -123,11 +174,17 @@ macro_rules! writes {
                 if let Self::RunAdmit(request) = &self {
                     super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
                 }
-                self.execute(None, Some(sender), steering, key)
+                self.execute(Some(sender), steering, key)
             }
 
-            /// `remote` is the Machine a Task or Session write goes to instead.
-            fn execute(&$this, $remote: Option<Remote>, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&str>) -> anyhow::Result<WriteResult> {
+            /// What the Machine this write was sent to answered.
+            fn answered(&self, answer: serde_json::Value) -> anyhow::Result<WriteResult> {
+                Ok(match self {
+                    $(Self::$name { .. } => WriteResult::$name(serde_json::from_value(answer)?),)*
+                })
+            }
+
+            fn execute(&$this, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&str>) -> anyhow::Result<WriteResult> {
                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
                 let $environment = environment.as_slice();
                 let $directory = $this.directory();
@@ -143,7 +200,7 @@ macro_rules! writes {
 }
 
 writes! {
-    run(self, directory, remote, environment, origin, steering, key);
+    run(self, directory, environment, origin, steering, key);
     /// `lf work create`: file Work under `parent_id`, a repository's Work for
     /// top-level, with a durable creation identity; `run` also starts it.
     #[serde(rename = "work.create")]
@@ -289,26 +346,20 @@ writes! {
     /// `lf work claim`, on the Machine that writes the Work's ownership.
     #[serde(rename = "work.claim")]
     WorkClaim { work_id: WorkId } => loopflow_model::durable::TaskOwnership;
-    { work_id } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::ownership(
-            &work_repository(work_id)?,
-            work_id.as_str(),
-            loopflow_execution::ops::task_ownership::OwnershipChange::Claim,
-        )?,
-    },
+    { work_id } => task::ownership(
+        &work_repository(work_id)?,
+        work_id.as_str(),
+        loopflow_execution::ops::task_ownership::OwnershipChange::Claim,
+    )?,
 
     /// `lf work unassign`, on the Machine that writes the Work's ownership.
     #[serde(rename = "work.unassign")]
     WorkUnassign { work_id: WorkId } => loopflow_model::durable::TaskOwnership;
-    { work_id } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::ownership(
-            &work_repository(work_id)?,
-            work_id.as_str(),
-            loopflow_execution::ops::task_ownership::OwnershipChange::Unassign,
-        )?,
-    },
+    { work_id } => task::ownership(
+        &work_repository(work_id)?,
+        work_id.as_str(),
+        loopflow_execution::ops::task_ownership::OwnershipChange::Unassign,
+    )?,
 
     /// `lf work move --machine`: continue the Work on another Machine.
     #[serde(rename = "work.move")]
@@ -392,18 +443,15 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => task::TaskRun;
-    { work_id, flow, from, agent, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => super::work::continue_run(work_id, task::TaskRunRequest {
-            graph: flow.clone(),
-            from: from.clone(),
-            agent: agent.clone(),
-            approve: false,
-            at_arrival: None,
-            decision: None,
-            reason: None,
-        }, environment)?,
-    },
+    { work_id, flow, from, agent, .. } => super::work::continue_run(work_id, task::TaskRunRequest {
+        graph: flow.clone(),
+        from: from.clone(),
+        agent: agent.clone(),
+        approve: false,
+        at_arrival: None,
+        decision: None,
+        reason: None,
+    }, environment)?,
 
     /// `lf steer`: save `body` for a Work or a Session, wherever it runs, and
     /// return its delivery receipt.
@@ -790,116 +838,57 @@ impl Write {
         key: Option<&str>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
-        match self {
-            Self::RunAdmit(request) => {
-                return self.run_admission(request, steering, key, save);
-            }
-            Self::RunAnswer {
-                work_id,
-                machine: Some(expected),
-                ..
-            } => {
+        if let Self::RunAdmit(request) = self {
+            return self.run_admission(request, steering, key, save);
+        }
+        let spec = catalog::of(self);
+        let (work, machine) = address_of!(self);
+        match (spec.runs, machine.and_then(Option::as_ref)) {
+            (Runs::OnPinnedWork, Some(expected)) => {
                 use super::work_route::{
                     is_local_machine, pinned_work_route, require_local_machine,
                 };
-                let Some(work) = work_id else {
+                let Some(work) = work else {
                     require_local_machine(expected)?;
-                    return self.execute(None, None, steering, key);
+                    return self.execute(None, steering, key);
                 };
-                let route = pinned_work_route(work.as_str(), None, expected)?;
+                let route = pinned_work_route(work, None, expected)?;
                 if is_local_machine(expected)? {
-                    return self.execute(None, None, steering, key);
+                    return self.execute(None, steering, key);
                 }
                 let (peer, sender) = super::read::peer_of(&route)?;
-                let response = save(&peer, Some(sender), self)?;
-                return Ok(WriteResult::RunAnswer(serde_json::from_value(
-                    response.result,
-                )?));
+                return self.answered(save(&peer, Some(sender), self)?.result);
             }
-            Self::WorkspaceCommit {
-                machine: Some(id), ..
-            }
-            | Self::WorkspaceSync {
-                machine: Some(id), ..
-            }
-            | Self::WorkspaceFileSave {
-                machine: Some(id), ..
-            }
-            | Self::SteerRetract {
-                machine: Some(id), ..
-            }
-            | Self::SessionRename {
-                machine: Some(id), ..
-            }
-            | Self::SessionBind {
-                machine: Some(id), ..
-            }
-            | Self::SessionTurnFork {
-                machine: Some(id), ..
-            } => {
+            (Runs::OnMachine | Runs::OnSession, Some(id)) => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, None, steering, key);
+                    return self.execute(None, steering, key);
                 };
-                let answer = save(&peer, None, &self.unpinned())?.result;
-                return Ok(match self {
-                    Self::WorkspaceCommit { .. } => {
-                        WriteResult::WorkspaceCommit(serde_json::from_value(answer)?)
-                    }
-                    Self::WorkspaceSync { .. } => {
-                        WriteResult::WorkspaceSync(serde_json::from_value(answer)?)
-                    }
-                    Self::WorkspaceFileSave { .. } => {
-                        WriteResult::WorkspaceFileSave(serde_json::from_value(answer)?)
-                    }
-                    Self::SessionRename { .. } => {
-                        WriteResult::SessionRename(serde_json::from_value(answer)?)
-                    }
-                    Self::SessionBind { .. } => {
-                        WriteResult::SessionBind(serde_json::from_value(answer)?)
-                    }
-                    Self::SessionTurnFork { .. } => {
-                        WriteResult::SessionTurnFork(serde_json::from_value(answer)?)
-                    }
-                    _ => WriteResult::SteerRetract(serde_json::from_value(answer)?),
-                });
-            }
-            Self::SteerSend {
-                target,
-                work_id,
-                machine: Some(id),
-                ..
-            } => {
-                let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, None, steering, key);
+                if spec.settings == Settings::Resident {
+                    return self.answered(save(&peer, None, &self.unpinned())?.result);
+                }
+                let Self::SteerSend {
+                    target, work_id, ..
+                } = self
+                else {
+                    unreachable!("only a steer is sent with its sender's settings")
                 };
                 let work = match target {
-                    SteerTarget::Work { work_id } => Some(work_id.clone()),
-                    _ => work_id.clone(),
+                    SteerTarget::Work { work_id } => Some(work_id),
+                    _ => work_id.as_ref(),
                 };
-                let repository = steer_repository(target, work.as_ref())?;
+                let repository = steer_repository(target, work)?;
                 let remote = Remote::new(peer, repository, self.unpinned(), false, None)?;
-                return Ok(WriteResult::SteerSend(remote.call_with(
-                    |peer, sender, change| save(peer, Some(sender), change),
-                )?));
+                return self.answered(
+                    remote
+                        .call_with(|peer, sender, change| save(peer, Some(sender), change))?,
+                );
             }
             _ => {}
         }
         let Some(remote) = self.remote()? else {
-            return self.execute(None, None, steering, key);
+            return self.execute(None, steering, key);
         };
-        let save = |machine: &Machine, sender, change: &Write| save(machine, Some(sender), change);
-        Ok(match self {
-            Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
-            Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
-            Self::WorkAuto { .. } => WriteResult::WorkAuto(remote.call_with(save)?),
-            Self::RunPause { .. } => WriteResult::RunPause(remote.call_with(save)?),
-            Self::RunAnswer { .. } => WriteResult::RunAnswer(remote.call_with(save)?),
-            Self::SteerRetract { .. } => WriteResult::SteerRetract(remote.call_with(save)?),
-            Self::SessionRename { .. } => WriteResult::SessionRename(remote.call_with(save)?),
-            Self::SessionBind { .. } => WriteResult::SessionBind(remote.call_with(save)?),
-            Self::SessionTurnFork { .. } => WriteResult::SessionTurnFork(remote.call_with(save)?),
-            _ => return self.execute(Some(remote), None, steering, key),
-        })
+        self.answered(remote.call_with(|machine, sender, change| save(machine, Some(sender), change))?)
     }
 
     fn run_admission(
@@ -937,7 +926,7 @@ impl Write {
             {
                 let here = registry.sqlite.saved_local_machine()?.id;
                 check_admission_destination(request, &here)?;
-                return self.execute(None, None, steering, key);
+                return self.execute(None, steering, key);
             }
             registry.sqlite.creation_dispatch(&request.creation_id)?
         } else {
@@ -961,7 +950,7 @@ impl Write {
             let route =
                 super::work_route::route_to(request.work_id.as_str(), request.machine.as_ref())?;
             let Some(route) = route else {
-                return self.execute(None, None, steering, key);
+                return self.execute(None, steering, key);
             };
             let dispatch = CreationDispatch {
                 fingerprint: identity.fingerprint,
@@ -1010,16 +999,7 @@ impl Write {
         self,
         steering: SteerDeliveryContext<'_>,
     ) -> anyhow::Result<WriteResult> {
-        match self {
-            Self::SteerRetract { .. }
-            | Self::WorkspaceCommit { .. }
-            | Self::WorkspaceSync { .. }
-            | Self::WorkspaceFileSave { .. }
-            | Self::SessionRename { .. }
-            | Self::SessionBind { .. }
-            | Self::SessionTurnFork { .. } => self.execute(None, None, steering, None),
-            _ => unreachable!("only resident writes are dispatched here"),
-        }
+        self.execute(None, steering, None)
     }
 
     fn workspace_id(&self) -> Option<&WorkspaceId> {
@@ -1034,15 +1014,7 @@ impl Write {
     /// This write as sent to the Machine it named: nothing left to forward.
     fn unpinned(&self) -> Self {
         let mut write = self.clone();
-        if let Self::WorkspaceCommit { machine, .. }
-        | Self::WorkspaceSync { machine, .. }
-        | Self::WorkspaceFileSave { machine, .. }
-        | Self::SteerRetract { machine, .. }
-        | Self::SteerSend { machine, .. }
-        | Self::SessionRename { machine, .. }
-        | Self::SessionBind { machine, .. }
-        | Self::SessionTurnFork { machine, .. } = &mut write
-        {
+        if let (_, Some(machine)) = address_of!(&mut write) {
             *machine = None;
         }
         write
@@ -1050,69 +1022,27 @@ impl Write {
 
     /// The Machine a Task or Session write goes to when its Work runs
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
-    /// A Work steer handles its carrier fallback inside `steer_task` instead.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
         use loopflow_execution::machine::task::{remote_ownership_writer, remote_task};
-        let (route, launching) = match self {
-            Self::WorkAttend {
-                work_id, machine, ..
+        let (work, machine) = address_of!(self);
+        let Some(work) = work else {
+            return Ok(None);
+        };
+        let route = match catalog::of(self).runs {
+            Runs::OnWork => {
+                super::work_route::route_to(work, machine.and_then(Option::as_ref))?
             }
-            | Self::RunPause {
-                work_id, machine, ..
-            } => (
-                super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
-                false,
-            ),
-            Self::RunContinue {
-                work_id, machine, ..
-            } => (
-                super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
-                true,
-            ),
-            Self::WorkAuto {
-                work_id,
-                auto,
-                machine,
-                ..
-            } => (
-                super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
-                *auto,
-            ),
-            Self::RunAnswer {
-                work_id: Some(work),
-                ..
-            } => (remote_task(work.as_str(), None)?, false),
-            Self::SteerSend {
-                target: SteerTarget::Session { .. },
-                work_id: Some(work),
-                ..
-            }
-            | Self::SteerRetract {
-                work_id: Some(work),
-                ..
-            }
-            | Self::SessionRename {
-                work_id: Some(work),
-                ..
-            }
-            | Self::SessionBind {
-                work_id: Some(work),
-                ..
-            }
-            | Self::SessionTurnFork {
-                work_id: Some(work),
-                ..
-            } => (remote_task(work.as_str(), None)?, false),
-
-            Self::WorkClaim { work_id } | Self::WorkUnassign { work_id } => {
-                (remote_ownership_writer(work_id.as_str(), None)?, false)
-            }
-            _ => return Ok(None),
+            Runs::OnSession | Runs::OnPinnedWork => remote_task(work, None)?,
+            Runs::OnHub => remote_ownership_writer(work, None)?,
+            Runs::Here | Runs::AllMachines | Runs::OnMachine => None,
         };
         let Some(route) = route else {
             return Ok(None);
         };
-        let source = if matches!(self, Self::WorkAuto { auto: true, .. }) {
+        // A launch there takes this Machine's secrets, and auto its Task source.
+        let auto = matches!(self, Self::WorkAuto { auto: true, .. });
+        let launching = auto || matches!(self, Self::RunContinue { .. });
+        let source = if auto {
             loopflow_execution::runtime::block_on(
                 loopflow_execution::machine::task::resolve_task_source(Some(
                     route.task_id.as_str(),
@@ -1121,9 +1051,8 @@ impl Write {
         } else {
             None
         };
-        let write = self.clone();
         let machine = find_machine(route.machine_id.as_str())?;
-        Remote::new(machine, route.repository_id, write, launching, source).map(Some)
+        Remote::new(machine, route.repository_id, self.clone(), launching, source).map(Some)
     }
 
     pub(crate) fn directory(&self) -> &Path {

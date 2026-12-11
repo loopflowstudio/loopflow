@@ -1,0 +1,426 @@
+<h1>Where Files, Review Pages and the Run live in the Work window</h1>
+
+<p><strong>The decision:</strong> what opens when you click a changed file, when an agent runs <code>lf page open</code>, or when you ask "what did this Run do?" Four mechanisms follow. Each one answers all three parts of the brief with a single idea, so picking one settles the shape of the window. The layouts below are wireframes for placement only; the build composes from <code>swift/Loopflow/Design/</code> and gets judged on real screenshots.</p>
+
+<h2>Where it stands on PR #2177</h2>
+
+<div class="lf-perspectives">
+  <div>
+    <p><strong>Files and Changes</strong> open as a sheet from the Workspace facet (<code>WorkCheckoutBrowserView</code>, 260 pt list beside a plain-text reader). The sheet covers the conversation, so you cannot read a diff and type to the agent about it.</p>
+  </div>
+  <div>
+    <p><strong>Review pages</strong> render as a card in Chat and open full size in a second sheet (<code>WorkReviewPageSheet</code>). Outside Chat, <code>lf page open</code> goes to the browser.</p>
+  </div>
+  <div>
+    <p><strong>The Run</strong> is a facet on the Page: one sentence, a row of step names with the current one bold, and the waiting checkpoint. Step state is a tooltip. Nothing leads from a step to what it did.</p>
+  </div>
+</div>
+
+<p>Already on the wire and unused by the Work window's layout: <code>RunStep.session_id</code> (which Session ran a step), <code>session.turn_diffs</code> (before and after commits for each turn, with <code>missed_reason</code> when a snapshot was skipped), and <code>Checkpoint.page_path</code> (the page a checkpoint wants read). Chat already expands turn diffs inline with line notes (<code>ChatTurnDiffCard</code>).</p>
+
+<div class="lf-rail-layout">
+  <div class="lf-rail">
+    <ul class="lf-rail-list">
+      <li><button data-show="vision:a">A · Everything is a pane</button></li>
+      <li><button data-show="vision:b">B · One companion pane</button></li>
+      <li><button data-show="vision:c">C · The conversation carries it</button></li>
+      <li><button data-show="vision:d">D · The Run is the table of contents</button></li>
+      <li><button data-show="vision:compare">Side by side</button></li>
+    </ul>
+  </div>
+
+  <div class="lf-pane">
+
+    <!-- ───────────── A ───────────── -->
+    <section data-panel="vision:a" data-panel-label="A · Everything is a pane">
+      <h2>A · Everything is a pane</h2>
+      <p><strong>Thesis:</strong> Files, Changes, a review page and the Run are leaves in the same split tree as Sessions. You arrange them the way you arrange terminals in Rex.</p>
+
+      <div class="lf-seg">
+        <button data-show="amock:wide">1440 pt window</button>
+        <button data-show="amock:narrow">840 pt window (the minimum)</button>
+      </div>
+
+      <div data-panel="amock:wide">
+        <div style="display:flex;gap:6px;padding:6px;background:var(--lf-surface-element);border-radius:10px;font-size:12px;min-height:330px">
+          <div style="flex:1.1;min-width:0;background:var(--lf-surface);border:1px solid var(--lf-border-strong);border-radius:6px;display:flex;flex-direction:column">
+            <div style="display:flex;gap:8px;align-items:center;height:30px;padding:0 10px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)"><span>ship-review</span><span style="margin-left:auto">Chat │ TUI</span></div>
+            <div style="padding:10px;flex:1">
+              <p style="margin:0 0 8px">Two findings fixed in place. One left for you: the companion keeps its mode per Work, and I was not sure it should.</p>
+              <div style="border:1px solid var(--lf-border);border-radius:4px;padding:6px 8px;margin:0 0 8px">ship-review.html · 3 questions</div>
+              <p style="margin:0;color:var(--lf-text-secondary)">Run is waiting at after-ship-review.</p>
+            </div>
+            <div style="margin:8px;border:1px solid var(--lf-border-strong);border-radius:4px;padding:8px;color:var(--lf-text-tertiary)">Reply…</div>
+          </div>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+            <div style="flex:1;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px;display:flex;flex-direction:column">
+              <div style="display:flex;gap:8px;align-items:center;height:30px;padding:0 10px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)"><span>Changes · 7 files</span></div>
+              <div style="padding:8px 10px;font-family:var(--lf-font-mono);font-size:11px">
+                <div>WorkDetailView.swift <span style="color:var(--lf-text-secondary)">+41 −12</span></div>
+                <div>WorkSessionDeckView.swift <span style="color:var(--lf-text-secondary)">+9 −71</span></div>
+                <div>WorkCheckoutBrowserView.swift <span style="color:var(--lf-text-secondary)">+18 −30</span></div>
+              </div>
+            </div>
+            <div style="flex:1;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px;display:flex;flex-direction:column">
+              <div style="display:flex;gap:8px;align-items:center;height:30px;padding:0 10px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)"><span>Run · feature</span></div>
+              <div style="padding:8px 10px">implement ×2 · compress · qa · ship-review · <strong>after-ship-review</strong></div>
+            </div>
+          </div>
+          <div style="flex:1.2;min-width:0;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px;display:flex;flex-direction:column">
+            <div style="display:flex;gap:8px;align-items:center;height:30px;padding:0 10px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)"><span style="font-family:var(--lf-font-mono);font-size:11px">.lf/scratch/ship-review.html</span></div>
+            <div style="padding:10px">
+              <p style="margin:0 0 6px;font-family:var(--lf-font-serif);font-size:20px">Companion pane replaces both sheets</p>
+              <p style="margin:0 0 8px;color:var(--lf-text-secondary)">1. Keep the companion's mode per Work?</p>
+              <div style="display:flex;gap:6px"><span style="border:1px solid var(--lf-border-strong);border-radius:3px;padding:2px 8px">Per Work</span><span style="border:1px solid var(--lf-border-strong);border-radius:3px;padding:2px 8px">Per window</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div data-panel="amock:narrow">
+        <div style="display:flex;gap:6px;padding:6px;background:var(--lf-surface-element);border-radius:10px;font-size:12px;min-height:330px;max-width:520px">
+          <div style="flex:1;min-width:0;background:var(--lf-surface);border:1px solid var(--lf-border-strong);border-radius:6px">
+            <div style="height:30px;padding:6px 8px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)">ship-review</div>
+            <div style="padding:8px">Two findings fixed in place. One left for…</div>
+          </div>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+            <div style="flex:1;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px"><div style="height:30px;padding:6px 8px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)">Changes</div><div style="padding:8px;font-family:var(--lf-font-mono);font-size:11px">WorkDetailVi…</div></div>
+            <div style="flex:1;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px"><div style="height:30px;padding:6px 8px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)">Run</div><div style="padding:8px">implement ×2 · com…</div></div>
+          </div>
+          <div style="flex:1;min-width:0;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px">
+            <div style="height:30px;padding:6px 8px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary);font-family:var(--lf-font-mono);font-size:11px">…/ship-review.html</div>
+            <div style="padding:8px">Companion pane replaces bo…</div>
+          </div>
+        </div>
+        <p>With the sidebar open, 840 pt leaves about 190 pt a pane. Every pane clips, which DESIGN.md rules out ("drop a field rather than clipping three"), so the person spends their time zooming and hiding.</p>
+      </div>
+
+      <h3>First slice you can run</h3>
+      <p>An agent in a Work's Session runs <code>lf page open .lf/scratch/ship-review.html</code>. A page pane splits off to the right of that Session's pane. <code>⌘↩</code> sends the choices to the Session it split from. Zoom and Hide work on it like any pane.</p>
+
+      <h3>Appeal</h3>
+      <ul>
+        <li>Rex muscle memory, and any arrangement you want (diff under chat, page beside both).</li>
+        <li>Zoom, hide and the stage/desk focus treatment come from <code>WorkspacePaneLayout</code>, which already lets the caller draw each leaf.</li>
+      </ul>
+      <h3>Cost and risk</h3>
+      <ul>
+        <li><strong>Large.</strong> <code>MultiplexerStore</code> pane IDs are Session addresses. Non-Session leaves need their own identity, persistence and restore rules.</li>
+        <li>Arranging panes becomes a chore the person does for the agent's output. That runs against "agents work for the person".</li>
+        <li>This is the three-pane repository window again, arrived at one pane at a time.</li>
+        <li>Nothing here carries to Loopflow Mobile.</li>
+      </ul>
+    </section>
+
+    <!-- ───────────── B ───────────── -->
+    <section data-panel="vision:b" data-panel-label="B · One companion pane">
+      <h2>B · One companion pane</h2>
+      <p><strong>Thesis:</strong> the window is always two things: the conversation and one companion. The companion is the Page today; it learns to show Changes, Files, the Run, or a review page in the same slot. Both sheets are deleted.</p>
+
+      <div style="display:flex;gap:6px;padding:6px;background:var(--lf-surface-element);border-radius:10px;font-size:12px;min-height:380px">
+        <div style="flex:1;min-width:0;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px;display:flex;flex-direction:column">
+          <div style="display:flex;gap:8px;align-items:center;height:30px;padding:0 10px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)"><span>ship-review</span><span style="margin-left:auto">Chat │ TUI</span></div>
+          <div style="padding:10px;flex:1">
+            <p style="margin:0 0 8px">Two findings fixed in place. One left for you: the companion keeps its mode per Work, and I was not sure it should.</p>
+            <div style="border:1px solid var(--lf-border);border-radius:4px;padding:6px 8px;margin:0 0 8px">Checkout changes · 3 files · +68 −113</div>
+            <div style="border:1px solid var(--lf-border);border-radius:4px;padding:6px 8px;margin:0 0 8px">ship-review.html · 3 questions</div>
+            <p style="margin:0;color:var(--lf-text-secondary)">Clicking either card switches the companion. Nothing covers this column.</p>
+          </div>
+          <div style="margin:8px;border:1px solid var(--lf-border-strong);border-radius:4px;padding:8px;color:var(--lf-text-tertiary)">Reply…</div>
+        </div>
+
+        <div style="flex:1.25;min-width:0;background:var(--lf-surface);border:1px solid var(--lf-border-strong);border-radius:6px;display:flex;flex-direction:column">
+          <div style="padding:6px 8px 0;border-bottom:1px solid var(--lf-border)">
+            <div class="lf-seg" style="margin:0 0 6px">
+              <button data-show="bmock:page">Page</button>
+              <button data-show="bmock:changes">Changes 7</button>
+              <button data-show="bmock:files">Files</button>
+              <button data-show="bmock:run">Run</button>
+              <button data-show="bmock:review">ship-review.html</button>
+            </div>
+          </div>
+          <div style="padding:10px;flex:1">
+            <div data-panel="bmock:page">
+              <p style="margin:0 0 6px;font-family:var(--lf-font-serif);font-size:22px">Companion pane replaces both sheets</p>
+              <p style="margin:0 0 10px;color:var(--lf-text-secondary)">Brief · Workspace · Sessions · Routing · Memory, as the Page reads today. The Run and Workspace facets shrink to one line each that opens its mode.</p>
+              <p style="margin:0 0 4px"><strong>Run</strong> · Waiting at after-ship-review · <u>Open Run</u></p>
+              <p style="margin:0"><strong>Workspace</strong> · <span style="font-family:var(--lf-font-mono);font-size:11px">jack-heart/503101-explore-loopflow-desktop</span> · <u>7 changed files</u></p>
+            </div>
+            <div data-panel="bmock:changes">
+              <div style="display:flex;gap:10px">
+                <div style="width:170px;font-family:var(--lf-font-mono);font-size:11px;border-right:1px solid var(--lf-border);padding-right:8px">
+                  <div style="background:var(--lf-surface-muted);border-left:2px solid var(--lf-text);padding:2px 6px">WorkSessionDeckView.swift</div>
+                  <div style="padding:2px 8px">WorkDetailView.swift</div>
+                  <div style="padding:2px 8px">WorkCheckoutBrowserView.swift</div>
+                  <div style="padding:2px 8px;color:var(--lf-text-secondary)">4 more</div>
+                </div>
+                <div style="flex:1;min-width:0;font-family:var(--lf-font-mono);font-size:11px">
+                  <div style="background:var(--lf-surface-muted);padding:1px 6px">@@ WorkSessionPane.body</div>
+                  <div style="background:var(--lf-failure-fill);padding:1px 6px">−        .sheet(item: $reviewPage) { page in</div>
+                  <div style="background:var(--lf-failure-fill);padding:1px 6px">−            WorkReviewPageSheet(page: page, query: deck.query,</div>
+                  <div style="background:var(--lf-success-fill);padding:1px 6px">+        .onChange(of: reviewPage) { _, page in</div>
+                  <div style="background:var(--lf-success-fill);padding:1px 6px">+            if let page { companion = .review(page) }</div>
+                  <div style="margin-top:6px;border:1px solid var(--lf-border-strong);border-radius:4px;padding:6px;font-family:var(--lf-font-sans);font-size:12px">Note on line 474: does this steal the companion while I am reading a diff? <span style="color:var(--lf-text-secondary)">Goes with your next message.</span></div>
+                </div>
+              </div>
+              <p style="margin:8px 0 0;color:var(--lf-text-secondary)">Proposed code, shown to place the diff reader. The reader is <code>WorkCheckoutBrowser</code> as it stands, moved out of its sheet.</p>
+            </div>
+            <div data-panel="bmock:files">
+              <div style="border:1px solid var(--lf-border-strong);border-radius:4px;padding:6px 8px;margin:0 0 8px;color:var(--lf-text-tertiary)">Filter files, or type : for a line, @ for a symbol</div>
+              <div style="font-family:var(--lf-font-mono);font-size:11px">
+                <div>swift/LoopflowMac/Work/WorkDetailView.swift</div>
+                <div>swift/LoopflowMac/Work/WorkSessionDeckView.swift</div>
+                <div>swift/LoopflowMac/Work/WorkCheckoutBrowser.swift</div>
+                <div style="color:var(--lf-text-secondary)">DESIGN.md</div>
+              </div>
+              <p style="margin:8px 0 0;color:var(--lf-text-secondary)">A filter-first list replaces folder-by-folder browsing. Selecting a file replaces the list with the reader; Esc returns.</p>
+            </div>
+            <div data-panel="bmock:run">
+              <p style="margin:0 0 6px"><strong>feature</strong> · Waiting at after-ship-review</p>
+              <div style="line-height:1.9">
+                <div>explore <span style="color:var(--lf-text-secondary)">· Succeeded</span></div>
+                <div>after-explore <span style="color:var(--lf-text-secondary)">· Answered "B, then D" · by you · Desktop</span></div>
+                <div>implement <span style="color:var(--lf-text-secondary)">· pass 1 · Succeeded</span></div>
+                <div>implement <span style="color:var(--lf-text-secondary)">· pass 2 · Succeeded</span></div>
+                <div>ship-review <span style="color:var(--lf-text-secondary)">· Succeeded</span></div>
+                <div style="border-left:2px solid var(--lf-warning-ink);padding-left:8px"><strong>after-ship-review</strong> · Deliver this? <span style="border:1px solid var(--lf-border-strong);border-bottom-width:2px;border-radius:3px;padding:0 5px">1</span> Continue <span style="border:1px solid var(--lf-border-strong);border-bottom-width:2px;border-radius:3px;padding:0 5px">2</span> Iterate</div>
+              </div>
+              <p style="margin:8px 0 0;color:var(--lf-text-secondary)">A plain list of executed steps. A step row opens that step's Session in the conversation column.</p>
+            </div>
+            <div data-panel="bmock:review">
+              <p style="margin:0 0 6px;font-family:var(--lf-font-serif);font-size:22px">Companion pane replaces both sheets</p>
+              <p style="margin:0 0 8px;color:var(--lf-text-secondary)">The compiled page in the same <code>TaskHTMLView</code> the sheet uses, at pane width. It appears as a tab only while a page is open and closes back to where you were.</p>
+              <p style="margin:0 0 6px">1. Keep the companion's mode per Work?</p>
+              <div style="display:flex;gap:6px"><span style="border:1px solid var(--lf-border-strong);border-radius:3px;padding:2px 8px">Per Work</span><span style="border:1px solid var(--lf-border-strong);border-radius:3px;padding:2px 8px">Per window</span></div>
+              <p style="margin:8px 0 0;color:var(--lf-text-secondary)">⌘↩ sends to the conversation on the left, which is still on screen.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p>Click the switch in the right pane to see each mode.</p>
+
+      <h3>First slice you can run</h3>
+      <p>Open a Work with changes. Click the turn-diff card in Chat. The right pane becomes Changes with that file selected, and the composer still has focus. Type a reply about the diff while reading it. Open <code>ship-review.html</code> from its card: it takes the same pane, and <code>⌘↩</code> lands in the conversation beside it. <code>WorkReviewPageSheet</code> and the checkout <code>.sheet</code> are gone from the code.</p>
+
+      <h3>Appeal</h3>
+      <ul>
+        <li><strong>Small.</strong> <code>WorkCheckoutBrowser</code>, <code>TaskHTMLView</code> and the Run reading exist; this moves them into the slot <code>WorkDetailView</code> holds in <code>WorkPage</code>'s <code>RatioSplit</code>.</li>
+        <li>Works at 840 pt, because there are never more than two panes.</li>
+        <li>"One idea per surface": the companion shows one thing, and the existing <code>Page + Session │ Session │ Page</code> picker keeps working unchanged.</li>
+      </ul>
+      <h3>Cost and risk</h3>
+      <ul>
+        <li>One thing at a time. A diff and a review page that quotes it cannot both be open (review pages embed their own <code>&lt;lf-diff&gt;</code> hunks, which covers most of that).</li>
+        <li>A five-way switch is real chrome in a 32 pt strip. It is kind-first: it answers "show me Changes" and has nothing to say about "what did pass 2 change".</li>
+        <li>The Brief is hidden while you read a diff.</li>
+      </ul>
+    </section>
+
+    <!-- ───────────── C ───────────── -->
+    <section data-panel="vision:c" data-panel-label="C · The conversation carries it">
+      <h2>C · The conversation carries it</h2>
+      <p><strong>Thesis:</strong> there are no places to go. Diffs, pages and Run steps appear in the transcript at the moment they happened, and expand where they sit. The window stays conversation plus Page.</p>
+
+      <div style="padding:6px;background:var(--lf-surface-element);border-radius:10px;font-size:12px">
+        <div style="background:var(--lf-surface);border:1px solid var(--lf-border-strong);border-radius:6px;max-width:640px;margin:0 auto">
+          <div style="display:flex;gap:8px;align-items:center;height:30px;padding:0 10px;border-bottom:1px solid var(--lf-border);color:var(--lf-text-secondary)"><span>Explore Work-window views</span><span style="margin-left:auto">Chat │ TUI</span></div>
+          <div style="padding:10px">
+            <div style="display:flex;align-items:center;gap:8px;color:var(--lf-text-secondary);margin:0 0 8px"><span style="flex:1;border-top:1px solid var(--lf-border)"></span><span>implement · pass 2 · Succeeded</span><span style="flex:1;border-top:1px solid var(--lf-border)"></span></div>
+            <p style="margin:0 0 8px">Moved the review page out of its sheet and into the Page slot.</p>
+            <div style="border:1px solid var(--lf-border);border-radius:4px;margin:0 0 8px">
+              <div style="padding:6px 8px">Checkout changes observed between snapshots · 3 files · +68 −113</div>
+              <div style="background:var(--lf-surface-muted);padding:6px 8px;font-family:var(--lf-font-mono);font-size:11px">
+                <div style="color:var(--lf-text-secondary)">swift/LoopflowMac/Work/WorkSessionDeckView.swift</div>
+                <div style="background:var(--lf-failure-fill);padding:1px 6px">−        .sheet(item: $reviewPage) { page in</div>
+                <div style="background:var(--lf-success-fill);padding:1px 6px">+        .onChange(of: reviewPage) { _, page in</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;color:var(--lf-text-secondary);margin:0 0 8px"><span style="flex:1;border-top:1px solid var(--lf-border)"></span><span>ship-review · Succeeded</span><span style="flex:1;border-top:1px solid var(--lf-border)"></span></div>
+            <div style="border:1px solid var(--lf-border);border-radius:4px;padding:8px;margin:0 0 8px">
+              <p style="margin:0 0 4px;font-family:var(--lf-font-serif);font-size:20px">Companion pane replaces both sheets</p>
+              <p style="margin:0 0 6px">1. Keep the companion's mode per Work?</p>
+              <div style="display:flex;gap:6px"><span style="border:1px solid var(--lf-border-strong);border-radius:3px;padding:2px 8px">Per Work</span><span style="border:1px solid var(--lf-border-strong);border-radius:3px;padding:2px 8px">Per window</span></div>
+              <p style="margin:6px 0 0;color:var(--lf-text-secondary)">The page at the full width of the column, answered in place.</p>
+            </div>
+            <div style="border-left:2px solid var(--lf-warning-ink);padding-left:8px;margin:0 0 4px"><strong>after-ship-review</strong> · Deliver this? <span style="border:1px solid var(--lf-border-strong);border-bottom-width:2px;border-radius:3px;padding:0 5px">1</span> Continue <span style="border:1px solid var(--lf-border-strong);border-bottom-width:2px;border-radius:3px;padding:0 5px">2</span> Iterate</div>
+          </div>
+          <div style="margin:8px;border:1px solid var(--lf-border-strong);border-radius:4px;padding:8px;color:var(--lf-text-tertiary)">Reply…</div>
+        </div>
+      </div>
+
+      <h3>First slice you can run</h3>
+      <p>Scroll a Task's Chat after an overnight Run. Step dividers mark where <code>implement · pass 2</code> began and how it ended. Expand the turn diff under it (this part ships today). Expand the review page card to the full column and answer its questions without leaving the transcript.</p>
+
+      <h3>Appeal</h3>
+      <ul>
+        <li>About half exists: <code>ChatTurnDiffCard</code> expands hunks with line notes and fork, and pages already render as cards.</li>
+        <li>Zero new navigation. Everything is in the order it happened.</li>
+        <li>These views live in <code>swift/Loopflow/Views/Chat</code>, so Loopflow Mobile gets them from the same code.</li>
+      </ul>
+      <h3>Cost and risk</h3>
+      <ul>
+        <li><strong>Medium.</strong> Step dividers need Run steps joined into the transcript timeline, and a Run spans several Sessions.</li>
+        <li>TUI mode shows none of it. A person who lives in the TUI gets no Files, diff or Run view at all.</li>
+        <li>No home for the whole-branch diff or for opening a file nobody mentioned. Both fall back to a sheet or peek, so the modal problem returns for exactly the reviewing-before-merge case.</li>
+        <li>Long transcripts get longer, and a 900-line diff expanded inline pushes the conversation away from itself.</li>
+      </ul>
+    </section>
+
+    <!-- ───────────── D ───────────── -->
+    <section data-panel="vision:d" data-panel-label="D · The Run is the table of contents">
+      <h2>D · The Run is the table of contents</h2>
+      <p><strong>Thesis:</strong> a step is the unit you review. The Run's executed steps form a short rail; selecting one scopes the conversation, the diff and the page to what that step did. You read a Run the way you read a pull request commit by commit.</p>
+
+      <div style="display:flex;gap:6px;padding:6px;background:var(--lf-surface-element);border-radius:10px;font-size:12px;min-height:360px">
+        <div style="width:190px;flex:none;background:var(--lf-surface);border:1px solid var(--lf-border);border-radius:6px;padding:8px">
+          <p style="margin:0 0 6px"><strong>feature</strong> <span style="color:var(--lf-text-secondary)">· Waiting</span></p>
+          <ul class="lf-rail-list" style="margin:0">
+            <li><button data-show="dmock:all">Whole Work · +214 −186</button></li>
+            <li><button data-show="dmock:explore">explore</button></li>
+            <li><button data-show="dmock:impl1">implement · pass 1</button></li>
+            <li><button data-show="dmock:impl2">implement · pass 2</button></li>
+            <li><button data-show="dmock:ship">ship-review</button></li>
+            <li><button data-show="dmock:cp">after-ship-review · waiting on you</button></li>
+          </ul>
+          <p style="margin:8px 0 0;color:var(--lf-text-tertiary)">Then: reflect · land</p>
+        </div>
+
+        <div style="flex:1;min-width:0;background:var(--lf-surface);border:1px solid var(--lf-border-strong);border-radius:6px;padding:10px">
+          <div data-panel="dmock:all">
+            <p style="margin:0 0 6px"><strong>Whole Work</strong> · 5 steps · 2 Sessions · 7 files · +214 −186 against the Work's base</p>
+            <p style="margin:0 0 8px;color:var(--lf-text-secondary)">The branch diff you would see on the pull request, and the conversation from the top. This is the resting scope.</p>
+            <div style="font-family:var(--lf-font-mono);font-size:11px">
+              <div>WorkDetailView.swift <span style="color:var(--lf-text-secondary)">+41 −12</span></div>
+              <div>WorkSessionDeckView.swift <span style="color:var(--lf-text-secondary)">+9 −71</span></div>
+              <div>WorkCheckoutBrowserView.swift <span style="color:var(--lf-text-secondary)">+18 −30</span></div>
+              <div style="color:var(--lf-text-secondary)">4 more</div>
+            </div>
+          </div>
+          <div data-panel="dmock:explore">
+            <p style="margin:0 0 6px"><strong>explore</strong> · Succeeded · 14 min · no checkout changes</p>
+            <p style="margin:0 0 6px">Produced <span style="font-family:var(--lf-font-mono);font-size:11px">.lf/scratch/explore.html</span> <u>Open</u></p>
+            <p style="margin:0;color:var(--lf-text-secondary)">The conversation column scrolls to this step's Session. A step that changed nothing says so, and a turn whose snapshot was skipped says "Snapshot skipped" with the reason. Neither is shown as an empty diff.</p>
+          </div>
+          <div data-panel="dmock:impl1">
+            <p style="margin:0 0 6px"><strong>implement · pass 1</strong> · Succeeded · 5 files · +171 −84</p>
+            <div style="font-family:var(--lf-font-mono);font-size:11px">
+              <div>WorkDetailView.swift <span style="color:var(--lf-text-secondary)">+38 −9</span></div>
+              <div>WorkCompanion.swift <span style="color:var(--lf-text-secondary)">+96 −0 · new</span></div>
+              <div>WorkCheckoutBrowserView.swift <span style="color:var(--lf-text-secondary)">+18 −30</span></div>
+            </div>
+          </div>
+          <div data-panel="dmock:impl2">
+            <p style="margin:0 0 6px"><strong>implement · pass 2</strong> · Succeeded · 3 files · +68 −113 · after concept-review sent it back</p>
+            <div style="font-family:var(--lf-font-mono);font-size:11px">
+              <div style="color:var(--lf-text-secondary)">swift/LoopflowMac/Work/WorkSessionDeckView.swift</div>
+              <div style="background:var(--lf-failure-fill);padding:1px 6px">−        .sheet(item: $reviewPage) { page in</div>
+              <div style="background:var(--lf-success-fill);padding:1px 6px">+        .onChange(of: reviewPage) { _, page in</div>
+            </div>
+            <p style="margin:8px 0 0;color:var(--lf-text-secondary)">Only what this pass changed. "What did the second pass undo?" is one click.</p>
+          </div>
+          <div data-panel="dmock:ship">
+            <p style="margin:0 0 6px"><strong>ship-review</strong> · Succeeded · 1 file · +4 −2</p>
+            <p style="margin:0">Produced <span style="font-family:var(--lf-font-mono);font-size:11px">.lf/scratch/ship-review.html</span> <u>Open</u></p>
+          </div>
+          <div data-panel="dmock:cp">
+            <div style="border-left:2px solid var(--lf-warning-ink);padding-left:8px;margin:0 0 8px"><strong>after-ship-review</strong> · Deliver this? <span style="border:1px solid var(--lf-border-strong);border-bottom-width:2px;border-radius:3px;padding:0 5px">1</span> Continue <span style="border:1px solid var(--lf-border-strong);border-bottom-width:2px;border-radius:3px;padding:0 5px">2</span> Iterate</div>
+            <p style="margin:0 0 4px;font-family:var(--lf-font-serif);font-size:20px">Companion pane replaces both sheets</p>
+            <p style="margin:0;color:var(--lf-text-secondary)">The checkpoint's <code>page_path</code> renders here, under its question. Answering the page and answering the checkpoint are one act.</p>
+          </div>
+        </div>
+      </div>
+      <p>Click the steps in the rail.</p>
+
+      <h3>First slice you can run</h3>
+      <p>Open a Task whose Run looped <code>implement</code> twice. The Run facet's chip row is replaced by a rail of executed steps with their state in words. Click <code>implement · pass 2</code>: Changes shows only that pass's diff, and Chat shows that step's Session. Click the waiting checkpoint: its page opens with the answer keycaps above it.</p>
+
+      <h3>What already exists for it</h3>
+      <table class="lf-kv">
+        <tr><th>Join</th><th>On the wire today</th></tr>
+        <tr><td>Step → Session</td><td><code>RunStep.session_id</code></td></tr>
+        <tr><td>Session → commits</td><td><code>session.turn_diffs</code>: first <code>before_oid</code> to last <code>after_oid</code></td></tr>
+        <tr><td>Checkpoint → page</td><td><code>Checkpoint.page_path</code></td></tr>
+        <tr><td>Loop pass number</td><td>repeated <code>name</code> ordered by <code>execution_ordinal</code></td></tr>
+        <tr><td class="lf-added">Upcoming steps</td><td class="lf-added">missing: a named Flow travels as its name only. Needs the frozen outline on <code>Run</code>.</td></tr>
+        <tr><td class="lf-added">Step → page for non-checkpoint steps</td><td class="lf-added">missing: nothing records which page a step built.</td></tr>
+      </table>
+
+      <h3>Appeal</h3>
+      <ul>
+        <li>Answers the question people actually have after a long Run, which is "what happened".</li>
+        <li>Fits the framing rule: status is Run state in words, and the person reads results instead of supervising panes.</li>
+        <li>No graph drawing. The rail is a list with a selection spine, so <code>GraphDiagramView</code> stays deleted.</li>
+        <li>A list of steps is a natural Loopflow Mobile screen.</li>
+      </ul>
+      <h3>Cost and risk</h3>
+      <ul>
+        <li><strong>Medium to large.</strong> Needs a companion to show the scoped content (so it contains most of B), plus a selectable rail control in <code>Design/</code>, plus the two wire additions above.</li>
+        <li>A step's diff is derived from turn snapshots. When a snapshot was skipped the range is unknown, and the view has to say that instead of guessing.</li>
+        <li>Work with no Run (a plain Session on a branch) has an empty rail. It needs a resting state that is just "Whole Work".</li>
+        <li>A <code>cmd:</code> step such as <code>sync</code> has no Session. Its row shows exit code and error only.</li>
+      </ul>
+    </section>
+
+    <!-- ───────────── Compare ───────────── -->
+    <section data-panel="vision:compare" data-panel-label="Side by side">
+      <h2>Side by side</h2>
+      <table class="lf-kv">
+        <tr><th></th><th>A · Panes</th><th>B · Companion</th><th>C · Conversation</th><th>D · Run rail</th></tr>
+        <tr><td>What you navigate by</td><td>Arrangement</td><td>Kind (Changes, Files, Run)</td><td>Time, by scrolling</td><td>Time, by step</td></tr>
+        <tr><td>Diff while typing to the agent</td><td>Yes</td><td>Yes</td><td>Yes, inline only</td><td>Yes</td></tr>
+        <tr><td>Whole-branch diff</td><td>Yes</td><td>Yes</td><td>No home</td><td>Yes, as the resting scope</td></tr>
+        <tr><td>"What did pass 2 do?"</td><td>No</td><td>No</td><td>Scroll and find it</td><td>One click</td></tr>
+        <tr><td>Works in TUI mode</td><td>Yes</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+        <tr><td>Works at 840 pt</td><td>No</td><td>Yes</td><td>Yes</td><td>Tight; rail collapses to a menu</td></tr>
+        <tr><td>Carries to Loopflow Mobile</td><td>No</td><td>As screens</td><td>Shared code</td><td>As a list</td></tr>
+        <tr><td>New wire</td><td>None</td><td>None</td><td>None</td><td>Frozen Flow outline on Run</td></tr>
+        <tr><td>Size</td><td>Large</td><td>Small</td><td>Medium</td><td>Medium to large</td></tr>
+        <tr><td>Deletes</td><td>Both sheets</td><td>Both sheets</td><td>Neither</td><td>Both sheets, the step chip row</td></tr>
+      </table>
+
+      <h3>The tension worth holding</h3>
+      <p>B and D are the same window with different navigation. B asks "which kind of thing?" and D asks "which moment?". They compose: the rail picks a scope (the whole Work, or one step) and the switch picks what to look at within it. C is how you arrive: a card in Chat is a link into that scope. A is the only one that does not compose with the others, and it is the one that rebuilds what was just deleted.</p>
+    </section>
+
+  </div>
+</div>
+
+<h2>Recommendation</h2>
+<p><strong>Build B, shaped so D is its next step.</strong> The first slice deletes both sheets and puts Changes and review pages in the companion pane, opened from the cards Chat already shows. The second slice replaces the Run facet's chip row with D's step rail, and the rail scopes the companion. That order ships something usable in one Task with no wire change, and the radical version stays reachable without a rewrite. If nobody answers, this is what gets built.</p>
+
+<div data-choice="direction" data-label="1. Direction">
+  <p>1. Which mechanism?</p>
+  <button data-value="b-then-d">B, then D on top (recommended)</button>
+  <button data-value="b">B only</button>
+  <button data-value="d">D first, all at once</button>
+  <button data-value="c">C</button>
+  <button data-value="a">A</button>
+  <button data-value="hybrid">A mix; see my note</button>
+</div>
+
+<div data-choice="editing" data-label="2. Editing code">
+  <p>2. The brief says "reading/editing code". Should the Files reader edit?</p>
+  <button data-value="read-only-notes">Read-only; a line note goes to the agent (recommended)</button>
+  <button data-value="open-in-editor">Read-only, plus "Open in editor" for local checkouts</button>
+  <button data-value="edit">Editable in Desktop</button>
+</div>
+<p>Recommended because the checkout belongs to a running agent, and a remote Machine's checkout is only reachable through <code>workspace.*</code> reads. An editor in Desktop means write operations, conflict rules with the agent's turn, and syntax highlighting after the tree-sitter grammars were removed.</p>
+
+<div data-choice="arrival" data-label="3. A page arrives while you are elsewhere">
+  <p>3. An agent runs <code>lf page open</code> while you are reading a diff in that Work. What happens?</p>
+  <button data-value="card-only">A card in Chat; the companion changes only when you click (recommended)</button>
+  <button data-value="take-when-page">Take the companion if it is showing the Page; otherwise a card</button>
+  <button data-value="take-always">Always take the companion</button>
+</div>
+
+<div data-choice="notes" data-label="4. Line notes on a diff">
+  <p>4. Where does a note on a diff line go?</p>
+  <button data-value="next-message">With your next message to the Session, as page notes do today (recommended)</button>
+  <button data-value="work-comment">Saved as a comment on the Work</button>
+  <button data-value="both">Both</button>
+</div>
+
+<div data-question="q5" data-label="5. Anything from the old repository window to keep">
+  <p>5. Is there anything the old three-pane repository window did that you already miss? (File outline, jump to symbol, find in files, the ordered review stream, Markdown redline.)</p>
+  <textarea></textarea>
+</div>

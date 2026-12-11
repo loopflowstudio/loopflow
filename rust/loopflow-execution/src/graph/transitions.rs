@@ -42,8 +42,9 @@ pub struct GraphProgress {
     /// Loop iteration direction, set by `finish_step` on `Iterate` and cleared
     /// when a deciding step advances.
     pub direction: Option<String>,
-    /// Single-step breakpoint reply handoff (non-loop or `advance --reason`).
-    /// Consumed by the immediate next step and cleared as soon as that step settles.
+    /// Single-step breakpoint reply handoff (non-loop, `advance --reason`, or `--from <step> --reason`).
+    /// Carries across non-agent command steps (such as `cmd: sync`) until a skill or router step
+    /// consumes it, then clears as soon as that step settles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<String>,
     pub verdict: Option<GraphVerdict>,
@@ -129,7 +130,9 @@ pub fn finish_step(
             Ok(GraphTransition::Repeat(target))
         }
         GraphDecision::Advance => {
-            progress.handoff = None;
+            if !matches!(steps[index], ConcreteStep::Command(_)) {
+                progress.handoff = None;
+            }
             if progress.verdict.take().is_some() {
                 progress.direction = None;
             }
@@ -440,5 +443,41 @@ mod tests {
         )
         .unwrap();
         assert_eq!(legacy.handoff, None);
+    }
+
+    #[test]
+    fn one_step_handoff_survives_command_steps_until_next_skill_consumes_it() {
+        let sync = ConcreteStep::Command(ConcreteCommand {
+            item: Command {
+                command: "sync".into(),
+                args: vec![],
+            },
+            sources: vec![],
+        });
+        let steps = [sync, step("implement", None), step("concept-review", None)];
+        let mut progress = GraphProgress {
+            handoff: Some("Collapse lf answer into lf run".to_owned()),
+            ..GraphProgress::default()
+        };
+
+        assert_eq!(
+            finish_step(&steps, 0, &mut progress).unwrap(),
+            GraphTransition::Next(1)
+        );
+        assert_eq!(
+            progress.handoff.as_deref(),
+            Some("Collapse lf answer into lf run")
+        );
+        assert_eq!(
+            progress.step_direction().as_deref(),
+            Some("Collapse lf answer into lf run")
+        );
+
+        assert_eq!(
+            finish_step(&steps, 1, &mut progress).unwrap(),
+            GraphTransition::Next(2)
+        );
+        assert_eq!(progress.handoff, None);
+        assert_eq!(progress.step_direction(), None);
     }
 }

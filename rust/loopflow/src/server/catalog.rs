@@ -179,8 +179,6 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("work.show"),
     read("work.ls"),
     read("task.status").legacy(),
-    read("task.changes").legacy(),
-    read("task.diff").legacy(),
     read("task.file").legacy(),
     read("task.files.symbols").legacy(),
     read("task.files.grep").legacy(),

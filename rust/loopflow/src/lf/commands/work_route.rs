@@ -117,7 +117,7 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
 }
 
 /// The Work a Task selector names, for an operation addressed by its ID.
-pub(crate) fn addressed_work(selector: &str) -> Result<loopflow_model::id::WorkId> {
+pub fn addressed_work(selector: &str) -> Result<loopflow_model::id::WorkId> {
     use loopflow_model::id::WorkId;
     if let Ok(work) = WorkId::parse(selector) {
         return Ok(work);

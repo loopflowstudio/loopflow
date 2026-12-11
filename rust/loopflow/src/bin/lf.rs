@@ -1364,8 +1364,9 @@ fn task_changes_listing(
     json: bool,
 ) -> anyhow::Result<()> {
     let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
-        task_read(Read::TaskChanges {
-            issue: issue.to_owned(),
+        task_read(Read::WorkChanges {
+            work_id: loopflow::lf::commands::work_route::addressed_work(issue)?,
+            machine: None,
             base: base.to_owned(),
             head: head.map(str::to_owned),
         })?;

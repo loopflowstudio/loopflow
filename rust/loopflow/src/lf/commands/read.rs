@@ -267,25 +267,6 @@ pub enum Read {
     #[serde(rename = "task.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::schema::Untyped>()))]
     TaskStatus { directory: PathBuf, issue: String },
-    /// `lf work diff <issue> --files --base <base> [--head <head>]`: a Task's changed files.
-    #[serde(rename = "task.changes")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskChangesSnapshot>()))]
-    TaskChanges {
-        issue: String,
-        base: String,
-        head: Option<String>,
-    },
-    /// `lf work diff <issue> [path] --base <base>`, or with `--draft` and the
-    /// draft on stdin: one Task's patch.
-    #[serde(rename = "task.diff")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDiffSnapshot>()))]
-    TaskDiff {
-        issue: String,
-        path: Option<String>,
-        base: String,
-        draft: Option<String>,
-        head: Option<String>,
-    },
     /// `lf work diff <work> [path] --base <base>`, read where the Work runs.
     /// `lf work diff <work> --files --base <base> --json`: what the Work's
     /// checkout changed, without the patches.
@@ -702,11 +683,6 @@ impl Read {
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
             }
-            Self::TaskChanges { issue, base, head } => {
-                let mut argv = words(&["work", "diff", issue, "--files", "--base", base, "--json"]);
-                argv.extend(optional("--head", head.as_ref()));
-                argv
-            }
             Self::WorkChanges {
                 work_id,
                 base,
@@ -725,13 +701,6 @@ impl Read {
                 argv.extend(optional("--head", head.as_ref()));
                 argv
             }
-            Self::TaskDiff {
-                issue,
-                path,
-                base,
-                head,
-                draft,
-            } => diff_argv(issue, path, base, head, draft),
             Self::WorkDiff {
                 work_id,
                 path,
@@ -909,7 +878,7 @@ impl Read {
     /// What the command reads from stdin.
     pub fn input(&self) -> Option<&str> {
         match self {
-            Self::TaskDiff { draft, .. } | Self::WorkDiff { draft, .. } => draft.as_deref(),
+            Self::WorkDiff { draft, .. } => draft.as_deref(),
             _ => None,
         }
     }
@@ -1201,8 +1170,6 @@ impl Read {
                 work_id: Some(issue),
                 ..
             }
-            | Self::TaskChanges { issue, .. }
-            | Self::TaskDiff { issue, .. }
             | Self::TaskFile { issue, .. }
             | Self::TaskFiles { issue, .. }
             | Self::TaskFind { issue, .. }
@@ -1455,28 +1422,12 @@ impl Read {
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
             }
-            Self::TaskChanges { issue, base, head } => {
-                value(&task_changes(issue, base, head.as_deref())?)
-            }
             Self::WorkChanges {
                 work_id,
                 base,
                 head,
                 ..
             } => value(&task_changes(work_id.as_str(), base, head.as_deref())?),
-            Self::TaskDiff {
-                issue,
-                path,
-                base,
-                head,
-                draft,
-            } => value(&task_diff(
-                issue,
-                path.as_deref(),
-                base,
-                head.as_deref(),
-                draft.as_deref(),
-            )?),
             Self::TaskFile {
                 issue,
                 path,
@@ -1725,8 +1676,6 @@ impl Read {
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::CheckpointGet { .. }
-            | Self::TaskChanges { .. }
-            | Self::TaskDiff { .. }
             | Self::TaskFile { .. }
             | Self::TaskFind { .. }
             | Self::TaskGrep { .. }

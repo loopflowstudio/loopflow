@@ -888,10 +888,11 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
     };
     assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
     let patch = client
-        .query(&Read::TaskDiff {
+        .query(&Read::WorkDiff {
             base: diff.before_oid.clone().unwrap(),
             head: diff.after_oid.clone(),
-            issue: "INF-123".into(),
+            work_id: served_task(home.path()),
+            machine: None,
             path: None,
             draft: None,
         })
@@ -2170,8 +2171,9 @@ fn observed_git_changes_reach_subscriptions_and_requests_on_the_same_connection(
         "{frame}"
     );
     let changes = || {
-        Operation::Read(Read::TaskChanges {
-            issue: "INF-123".into(),
+        Operation::Read(Read::WorkChanges {
+            work_id: served_task(home.path()),
+            machine: None,
             base: "parent".into(),
             head: None,
         })
@@ -2489,9 +2491,10 @@ fn server_operations_match_their_lf_commands() {
     register_task_with_pr(home.path(), &canonical, "served-reads", &base);
     repo.create_file("edit.txt", "working\n");
     support::record_graph(home.path(), repo.path(), "code", "implement", "succeeded");
-    let task_diff = |path: Option<&str>, draft: Option<&str>| Read::TaskDiff {
+    let task_diff = |path: Option<&str>, draft: Option<&str>| Read::WorkDiff {
         head: None,
-        issue: "INF-123".into(),
+        work_id: served_task(home.path()),
+        machine: None,
         path: path.map(str::to_owned),
         base: "parent".into(),
         draft: draft.map(str::to_owned),
@@ -2567,8 +2570,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::WorkList { .. }
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
-        | Read::TaskChanges { .. }
-        | Read::TaskDiff { .. }
         | Read::TaskFile { .. }
         | Read::TaskFind { .. }
         | Read::TaskGrep { .. }
@@ -2626,9 +2627,10 @@ fn server_operations_match_their_lf_commands() {
                     issue: "INF-123".into(),
                 },
 
-                Read::TaskChanges {
+                Read::WorkChanges {
                     head: None,
-                    issue: "INF-123".into(),
+                    work_id: served_task(home.path()),
+                    machine: None,
                     base: "parent".into(),
                 },
                 task_diff(None, None),

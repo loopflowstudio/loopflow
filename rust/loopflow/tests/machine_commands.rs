@@ -8412,8 +8412,9 @@ fn server_routed_task_workspace() {
     );
     assert_eq!(peer_client(), (connection_id, requests + 7));
     let changes = client
-        .request(Read::TaskChanges {
-            issue: task.to_string(),
+        .request(Read::WorkChanges {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             base: "head".into(),
             head: None,
         })
@@ -8425,8 +8426,9 @@ fn server_routed_task_workspace() {
         .iter()
         .any(|entry| entry["path"] == file));
     let diff = client
-        .request(Read::TaskDiff {
-            issue: task.to_string(),
+        .request(Read::WorkDiff {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             path: Some(file.into()),
             base: "head".into(),
             head: None,
@@ -8439,8 +8441,9 @@ fn server_routed_task_workspace() {
     // The draft fits the file limit, but its JSON escapes need an upload ticket.
     let draft = "\"".repeat(loopflow_execution::machine::wire::MAX_MESSAGE / 2);
     let preview = client
-        .request(Read::TaskDiff {
-            issue: task.to_string(),
+        .request(Read::WorkDiff {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             path: Some(file.into()),
             base: "head".into(),
             head: None,

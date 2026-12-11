@@ -436,8 +436,9 @@ printf '%s\n' '{}'
     }
 
     fn read() -> Read {
-        Read::TaskChanges {
-            issue: "task_fixture".into(),
+        Read::WorkChanges {
+            work_id: loopflow_model::id::WorkId::new(),
+            machine: None,
             base: "HEAD".into(),
             head: None,
         }

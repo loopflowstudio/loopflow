@@ -14,6 +14,8 @@ Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directo
 
 A state with no fixture (selection bar, empty sidebar) or a check against real Runs: write a throwaway test in `swift/LoopflowTests/`, run it with `scripts/test_desktop.sh --filter <suite>`, then delete it. `WorkCLIFixture` plus `LocalServerFixture` and `LiveWorkTransport` put a real `lf` behind `WorkStore`; command-only Flows (`.lf/qa/runs-and-checkpoints.md`) make checkpoints and failures with no provider.
 
+To render a view against a private server (Settings and Telemetry have no snapshot fixtures), pass its Home and `lf` as `QA_HOME`/`QA_BIN` and `setenv` them to `LF_HOME`/`LF_BIN` inside the throwaway test: `test_network.py` strips every `LF_*`, so the test otherwise reaches the installed `lf` and the live server.
+
 ## Native journeys
 
 `uv run python scripts/benchmarks/desktop_latency.py --native --runs 1` mounts the real window and PTYs against a copy of the store. It reports only "trial failed" and deletes each trial's `test.log`; to find the failing `#require`, temporarily copy that log out beside the `result.json` read.

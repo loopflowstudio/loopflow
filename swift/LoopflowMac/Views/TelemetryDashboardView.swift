@@ -159,7 +159,7 @@ private struct SkillUsageTable: View {
                 UsageRow(name: "SKILL", cells: ["TURNS", "INPUT", "OUTPUT", "SHARE", "COST"], heading: true)
                 ForEach(skills, id: \.skill) { skill in
                     Divider()
-                    UsageRow(name: skill.skill, cells: [
+                    UsageRow(name: skill.skill.isEmpty ? "No Skill" : skill.skill, cells: [
                         skill.turns.formatted(),
                         tokens(skill.usage.inputTokens),
                         tokens(skill.usage.outputTokens),
@@ -184,12 +184,13 @@ private struct TopWorkTable: View {
                 UsageRow(name: "WORK", cells: ["INPUT", "OUTPUT", "COST"], heading: true)
                 ForEach(works, id: \.workId) { work in
                     Divider()
-                    UsageRow(name: titles[work.workId] ?? work.workId.rawValue, cells: [
+                    let name = titles[work.workId] ?? work.workId.rawValue
+                    UsageRow(name: name, cells: [
                         tokens(work.usage.inputTokens),
                         tokens(work.usage.outputTokens),
                         workCost(work.usage.costUsd),
                     ])
-                    .help(work.workId.rawValue)
+                    .help(name)
                 }
             }
         }
@@ -210,7 +211,7 @@ private struct UsageRow: View {
         HStack(spacing: Spacing.md) {
             Text(name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                Text(cell).frame(width: 100, alignment: .trailing)
+                Text(cell).lineLimit(1).frame(width: 120, alignment: .trailing)
             }
         }
         .font(heading ? Typography.meta : Typography.mono)

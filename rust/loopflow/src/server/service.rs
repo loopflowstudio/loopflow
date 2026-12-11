@@ -2328,7 +2328,7 @@ async fn deliver_or_spill<C: Carrier>(
 
 /// A `request` or `subscription` whose envelope parses but whose operation this
 /// build does not accept: its id and why. An unknown kind is `invalid` with
-/// `data.kind`; a known kind names the argument it refused.
+/// `data.kind`; a known kind names the argument or envelope field it refused.
 fn refused_operation(line: &str) -> Option<(String, Error)> {
     if let Some(refusal) = refused_plan_version(line) {
         return Some(refusal);
@@ -2361,10 +2361,15 @@ fn refused_operation(line: &str) -> Option<(String, Error)> {
         serde_json::from_value::<crate::lf::commands::write::Write>(operation.clone()).err(),
         serde_json::from_value::<ServerOperation>(operation.clone()).err(),
     ];
-    let known = refusals
-        .iter()
-        .flatten()
-        .find(|refusal| !refusal.to_string().starts_with("unknown variant"));
+    // An operation that decodes leaves the envelope around it at fault.
+    let known = if refusals.iter().any(Option::is_none) {
+        serde_json::from_str::<ClientMessage>(line).err()
+    } else {
+        refusals
+            .into_iter()
+            .flatten()
+            .find(|refusal| !refusal.to_string().starts_with("unknown variant"))
+    };
     let refusal = match known {
         Some(refusal) => Error::new(ErrorCode::Invalid, format!("{kind}: {refusal}")),
         None => Error::new(
@@ -4785,6 +4790,14 @@ mod tests {
             assert_eq!(id.as_deref(), Some("new"));
             assert_eq!(code, ErrorCode::Invalid);
             assert_eq!(data.unwrap()["kind"], "task.teleport");
+            // A dropped envelope field is named; the operation is not blamed.
+            let line = br#"{"type":"request","id":"old","operation":{"kind":"config.catalog"},"idempotency_key":null,"select":null}
+"#;
+            client.writer.write_all(line).await.unwrap();
+            let ServerMessage::Error { message, .. } = client.receive().await.unwrap() else {
+                panic!("expected an error")
+            };
+            assert!(message.contains("unknown field `select`"), "{message}");
             client
                 .send(&ClientMessage::Request {
                     id: "next".into(),

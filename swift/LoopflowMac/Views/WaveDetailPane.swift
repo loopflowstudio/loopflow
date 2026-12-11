@@ -69,9 +69,6 @@ struct WaveDetailPane: View {
             Spacer()
 
             if let project { WaveHeaderProject(project: project) }
-            WorkMemoryButton(directory: repoPath, target: .wave(wave.id), name: wave.displayName,
-                             query: RegistryQueryLocal.shared)
-
             Button {
                 onClose()
             } label: {

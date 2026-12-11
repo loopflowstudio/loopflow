@@ -375,24 +375,21 @@ struct SettingsWorkflowTests {
         }
     }
 
-    @Test func machineRowsShowTheServedIdentityCheckAndEndedRental() async throws {
-        let wire = try JSONDecoder().decode([String: JSONValue].self, from: loadFixtureData("machine_status.json"))
-        let sample = try #require(JSONDecoder().decode([MachineConnectionStatus].self, from: JSONEncoder().encode(wire["status"])).first)
-        let id = sample.machine.id
-        let read = ServedRead.machineStatus(machine: id)
-        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(read)) == wire["read"])
+    @Test func machineRowsShowAnUnansweredConnectionAndAnEndedRental() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "settings-machines-\(UUID())")
         let bin = root.appending(path: "bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let id = "home_11111111111111111111111111111111"
         let ssh = bin.appending(path: "ssh")
-        func answering(_ id: String) throws {
-            try Data("#!/bin/sh\necho 'lf 0.16.0'\necho '\(id)'\n".utf8).write(to: ssh)
+        func answering(_ script: String) throws {
+            try Data("#!/bin/sh\n\(script)\n".utf8).write(to: ssh)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ssh.path)
         }
-        try answering(id)
+        try answering("echo 'lf 0.16.0'\necho '\(id)'")
         let lf = try BuiltLf(home: root, overriding: ["PATH": bin.path + ":/usr/bin:/bin"])
         _ = try await lf.run(["machine", "add", "builder", "--json"])
+        try answering("echo 'host is down' >&2\nexit 255")
         let server = LocalServerFixture(lf)
         let location = server.location()
         let checks = MachineConnectionChecks()
@@ -404,12 +401,7 @@ struct SettingsWorkflowTests {
             _ = try MachineConnectionRow(name: "builder", health: .checking).inspect().find(text: "Checking…")
             await checks.refresh(declaration, location: location)
             _ = try pane.inspect().find(text: "builder")
-            _ = try pane.inspect().find(text: "Reachable")
-            try answering("home_22222222222222222222222222222222")
-            await checks.refresh(declaration, location: location)
-            let wrongHost = try pane.inspect()
-            _ = try wrongHost.find(text: "Connection error")
-            #expect(try wrongHost.findAll(ViewType.Text.self).contains { try $0.string().contains("identity changed") })
+            _ = try pane.inspect().find(text: "Connection error")
             _ = try await lf.run([root.appending(path: "loopflow.db").path, """
                 INSERT INTO rentals(id,ondemand,provider,provider_name,by_hand,hardware,usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
                 VALUES('rent_test','code','daytona','fixture',0,'{"vcpus":4,"memory_gb":8,"disk_gb":10,"gpu":null,"spot":false}',

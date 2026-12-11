@@ -204,7 +204,7 @@ struct WorkPage: View {
             let showsInputBar = !interactive || composer.receipt != nil
             let detail = WorkDetailView(store: store, selection: selection,
                 layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
-                didFocus: { stageFocus = .detail })
+                didFocus: { stageFocus = .detail }, query: deck.query)
             if sessions.isEmpty || layout == .page {
                 VStack(alignment: .leading, spacing: 0) {
                     detail

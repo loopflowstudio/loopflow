@@ -8,6 +8,8 @@ struct WorkDetailView: View {
     var focused = true
     /// Keyboard focus landed in the page, so the Stage follows it here.
     var didFocus: () -> Void = {}
+    var query: RegistryQuery = RegistryQueryLocal.shared
+    @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -59,6 +61,12 @@ struct WorkDetailView: View {
                         .fixedSize()
                         .disabled(!store.canSetAttended(work.id))
                         .help(attended ? store.unattendHelp(work.id) : "Attend")
+                        if let repository = work.isRepository
+                            ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
+                            WorkMemoryButton(work: work, repository: repository.id, query: query) {
+                                memoryRevision += 1
+                            }
+                        }
                     }
                     if let layout {
                         Menu {
@@ -120,7 +128,7 @@ struct WorkDetailView: View {
                 }
             }
         }
-        .task(id: work?.id) {
+        .task(id: DetailRead(work: work?.id, memoryRevision: memoryRevision)) {
             guard let id = work?.id else { return }
             do {
                 let value = try await store.detail(for: id)
@@ -135,6 +143,11 @@ struct WorkDetailView: View {
         .sheet(isPresented: $showBind) {
             WorkBindSheet(store: store, selection: selection)
         }
+    }
+
+    private struct DetailRead: Hashable {
+        let work: WorkId?
+        let memoryRevision: Int
     }
 
     @ViewBuilder private func workFacets(_ work: Work) -> some View {

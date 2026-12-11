@@ -77,13 +77,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func usage(for work: WorkId) async throws -> UsageReport? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let today = calendar.startOfDay(for: .now)
-        let format = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day().dateSeparator(.dash)
-        let from = today.addingTimeInterval(-29 * 86_400).formatted(format)
-        let before = today.addingTimeInterval(86_400).formatted(format)
-        return try await read(.usageReport(work: work, from: from, before: before), as: UsageReport.self)
+        try await read(.recentUsage(work: work), as: UsageReport.self)
     }
 
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {

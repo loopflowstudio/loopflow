@@ -74,7 +74,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case configSettings(directory: String, wave: String?, skill: String?, graph: String?, step: String?)
     case flowLs(directory: String)
     case desktopViewGet(directory: String, expression: String?)
-    case sessionUsage(days: Int, wave: String?, project: String?, task: String?)
     case taskContext(task: String)
     case wavePlan(directory: String, wave: String)
     case taskList(directory: String, wave: String, after: String?)
@@ -87,13 +86,23 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workLinkResolve(directory: String, url: String)
     case repoPath(id: String)
     case waveGraph(directory: String, wave: String?)
-    case sessionRetention
+    case sessionUsage(days: Int, wave: String?, project: String?, task: String?)
     case machineDoctor
     /// The discoverable commands, Skills, Flows and Waves under `path`.
     case skillLs(directory: String, path: [String])
     /// A whole-tree revision of the Task's checkout after each change there,
     /// wherever the Task runs; subscribed only.
     case taskFilesWatch(issue: String)
+
+    /// The last 30 UTC days, today included.
+    public static func recentUsage(work: WorkId?) -> ServedRead {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let today = calendar.startOfDay(for: .now)
+        let format = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day().dateSeparator(.dash)
+        return .usageReport(work: work, from: today.addingTimeInterval(-29 * 86_400).formatted(format),
+                            before: today.addingTimeInterval(86_400).formatted(format))
+    }
 
     /// `lf plan list --all`: every repository's Waves and Tasks.
     public static let allPlans = ServedRead.planList(directory: "/", wave: nil, task: nil, all: true)
@@ -177,10 +186,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["flow", "ls", "--json"]
         case .desktopViewGet(_, let expression):
             return ["desktop", "view", "show"] + (expression.map { [$0] } ?? []) + ["--json"]
-        case .sessionUsage(let days, let wave, let project, let task):
-            // One Work names the scope; a Task is narrower than its Wave.
-            let scope = Self.work(wave: nil, project: project, task: nil)
-            return ["usage", "--days", String(days)] + argument("--work", task ?? wave) + scope + ["--json"]
         case .taskContext(let task):
             return ["usage", task, "--context", "--days", "0", "--json"]
         case .taskList(_, let wave, let after):
@@ -204,8 +209,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["open", url, "--link", "--json"]
         case .repoPath(let id):
             return ["repo", "path", id]
-        case .sessionRetention:
-            return ["machine", "doctor", "--retention", "--json"]
+        case .sessionUsage(let days, let wave, let project, let task):
+            // One Work names the scope; a Task is narrower than its Wave.
+            let scope = Self.work(wave: nil, project: project, task: nil)
+            return ["usage", "--days", String(days)] + argument("--work", task ?? wave) + scope + ["--json"]
         case .machineDoctor:
             return ["machine", "doctor", "--json"]
         case .skillLs:
@@ -313,8 +320,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .flowLs(let directory): TaggedFields("flow.ls", ["directory": directory])
         case .desktopViewGet(let directory, let expression):
             TaggedFields("desktop.view.get", ["directory": directory, "expression": expression])
-        case .sessionUsage(let days, let wave, let project, let task):
-            TaggedFields("session.usage", ["days": days, "wave": wave, "project": project, "task": task])
         case .taskContext(let task): TaggedFields("task.context", ["task": task])
         case .wavePlan(let directory, let wave):
             TaggedFields("wave.plan", ["directory": directory, "wave": wave])
@@ -334,7 +339,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
         case .waveGraph(let directory, let wave):
             TaggedFields("wave.graph", ["directory": directory, "wave": wave])
-        case .sessionRetention: TaggedFields("session.retention")
+        case .sessionUsage(let days, let wave, let project, let task):
+            TaggedFields("session.usage", ["days": days, "wave": wave, "project": project, "task": task])
         case .machineDoctor: TaggedFields("machine.doctor")
         case .skillLs(let directory, let path): TaggedFields("skill.ls", ["directory": directory, "path": path])
         case .taskFilesWatch(let issue): TaggedFields("task.files.watch", ["issue": issue])
@@ -1204,7 +1210,7 @@ public struct RegistryQuery: Sendable {
     /// Complete Task-attributed Session input/provider history. Read-only; querying
     /// an unstarted Task neither prepares nor starts it.
     public func taskHistory(task: String) async throws -> [SessionHistory] {
-        try await usage(days: 0, task: task)
+        try await serve(.sessionUsage(days: 0, wave: nil, project: nil, task: task)).decode([SessionHistory].self)
     }
 
     /// What each recorded step's submitted input was made of, oldest first,
@@ -1374,22 +1380,17 @@ public struct RegistryQuery: Sendable {
     }
 
 
-    /// Direct provider-authored usage from retained Session history, optionally
-    /// drilled through the shared Wave → Project → Task attribution.
-    public func usage(
-        days: Int = 30,
-        wave: String? = nil,
-        project: String? = nil,
-        task: String? = nil
-    ) async throws -> [SessionHistory] {
-        try await serve(
-            .sessionUsage(days: days, wave: wave, project: project, task: task)).decode([SessionHistory].self)
+    public func usageReport() async throws -> UsageReport {
+        try await serve(.recentUsage(work: nil)).decode(UsageReport.self)
     }
 
-    /// How much Session history providers still keep, and what they remove next.
-    /// Mirrors Rust `RetentionSummary`.
-    public func retention() async throws -> RetentionSummary {
-        try await serve(.sessionRetention).decode(RetentionSummary.self)
+    /// The checkout this Machine holds for a repository.
+    public func repositoryPath(_ id: String) async throws -> String {
+        try await serve(.repoPath(id: id)).decode(String.self)
+    }
+
+    public func works() async throws -> [Work] {
+        try await serve(.workLs(includeEnded: true)).decode(WorkList.self).works
     }
 
     /// The ledger's self-audit, including continuity and lineage tripwires.
@@ -1838,153 +1839,6 @@ public struct StepContext: Decodable, Sendable, Hashable {
 public struct ContextReport: Decodable, Sendable, Hashable {
     public let steps: [StepContext]
     public let totals: [ContextSourceUsage]
-}
-
-/// `lf machine doctor --retention --json`. Mirrors Rust `RetentionSummary` exactly.
-public struct RetentionSummary: Codable, Sendable, Equatable {
-    public let generatedAt: Int64
-    public let sessions: Int
-    public let harnesses: [HarnessRetention]
-    public let groups: [RetentionGroup]
-    public let nextExpiries: [ExpiringSession]
-    public let expiringWithinWeek: Int
-    public let homes: [HomeRetention]
-
-    enum CodingKeys: String, CodingKey {
-        case sessions, harnesses, groups, homes
-        case generatedAt = "generated_at"
-        case nextExpiries = "next_expiries"
-        case expiringWithinWeek = "expiring_within_week"
-    }
-}
-
-public struct HarnessRetention: Codable, Sendable, Equatable, Identifiable {
-    public var id: String { harness }
-
-    public let harness: String
-    public let provider: Int
-    public let facts: Int
-    public let unknown: Int
-    public let nextExpiry: Int64?
-
-    enum CodingKeys: String, CodingKey {
-        case harness, provider, facts, unknown
-        case nextExpiry = "next_expiry"
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(harness, forKey: .harness)
-        try container.encode(provider, forKey: .provider)
-        try container.encode(facts, forKey: .facts)
-        try container.encode(unknown, forKey: .unknown)
-        try container.encode(nextExpiry, forKey: .nextExpiry)
-    }
-}
-
-public enum RetentionState: String, Codable, Sendable, Equatable {
-    case provider, facts, unknown
-}
-
-public enum AgeBucket: String, Codable, Sendable, Equatable {
-    case underWeek = "under_week"
-    case underMonth = "under_month"
-    case underQuarter = "under_quarter"
-    case older
-}
-
-public struct RetentionGroup: Codable, Sendable, Equatable {
-    public let harness: String
-    public let account: String?
-    public let age: AgeBucket
-    public let state: RetentionState
-    public let sessions: Int
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(harness, forKey: .harness)
-        try container.encode(account, forKey: .account)
-        try container.encode(age, forKey: .age)
-        try container.encode(state, forKey: .state)
-        try container.encode(sessions, forKey: .sessions)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case harness, account, age, state, sessions
-    }
-}
-
-public struct ExpiringSession: Codable, Sendable, Equatable, Identifiable {
-    public var id: String { sessionID }
-
-    public let sessionID: String
-    public let title: String
-    public let harness: String
-    public let account: String?
-    public let after: Int64
-
-    enum CodingKeys: String, CodingKey {
-        case title, harness, account, after
-        case sessionID = "session_id"
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(sessionID, forKey: .sessionID)
-        try container.encode(title, forKey: .title)
-        try container.encode(harness, forKey: .harness)
-        try container.encode(account, forKey: .account)
-        try container.encode(after, forKey: .after)
-    }
-}
-
-/// How long a provider keeps transcripts in one home. Mirrors Rust `ExpiryPolicy`.
-public enum ExpiryPolicy: Codable, Sendable, Equatable {
-    /// Claude removes conversations idle longer than `cleanupPeriodDays`.
-    case claudeCleanup(days: Int, settings: String?)
-    case kept
-
-    enum CodingKeys: String, CodingKey {
-        case kind, days, settings
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(String.self, forKey: .kind) {
-        case "claude_cleanup":
-            self = .claudeCleanup(
-                days: try container.decode(Int.self, forKey: .days),
-                settings: try container.decodeNil(forKey: .settings)
-                    ? nil : try container.decode(String.self, forKey: .settings)
-            )
-        case "kept":
-            self = .kept
-        case let kind:
-            throw DecodingError.dataCorruptedError(
-                forKey: .kind, in: container, debugDescription: "unknown expiry policy \(kind)")
-        }
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case let .claudeCleanup(days, settings):
-            try container.encode("claude_cleanup", forKey: .kind)
-            try container.encode(days, forKey: .days)
-            try container.encode(settings, forKey: .settings)
-        case .kept:
-            try container.encode("kept", forKey: .kind)
-        }
-    }
-}
-
-public struct HomeRetention: Codable, Sendable, Equatable, Identifiable {
-    public var id: String { "\(harness):\(home)" }
-
-    public let harness: String
-    public let home: String
-    public let policy: ExpiryPolicy
-    public let transcripts: Int
 }
 
 public struct DoctorReport: Decodable, Sendable {

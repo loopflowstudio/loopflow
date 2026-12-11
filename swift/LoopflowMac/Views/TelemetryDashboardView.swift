@@ -1,15 +1,14 @@
 import Loopflow
 import SwiftUI
 
-/// Session usage, provider retention, and local ledger health.
+/// Spend by Skill and Work, and local ledger health.
 struct TelemetryDashboardView: View {
     @Environment(\.palette) private var palette
 
-    @State private var usage: [SessionHistory]?
+    @State private var report: UsageReport?
+    @State private var titles: [WorkId: String] = [:]
     @State private var usageError: String?
     @State private var doctor: DoctorReport?
-    @State private var retention: RetentionSummary?
-    @State private var retentionError: String?
     @State private var errorMessage: String?
     @State private var isLoading = true
 
@@ -21,18 +20,15 @@ struct TelemetryDashboardView: View {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {
                     ledgerHealth
 
-                    card(
-                        "Session usage · 30 days",
-                        subtitle: "Provider-authored cumulative counters. Dashes are unknown; final receipts and evidence gaps remain explicit."
-                    ) {
-                        SessionUsageList(history: usage ?? [], failure: usageError)
-                    }
-
-                    card(
-                        "Retention",
-                        subtitle: "Conversations providers still keep, and what they remove next. Loopflow keeps the facts."
-                    ) {
-                        RetentionCard(summary: retention, failure: retentionError)
+                    if let usageError {
+                        EmptyCardHint(message: "Usage unavailable", hint: usageError)
+                    } else if let report {
+                        card("Usage · 30 days", subtitle: "By Skill. A dash is unknown, never zero.") {
+                            SkillUsageTable(skills: report.skills)
+                        }
+                        card("Top Work", subtitle: "\(report.pricedWorkCount) of \(report.workCount) Work priced") {
+                            TopWorkTable(works: report.topWorks, titles: titles)
+                        }
                     }
                 }
                 .padding(Spacing.xxl)
@@ -53,9 +49,8 @@ struct TelemetryDashboardView: View {
                     .foregroundStyle(palette.textSecondary)
             }
             Spacer()
-            if let usage {
-                let gaps = usage.reduce(0) { $0 + $1.evidenceGaps }
-                Text("\(usage.count) Sessions · \(gaps) evidence gaps")
+            if let report {
+                Text("\(workCost(report.totalCostUsd)) total · \(workCost(report.averageWorkCostUsd)) per Work")
                     .font(Typography.mono)
                     .foregroundStyle(palette.textSecondary)
             }
@@ -127,10 +122,12 @@ struct TelemetryDashboardView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            usage = try await RegistryQueryLocal.shared.usage()
+            let works = try await RegistryQueryLocal.shared.works()
+            titles = Dictionary(uniqueKeysWithValues: works.map { ($0.id, $0.title) })
+            report = try await RegistryQueryLocal.shared.usageReport()
             usageError = nil
         } catch {
-            usage = nil
+            report = nil
             usageError = error.localizedDescription
         }
         do {
@@ -139,13 +136,6 @@ struct TelemetryDashboardView: View {
         } catch {
             doctor = nil
             errorMessage = error.localizedDescription
-        }
-        do {
-            retention = try await RegistryQueryLocal.shared.retention()
-            retentionError = nil
-        } catch {
-            retention = nil
-            retentionError = error.localizedDescription
         }
     }
 
@@ -158,135 +148,74 @@ struct TelemetryDashboardView: View {
     }
 }
 
-private struct SessionUsageList: View {
-    @Environment(\.palette) private var palette
-    let history: [SessionHistory]
-    let failure: String?
+private struct SkillUsageTable: View {
+    let skills: [SkillUsage]
 
     var body: some View {
-        if let failure {
-            EmptyCardHint(message: "Session usage unavailable", hint: failure)
-        } else if history.isEmpty {
+        if skills.isEmpty {
             EmptyCardHint(message: "No provider usage in this window")
         } else {
             VStack(spacing: 0) {
-                row("WORK", "RUN", "INPUT", "OUTPUT", "FINAL", "GAPS", heading: true)
-                ForEach(history.prefix(30)) { run in
+                UsageRow(name: "SKILL", cells: ["TURNS", "INPUT", "OUTPUT", "SHARE", "COST"], heading: true)
+                ForEach(skills, id: \.skill) { skill in
                     Divider()
-                    row(
-                        work(run),
-                        run.skill ?? run.harness,
-                        tokens(run.usage.inputTokens),
-                        tokens(run.usage.outputTokens),
-                        "\(run.usage.finalStreams)/\(run.usage.streams)",
-                        run.evidenceGaps.formatted(),
-                        heading: false
-                    )
-                    .help(run.id)
+                    UsageRow(name: skill.skill, cells: [
+                        skill.turns.formatted(),
+                        tokens(skill.usage.inputTokens),
+                        tokens(skill.usage.outputTokens),
+                        skill.costShare.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—",
+                        workCost(skill.usage.costUsd),
+                    ])
                 }
             }
         }
     }
+}
 
-    private func tokens(_ value: Int?) -> String {
-        value?.formatted() ?? "—"
+private struct TopWorkTable: View {
+    let works: [WorkUsage]
+    let titles: [WorkId: String]
+
+    var body: some View {
+        if works.isEmpty {
+            EmptyCardHint(message: "No Work usage in this window")
+        } else {
+            VStack(spacing: 0) {
+                UsageRow(name: "WORK", cells: ["INPUT", "OUTPUT", "COST"], heading: true)
+                ForEach(works, id: \.workId) { work in
+                    Divider()
+                    UsageRow(name: titles[work.workId] ?? work.workId.rawValue, cells: [
+                        tokens(work.usage.inputTokens),
+                        tokens(work.usage.outputTokens),
+                        workCost(work.usage.costUsd),
+                    ])
+                    .help(work.workId.rawValue)
+                }
+            }
+        }
     }
+}
 
-    private func work(_ run: SessionHistory) -> String {
-        [run.workLabel, run.origin.map { "from \($0.name)" }].compactMap { $0 }.joined(separator: " · ")
-    }
+private func tokens(_ value: UInt64?) -> String {
+    value?.formatted() ?? "—"
+}
 
-    private func row(
-        _ work: String,
-        _ run: String,
-        _ input: String,
-        _ output: String,
-        _ finality: String,
-        _ gaps: String,
-        heading: Bool
-    ) -> some View {
+private struct UsageRow: View {
+    @Environment(\.palette) private var palette
+    let name: String
+    let cells: [String]
+    var heading = false
+
+    var body: some View {
         HStack(spacing: Spacing.md) {
-            Text(work).frame(maxWidth: .infinity, alignment: .leading)
-            Text(run).frame(maxWidth: .infinity, alignment: .leading)
-            Text(input).frame(width: 100, alignment: .trailing)
-            Text(output).frame(width: 100, alignment: .trailing)
-            Text(finality).frame(width: 70, alignment: .trailing)
-            Text(gaps).frame(width: 60, alignment: .trailing)
+            Text(name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                Text(cell).frame(width: 100, alignment: .trailing)
+            }
         }
         .font(heading ? Typography.meta : Typography.mono)
         .foregroundStyle(heading ? palette.textSecondary : palette.text)
         .padding(.vertical, Spacing.sm)
-    }
-}
-
-/// What each provider still keeps of your Sessions, from `lf history retention --json`.
-struct RetentionCard: View {
-    @Environment(\.palette) private var palette
-    let summary: RetentionSummary?
-    let failure: String?
-
-    private static let shownExpiries = 5
-
-    var body: some View {
-        if let failure {
-            EmptyCardHint(message: "Retention unavailable", hint: failure)
-        } else if let summary, summary.sessions > 0 {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                ForEach(summary.harnesses) { harness in
-                    Text(Self.line(harness))
-                        .font(Typography.mono)
-                        .foregroundStyle(palette.text)
-                }
-                Text("Expiring in the next 7 days: \(summary.expiringWithinWeek)")
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                ForEach(summary.nextExpiries.prefix(Self.shownExpiries)) { expiring in
-                    Text("after \(Self.date(expiring.after))  \(expiring.harness)  \(expiring.title)")
-                        .font(Typography.mono)
-                        .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
-                        .help(expiring.sessionID)
-                }
-                if let hint = Self.keepMoreHint(summary) {
-                    Text(hint)
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
-                }
-            }
-        } else {
-            EmptyCardHint(message: "No Sessions recorded", hint: "Retention appears once a Session runs")
-        }
-    }
-
-    static func line(_ harness: HarnessRetention) -> String {
-        var line = "\(harness.harness)  \(harness.provider.formatted()) readable · \(harness.facts.formatted()) facts only"
-        if harness.unknown > 0 {
-            line += " · \(harness.unknown.formatted()) not checked"
-        }
-        if let next = harness.nextExpiry {
-            line += " · next removal after \(date(next))"
-        } else if harness.harness != "claude" {
-            line += " · no provider expiry"
-        }
-        return line
-    }
-
-    /// Claude is the only provider that removes history; name its setting.
-    static func keepMoreHint(_ summary: RetentionSummary) -> String? {
-        for home in summary.homes {
-            if case let .claudeCleanup(days, settings) = home.policy {
-                let file = settings ?? "\(home.home)/settings.json"
-                return "Claude removes conversations idle \(days) days. Raise cleanupPeriodDays in \(file) to keep more."
-            }
-        }
-        return nil
-    }
-
-    static func date(_ unix: Int64) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(unix)))
     }
 }
 

@@ -5255,6 +5255,13 @@
         "observed_at": {
           "type": "string"
         },
+        "rental_ended": {
+          "description": "Set once the rental behind this Machine was given back.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "route": {
           "type": "string"
         },
@@ -5274,7 +5281,8 @@
         "observed_at",
         "defaults",
         "hub",
-        "tasks"
+        "tasks",
+        "rental_ended"
       ],
       "type": "object"
     },

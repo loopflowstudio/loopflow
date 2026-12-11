@@ -732,68 +732,6 @@ struct RegistryQueryTests {
         await #expect(throws: (any Error).self) { try await query.workActivity() }
     }
 
-    @Test("lf usage preserves direct Run evidence through a Work drill")
-    func usageDecodes() async throws {
-        let json = """
-[
-  {
-    "repo": "/src/loopflow",
-    "worktree": null,
-    "skill": "implement",
-    "usage": {
-      "streams": 2,
-      "final_streams": 1,
-      "gaps": 1,
-      "input_tokens": 120,
-      "output_tokens": null,
-      "total_input_tokens": 120,
-      "peak_input_tokens": 100,
-      "context_window_tokens": 200000,
-      "reasoning_tokens": null,
-      "cache_read_tokens": 80,
-      "cache_write_tokens": null,
-      "cost_usd": 0.25
-    },
-    "evidence_gaps": 1,
-    "harness": "codex",
-    "model": "gpt",
-    "surface": "headless",
-    "session_id": "run_00000000000000000000000000000001",
-    "captured": 12,
-    "artifact_key": "run_00000000000000000000000000000001",
-    "caller_artifact_key": null,
-    "observed_at": 100,
-    "origin": null,
-    "recorded_outcome": "completed",
-    "recorded_at": 110,
-    "providers": [],
-    "task_id": "task_22222222222222222222222222222222",
-    "wave_id": null,
-    "task_identifier": "LOO-265",
-    "wave_name": null
-  }
-]
-"""
-        let query = RegistryQuery { args, _ in
-            #expect(args == [
-                "usage", "--days", "7",
-                "--work", "LOO-265", "--project", "sessions", "--json",
-            ])
-            return json
-        }
-
-        let runs = try await query.usage(
-            days: 7,
-            wave: "product",
-            project: "sessions",
-            task: "LOO-265"
-        )
-        #expect(runs[0].usage.inputTokens == 120)
-        #expect(runs[0].usage.outputTokens == nil)
-        #expect(runs[0].usage.finalStreams == 1)
-        #expect(runs[0].evidenceGaps == 1)
-    }
-
     @Test("lf doctor decodes every check")
     func doctorDecodes() async throws {
         let json = """

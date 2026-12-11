@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Task list Desktop and iPhone request from the Machine.
+/// The Task lists iPhone filters by.
 public enum TaskList: String, CaseIterable, Identifiable, Sendable {
     case started, available, busy, backlog, done
 
@@ -14,11 +14,5 @@ public enum TaskList: String, CaseIterable, Identifiable, Sendable {
         case .backlog: .backlog
         case .done: .done
         }
-    }
-
-    /// The view expression for these Tasks, within one Wave when `wave` names it.
-    public func expression(wave: String?) -> String {
-        let scope = wave.map { "wave:\($0) " } ?? ""
-        return "\(scope)kind:task state:\(state.rawValue)"
     }
 }

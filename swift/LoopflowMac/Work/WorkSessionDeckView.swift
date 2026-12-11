@@ -69,11 +69,11 @@ final class WorkSessionDeckStore {
     func existingPanes(for selection: WorkPageSelection) -> WorkPanes? { retained[selection] }
 
     func panes(for selection: WorkPageSelection, sessions: [WorkTreeProjection.SessionAddress]) -> WorkPanes? {
-        let states = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
-        guard let first = states.first else { return nil }
-        let panes = retained[selection] ?? WorkPanes(multiplexer: MultiplexerStore(layout: .leaf(first)), surfaces: surfaces)
+        let ids = sessions.map(\.paneId)
+        guard let first = ids.first else { return nil }
+        let panes = retained[selection] ?? WorkPanes(multiplexer: MultiplexerStore(paneId: first), surfaces: surfaces)
         retained[selection] = panes
-        panes.multiplexer.reconcileSessionPanes(states)
+        panes.multiplexer.reconcile(ids)
         return panes
     }
 
@@ -164,14 +164,14 @@ struct WorkPage: View {
         let visibleTerminals = Set(panes.compactMap { pane -> Address? in
             guard layout != .page, pane.showsTerminal else { return nil }
             guard let multiplexer else { return pane.address }
-            return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+            return multiplexer.isVisible(pane.address.paneId)
                 ? pane.address : nil
         })
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
         let editable = panes.filter { pane in
             guard layout != .page, pane.ownsChatComposer else { return false }
             guard let multiplexer else { return true }
-            return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+            return multiplexer.isVisible(pane.address.paneId)
         }.map(\.address)
         let composer = store.composer(for: selection)
         let preferredChat = editable.first { $0 == focused } ?? editable.first
@@ -198,7 +198,7 @@ struct WorkPage: View {
             let interactive = panes.contains { pane in
                 guard layout != .page, !pane.isEndedHeadless else { return false }
                 guard let multiplexer else { return true }
-                return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+                return multiplexer.isVisible(pane.address.paneId)
             }
             let showsInputBar = !interactive || composer.receipt != nil
             let detail = WorkDetailView(store: store, selection: selection,
@@ -226,7 +226,7 @@ struct WorkPage: View {
                     if layout == .session {
                         deckView
                     } else {
-                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }, showsHairline: false) {
+                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }) {
                             deckView.environment(\.stateTitleUsesSerif, false)
                         } second: { stagedDetail }
                     }
@@ -285,7 +285,7 @@ struct WorkPage: View {
         let address = pane.address
         guard pendingTerminalFocus == address,
               store.restoringVisit.focus == .terminal(address),
-              workspace.multiplexer.layout.pane(for: address.paneId) != nil else { return }
+              workspace.multiplexer.layout.paneIds.contains(address.paneId) else { return }
         if layout == .page { layout = .both }
         workspace.multiplexer.setFocusedPane(address.paneId)
         pendingTerminalFocus = nil
@@ -344,21 +344,18 @@ private extension WorkPage {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, Spacing.sm)
             }
-            WorkspacePaneLayout(panes: workspace, isFocused: stageFocus != .detail, inset: 0,
-                show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
-                    if let presentation = byPane[pane.id] {
-                        let address = presentation.address
-                        WorkSessionPane(store: store, deck: deck, workspace: workspace,
-                            presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
-                            work: store.projection.workID(for: selection),
-                            dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
-                            focused: focused, terminalFocused: focused && stageFocus == .session,
-                            composerFocus: address == composerFocus ? store.navigationGeneration : nil,
-                            focus: { terminal in focus(address, terminal: terminal, in: workspace) })
-                    }
-                } recovery: {
-                    EmptyView()
+            WorkspacePaneLayout(panes: workspace, isFocused: stageFocus != .detail) { paneId, focused in
+                if let presentation = byPane[paneId] {
+                    let address = presentation.address
+                    WorkSessionPane(store: store, deck: deck, workspace: workspace,
+                        presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
+                        work: store.projection.workID(for: selection),
+                        dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
+                        focused: focused, terminalFocused: focused && stageFocus == .session,
+                        composerFocus: address == composerFocus ? store.navigationGeneration : nil,
+                        focus: { terminal in focus(address, terminal: terminal, in: workspace) })
                 }
+            }
         }
     }
 
@@ -429,9 +426,9 @@ private struct WorkSessionPane: View {
                 Button(workspace.multiplexer.zoomedPaneId == nil ? "Zoom pane" : "Zoom out") {
                     workspace.toggleFocus(address.paneId)
                 }
-                .disabled(!workspace.multiplexer.canClose)
+                .disabled(!workspace.multiplexer.canHide)
                 Button("Hide pane") { workspace.setCollapsed(paneId: address.paneId, collapsed: true) }
-                    .disabled(!workspace.multiplexer.canClose)
+                    .disabled(!workspace.multiplexer.canHide)
             }
             Rectangle().fill(focused ? theme.palette.stageEdge : .clear).frame(height: Mark.hairline)
             if let message {

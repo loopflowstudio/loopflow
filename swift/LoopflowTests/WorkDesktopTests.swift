@@ -740,21 +740,19 @@ struct WorkDesktopTests {
     }
 
     @Test func reconcilingLivePanesKeepsTheSurvivingPaneAndItsFocus() {
-        let first = PaneState(id: "laptop/session-a", content: .session(id: "session-a"))
-        let second = PaneState(id: "studio/session-b", content: .session(id: "session-b"))
-        let third = PaneState(id: "studio/session-c", content: .session(id: "session-c"))
-        let layout = MultiplexerStore(layout: .leaf(first))
-        layout.reconcileSessionPanes([first, second])
-        layout.setFocusedPane(second.id)
-        layout.updateRatio(between: first.id, and: second.id, ratio: 0.64)
+        let first = "laptop/session-a", second = "studio/session-b", third = "studio/session-c"
+        let layout = MultiplexerStore(paneId: first)
+        layout.reconcile([first, second])
+        layout.setFocusedPane(second)
+        layout.updateRatio(between: first, and: second, ratio: 0.64)
         let split = layout.layout
-        layout.reconcileSessionPanes([first, second, third])
-        #expect(layout.layout.pane(for: second.id) == second)
-        #expect(layout.focusedPaneId == second.id)
-        layout.reconcileSessionPanes([first, second])
+        layout.reconcile([first, second, third])
+        #expect(layout.layout.paneIds.contains(second))
+        #expect(layout.focusedPaneId == second)
+        layout.reconcile([first, second])
         #expect(layout.layout == split)
-        layout.reconcileSessionPanes([first])
-        #expect(layout.focusedPaneId == first.id)
+        layout.reconcile([first])
+        #expect(layout.focusedPaneId == first)
     }
 
     private func withLiveFixture(

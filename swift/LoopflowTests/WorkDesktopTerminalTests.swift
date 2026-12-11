@@ -17,8 +17,8 @@ extension WorkDesktopTests {
         let shared = TerminalIdentity.session(second.id, machineId: second.machine)
         let sharedView = original.surfaces.view(for: shared)
         deck.retain([first, second])
-        let pane = try #require(original.multiplexer.layout.allPanes.last)
-        original.multiplexer.setFocusedPane(pane.id)
+        let pane = try #require(original.multiplexer.layout.paneIds.last)
+        original.multiplexer.setFocusedPane(pane)
 
         let other = try #require(deck.panes(for: secondPage, sessions: [second]))
         #expect(other.surfaces === original.surfaces)
@@ -34,7 +34,7 @@ extension WorkDesktopTests {
         deck.retain([first, second])
         let returned = try #require(deck.panes(for: firstPage, sessions: [first, second]))
         #expect(returned === original)
-        #expect(returned.multiplexer.focusedPaneId == pane.id)
+        #expect(returned.multiplexer.focusedPaneId == pane)
         #expect(returned.surfaces.view(for: terminal) !== view)
     }
 }

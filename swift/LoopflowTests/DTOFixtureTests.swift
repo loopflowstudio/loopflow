@@ -122,7 +122,6 @@ struct DTOFixtureTests {
         let graph = try JSONDecoder().decode(TaskGraph.self, from: data)
         #expect(graph.position == .breakpoint(step: "after-research", arrival: "11111111-1111-4111-8111-111111111111", blocker: nil))
         #expect(graph.breakpoints == ["after-research"])
-        #expect(graph.waitingStep == "after-research")
         #expect(graph.steps.map(\.kind) == [.stage, .breakpoint])
         #expect(graph.control.action == .continue)
         #expect(graph.control.label == "after-research")
@@ -160,19 +159,6 @@ struct DTOFixtureTests {
             #expect(turnObject[field] is NSNull)
         }
         #expect(try JSONDecoder().decode(SessionTurn.self, from: turnData) == turn)
-    }
-
-    @Test func repositoryIdentityPreservesExplicitLocalLocators() throws {
-        let data = try loadFixtureData("repository_identity.json")
-        let identity = try JSONDecoder().decode(RepositoryIdentity.self, from: data)
-        #expect(identity.locators.count == 2)
-        #expect(identity.id == identity.locators[1])
-        #expect(try JSONDecoder().decode(RepositoryIdentity.self, from: JSONEncoder().encode(identity)) == identity)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        wire.removeValue(forKey: "locators")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(RepositoryIdentity.self, from: JSONSerialization.data(withJSONObject: wire))
-        }
     }
 
     @Test func workLinksCarryReadableLabelsRoutesAndConversationRelation() throws {
@@ -215,7 +201,6 @@ struct DTOFixtureTests {
         let due = try #require(rows["due"])
         #expect(due.runtime == nil)
         #expect(due.task.dueDate == "2026-10-08")
-        #expect(!due.task.isSuccessful)
     }
 
     @Test("Tracker sync retains sent actions, errors and retirement notices")
@@ -293,15 +278,6 @@ struct DTOFixtureTests {
         #expect(throws: (any Error).self) {
             try JSONDecoder().decode(SessionPage.self, from: Data(#"{"next":null}"#.utf8))
         }
-    }
-
-    @Test("unplaced Wave fixture retains planning without a Machine")
-    func unplacedWaveFixture() throws {
-        let wave = try JSONDecoder().decode(WaveSnapshot.self, from: loadFixtureData("unplaced_wave.json"))
-        #expect(wave.machine == nil)
-        #expect(wave.toWave().id == wave.id)
-        #expect(wave.toWave().name == "shared")
-        #expect(wave.activeTasks == 1)
     }
 
     @Test func workListAreaSectionRoundTrips() throws {
@@ -464,7 +440,6 @@ struct DTOFixtureTests {
         let record = try JSONDecoder().decode(SessionRecord.self, from: data)
         let work = WorkId("task_1407a53897ee4efa8cc2fb6d374dcdf6")
         #expect(record.workId == work)
-        #expect(record.namedWorkId == work)
         #expect(record.taskIds.isEmpty)
         #expect(record.waveId == nil)
         let encoded = try JSONEncoder().encode(record)
@@ -519,7 +494,6 @@ struct DTOFixtureTests {
 
         #expect(session.state == .unknown)
         #expect(session.availability == .available)
-        #expect(!session.taskPrimary)
         #expect(session.titleSource == .generated)
         #expect(session.action?.label == "Open here")
         #expect(session.statusLabel == "Available")
@@ -582,7 +556,6 @@ struct DTOFixtureTests {
         #expect(decoded.pinned)
         let link = try #require(decoded.links.first)
         #expect(link.workId == WorkId(parent))
-        #expect(decoded.rankScope == (WorkId(parent), "linear"))
         #expect(try JSONDecoder().decode(WorkTrackerLink.self, from: JSONEncoder().encode(link)) == link)
         #expect(decoded.id == task["id"] as? String)
     }

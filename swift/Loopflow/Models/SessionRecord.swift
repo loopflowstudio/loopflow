@@ -195,8 +195,6 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
     public let programStatus: ProgramStatusRecords?
     /// The provider's current AgentProcess; absent when Loopflow never launched one.
     public let agentProcessId: AgentProcessId?
-    /// The Task's primary conversation: its row is marked for its Task.
-    public var taskPrimary: Bool { primaryScope == "task" }
     public let taskIds: [String]
     public let id: String
     public let interactive: Bool
@@ -211,9 +209,6 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
         return .task(id: id)
     }
 
-    public var namedWorkId: WorkId? {
-        primaryScope == "wave" ? workId : waveId.map { WorkId($0) }
-    }
     /// What opening it here does; nil for a Run.
     public let action: SessionAction?
     public var title: String

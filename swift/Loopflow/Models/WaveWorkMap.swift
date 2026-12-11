@@ -42,7 +42,6 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
     public let repositoryId: String
     public let repo: String
     public internal(set) var area: WorkId?
-    public var areaId: String? { area?.rawValue }
     private let rankArea: WorkId?
     public let pinned: Bool
     public let links: [WorkTrackerLink]
@@ -113,15 +112,6 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
         rank = try values.decode(UInt32.self, forKey: .rank)
         dueDate = try values.decode(String?.self, forKey: .dueDate)
         assignee = try values.decode(String?.self, forKey: .assignee)
-    }
-
-    public var isSuccessful: Bool { status == "completed" }
-
-    public var rankScope: (WorkId, String?) {
-        if let project = links.first(where: { $0.domain == "tracker" && $0.kind == "project" }) {
-            return (project.workId, project.provider)
-        }
-        return (rankArea ?? WorkId(repositoryId), nil)
     }
 }
 
@@ -300,32 +290,8 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
         ownedByYou = try c.decode(Bool.self, forKey: .ownedByYou)
     }
 
-    /// A started Task nobody owns: nothing moves it until someone claims it.
-    public var isUnassigned: Bool {
-        guard let runtime else { return false }
-        return runtime.owner == nil && lifecycle != .unstarted && !lifecycle.isTerminal
-    }
-
     // What a Task's Session slot does follows its state alone, never its owner:
     // unstarted offers Start, working opens by itself, finished opens when asked.
-
-    /// Not yet started and still open: it has no checkout, so no conversation to
-    /// open, and its Session slot offers Start instead.
-    public var awaitsStart: Bool { lifecycle == .unstarted }
-
-    /// This Machine's row, standing where `owner` (the Task's own reading from
-    /// the Machine that runs it) says: whether it has started is known there.
-    public func standing(as owner: RoadmapTask) -> RoadmapTask {
-        var row = self
-        row.lifecycle = owner.lifecycle
-        row.section = owner.section
-        return row
-    }
-
-    /// The Machine this plan says runs the Task, as `WorkspaceIdentity` names it.
-    public var ownerMachineId: String? {
-        runtime?.owner?.machine.id.map { StructuredIdentity.prefixed($0, "home_") }
-    }
 
     /// Whether a Graph has run for the Task. A stopped Graph still counts: a
     /// Task parked at a step has run, one that was only opened has not.
@@ -343,13 +309,6 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
         case .blocked: .blocked
         case .unknown: .unknown
         }
-    }
-
-    /// Where a Task that never ran its Graph stands, as the server reads it:
-    /// starting that Graph, or why its setup stopped.
-    public var setupPosition: String? {
-        guard !runControl.held, let execution, [.starting, .blocked].contains(execution.state) else { return nil }
-        return execution.reason
     }
 
     public var isCompleted: Bool { lifecycle.isTerminal }

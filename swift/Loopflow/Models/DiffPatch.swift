@@ -14,12 +14,6 @@ public struct ReviewDiff: Equatable, Sendable {
 
     public func file(_ path: String) -> ReviewFile? { files.first { $0.path == path } }
 
-    /// The index of the file a row belongs to: its header (`file:` and its
-    /// path) or one of its blocks (its path, `#`, the block).
-    public func fileIndex(holding id: String) -> Int? {
-        files.firstIndex { id == "file:\($0.path)" || id.hasPrefix($0.path + "#") }
-    }
-
     // MARK: Parsing
 
     public static func parse(_ patch: String) -> ReviewDiff {
@@ -204,34 +198,6 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
         fingerprint = hasher.finalize()
     }
 
-    /// An insertion marks its new lines. A pure deletion marks the surviving line above it.
-    public var gutterMarks: [Int: ReviewLine.Kind] {
-        var result: [Int: ReviewLine.Kind] = [:]
-        var preceding = 0
-        for block in blocks {
-            switch block {
-            case .hunk(let header):
-                let span = ReviewDiff.hunkSpan(header)
-                preceding = span.new - (span.newCount == 0 ? 0 : 1)
-            case .context(let line):
-                if let number = line.new { preceding = number }
-            case .change(let change):
-                if change.added.isEmpty { result[max(1, preceding)] = .removed }
-                for number in change.added.compactMap(\.new) {
-                    result[number] = .added
-                    preceding = number
-                }
-            case .moved(let move):
-                if move.end == .source { result[max(1, preceding)] = .removed }
-                for number in move.lines.compactMap(\.new) {
-                    result[number] = .added
-                    preceding = number
-                }
-            }
-        }
-        return result
-    }
-
     /// The rendered block containing a working-file line.
     public func row(containing number: Int) -> String? {
         for block in blocks {
@@ -248,9 +214,6 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
         return nil
     }
 
-    /// The id of the file's first row under its header.
-    public var topID: String { blocks.first?.id(in: path) ?? "\(path)#empty" }
-
     /// The ids of the file's changes and moved blocks, in reading order.
     public var stops: [String] { blocks.filter(\.isStop).map { $0.id(in: path) } }
 
@@ -266,40 +229,6 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
             case .hunk: []
             }
         }
-    }
-
-    /// The declaration the row `id` sits in: the nearest line above it that
-    /// opens a function, type or heading, else the one git names for its hunk.
-    public func enclosing(_ id: String) -> String? {
-        let markdown = ["md", "markdown"].contains((path as NSString).pathExtension.lowercased())
-        var found: String?
-        for block in blocks {
-            if case .hunk(let header) = block {
-                let named = ReviewGap(header, after: 0).declaration
-                if !named.isEmpty { found = named }
-            }
-            // Every line of a change is a row. A new file's rows are its lines
-            // in order; another change's top row reads the declaration above it.
-            if status == .added, case .change(let change) = block {
-                for (offset, line) in change.added.enumerated() {
-                    if change.rowID(offset) == id { return found }
-                    if let declaration = line.declaration(markdown: markdown) { found = declaration }
-                }
-                continue
-            }
-            if case .change(let change) = block, change.hasRow(id) { return found }
-            if block.id(in: path) == id { return found }
-            let lines: [ReviewLine] = switch block {
-            case .context(let line): [line]
-            case .change(let change): change.added
-            case .moved(let move): move.end == .destination ? move.lines : []
-            case .hunk: []
-            }
-            for line in lines {
-                if let declaration = line.declaration(markdown: markdown) { found = declaration }
-            }
-        }
-        return nil
     }
 
     /// What each hunk header skips, by block index: the unchanged lines between

@@ -520,34 +520,6 @@ public struct RegistryQuery: Sendable {
         self.observeRead = subscribeRead
     }
 
-    /// A copy that also reports each successful read's wire text, so a caller
-    /// can retain exactly what it decoded.
-    public func recording(_ record: @escaping @Sendable (_ stdout: String) -> Void) -> RegistryQuery {
-        var query = self
-        query.run = { [run] args, cwd in
-            let stdout = try await run(args, cwd)
-            record(stdout)
-            return stdout
-        }
-        query.serve = { [serve] read in
-            let stdout = try await serve(read)
-            record(stdout.text)
-            return stdout
-        }
-        query.write = { [write] change in
-            let stdout = try await write(change)
-            record(stdout)
-            return stdout
-        }
-        return query
-    }
-
-    /// Explicit workspace opening binds a plain repository to its local plan.
-    /// Registration runs the complete CLI command.
-    public func repositoryIdentity(cwd: String) async throws -> RepositoryIdentity {
-        try Self.decode(RepositoryIdentity.self, from: await run(["config", "repo", "--json"], cwd))
-    }
-
     public func repositoryPath(id: String) async throws -> String {
         try await serve(.repoPath(id: id)).decode(String.self)
     }
@@ -677,13 +649,6 @@ public struct RegistryQuery: Sendable {
         // Without a repository it customizes from `/`, where the app runs.
         struct Customized: Decodable { let path: String }
         return try Self.decode(Customized.self, from: await write(.flowCustomize(directory: cwd ?? "/", name: name))).path
-    }
-
-    /// `lf -b skill <name>` in `checkout`, started detached: returns once it
-    /// runs, with the log its output goes to.
-    public func runSkill(_ name: String, checkout: String) async throws -> String {
-        struct Launched: Decodable { let log: String }
-        return try Self.decode(Launched.self, from: await write(.skillRun(directory: checkout, name: name, message: nil, agent: nil))).log
     }
 
     /// Send `change` under `requestID`; a repeat under it gets the first answer.
@@ -852,48 +817,6 @@ public struct Machine: Decodable, Sendable, Hashable {
         case id, route, label
         case createdAt = "created_at"
         case observedAt = "observed_at"
-    }
-}
-
-/// `WaveSnapshot` (`lf/commands/waves.rs`) — every field present, Optionals
-/// explicit. The Wave inventory omits removed areas, which the roadmap can read.
-public struct WaveSnapshot: Decodable, Sendable, Hashable, Identifiable {
-    public let id: String
-    public let name: String
-    public let status: WorkStatus
-    public let goal: String
-    public let repo: String
-    public let activeTasks: Int
-    public let createdAt: String?
-    public let parentWaveId: String?
-    public let retiredAt: String?
-    public let supersededByWaveId: String?
-    public let retirementReason: String?
-    public let machine: Machine?
-
-    public var displayName: String { toWave().displayName }
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, status, goal, repo, machine
-        case activeTasks = "active_tasks"
-        case createdAt = "created_at"
-        case parentWaveId = "parent_wave_id"
-        case retiredAt = "retired_at"
-        case supersededByWaveId = "superseded_by_wave_id"
-        case retirementReason = "retirement_reason"
-    }
-
-    /// Map the registry snapshot to the app's Wave row, carrying the shared
-    /// liveness, active-work, and ancestry facts the surface renders.
-    public func toWave() -> Wave {
-        Wave(
-            id: id,
-            name: name,
-            repo: repo,
-            status: status,
-            activeTasks: activeTasks,
-            parentWaveId: parentWaveId
-        )
     }
 }
 

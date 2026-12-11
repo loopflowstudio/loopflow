@@ -120,15 +120,6 @@ public struct TaskGraph: Codable, Sendable, Equatable {
         case name, control, breakpoints, position, steps, sentence
         case currentStep = "current_step"
     }
-
-    /// The breakpoint where a person takes part now (or a legacy capture's stop).
-    public var waitingStep: String? {
-        switch position {
-        case .breakpoint(let step, _, _): return step
-        case .at(let step): return breakpoints.first { $0 == step }
-        case .run: return nil
-        }
-    }
 }
 
 extension TaskGraph {

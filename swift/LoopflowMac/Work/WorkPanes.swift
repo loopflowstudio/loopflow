@@ -26,31 +26,25 @@ final class WorkPanes {
     }
 }
 
-/// The split tree, focus, and geometry are shared. Each surface owns its leaf
-/// content and recovery actions.
-struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
+/// The split tree, focus, and geometry are shared. The caller draws each leaf.
+struct WorkspacePaneLayout<Pane: View>: View {
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var windowVisible = true
     let panes: WorkPanes
     let isFocused: Bool
-    var face: PaneState? = nil
-    /// Desk margin around the panes; the Work window sets none because its stage insets itself.
-    var inset: CGFloat = PaneGeometry.spacing
-    let show: (PaneState) -> Void
-    @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
-    @ViewBuilder let recovery: () -> Recovery
+    @ViewBuilder let paneContent: (String, Bool) -> Pane
 
     var body: some View {
         let store = panes.multiplexer
-        let solo = face ?? store.zoomedPaneId.flatMap { store.layout.pane(for: $0) }
         Group {
-            if let layout = solo.map(LayoutNode.leaf) ?? store.visibleLayout {
-                panes(layout, animateBrowser: solo == nil)
+            if let layout = store.zoomedPaneId.map(LayoutNode.leaf) ?? store.visibleLayout {
+                MultiplexerPaneViews(layout: layout,
+                    focusedPaneId: isFocused ? store.focusedPaneId : "",
+                    store: store, paneContent: paneContent)
+                    .accessibilityIdentifier("sessions-multiplexer")
             } else {
                 EmptyState(title: "Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
-                    recovery()
-                    Button("Show pane") { show(store.focusedPane) }
+                    Button("Show pane") { store.setFocusedPane(store.focusedPaneId) }
                 }
             }
         }
@@ -59,15 +53,6 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
         .background { PaneWindowVisibility(visible: $windowVisible) }
         .onChange(of: store.zoomedPaneId) { _, _ in endWorkspaceAction() }
         .onChange(of: store.collapsedPaneIds) { _, _ in endWorkspaceAction() }
-    }
-
-    private func panes(_ layout: LayoutNode, animateBrowser: Bool) -> some View {
-        MultiplexerPaneViews(layout: layout,
-            focusedPaneId: isFocused ? panes.multiplexer.focusedPaneId : "",
-            browserAnimation: DesignAnimation.panel(!animateBrowser || reduceMotion || !windowVisible),
-            store: panes.multiplexer, paneContent: paneContent)
-            .padding(inset)
-            .accessibilityIdentifier("sessions-multiplexer")
     }
 
     private func endWorkspaceAction() {
@@ -172,25 +157,21 @@ enum PaneGeometry {
 private struct MultiplexerPaneViews<Pane: View>: View {
     let layout: LayoutNode
     let focusedPaneId: String
-    let browserAnimation: Animation?
     let store: MultiplexerStore
-    @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
+    @ViewBuilder let paneContent: (String, Bool) -> Pane
 
     var body: some View {
         GeometryReader { geometry in
             let frames = SplitFrames(layout, size: geometry.size)
-            let browserID = frames.panes.first { $0.pane.kind == .browser }?.pane.id
             ZStack {
                 // Pane identity stays flat when a split is pruned.
-                ForEach(frames.panes, id: \.pane.id) { entry in
-                    let isBrowser = entry.pane.kind == .browser
-                    paneContent(entry.pane, entry.pane.id == focusedPaneId)
+                ForEach(frames.panes, id: \.id) { entry in
+                    paneContent(entry.id, entry.id == focusedPaneId)
                         .frame(width: entry.frame.width, height: entry.frame.height)
                         .clipped()
                         .position(x: entry.frame.midX, y: entry.frame.midY)
                         .transaction { $0.animation = nil }
-                        .transition(isBrowser ? .panelSlide(from: .trailing) : .identity)
-                        .zIndex(isBrowser ? 1 : 0)
+                        .transition(.identity)
                 }
                 ForEach(frames.dividers) { divider in
                     SplitDivider(axis: divider.axis, ratio: divider.ratio, sizing: divider.sizing,
@@ -201,7 +182,6 @@ private struct MultiplexerPaneViews<Pane: View>: View {
                         .transaction { $0.animation = nil }
                 }
             }
-            .animation(browserAnimation, value: browserID)
             .clipped()
         }
     }
@@ -220,7 +200,7 @@ private struct SplitFrames {
         let frame: CGRect
     }
 
-    private(set) var panes: [(pane: PaneState, frame: CGRect)] = []
+    private(set) var panes: [(id: String, frame: CGRect)] = []
     private(set) var dividers: [Divider] = []
 
     init(_ layout: LayoutNode, size: CGSize) {
@@ -229,8 +209,8 @@ private struct SplitFrames {
 
     private mutating func place(_ node: LayoutNode, in bounds: CGRect) {
         switch node {
-        case .leaf(let pane):
-            panes.append((pane, bounds))
+        case .leaf(let id):
+            panes.append((id, bounds))
         case .split(let axis, let first, let second, let ratio):
             let vertical = axis == .vertical
             let extent = vertical ? bounds.width : bounds.height
@@ -244,7 +224,7 @@ private struct SplitFrames {
             let edge: CGRectEdge = vertical ? .minXEdge : .minYEdge
             let (firstFrame, rest) = bounds.divided(atDistance: firstExtent, from: edge)
             let (divider, secondFrame) = rest.divided(atDistance: sizing.divider, from: edge)
-            dividers.append(Divider(id: .init(first: first.firstPane.id, second: second.firstPane.id),
+            dividers.append(Divider(id: .init(first: first.paneIds[0], second: second.paneIds[0]),
                 axis: axis, ratio: displayedRatio, sizing: sizing, frame: divider))
             place(first, in: firstFrame)
             place(second, in: secondFrame)
@@ -299,7 +279,6 @@ struct SplitDivider: View {
     let ratio: Double
     let sizing: SplitSizing
     let update: (Double) -> Void
-    var commit: ((Double) -> Void)? = nil
     @Environment(\.palette) private var palette
     @State private var dragStart: Double?
     @State private var hovering = false
@@ -327,18 +306,12 @@ struct SplitDivider: View {
                         guard sizing.extent > 0 else { return }
                         update(sizing.snapped(start + Double(delta / sizing.extent)))
                     }
-                    .onEnded { value in
-                        let delta = axis == .vertical ? value.translation.width : value.translation.height
-                        if sizing.extent > 0 { commit?(sizing.snapped((dragStart ?? ratio) + Double(delta / sizing.extent))) }
-                        dragStart = nil
-                    }
+                    .onEnded { _ in dragStart = nil }
             )
             .accessibilityLabel(axis == .vertical ? "Resize panes horizontally" : "Resize panes vertically")
             .accessibilityValue("\(Int(ratio * 100)) percent")
             .accessibilityAdjustableAction { direction in
-                let value = sizing.constrain(ratio + (direction == .increment ? 0.02 : -0.02))
-                update(value)
-                commit?(value)
+                update(sizing.constrain(ratio + (direction == .increment ? 0.02 : -0.02)))
             }
     }
 }
@@ -374,11 +347,8 @@ struct RatioSplit<First: View, Second: View>: View {
     let axis: SplitAxis
     let ratio: Double
     let update: (Double) -> Void
-    /// A Desk seam draws two register ticks instead of a rule.
-    var showsHairline = true
     @ViewBuilder let first: First
     @ViewBuilder let second: Second
-    @Environment(\.palette) private var palette
 
     var body: some View {
         GeometryReader { geometry in
@@ -393,12 +363,6 @@ struct RatioSplit<First: View, Second: View>: View {
             stack {
                 first.frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent).clipped()
                 SplitDivider(axis: axis, ratio: shown, sizing: sizing, update: update)
-                    .background {
-                        if showsHairline {
-                            palette.border.frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
-                        }
-                    }
-                    .accessibilityIdentifier("wave-divider-\(vertical ? "band" : "strip")")
                 second.frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent).clipped()
             }
         }

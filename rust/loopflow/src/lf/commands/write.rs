@@ -80,9 +80,6 @@ macro_rules! writes {
                             return Err(admission_destination_conflict(expected, &here).into());
                         }
                     }
-                    Self::RunAnswer { session_id: Some(_), .. } => {
-                        return Err(Self::checkpoint_session_requires_local().into());
-                    }
                     Self::RunAnswer { work_id: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
@@ -345,8 +342,7 @@ writes! {
         machine: Option<MachineId>,
         #[serde(flatten)]
         reply: CheckpointReplyRequest,
-        /// A Session on the local socket can answer a checkpoint addressed
-        /// to it; `null` is the person, who may always answer.
+        /// The Session answering, recorded on the answer; `null` is the person.
         #[serde(deserialize_with = "Option::deserialize")]
         session_id: Option<LfSessionId>,
     } => CheckpointReplyResult;
@@ -1277,13 +1273,6 @@ macro_rules! directory_of {
 }
 
 impl Write {
-    pub(crate) fn checkpoint_session_requires_local() -> Error {
-        Error::new(
-            ErrorCode::Invalid,
-            "A Session can answer a checkpoint only on the owning Machine's local socket",
-        )
-    }
-
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(
             SteerDeliveryContext::Offline,
@@ -1311,7 +1300,6 @@ impl Write {
             Self::RunAnswer {
                 work_id,
                 machine: Some(expected),
-                session_id,
                 ..
             } => {
                 use super::work_route::{
@@ -1324,9 +1312,6 @@ impl Write {
                 let route = pinned_work_route(work.as_str(), None, expected)?;
                 if is_local_machine(expected)? {
                     return self.execute(None, None, steering, key);
-                }
-                if session_id.is_some() {
-                    return Err(Self::checkpoint_session_requires_local().into());
                 }
                 let (peer, sender) = super::read::peer_of(&route)?;
                 let response = save(&peer, Some(sender), self)?;
@@ -1393,15 +1378,7 @@ impl Write {
             Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
             Self::RunPause { .. } => WriteResult::RunPause(remote.call_with(save)?),
-            Self::RunAnswer {
-                session_id: None, ..
-            } => WriteResult::RunAnswer(remote.call_with(save)?),
-            Self::RunAnswer {
-                session_id: Some(_),
-                ..
-            } => {
-                return Err(Self::checkpoint_session_requires_local().into());
-            }
+            Self::RunAnswer { .. } => WriteResult::RunAnswer(remote.call_with(save)?),
             _ => return self.execute(Some(remote), None, steering, key),
         })
     }
@@ -1857,25 +1834,36 @@ fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
     )?)
 }
 
-/// Where the process that carries an answered Run starts: the Task's checkout
-/// repository here. With no waiting checkpoint there is nothing to carry, and
-/// the answer is read from wherever this process is.
-fn answer_directory(
+/// The generation this answer lands on, and where the process carrying the
+/// answered Run starts: the Task's checkout repository here. With no waiting
+/// checkpoint there is nothing to carry, and the answer is read from wherever
+/// this process is. A named generation passes through unread, for the carrier
+/// to refuse; an unnamed one must be found here.
+fn answer_target(
     work: Option<&WorkId>,
     reply: &CheckpointReplyRequest,
-) -> anyhow::Result<PathBuf> {
-    use loopflow_storage::sqlite::runs::CheckpointReading;
+) -> anyhow::Result<(u64, PathBuf)> {
+    use loopflow_storage::{sqlite::runs::CheckpointReading, StoreError};
 
-    if let Some(store) = loopflow_execution::machine::task::read_registry()? {
-        if let Ok(CheckpointReading::Waiting { task, .. }) =
-            store.checkpoint(&reply.run_step_id, reply.generation, work)
-        {
-            if let Some(path) = work_checkout(&task)? {
-                return Ok(path);
-            }
-        }
-    }
-    Ok(std::env::current_dir()?)
+    let reading = match loopflow_execution::machine::task::read_registry()? {
+        Some(store) => store.checkpoint(&reply.run_step_id, reply.generation, work),
+        None => Err(StoreError::NotFound),
+    };
+    let (generation, task) = match reading {
+        Ok(CheckpointReading::Waiting {
+            task, generation, ..
+        }) => (generation, Some(task)),
+        Ok(CheckpointReading::Answered(answer)) => (answer.generation, None),
+        Err(error) => match reply.generation {
+            Some(generation) => (generation, None),
+            None => return Err(Error::written(&error.into()).into()),
+        },
+    };
+    let directory = match task.map(|task| work_checkout(&task)).transpose()? {
+        Some(Some(path)) => path,
+        _ => std::env::current_dir()?,
+    };
+    Ok((generation, directory))
 }
 
 /// This Machine's checkout of the repository a Task belongs to.
@@ -1900,11 +1888,12 @@ fn carry_checkpoint_reply(
                 .map_err(|_| Error::new(ErrorCode::Invalid, "The sender has an invalid Machine ID"))
         })
         .transpose()?;
+    let (generation, directory) = answer_target(work, reply)?;
     let args = [
         "run".into(),
         "answer".into(),
         "--json".into(),
-        format!("--generation={}", reply.generation),
+        format!("--generation={generation}"),
     ]
     .into_iter()
     .chain(work.map(|work| format!("--work={work}")))
@@ -1919,7 +1908,7 @@ fn carry_checkpoint_reply(
     // comes from the sender, even if the carrier inherits a caller's environment.
     let from = from.map_or_else(String::new, |from| from.to_string());
     Ok(launch::start_with(
-        &answer_directory(work, reply)?,
+        &directory,
         &args,
         &[(super::graph::ANSWERED_FROM_ENV.into(), from)],
     )?)
@@ -2402,7 +2391,7 @@ mod tests {
         );
         let checkpoint = super::CheckpointReplyRequest {
             run_step_id: loopflow_model::id::RunStepId::new(),
-            generation: 1,
+            generation: Some(1),
             value: "continue".into(),
         };
         let pinned_reply = Write::RunAnswer {
@@ -2426,7 +2415,7 @@ mod tests {
         };
         let readback = Read::CheckpointGet {
             run_step_id: checkpoint.run_step_id,
-            generation: checkpoint.generation,
+            generation: checkpoint.generation.unwrap(),
             work_id: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
             machine: Some(origin.clone()),
         };

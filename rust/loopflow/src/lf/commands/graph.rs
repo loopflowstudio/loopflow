@@ -538,7 +538,7 @@ pub fn reply_checkpoint(
     };
     let request = CheckpointReplyRequest {
         run_step_id: step,
-        generation,
+        generation: Some(generation),
         value,
     };
     let work = match args.work.as_deref() {

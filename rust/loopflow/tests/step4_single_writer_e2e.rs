@@ -212,35 +212,29 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             .unwrap_err();
         error.downcast_ref::<Error>().expect("typed refusal").code
     };
-    assert_eq!(refused("continue", generation + 1), ErrorCode::Conflict);
-    // The person may always answer; a Session only what is addressed to it.
-    let error = Connection::open()
-        .unwrap()
-        .request(reply_by(
-            generation,
-            "continue",
-            Some(LfSessionId::from("session-not-addressed".to_owned())),
-        ))
-        .unwrap_err();
-    let error = error.downcast_ref::<Error>().expect("typed refusal");
-    assert_eq!(error.code, ErrorCode::Conflict);
-    assert!(
-        error.message.contains("addressed to the person"),
-        "{error:?}"
+    assert_eq!(
+        refused("continue", Some(generation + 1)),
+        ErrorCode::Conflict
     );
     // `review` closes no loop, so only the step's own proposal answers it.
-    assert_eq!(refused("advance", generation), ErrorCode::Invalid);
+    assert_eq!(refused("advance", Some(generation)), ErrorCode::Invalid);
 
     let barrier = std::sync::Barrier::new(2);
-    let race = |connection: &mut Connection, value: &str| -> CheckpointReplyResult {
+    // A reply that names no generation races one that does.
+    let race = |connection: &mut Connection, generation| -> CheckpointReplyResult {
         barrier.wait();
-        serde_json::from_value(connection.request(reply(generation, value)).unwrap().result)
-            .unwrap()
+        serde_json::from_value(
+            connection
+                .request(reply(generation, "continue"))
+                .unwrap()
+                .result,
+        )
+        .unwrap()
     };
     let mut second = Connection::open().unwrap();
     let (left, right) = std::thread::scope(|scope| {
-        let other = scope.spawn(|| race(&mut second, "continue"));
-        (race(&mut first, "continue"), other.join().unwrap())
+        let other = scope.spawn(|| race(&mut second, None));
+        (race(&mut first, Some(generation)), other.join().unwrap())
     });
     let (winner, loser) = match (left, right) {
         (
@@ -323,9 +317,13 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         missing.downcast_ref::<Error>().expect("typed refusal").code,
         ErrorCode::NotFound
     );
-    let late: CheckpointReplyResult =
-        serde_json::from_value(first.request(reply(generation, "iterate")).unwrap().result)
-            .unwrap();
+    let late: CheckpointReplyResult = serde_json::from_value(
+        first
+            .request(reply(Some(generation), "iterate"))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
     assert_eq!(
         late,
         CheckpointReplyResult::AlreadyAnswered { answer: winner }
@@ -881,7 +879,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
             machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
-                generation: *generation,
+                generation: Some(*generation),
                 value: "continue".into(),
             },
             session_id: session.cloned(),
@@ -961,16 +959,13 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         std::slice::from_ref(&second.0),
         "the opened child's checkpoint is the person's"
     );
-    let late = reply(&second, Some(&session)).unwrap_err();
-    let late = late.downcast_ref::<Error>().expect("typed refusal");
-    assert_eq!(late.code, ErrorCode::Conflict);
-    assert!(late.message.contains("addressed to the person"), "{late:?}");
+    // The address routes the checkpoint; it does not lock out another answerer.
     let answered: CheckpointReplyResult =
-        serde_json::from_value(reply(&second, None).unwrap()).unwrap();
+        serde_json::from_value(reply(&second, Some(&session)).unwrap()).unwrap();
     let CheckpointReplyResult::Accepted { answer } = answered else {
-        panic!("the person answers: {answered:?}");
+        panic!("a reply from the parent's Session lands after the child is opened: {answered:?}");
     };
-    assert_eq!(answer.answered_by, CheckpointParty::Person);
+    assert_eq!(answer.answered_by, parent_session);
 }
 
 /// Demo step 3: a Session's resumable input, its one Work, and its provider
@@ -1228,7 +1223,7 @@ exec {lf} server connect
     let checkpoint = &ready["works"][0]["checkpoints"][0];
     let reply = CheckpointReplyRequest {
         run_step_id: serde_json::from_value(checkpoint["run_step_id"].clone()).unwrap(),
-        generation: checkpoint["generation"].as_u64().unwrap(),
+        generation: Some(checkpoint["generation"].as_u64().unwrap()),
         value: "continue".into(),
     };
     let work_id = WorkId::parse(work).unwrap();
@@ -1241,7 +1236,7 @@ exec {lf} server connect
     let reply_here = || change(Some(work_id.clone()), None);
     let readback = Read::CheckpointGet {
         run_step_id: reply.run_step_id.clone(),
-        generation: reply.generation,
+        generation: reply.generation.unwrap(),
         work_id: Some(work_id.clone()),
         machine: Some(mini_id.clone()),
     };
@@ -1474,16 +1469,6 @@ exec {lf} server connect
         false
     );
 
-    assert!(refusal(
-        peer_connection
-            .request(change(
-                Some(work_id.clone()),
-                Some(LfSessionId::from("session_fixture"))
-            ))
-            .unwrap_err(),
-        ErrorCode::Invalid,
-    )
-    .contains("local socket"));
     let mut wrong_origin = sender;
     wrong_origin.selection.profile.origin = "invalid".into();
     let mut wrong_peer = Connection::open_on(&peer, wrong_origin, None).unwrap();

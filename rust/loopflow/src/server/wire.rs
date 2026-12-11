@@ -21,6 +21,7 @@ pub enum Operation {
 }
 
 impl Operation {
+    #[cfg(test)]
     pub(super) fn write(&self) -> Option<&Write> {
         match self {
             Self::Write(change) | Self::Measured(MeasuredOperation::Write { change }) => {

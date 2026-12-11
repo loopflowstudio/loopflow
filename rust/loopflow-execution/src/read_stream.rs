@@ -1401,7 +1401,6 @@ mod tests {
                 Box::new(move || {
                     let _ = sender.send(());
                 }),
-                None,
                 false,
                 ReadingClock::Default,
             )
@@ -1496,7 +1495,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            None,
             false,
             ReadingClock::Default,
         )
@@ -1594,7 +1592,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            None,
             false,
             ReadingClock::Default,
         )
@@ -1743,7 +1740,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            None,
             false,
             ReadingClock::Default,
         )
@@ -1787,7 +1783,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            None,
             false,
             ReadingClock::Default,
         )
@@ -1838,7 +1833,6 @@ mod tests {
                 Box::new(move || {
                     let _ = sender.send(());
                 }),
-                None,
                 false,
                 ReadingClock::Default,
             )
@@ -2032,7 +2026,6 @@ mod tests {
             Box::new(move || {
                 let _ = sender.send(());
             }),
-            None,
             false,
             ReadingClock::Default,
         )
@@ -2068,7 +2061,6 @@ mod tests {
             Box::new(move || {
                 let _ = state_tx.send(());
             }),
-            None,
             false,
             ReadingClock::Default,
         )
@@ -2084,7 +2076,6 @@ mod tests {
             Box::new(move || {
                 let _ = hist_tx.send(());
             }),
-            None,
             false,
             ReadingClock::Default,
         )

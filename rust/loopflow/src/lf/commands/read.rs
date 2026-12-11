@@ -1661,7 +1661,7 @@ impl Read {
                     Some(store) => {
                         match store
                             .sqlite
-                            .checkpoint(run_step_id, *generation, work.as_ref())
+                            .checkpoint(run_step_id, Some(*generation), work.as_ref())
                         {
                             Ok(CheckpointReading::Waiting { .. }) => CheckpointOutcome::Waiting,
                             Ok(CheckpointReading::Answered(answer)) => {

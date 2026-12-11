@@ -27196,9 +27196,13 @@
           ],
           "properties": {
             "generation": {
+              "description": "The stop the caller saw; `null` answers whichever one waits now.",
               "format": "uint64",
               "minimum": 0,
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "kind": {
               "const": "run.answer",
@@ -27222,7 +27226,7 @@
                   "type": "null"
                 }
               ],
-              "description": "A Session on the local socket can answer a checkpoint addressed\nto it; `null` is the person, who may always answer."
+              "description": "The Session answering, recorded on the answer; `null` is the person."
             },
             "value": {
               "type": "string"

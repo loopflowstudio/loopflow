@@ -7628,7 +7628,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
         machine: Some(mini_id.clone()),
         reply: CheckpointReplyRequest {
             run_step_id: RunStepId::from_raw(stop["run_step_id"].as_str().expect("a waiting stop")),
-            generation: stop["generation"].as_u64().unwrap(),
+            generation: Some(stop["generation"].as_u64().unwrap()),
             value: "continue".into(),
         },
         session_id: None,

@@ -22,33 +22,41 @@ struct WorkDetailView: View {
         return nil
     }
 
+    /// All Work, then the Work above this page, outermost first.
+    private var crumbs: [Work] {
+        if let work {
+            return store.projection.ancestors(of: work.id).reversed().filter { $0.parentId != nil || $0.isRepository }
+        }
+        return store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
+    }
+
+    private func trail(_ works: some RandomAccessCollection<Work>) -> some View {
+        HStack(spacing: Spacing.xs) {
+            if works.count == crumbs.count {
+                Button("All Work") { store.show(.allWork) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+            }
+            ForEach(Array(works), id: \.id) { work in
+                if works.count > 1 || crumbs.count == 1 {
+                    Text("/").foregroundStyle(palette.textTertiary)
+                }
+                Button(work.title) { store.show(.page(.work(work.id))) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Spacing.sm) {
-                HStack(spacing: Spacing.xs) {
-                    Button("All Work") { store.show(.allWork) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
-                    if let work {
-                        let ancestors = store.projection.ancestors(of: work.id).reversed().filter {
-                            $0.parentId != nil || $0.isRepository
-                        }
-                        ForEach(ancestors, id: \.id) { ancestor in
-                            Text("/").foregroundStyle(palette.textTertiary)
-                            Button(ancestor.title) { store.show(.page(.work(ancestor.id))) }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(palette.textSecondary)
-                                .lineLimit(1)
-                        }
-                    } else if let workId = store.projection.workID(for: selection),
-                              let owner = store.projection.work(workId) {
-                        Text("/").foregroundStyle(palette.textTertiary)
-                        Button(owner.title) { store.show(.page(.work(workId))) }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(palette.textSecondary)
-                            .lineLimit(1)
-                    }
+                // A narrow page keeps the nearest crumb readable instead of squeezing them all.
+                ViewThatFits(in: .horizontal) {
+                    trail(crumbs)
+                    trail(crumbs.suffix(1))
                 }
                 Spacer(minLength: Spacing.sm)
                 HStack(spacing: Spacing.xs) {

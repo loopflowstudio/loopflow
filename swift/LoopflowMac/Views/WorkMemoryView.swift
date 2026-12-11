@@ -12,9 +12,14 @@ struct WorkMemoryButton: View {
     @State private var isPresented = false
 
     var body: some View {
-        Button("Memory") { isPresented = true }
+        Button { isPresented = true } label: {
+            Image(systemName: "note.text")
+                .font(Typography.meta)
+                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+        }
             .buttonStyle(LoopflowButtonStyle(.quiet))
             .fixedSize()
+            .accessibilityLabel("Memory")
             .help("Memory for \(work.title)")
             .accessibilityIdentifier("work-memory")
             .background {

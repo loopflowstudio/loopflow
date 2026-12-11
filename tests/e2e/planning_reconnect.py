@@ -310,7 +310,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
                 "Graph never launched its provider",
             )
             assert graph.poll() is None, (root / "graph.log").read_text()
-        run("task", "edit", "INF-123", "--title", "Pending local title")
+        run("work", "update", "INF-123", "--title", "Pending local title")
         run("task", "complete", "INF-124", "--reason", "Saved offline")
         comment_id = comment("INF-124", "Saved offline")
         receipt = db.execute(

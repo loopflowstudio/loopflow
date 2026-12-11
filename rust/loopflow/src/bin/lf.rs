@@ -3143,7 +3143,6 @@ mod tests {
         for args in [
             vec!["lf", "flow", "run", "land", "keep", "together"],
             vec!["lf", "flow", "run", "land:", "keep", "together"],
-            vec!["lf", "graph", "land:", "keep", "together"],
             vec!["lf", "land:", "keep", "together"],
         ] {
             let (target, message) = resolve(&args);

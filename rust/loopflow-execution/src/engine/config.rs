@@ -449,6 +449,11 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         if edit.is_write() && matches!(preference.as_str(), "machine" | "machine.public") {
             crate::store::copy_public_name()?;
         }
+        if matches!(edit, SettingEdit::Set(_))
+            && matches!(preference.as_str(), "portfolio" | "repo_root")
+        {
+            crate::portfolio::register_authored_waves(Path::new("/"))?;
+        }
         return Ok(declaration);
     }
     stored_declaration(

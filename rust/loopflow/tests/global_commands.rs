@@ -566,8 +566,7 @@ fn local_desktop_rejects_linux_before_checkout_selection() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     for operation in [
-        "state", "ls", "actions", "events", "wait", "back", "hide", "show", "focus", "move",
-        "resize", "zoom", "run", "capture", "send", "send-key",
+        "state", "ls", "actions", "events", "wait", "do", "run", "capture", "send", "send-key",
     ] {
         let output = command(
             home.path(),
@@ -575,19 +574,10 @@ fn local_desktop_rejects_linux_before_checkout_selection() {
             &["--cwd", "/nonexistent", "desktop", operation],
         )
         .args(match operation {
-            "state" | "ls" | "actions" | "events" | "back" => vec!["--json"],
-            "zoom" => vec!["-p", "absent", "--on"],
+            "state" | "ls" | "actions" | "events" => vec!["--json"],
+            "do" => vec!["back"],
             "send" => vec!["-p", "absent", "literal"],
             "send-key" => vec!["-p", "absent", "enter"],
-            "move" => vec![
-                "-p",
-                "absent",
-                "--destination",
-                "absent",
-                "--axis",
-                "horizontal",
-            ],
-            "resize" => vec!["-p", "absent", "--toward", "absent", "--ratio", "0.6"],
             _ => vec!["-p", "absent"],
         })
         .output()

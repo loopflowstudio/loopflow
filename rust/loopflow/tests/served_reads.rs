@@ -49,11 +49,7 @@ fn container_connects_share_one_server_and_restart_it_after_exit() {
     };
     // A first server waits out first-open migrations before it answers, which
     // a debug build can take longer than the readiness deadline to finish.
-    let migrated = lf()
-        .args(["work", "ls", "--all", "--json"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let migrated = lf().args(["ready"]).stdin(Stdio::null()).output().unwrap();
     assert!(
         migrated.status.success(),
         "{}",

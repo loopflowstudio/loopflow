@@ -206,7 +206,7 @@ actor WorkFixtureTransport: WorkTransport {
         triageWrite = write
     }
 
-    func pauseWork(_ work: WorkId) throws { try recordTriage("pause", work) }
+    func pauseWork(_ work: WorkId, run: RunId) throws { try recordTriage("pause", work) }
     func completeWork(_ work: WorkId) throws { try recordTriage("complete", work) }
     func reopenWork(_ work: WorkId) throws { try recordTriage("reopen", work) }
 

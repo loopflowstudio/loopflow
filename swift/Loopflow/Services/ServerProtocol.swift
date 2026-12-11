@@ -230,7 +230,9 @@ public enum ServerOperation: Encodable, Sendable {
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
                                machine: String? = nil, draft: String? = nil, expectedDraftRevision: String? = nil)
-    case sessionSwitch(session: String, task: String?, machine: String?, agent: String, confirmRestart: Bool)
+    /// Continue a Session on `agent`; `creationID` names the request once.
+    case sessionRestart(session: String, work: String?, machine: String?, agent: String?, confirmRestart: Bool,
+                        creationID: String)
     case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
@@ -288,9 +290,10 @@ public enum ServerOperation: Encodable, Sendable {
             try TaggedFields("session.reading.handoff", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
                                                         "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
                 .encode(to: encoder, tag: "kind")
-        case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
-            try TaggedFields("session.switch", [
-                "session": session, "work": task, "machine": machine, "agent": agent, "confirm_restart": confirmRestart,
+        case .sessionRestart(let session, let work, let machine, let agent, let confirmRestart, let creationID):
+            try TaggedFields("session.restart", [
+                "session_id": session, "work_id": work, "machine": machine, "agent": agent,
+                "fresh_thread": false, "confirm_restart": confirmRestart, "creation_id": creationID,
             ]).encode(to: encoder, tag: "kind")
         case .sessionImageSave(let session, let task, let machine, let name, let contentBase64):
             try TaggedFields("session.image.save", [

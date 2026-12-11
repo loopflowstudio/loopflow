@@ -1285,8 +1285,11 @@ struct SessionPaneView: View {
                 completions: { trigger in
                     switch trigger.kind {
                     case .file:
-                        return await chatCompletions.files(matching: trigger.query, task: task?.runtime?.workId ?? taskId,
-                                                           checkout: checkout, query: sessions.query)
+                        let work = task?.runtime?.workId ?? taskId
+                        return await chatCompletions.files(matching: trigger.query, key: work) { text in
+                            guard let work else { throw CancellationError() }
+                            return try await sessions.query.taskFind(issue: work, query: text)
+                        }
                     case .work:
                         return SessionChatCompletions.work(matching: trigger.query, items: context.chatWorkItems())
                     case .skill:

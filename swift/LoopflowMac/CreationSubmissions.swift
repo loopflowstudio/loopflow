@@ -12,7 +12,7 @@ extension CreationSubmissions {
         send: { try await ServerClient.submittedCreation($0) })
 
     static func localMachine() async throws -> String {
-        try await RegistryQueryLocal.shared.localMachineId()
+        try await ServerClient.machineID(location: .shared)
     }
 }
 

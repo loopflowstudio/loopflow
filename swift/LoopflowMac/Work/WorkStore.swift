@@ -186,9 +186,18 @@ final class WorkStore {
         if action == .unattend { return isAttended(id) && canSetAttended(id) }
         guard let work = projection.work(id), work.ended == nil, !work.isRepository,
               projection.ancestors(of: id).contains(where: \.isRepository) else { return false }
+        if action == .pause && currentRun(of: id) == nil { return false }
         if let owner = work.owner?.machineId { return isLive(owner) }
         let reports = projection.states[id] ?? []
         return reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }
+    }
+
+    /// The Run a live Machine reports as the Work's current one.
+    private func currentRun(of id: WorkId) -> RunId? {
+        (projection.states[id] ?? []).lazy
+            .filter { $0.cachedAt == nil }
+            .compactMap(\.value.primaryRun)
+            .first { $0.state != .ended }?.id
     }
 
     func triage(_ action: WorkTriageAction) async {
@@ -207,7 +216,9 @@ final class WorkStore {
                 switch action {
                 case .unattend:
                     guard let write = changeAttendance(id, to: false, failureAction: "Unattend"), await write.value else { continue }
-                case .pause: try await transport.pauseWork(id)
+                case .pause:
+                    guard let run = currentRun(of: id) else { continue }
+                    try await transport.pauseWork(id, run: run)
                 case .complete: try await transport.completeWork(id)
                 }
                 selectedWorkIDs.remove(id)

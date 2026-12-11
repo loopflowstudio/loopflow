@@ -157,9 +157,9 @@ struct ServerClientTests {
 
     @Test(.timeLimit(.minutes(1))) @MainActor
     func sixWorkPanesUseOneFleetSubscription() async throws {
-        let peer = try ServerPeer()
         let fleet = try loadFixtureData("contract_machine_reading.json")
         let machine = try #require(try JSONDecoder().decode([MachineReading<MachineState>].self, from: fleet).first?.machine)
+        let peer = try ServerPeer(machine: machine)
         let work = try JSONSerialization.data(withJSONObject: #require(loadFixture("contract_work.json")["list"]))
         let sessions = try loadFixture("contract_session.json")["sessions"] as? [[String: Any]]
         let session = try JSONSerialization.data(withJSONObject: #require(sessions?.first))
@@ -195,13 +195,8 @@ struct ServerClientTests {
                 respond(["type": "reading", "id": id, "resume": "baseline",
                          "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": body, "read_at": NSNull()]])
             case "request":
-                let operation = message["operation"] as? [String: Any]
-                guard operation?["kind"] as? String == "machine.self" else {
-                    Issue.record("A mounted Work pane issued a one-shot read")
-                    return false
-                }
-                respond(["type": "response", "revisions": NSNull(), "id": message["id"]!,
-                         "trace_id": "trace", "result": ["id": machine]])
+                Issue.record("A mounted Work pane issued a one-shot read")
+                return false
             default: break
             }
             return true
@@ -1018,8 +1013,10 @@ private final class ServerPeer: @unchecked Sendable {
     let location: ServerLocation
     private let lock = NSLock()
     private var messages: [[String: Any]] = []
+    private let machine: String?
 
-    init() throws {
+    init(machine: String? = nil) throws {
+        self.machine = machine
         let path = "/tmp/lf-peer-\(UUID().uuidString).sock"
         self.path = path
         location = ServerLocation(startsServer: false) { args in
@@ -1057,7 +1054,8 @@ private final class ServerPeer: @unchecked Sendable {
                 _ = try connection.read() // hello
                 try connection.write([
                     "type": "welcome", "client_id": "fixture-client", "revision": ServerProtocol.revision, "server_revision": ServerProtocol.revision, "min_revision": ServerProtocol.minRevision, "instance": "fixture",
-                    "build": "test", "executable_sha256": String(repeating: "f", count: 64), "machine": NSNull(),
+                    "build": "test", "executable_sha256": String(repeating: "f", count: 64),
+                    "machine": machine.map { ["id": $0] as Any } ?? NSNull(),
                     "limits": ["max_message": 1_048_576, "max_connections": 64,"max_open":256,"max_retained_bytes":67108864],
                 ])
                 while let message = try connection.read() {

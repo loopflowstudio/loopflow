@@ -47,6 +47,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workShow(work: String)
     /// What the Work's checkout changed, without patches.
     case workChanges(work: WorkId, base: String, head: String?, machine: String?)
+    case workDiff(work: WorkId, path: String?, base: String, head: String?, draft: String?, machine: String?)
+    case workspaceFileRead(WorkspaceId, machine: String?, path: String, at: String?, maxBytes: UInt64?)
+    case workspaceFilesFind(WorkspaceId, machine: String?, query: String?, limit: UInt?)
     case workLs(root: WorkId? = nil, depth: UInt32? = nil, includeEnded: Bool = false)
     case machinesState(status: [WorkExecutionStatus]? = nil)
     case workspaceLs
@@ -149,7 +152,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
         case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity,
-             .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet, .workChanges:
+             .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet, .workChanges,
+             .workDiff, .workspaceFileRead, .workspaceFilesFind:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -254,6 +258,15 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("task.get", ["directory": directory, "issue": issue])
         case .workChanges(let work, let base, let head, let machine):
             TaggedFields("work.changes", ["work_id": work, "base": base, "head": head, "machine": machine])
+        case .workDiff(let work, let path, let base, let head, let draft, let machine):
+            TaggedFields("work.diff", ["work_id": work, "path": path, "base": base, "head": head,
+                                       "draft": draft, "machine": machine])
+        case .workspaceFileRead(let workspace, let machine, let path, let at, let maxBytes):
+            TaggedFields("workspace.file.read", ["workspace_id": workspace.rawValue, "machine": machine,
+                                                 "path": path, "at": at, "max_bytes": maxBytes])
+        case .workspaceFilesFind(let workspace, let machine, let query, let limit):
+            TaggedFields("workspace.files.find", ["workspace_id": workspace.rawValue, "machine": machine,
+                                                  "query": query, "limit": limit])
         case .workShow(let work):
             TaggedFields("work.show", ["work_id": work])
         case .workLs(let root, let depth, let includeEnded):
@@ -358,6 +371,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case workComplete(work: WorkId, children: TaskChildPolicy?)
     case workReopen(work: WorkId)
     case workMove(work: WorkId, machine: String)
+    /// Hold the Work behind its current Run.
+    case runPause(work: WorkId, run: RunId, machine: String?)
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case workAuto(work: WorkId, auto: Bool, reason: String?, machine: String?)
@@ -461,6 +476,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return ["work", "complete", work.rawValue] + (children.map { ["--children", $0.rawValue] } ?? []) + ["--json"]
         case .workReopen(let work): return ["work", "reopen", work.rawValue, "--json"]
         case .workMove(let work, let machine): return ["work", "move", work.rawValue, "--machine", machine, "--json"]
+        case .runPause: return nil
         case .runAdmit(let request):
             guard request.machine == nil else { return nil }
             var argv = request.approve ? ["--batch"] : []
@@ -600,6 +616,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("work.complete", ["work_id": work, "children": children?.rawValue])
         case .workReopen(let work):
             TaggedFields("work.reopen", ["work_id": work])
+        case .runPause(let work, let run, let machine):
+            TaggedFields("run.pause", ["work_id": work, "run_id": run.rawValue, "stop": false, "machine": machine])
         case .workMove(let work, let machine):
             TaggedFields("work.move", ["work_id": work, "machine": machine])
         case .runAdmit(let request):
@@ -1017,8 +1035,9 @@ public struct RegistryQuery: Sendable {
 
     public func switchSession(id: String, task: String?, machine: String?, agent: String,
                               confirmRestart: Bool) async throws -> SessionSwitchResult {
-        try await operate(.sessionSwitch(
-            session: id, task: task, machine: machine, agent: agent, confirmRestart: confirmRestart))
+        try await operate(.sessionRestart(
+            session: id, work: task, machine: machine, agent: agent, confirmRestart: confirmRestart,
+            creationID: UUID().uuidString))
             .decode(SessionSwitchResult.self)
     }
 
@@ -1194,6 +1213,27 @@ public struct RegistryQuery: Sendable {
     /// from 0; Rust renumbers its siblings and moves it in Linear.
     public func rankTask(issue: String, rank: Int, cwd: String) async throws {
         _ = try await write(.taskUpdate(directory: cwd, issue: issue, notes: nil, rank: rank))
+    }
+
+    /// One Work's complete patch, or the patch for a selected changed file.
+    public func workDiff(work: WorkId, path: String? = nil, base: String = "parent", head: String? = nil,
+                         draft: String? = nil, machine: String? = nil) async throws -> TaskDiffSnapshot {
+        try await serve(.workDiff(work: work, path: path, base: base, head: head, draft: draft, machine: machine))
+            .decode(TaskDiffSnapshot.self)
+    }
+
+    /// One file of a Workspace, read on the Machine that holds it.
+    public func workspaceFile(_ workspace: WorkspaceId, machine: String?, path: String, at: String? = nil,
+                              maxBytes: UInt64? = nil) async throws -> TaskFileSnapshot {
+        try await serve(.workspaceFileRead(workspace, machine: machine, path: path, at: at, maxBytes: maxBytes))
+            .decode(TaskFileSnapshot.self)
+    }
+
+    /// Matching paths across a Workspace.
+    public func workspaceFind(_ workspace: WorkspaceId, machine: String?, query: String? = nil,
+                              limit: UInt? = nil) async throws -> TaskFileInventory {
+        try await serve(.workspaceFilesFind(workspace, machine: machine, query: query, limit: limit))
+            .decode(TaskFileInventory.self)
     }
 
     /// One Task's complete patch, or the patch for a selected changed file.

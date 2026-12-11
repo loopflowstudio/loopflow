@@ -44,16 +44,32 @@ struct ServerProtocolTests {
         #expect(line.count <= ServerProtocol.maxBulk)
     }
 
+    @Test func workAndWorkspaceReadsMatchTheWire() throws {
+        let work = WorkId("task_00000000000040008000000000000001")
+        let workspace = WorkspaceId(rawValue: "ws_00000000000000000000000000000001")
+        let reads: [(String, ServedRead)] = [
+            ("work_diff", .workDiff(work: work, path: nil, base: "base", head: nil, draft: nil, machine: nil)),
+            ("workspace_file_read", .workspaceFileRead(workspace, machine: nil, path: "src/lib.rs", at: nil, maxBytes: nil)),
+            ("workspace_files_find", .workspaceFilesFind(workspace, machine: nil, query: nil, limit: nil)),
+        ]
+        for (name, read) in reads {
+            #expect(try encoded(.request(id: name, operation: .read(read), idempotencyKey: nil)) == value(name))
+        }
+        let pause = ServedWrite.runPause(work: work, run: RunId(rawValue: "run_00000000000040008000000000000001"), machine: nil)
+        #expect(try encoded(.request(id: "run_pause", operation: .command(pause), idempotencyKey: nil)) == value("run_pause"))
+    }
+
     @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
         let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
         let session = "session_00000000000000000000000000000001"
-        let change = ServerOperation.sessionSwitch(
-            session: session, task: nil, machine: nil, agent: "claude:sonnet", confirmRestart: true)
+        let change = ServerOperation.sessionRestart(
+            session: "session_00000000000040008000000000000000", work: nil, machine: nil, agent: nil,
+            confirmRestart: false, creationID: "creation-1")
         #expect(read.argv == nil)
         #expect(try encoded(.request(id: "harness-catalog-1", operation: .read(read), idempotencyKey: nil))
                 == value("harness_catalog"))
-        #expect(try encoded(.request(id: "session-switch-1", operation: change, idempotencyKey: nil))
-                == value("session_switch"))
+        #expect(try encoded(.request(id: "session_restart", operation: change, idempotencyKey: nil))
+                == value("session_restart"))
         guard case .response(_, _, let catalogBody, _) = try message("harness_catalog_answer"),
               case .response(_, _, let switchBody, _) = try message("session_switch_answer") else {
             Issue.record("Missing switcher answers")

@@ -524,6 +524,7 @@ private struct WorkSessionPane: View {
         } else {
             nil
         }
+        let files = filesWork.flatMap(checkoutFiles)
         let directory = localDirectory
         let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
         let attachImage: SessionChatActions.AttachImage = { payload in
@@ -557,27 +558,31 @@ private struct WorkSessionPane: View {
             openReference: openReference,
             openDeepLink: openDeepLink,
             reviewComments: filesWork.map(deck.reviewComments),
-            readPage: filesWork.map { work in
-                { path, maxBytes in try await query.taskFile(issue: work.rawValue, path: path, maxBytes: maxBytes) }
-            },
-            openPage: filesWork.map { work in
-                { path in
-                    reviewPage = .init(work: work, path: path, remote: remote, repository: repository)
+            readPage: files.map { files in
+                { path, maxBytes in
+                    try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
                 }
             },
+            openPage: files.flatMap { files in filesWork.map { work in
+                { path in
+                    reviewPage = .init(work: work, files: files, path: path, remote: remote, repository: repository)
+                }
+            } },
             readTurnDiffs: {
                 try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
             },
             readPatch: filesWork.map { work in
                 { before, after in
-                    try await query.taskDiff(issue: work.rawValue, path: nil, base: before, head: after)
+                    try await query.workDiff(work: work, base: before, head: after)
                 }
             },
             completions: { trigger in
                 switch trigger.kind {
                 case .file:
-                    return await completions.files(matching: trigger.query, task: filesWork?.rawValue,
-                                                   checkout: checkout, query: query)
+                    return await completions.files(matching: trigger.query, key: files) { text in
+                        guard let files else { throw CancellationError() }
+                        return try await query.workspaceFind(files.workspace, machine: files.machine, query: text)
+                    }
                 case .work:
                     return SessionChatCompletions.work(matching: trigger.query,
                         works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
@@ -613,6 +618,18 @@ private struct WorkSessionPane: View {
               let report = store.projection.workspace(.workspace(machineId: address.machine, id: id)),
               report.value.endedAt == nil else { return nil }
         return report.value
+    }
+
+    /// The checkout whose files this Work reads: the Session's own when it is
+    /// the Work's, else the first one a Machine reports for the Work.
+    private func checkoutFiles(_ work: WorkId) -> WorkCheckoutFiles? {
+        if let checkout, checkout.workId == work {
+            return WorkCheckoutFiles(workspace: checkout.id, machine: address.machine)
+        }
+        return (store.projection.states[work] ?? []).lazy.compactMap { report in
+            report.value.workspaces.first { $0.endedAt == nil }
+                .map { WorkCheckoutFiles(workspace: $0.id, machine: report.machine) }
+        }.first
     }
 
     private var repository: WorkId? {
@@ -723,6 +740,7 @@ private struct WorkSessionPane: View {
 private struct WorkReviewPageSheet: View {
     struct Page: Hashable, Identifiable {
         let work: WorkId
+        let files: WorkCheckoutFiles
         let path: String
         let remote: Bool
         let repository: WorkId?
@@ -772,7 +790,8 @@ private struct WorkReviewPageSheet: View {
         .task(id: attempt) {
             failure = nil
             do {
-                let snapshot = try await query.taskFile(issue: page.work.rawValue, path: page.path)
+                let snapshot = try await query.workspaceFile(page.files.workspace, machine: page.files.machine,
+                                                             path: page.path)
                 try Task.checkCancellation()
                 guard let content = snapshot.content else { throw RegistryQueryError("The page has no readable HTML.") }
                 html = content
@@ -781,6 +800,11 @@ private struct WorkReviewPageSheet: View {
             }
         }
     }
+}
+
+struct WorkCheckoutFiles: Hashable {
+    let workspace: WorkspaceId
+    let machine: String
 }
 
 struct WorkTerminalStrip: View {

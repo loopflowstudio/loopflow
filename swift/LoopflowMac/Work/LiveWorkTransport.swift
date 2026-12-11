@@ -6,7 +6,6 @@ actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
     private var repositoryPaths: [String: String] = [:]
-    private var machineID: String?
 
     init(location: ServerLocation = .shared, runLf: @escaping RegistryRunner = { args, cwd in
         try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd)
@@ -40,8 +39,8 @@ actor LiveWorkTransport: WorkTransport {
         return AttendReceipt(attendance: try answer.result.decode(), revisions: revisions)
     }
 
-    func pauseWork(_ work: WorkId) async throws {
-        _ = try await write(.taskPause(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    func pauseWork(_ work: WorkId, run: RunId) async throws {
+        _ = try await write(.runPause(work: work, run: run, machine: nil), requestID: UUID().uuidString)
     }
 
     func completeWork(_ work: WorkId) async throws {
@@ -65,12 +64,9 @@ actor LiveWorkTransport: WorkTransport {
 
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
         let detail = try await workDetail(work)
-        let directory: String
-        if let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue {
-            directory = try await repositoryPath(repository)
-        } else {
-            directory = "/"
-        }
+        // Skills are listed from a repository; Work outside one has none to route.
+        guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else { return [] }
+        let directory = try await repositoryPath(repository)
         struct Entry: Decodable, Sendable { let kind: String; let name: String }
         let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
         var explanations: [ConfigExplain] = []
@@ -237,11 +233,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func localMachine() async throws -> String {
-        if let machineID { return machineID }
-        struct Identity: Decodable, Sendable { let id: String }
-        let identity: Identity = try await read(.machineSelf)
-        machineID = identity.id
-        return identity.id
+        try await ServerClient.machineID(location: location)
     }
 
     private func requireLocal(_ machine: String, action: String) async throws {

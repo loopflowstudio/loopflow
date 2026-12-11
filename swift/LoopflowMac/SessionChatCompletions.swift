@@ -5,23 +5,25 @@ import Loopflow
 @MainActor
 final class SessionChatCompletions {
     private struct SkillListEntry: Decodable { let name: String; let kind: String }
-    private var files: (task: String, checkout: WorkspaceIdentity?, inventory: TaskFileInventory)?
+    private var files: (key: AnyHashable, inventory: TaskFileInventory)?
     private var skills: (checkout: WorkspaceIdentity, names: [String])?
 
-    func files(matching text: String, task: String?, checkout: WorkspaceIdentity?, query: RegistryQuery) async -> ChatCompletions {
-        guard let task else { return ChatCompletions([], note: "File completion needs a Task checkout.") }
+    /// Paths from one checkout, which `key` identifies and `find` searches.
+    func files(matching text: String, key: AnyHashable?,
+               find: (String?) async throws -> TaskFileInventory) async -> ChatCompletions {
+        guard let key else { return ChatCompletions([], note: "File completion needs a Work checkout.") }
         do {
             var inventory: TaskFileInventory
-            if let files, files.task == task, files.checkout == checkout {
+            if let files, files.key == key {
                 inventory = files.inventory
             } else {
-                inventory = try await query.taskFind(issue: task)
+                inventory = try await find(nil)
                 try Task.checkCancellation()
-                files = (task, checkout, inventory)
+                files = (key, inventory)
             }
             if inventory.truncated && !text.isEmpty {
                 try await Task.sleep(for: .milliseconds(150))
-                inventory = try await query.taskFind(issue: task, query: text)
+                inventory = try await find(text)
                 try Task.checkCancellation()
             }
             let paths = TaskFilePicker.ranked(inventory.paths, matching: text)

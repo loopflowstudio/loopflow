@@ -26,9 +26,9 @@ struct SessionsStoreTests {
             """.utf8)
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery(operate: { operation in
             let body = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(operation))
-            #expect(body["kind"] == .string("session.switch"))
-            #expect(body["session"] == .string("main"))
-            #expect(body["work"] == .string("task_1"))
+            #expect(body["kind"] == .string("session.restart"))
+            #expect(body["session_id"] == .string("main"))
+            #expect(body["work_id"] == .string("task_1"))
             #expect(body["machine"] == .string("mini"))
             #expect(body["agent"] == .string("pi:openai/gpt-5"))
             #expect(body["confirm_restart"] == .bool(outcome != .switchedLive))

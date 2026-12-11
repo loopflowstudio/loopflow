@@ -1,9 +1,15 @@
 # Work-window views: Files & Diffs, Review Pages, Run inspection
 
-Status: explored headless; no direction has been chosen by a person. The
-recommendation below is what gets built if nobody answers.
+Status: direction chosen — **hybrid of B (main experience) + A (shells & multi-pane splits on demand)**.
 
 Visions page: `.lf/scratch/explore.html` (source `.lf/scratch/explore.page.html`).
+
+## Chosen Direction (Hybrid B + A)
+
+- **Port first, don't reinvent:** Port the existing functionality from the pre-PR-#2177 Desktop views (file browser/reader, diff review, in-app HTML review page viewer, shell/pane splits — recover reference implementations from git history before `c28fbc61b3` / `58cf00e98b`) onto rev 32 `workspace.*` / `work.{changes,diff}` RPCs, focusing on making the layout and integration cohesive rather than redesigning everything from scratch.
+- **Main experience (B):** One companion pane beside the conversation switching cleanly between `Page | Changes | Files | Run | Review Page` — replacing the modal sheets (`WorkCheckoutBrowserView` sheet and `WorkReviewPageSheet`) so diffs and review pages sit beside Chat/TUI without covering the composer.
+- **Multi-pane & shells on demand (A):** Keep the ability to add shells and split into multiple panes when desired (Rex-style split flexibility on demand without forcing a heavy 3-pane default layout).
+- **Sequencing:** Sync onto `main` after PR #2177 (`5dcdc3`) merges, then run on the `desktop` flow (composing from `swift/Loopflow/Design/` per `DESIGN.md` with rendered Dark/Light/Terracotta screenshot verification).
 
 ## Observations
 

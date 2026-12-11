@@ -45,6 +45,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
     case taskGet(directory: String, issue: String)
     case workShow(work: String)
+    /// What the Work's checkout changed, without patches.
+    case workChanges(work: WorkId, base: String, head: String?, machine: String?)
     case workLs(root: WorkId? = nil, depth: UInt32? = nil, includeEnded: Bool = false)
     case machinesState(status: [WorkExecutionStatus]? = nil)
     case workspaceLs
@@ -147,7 +149,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
         case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity,
-             .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet:
+             .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet, .workChanges:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -250,6 +252,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("task.detail", ["directory": directory, "issue": issue])
         case .taskGet(let directory, let issue):
             TaggedFields("task.get", ["directory": directory, "issue": issue])
+        case .workChanges(let work, let base, let head, let machine):
+            TaggedFields("work.changes", ["work_id": work, "base": base, "head": head, "machine": machine])
         case .workShow(let work):
             TaggedFields("work.show", ["work_id": work])
         case .workLs(let root, let depth, let includeEnded):
@@ -356,6 +360,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case workMove(work: WorkId, machine: String)
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
+    case workAuto(work: WorkId, auto: Bool, reason: String?, machine: String?)
     case runAnswer(work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
     case steerRetract(steer: String, task: String?, machine: String? = nil)
     case workspaceSync(workspace: String)
@@ -416,7 +421,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
-        case .workAttend, .runAnswer, .steerSend, .steerRetract, .workspaceSync, .sessionTurnFork:
+        case .workAttend, .workAuto, .runAnswer, .steerSend, .steerRetract, .workspaceSync, .sessionTurnFork:
             return nil
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -487,7 +492,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .sessionStatus(let id, let terminal, let agentProcess, let stream, let sequence, _):
             return ["session", "observe-status", "--json", id, "--terminal", terminal, "--stream", stream,
                     "--sequence", String(sequence)] + argument("--agent-process", agentProcess)
-        case .sessionBind(let id, let task, let preview):
+        case .sessionBind(let id, let task, let preview, _, _):
             return ["session", "bind", "--json", "--task", task] + (preview ? ["--dry-run"] : []) + ["--", id]
         case .sessionResume(_, let id, let task, let wave, let agent):
             var argv = argument("--agent", agent) + ["session", "resume"]
@@ -553,6 +558,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
 
     private var tagged: TaggedFields {
         switch self {
+        case .workAuto(let work, let auto, let reason, let machine):
+            TaggedFields("work.auto", ["work_id": work, "auto": auto, "reason": reason, "machine": machine])
         case .workAttend(let work, let attended, let machine):
             TaggedFields("work.attend", ["work_id": work, "attended": attended, "machine": machine])
         case .runAnswer(let work, let reply, let machine):
@@ -561,8 +568,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .steerSend(let target, let body, let delivery, let work, let machine):
             TaggedFields("steer.send", ["target": target, "body": body, "delivery": delivery.rawValue,
                                         "work_id": work, "machine": machine])
-        case .steerRetract(let steer, let machine):
-            TaggedFields("steer.retract", ["steer_id": steer, "machine": machine])
+        case .steerRetract(let steer, let task, let machine):
+            TaggedFields("steer.retract", ["steer_id": steer, "work_id": task, "machine": machine])
         case .workspaceSync(let workspace):
             TaggedFields("workspace.sync", ["workspace_id": workspace, "machine": String?.none, "onto": String?.none,
                 "preview": false, "manual": false, "continue": false, "abort": false, "adopt": false])

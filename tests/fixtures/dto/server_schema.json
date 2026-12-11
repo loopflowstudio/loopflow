@@ -5572,8 +5572,10 @@
             {
               "change": {
                 "kind": "session.rename",
+                "machine": null,
                 "name": "Focused work",
-                "session_id": "session_5e55105e000040008000000000000001"
+                "session_id": "session_5e55105e000040008000000000000001",
+                "work_id": null
               },
               "kind": "performance.write"
             }
@@ -8502,14 +8504,18 @@
               ]
             },
             "session_id": {
-              "type": "string"
+              "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "description": "The Session's Work: route to the Machine running that Work.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Session's Work: route to the Machine running that Work."
             }
           },
           "required": [
@@ -8757,14 +8763,18 @@
               "type": "string"
             },
             "session_id": {
-              "type": "string"
+              "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "description": "The Session's Work: route to the Machine running that Work.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Session's Work: route to the Machine running that Work."
             }
           },
           "required": [
@@ -8800,7 +8810,7 @@
               "kind": "session.turn_diffs",
               "machine": "home_00000000000000000000000000000001",
               "session_id": "session_00000000000000000000000000000001",
-              "work_id": "LOO-12"
+              "work_id": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -8818,9 +8828,13 @@
               "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -8964,9 +8978,13 @@
               "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -9022,7 +9040,7 @@
               "kind": "session.live_tail",
               "machine": "home_00000000000000000000000000000001",
               "session_id": "session_00000000000000000000000000000001",
-              "work_id": "LOO-12"
+              "work_id": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -9040,9 +9058,13 @@
               "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -9079,7 +9101,8 @@
             {
               "kind": "session.show",
               "machine": null,
-              "session_id": "session_5e55105e000040008000000000000001"
+              "session_id": "session_5e55105e000040008000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -9095,11 +9118,22 @@
             },
             "session_id": {
               "$ref": "#/$defs/LfSessionId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "session_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -9158,7 +9192,7 @@
               "kind": "steer.get",
               "machine": null,
               "steer_id": "11111111-1111-4111-8111-111111111111",
-              "work_id": "MTG-419"
+              "work_id": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -9176,11 +9210,15 @@
               "$ref": "#/$defs/SteerId"
             },
             "work_id": {
-              "description": "The Work whose Machine holds the delivery.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Work whose Machine holds the delivery."
             }
           },
           "required": [
@@ -9992,7 +10030,61 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf work diff <work> [path] --base <base>`, read where the Work runs.",
+          "description": "`lf work diff <work> [path] --base <base>`, read where the Work runs.\n`lf work diff <work> --files --base <base> --json`: what the Work's\ncheckout changed, without the patches.",
+          "examples": [
+            {
+              "base": "parent",
+              "head": null,
+              "kind": "work.changes",
+              "machine": null,
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "head": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "work.changes",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "base",
+            "head",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskChangesSnapshot"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
           "examples": [
             {
               "base": "base",
@@ -10451,6 +10543,7 @@
             "works": [
               {
                 "attended": false,
+                "auto": false,
                 "checkpoints": [
                   {
                     "addressee": {
@@ -11018,7 +11111,8 @@
             {
               "kind": "run.show",
               "machine": null,
-              "run_id": "run_00000000000000000000000000000001"
+              "run_id": "run_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -11034,11 +11128,22 @@
             },
             "run_id": {
               "type": "string"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "run_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -14820,11 +14925,15 @@
               "description": "Attach only to this held terminal."
             },
             "work_id": {
-              "description": "The Session's Work: route to the Machine running that Work.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Session's Work: route to the Machine running that Work."
             }
           },
           "required": [
@@ -14912,11 +15021,15 @@
               ]
             },
             "work_id": {
-              "description": "The Session's Work: route to the Machine running that Work.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Session's Work: route to the Machine running that Work."
             }
           },
           "required": [
@@ -15125,9 +15238,13 @@
               "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -15828,9 +15945,13 @@
               "$ref": "#/$defs/DraftText"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -15902,9 +16023,13 @@
               "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -16015,9 +16140,13 @@
               "$ref": "#/$defs/LfSessionId"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -16139,7 +16268,8 @@
               "kind": "session.steers",
               "limit": 32,
               "machine": null,
-              "session_id": "session_5e55105e000040008000000000000001"
+              "session_id": "session_5e55105e000040008000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -16164,11 +16294,22 @@
             },
             "session_id": {
               "$ref": "#/$defs/LfSessionId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "session_id",
+            "work_id",
             "after",
             "limit",
             "machine"
@@ -25656,6 +25797,28 @@
       ],
       "type": "object"
     },
+    "WorkAutoChange": {
+      "additionalProperties": false,
+      "description": "What `work.auto` answers.",
+      "properties": {
+        "execution": {
+          "$ref": "#/$defs/WorkExecution"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "was_on": {
+          "description": "Auto was on before this.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "machine_id",
+        "was_on",
+        "execution"
+      ],
+      "type": "object"
+    },
     "WorkControlReceipt": {
       "oneOf": [
         {
@@ -25791,6 +25954,10 @@
           "description": "Attending routes checkpoints to the person on this Machine.",
           "type": "boolean"
         },
+        "auto": {
+          "description": "Auto runs the Task through checkpoints and merges with nobody waited for.",
+          "type": "boolean"
+        },
         "checkpoints": {
           "items": {
             "$ref": "#/$defs/Checkpoint"
@@ -25832,6 +25999,7 @@
       "required": [
         "work_id",
         "attended",
+        "auto",
         "status",
         "primary_run",
         "checkpoints",
@@ -27778,6 +27946,7 @@
           "x-result-example": {
             "execution": {
               "attended": true,
+              "auto": false,
               "checkpoints": [],
               "primary_run": null,
               "sentence": "Watching here with nothing running.",
@@ -27787,6 +27956,77 @@
               "workspaces": []
             },
             "machine_id": "home_00000000000000000000000000000001"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work auto on|off`: turn the Task's auto setting on or off on the\nMachine that runs it, or on `machine`. Turning it on starts its Run.",
+          "examples": [
+            {
+              "auto": false,
+              "kind": "work.auto",
+              "machine": null,
+              "reason": "Taking the merge back.",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "auto": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "work.auto",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "description": "Why auto was turned off, saved as a comment on the Task.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "auto",
+            "reason",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/WorkAutoChange"
+          },
+          "x-result-example": {
+            "execution": {
+              "attended": false,
+              "auto": false,
+              "checkpoints": [],
+              "primary_run": null,
+              "sentence": "Nothing running.",
+              "sessions": [],
+              "status": "idle",
+              "work_id": "task_00000000000040008000000000000001",
+              "workspaces": []
+            },
+            "machine_id": "home_00000000000000000000000000000001",
+            "was_on": true
           },
           "x-subscribable": false
         },
@@ -28305,7 +28545,8 @@
             {
               "kind": "steer.retract",
               "machine": null,
-              "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+              "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f",
+              "work_id": null
             }
           ],
           "properties": {
@@ -28321,11 +28562,22 @@
             },
             "steer_id": {
               "$ref": "#/$defs/SteerId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "steer_id",
+            "work_id",
             "machine"
           ],
           "type": "object",
@@ -28351,7 +28603,9 @@
             {
               "after_oid": "9876543210987654321098765432109876543210",
               "kind": "session.turn_fork",
-              "session_id": "session_00000000000000000000000000000001"
+              "machine": null,
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": null
             }
           ],
           "properties": {
@@ -28362,13 +28616,31 @@
               "const": "session.turn_fork",
               "type": "string"
             },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "session_id": {
               "$ref": "#/$defs/LfSessionId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "session_id",
+            "work_id",
+            "machine",
             "after_oid"
           ],
           "type": "object",
@@ -28394,8 +28666,10 @@
           "examples": [
             {
               "kind": "session.rename",
+              "machine": null,
               "name": "name",
-              "session_id": "session_00000000000040008000000000000000"
+              "session_id": "session_00000000000040008000000000000000",
+              "work_id": null
             }
           ],
           "properties": {
@@ -28403,16 +28677,34 @@
               "const": "session.rename",
               "type": "string"
             },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "name": {
               "type": "string"
             },
             "session_id": {
-              "type": "string"
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "session_id",
+            "work_id",
+            "machine",
             "name"
           ],
           "type": "object",
@@ -28567,9 +28859,11 @@
           "examples": [
             {
               "kind": "session.bind",
+              "machine": null,
               "preview": false,
               "session_id": "session_00000000000040008000000000000000",
-              "task": "task"
+              "task": "task",
+              "work_id": null
             }
           ],
           "properties": {
@@ -28577,20 +28871,38 @@
               "const": "session.bind",
               "type": "string"
             },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "preview": {
               "type": "boolean"
             },
             "session_id": {
-              "type": "string"
+              "$ref": "#/$defs/LfSessionId"
             },
             "task": {
               "description": "The Task selector a person typed; a preview resolves it.",
               "type": "string"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "session_id",
+            "work_id",
+            "machine",
             "task",
             "preview"
           ],

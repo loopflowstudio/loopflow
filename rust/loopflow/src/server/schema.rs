@@ -112,6 +112,7 @@ pub(super) const REQUESTS: &[&str] = &[
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/creation_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_diff.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_changes.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_file_read.json"),
@@ -184,6 +185,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_answer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attend.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_auto.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
@@ -454,6 +456,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "work_attended",
         "work.attend",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attended.json"),
+    ),
+    (
+        "work_auto_answered",
+        "work.auto",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_auto_answered.json"),
     ),
     (
         "machine_stated",

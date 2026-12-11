@@ -1993,7 +1993,7 @@ struct SessionRestart {
 /// `session.restart` and its `session.switch` twin, on the Session's Machine.
 async fn restart_session(
     restart: SessionRestart,
-    work: Option<String>,
+    work: Option<loopflow_model::id::WorkId>,
     machine: Option<loopflow_model::durable::MachineId>,
     origin: Origin,
     hosted: Arc<super::HostedSessions>,
@@ -5908,7 +5908,7 @@ mod tests {
                 continuity_operation(
                     ServerOperation::SessionReadingHandoff {
                         session_id: session.clone(),
-                        work_id: Some(task.id.to_string()),
+                        work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                         seat: seat.clone(),
                         last_read_key: TranscriptItemKey {
                             source_gen: "source".into(),
@@ -5957,14 +5957,14 @@ mod tests {
             for operation in [
                 ServerOperation::SessionDraftSet {
                     session_id: session.clone(),
-                    work_id: Some(task.id.to_string()),
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                     seat: seat.clone(),
                     text: DraftText("late".into()),
                     machine: Some(here.clone()),
                 },
                 ServerOperation::SessionDraftClaim {
                     session_id: session.clone(),
-                    work_id: Some(task.id.to_string()),
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                     seat: seat.clone(),
                     machine: Some(here.clone()),
                 },

@@ -1,0 +1,21 @@
+{
+  "type": "response",
+  "id": "auto-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "machine_id": "home_00000000000000000000000000000001",
+    "was_on": true,
+    "execution": {
+      "work_id": "task_00000000000040008000000000000001",
+      "attended": false,
+      "auto": false,
+      "status": "idle",
+      "primary_run": null,
+      "checkpoints": [],
+      "workspaces": [],
+      "sessions": [],
+      "sentence": "Nothing running."
+    }
+  },
+  "revisions": { "planning": 4 }
+}

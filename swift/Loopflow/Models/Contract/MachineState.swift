@@ -130,6 +130,34 @@ public struct ProviderLimit: Codable, Equatable, Sendable {
     }
 }
 
+/// What `work.auto` answers: the Machine that was changed and what it now shows.
+public struct WorkAutoChange: Codable, Equatable, Sendable {
+    public let machineId: String
+    /// Auto was on before this.
+    public let wasOn: Bool
+    public let execution: WorkExecution
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case execution
+        case machineId = "machine_id"
+        case wasOn = "was_on"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        machineId = try fields.decode(String.self, forKey: .machineId)
+        wasOn = try fields.decode(Bool.self, forKey: .wasOn)
+        execution = try fields.decode(WorkExecution.self, forKey: .execution)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(machineId, forKey: .machineId)
+        try fields.encode(wasOn, forKey: .wasOn)
+        try fields.encode(execution, forKey: .execution)
+    }
+}
+
 /// What `work.attend` answers: the Machine that was changed and what it now shows.
 public struct WorkAttendance: Codable, Equatable, Sendable {
     public let machineId: String

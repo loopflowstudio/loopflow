@@ -99,7 +99,7 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     })
 }
 
-pub(super) fn execution(store: &SqliteStore, work: &WorkId) -> anyhow::Result<WorkExecution> {
+pub fn execution(store: &SqliteStore, work: &WorkId) -> anyhow::Result<WorkExecution> {
     let _snapshot = store.read_snapshot()?;
     let (facts, sessions) = work_reading(store, work)?;
     work_execution(facts, sessions)

@@ -269,6 +269,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         first
             .request(Operation::Read(Read::RunShow {
                 run_id: RunId::from_raw(run_id.as_str()),
+                work_id: None,
                 machine: None,
             }))
             .unwrap()
@@ -310,6 +311,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let missing = first
         .request(Operation::Read(Read::RunShow {
             run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            work_id: None,
             machine: None,
         }))
         .unwrap_err();
@@ -766,6 +768,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
             connection
                 .request(Operation::Read(Read::RunShow {
                     run_id: admitted.run_id.clone(),
+                    work_id: None,
                     machine: None,
                 }))
                 .unwrap()

@@ -775,7 +775,7 @@ pub(crate) async fn status_recorded(
 }
 
 // The bound Session, or the Task a preview would assign.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 #[schemars(inline)]
 pub(crate) enum SessionBinding {

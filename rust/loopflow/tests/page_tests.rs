@@ -334,7 +334,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(declared("Changed title", &repository_work, false)),
             request(declared("Commented action", &repository_work, false)),
             request(declared("Different repository", foreign, false)),
-            request(serde_json::json!({"kind": "session.show", "session_id": "session_fixture", "machine": null})),
+            request(serde_json::json!({"kind": "session.show", "session_id": "session_fixture", "work_id": null, "machine": null})),
             request(declared("Declared follow-up", &repository_work, true)),
             request(serde_json::json!({"kind": "performance.write", "change": declared("Declared follow-up", &repository_work, false)})),
             serde_json::json!({

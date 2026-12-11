@@ -781,6 +781,7 @@ struct ServerProtocolTests {
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
             ("steer_retract", "retract-1", .command(.steerRetract(steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f", task: nil))),
             ("run_answer", "reply-1", .command(.runAnswer(work: work, reply: reply, machine: machine))),
+            ("work_changes", "work_changes", .read(.workChanges(work: work, base: "parent", head: nil, machine: nil))),
             ("checkpoint_get", "checkpoint-get-1", .read(.checkpointGet(runStepId: reply.runStepId, generation: reply.generation, work: work, machine: machine))),
         ]
         for (name, id, operation) in samples {
@@ -788,6 +789,15 @@ struct ServerProtocolTests {
         }
         #expect(try encoded(.request(id: "attend-1", operation: .command(.workAttend(work: work, attended: true, machine: nil)),
                                      idempotencyKey: "attend-6f1c")) == value("work_attend"))
+        #expect(try encoded(.request(id: "auto-1", operation: .command(.workAuto(
+            work: work, auto: false, reason: "Taking the merge back.", machine: nil)),
+                                     idempotencyKey: "auto-6f1c")) == value("work_auto"))
+        guard case .response("auto-1", _, let automated, _) = try message("work_auto_answered") else {
+            Issue.record("Missing work.auto answer")
+            return
+        }
+        let change = try automated.decode(WorkAutoChange.self)
+        #expect(change.wasOn && !change.execution.auto)
 
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)

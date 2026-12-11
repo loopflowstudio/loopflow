@@ -129,9 +129,7 @@ pub(crate) fn addressed_work(selector: &str) -> Result<loopflow_model::id::WorkI
         )
     };
     let store = read_registry()?.ok_or_else(missing)?;
-    let task = store
-        .resolve_task_id(selector, None)?
-        .ok_or_else(missing)?;
+    let task = store.resolve_task_id(selector, None)?.ok_or_else(missing)?;
     Ok(WorkId::parse(task.as_str())?)
 }
 

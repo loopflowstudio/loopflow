@@ -261,7 +261,9 @@ fn follow_running_terminal(
         .transpose()
         .ok()?;
     let machine = target.url.machine.as_ref();
-    let issued = client.session_ticket(session, None, work.as_ref(), machine).ok()?;
+    let issued = client
+        .session_ticket(session, None, work.as_ref(), machine)
+        .ok()?;
     if issued.terminal_id == *ended {
         return None;
     }

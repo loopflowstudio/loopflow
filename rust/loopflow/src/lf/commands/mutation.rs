@@ -121,7 +121,7 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
                 .context("No Task selected")?;
             // A Task another Machine runs is set there.
             let work_id = super::work_route::addressed_work(issue)?;
-            let task = loopflow_model::id::TaskId::parse(work_id.as_str())?;
+            let task = loopflow_model::durable::TaskId::from_raw(work_id.as_str());
             let identifier = loopflow_execution::machine::task::read_registry()?
                 .context("Work registry is absent")?
                 .task(&task)?

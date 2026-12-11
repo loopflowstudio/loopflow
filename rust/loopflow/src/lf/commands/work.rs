@@ -739,7 +739,7 @@ pub(super) fn set_auto(
     use loopflow_storage::sqlite::AutoState;
 
     let store = block_on(super::session::open_shared_store())?;
-    let id = loopflow_model::id::TaskId::parse(work.as_str())?;
+    let id = loopflow_model::durable::TaskId::from_raw(work.as_str());
     let was_on = store
         .sqlite
         .task_auto(&id)?

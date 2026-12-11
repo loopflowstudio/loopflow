@@ -1276,6 +1276,7 @@ macro_rules! directory_of {
             | Write::DesktopDashboardMove { directory, .. } => Some(directory),
             Write::WorkCreate { .. }
             | Write::WorkAttend { .. }
+            | Write::WorkAuto { .. }
             | Write::WorkComplete { .. }
             | Write::WorkReopen { .. }
             | Write::WorkAbandon { .. }

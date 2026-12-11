@@ -1860,13 +1860,14 @@ fn carry_checkpoint_reply(
                 .map_err(|_| Error::new(ErrorCode::Invalid, "The sender has an invalid Machine ID"))
         })
         .transpose()?;
+    let decision = loopflow_execution::ops::run::checkpoint::decision(&reply.value)?;
     let args = [
         "run".into(),
         "--json".into(),
         format!("--generation={}", reply.generation),
     ]
     .into_iter()
-    .chain((reply.value != "continue").then(|| format!("--decision={}", reply.value)))
+    .chain(decision.map(|decision| format!("--decision={}", decision.as_str())))
     .chain(work.map(|work| format!("--work={work}")))
     .chain(session.map(|session| format!("--session={session}")))
     .chain(["--".into(), reply.run_step_id.to_string()])

@@ -54,21 +54,16 @@ struct TaskFileBrowserJourneyTests {
         try write("<p>Report</p>", to: page, in: root)
         try write("read()", to: "build/ignored.swift", in: root)
 
-        func cli<T: Decodable>(_ type: T.Type, _ args: [String]) async throws -> T {
-            let json = try await lf.run(["task", args[0], issue, "--json"] + args.dropFirst())
-            return try JSONDecoder().decode(type, from: Data(json.utf8))
-        }
-        let inventory = try await cli(TaskFileInventory.self, ["find"])
-        #expect(inventory.paths.contains(call) && inventory.latestScratchPage == page)
-        #expect(!inventory.paths.contains("build/ignored.swift"))
-        let refs = try await cli(TaskGrepResults.self, ["grep", "--whole-word", "read"])
-        #expect(refs.hits.map(\.path) == ["src/A.swift", "src/B.swift", call])
-        let definitions = try await cli(TaskSymbols.self, ["symbols", "read"])
-        #expect(definitions.hits.compactMap(\.container) == ["A", "B"])
-
         // A peer's checkout path names nothing here; every read goes by Task through the server.
         let displayedPath = peer ? "/peer/\(issue)" : checkout
         let query = lf.query(server)
+        let inventory = try await query.taskFind(issue: issue)
+        #expect(inventory.paths.contains(call) && inventory.latestScratchPage == page)
+        #expect(!inventory.paths.contains("build/ignored.swift"))
+        let refs = try await query.taskGrep(issue: issue, query: "read", wholeWord: true)
+        #expect(refs.hits.map(\.path) == ["src/A.swift", "src/B.swift", call])
+        let definitions = try await query.taskSymbols(issue: issue, name: "read")
+        #expect(definitions.hits.compactMap(\.container) == ["A", "B"])
         if peer { #expect(!FileManager.default.fileExists(atPath: displayedPath)) }
         let place = WorkspaceIdentity(machineId: owner.machineID, worktree: displayedPath)
         let registry = SessionsWorkspaceRegistry(localMachineId: peer ? fixtureMachineId : owner.machineID)

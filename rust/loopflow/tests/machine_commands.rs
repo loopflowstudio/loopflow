@@ -8341,15 +8341,19 @@ fn server_routed_task_workspace() {
         .unwrap()
         .result;
     assert_eq!(detail["task"]["id"], task.as_str());
-    let sessions = |task| Read::SessionList {
-        directory: directory.clone(),
-        task,
+    let sessions = |task: Option<loopflow_model::id::WorkId>| Read::SessionInventory {
+        work_id: task,
+        machine: None,
         headless: true,
+        finished: false,
+        since: None,
         after: None,
-        limit: Some(1),
+        limit: 1,
     };
     let scoped = client
-        .request(sessions(Some(task.to_string())))
+        .request(sessions(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        )))
         .unwrap()
         .result;
     assert_eq!(scoped["entries"][0]["id"], session);

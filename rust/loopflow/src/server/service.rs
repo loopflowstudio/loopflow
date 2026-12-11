@@ -4628,13 +4628,16 @@ mod tests {
 
     #[test]
     fn resume_checkpoint_tracks_the_read_and_server_incarnation() {
-        let query = Read::SessionList {
-            directory: "/repo".into(),
-            headless: false,
+        let inventory = |headless| Read::SessionInventory {
+            work_id: None,
+            machine: None,
+            headless,
+            finished: false,
+            since: None,
             after: None,
-            limit: None,
-            task: None,
+            limit: 100,
         };
+        let query = inventory(false);
         let scope = |instance, query: &Read| serde_json::to_vec(&(instance, query)).unwrap();
         let original = scope("first-server", &query);
         let frame = |title, at, answers| {
@@ -4655,16 +4658,7 @@ mod tests {
         for changed in [
             scope("restarted-server", &query),
             scope("first-server", &empty()),
-            scope(
-                "first-server",
-                &Read::SessionList {
-                    directory: "/another".into(),
-                    headless: false,
-                    after: None,
-                    limit: None,
-                    task: None,
-                },
-            ),
+            scope("first-server", &inventory(true)),
         ] {
             assert_ne!(baseline, checkpoint(&changed, &frame("first", 1, None)));
         }

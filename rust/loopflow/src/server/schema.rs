@@ -220,7 +220,6 @@ pub(super) const REQUESTS: &[&str] = &[
         "../../../loopflow-execution/tests/fixtures/dto/server/mobile_status_request.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_diagnostics.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),

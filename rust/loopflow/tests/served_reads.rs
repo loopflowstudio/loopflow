@@ -2538,13 +2538,6 @@ fn server_operations_match_their_lf_commands() {
     // Planning status also serves a Work folder without Git.
     let work_folder = home.path().join("folder");
     fs::create_dir_all(&work_folder).unwrap();
-    let sessions = |headless| Read::SessionList {
-        directory: repo.path().to_owned(),
-        headless,
-        after: None,
-        limit: None,
-        task: None,
-    };
     let task_pane = || Read::TaskGet {
         directory: repo.path().to_owned(),
         issue: "INF-123".into(),
@@ -2569,7 +2562,6 @@ fn server_operations_match_their_lf_commands() {
         Read::SessionShow { .. }
         | Read::CreationGet { .. }
         | Read::CheckpointGet { .. }
-        | Read::SessionList { .. }
         | Read::TaskGet { .. }
         | Read::WorkShow { .. }
         | Read::WorkList { .. }
@@ -2610,7 +2602,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::RepoCi { .. } => (
             [
                 memory(),
-                sessions(true),
                 task_pane(),
                 Read::WorkspaceList {
                     work_id: None,
@@ -2684,21 +2675,6 @@ fn server_operations_match_their_lf_commands() {
                 Read::RepoPath {
                     id: serde_json::from_value(repository["id"].clone()).unwrap(),
                 },
-                Read::SessionList {
-                    directory: repo.path().to_owned(),
-                    headless: true,
-                    after: None,
-                    limit: Some(100),
-                    task: None,
-                },
-                Read::SessionList {
-                    directory: repo.path().to_owned(),
-                    headless: false,
-                    after: None,
-                    limit: Some(100),
-                    task: Some("INF-123".into()),
-                },
-
                 Read::MachineDoctor {},
                 // An absolute window: a relative one is measured from each run's now.
                 Read::RepoCi {
@@ -2711,8 +2687,6 @@ fn server_operations_match_their_lf_commands() {
             [
 
                 memory(),
-                sessions(false),
-                sessions(true),
                 Read::RepoTracker {
                     directory: work_folder,
                 },
@@ -2755,6 +2729,24 @@ fn server_operations_match_their_lf_commands() {
         .unwrap()
         .expect("a saved tree");
     assert_eq!(frame["body"], saved, "{frame}");
+    // The phone watches a page of Sessions as it reads one.
+    let sessions = Read::SessionInventory {
+        work_id: Some(served_task(home.path())),
+        machine: None,
+        headless: true,
+        finished: false,
+        since: None,
+        after: None,
+        limit: 100,
+    };
+    let page = server_read(sessions.clone());
+    assert!(!page["entries"].as_array().unwrap().is_empty(), "{page}");
+    let subscription = connection.subscribe(sessions).unwrap();
+    let frame = connection
+        .reading(&subscription)
+        .unwrap()
+        .expect("a Session page");
+    assert_eq!(frame["body"], page, "{frame}");
     let catalog = Read::SkillList {
         directory: directory.clone(),
         path: vec!["graph".into()],

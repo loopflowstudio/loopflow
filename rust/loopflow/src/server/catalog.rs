@@ -173,7 +173,6 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("steer.get").resident(),
     read("checkpoint.get").resident(),
     read("creation.get").resident(),
-    read("session.list").legacy(),
     read("task.detail").legacy(),
     read("task.get").legacy(),
     read("work.show"),

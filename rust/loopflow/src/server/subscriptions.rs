@@ -1288,12 +1288,14 @@ mod tests {
     }
 
     fn sessions() -> Read {
-        Read::SessionList {
-            task: None,
-            directory: "/".into(),
+        Read::SessionInventory {
+            work_id: None,
+            machine: None,
             headless: true,
+            finished: false,
+            since: None,
             after: None,
-            limit: None,
+            limit: 100,
         }
     }
 
@@ -1809,7 +1811,7 @@ while IFS= read -r ignored; do :; done"#,
                     panic!("expected reading")
                 };
                 assert_eq!(frame["answers"], 1);
-                assert!(frame["body"]
+                assert!(frame["body"]["entries"]
                     .as_array()
                     .unwrap()
                     .iter()
@@ -1857,12 +1859,14 @@ while IFS= read -r ignored; do :; done"#,
                 let mut different_arguments = Consumer::new(
                     &registry,
                     "two",
-                    Read::SessionList {
-                        task: None,
-                        directory: "/".into(),
+                    Read::SessionInventory {
+                        work_id: None,
+                        machine: None,
                         headless: false,
+                        finished: false,
+                        since: None,
                         after: None,
-                        limit: None,
+                        limit: 100,
                     },
                 );
                 let mut other = Consumer::new(&other_service, "one", sessions());

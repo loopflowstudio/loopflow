@@ -13,12 +13,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::{Args, FromArgMatches};
 use serde::{Deserialize, Serialize};
 
 use super::machine::machines;
 use super::memory::{self, ListArgs};
-use crate::lf::SessionListArgs;
 use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
@@ -221,23 +219,6 @@ pub enum Read {
         work_id: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
-    },
-    /// `lf --cwd <directory> session list`, with `--headless`
-    /// when `headless` Sessions are shown too: every row, or with a `limit`
-    /// one page (`--page --limit <limit> [--after <after>]`). Only the whole
-    /// list has a subscription.
-    #[serde(rename = "session.list")]
-    #[schemars(extend("x-result" = (crate::server::schema::either::<Vec<loopflow_execution::ops::session::SessionRecord>, loopflow_execution::ops::session::SessionPage>(generator))))]
-    SessionList {
-        directory: PathBuf,
-        headless: bool,
-        #[serde(deserialize_with = "Option::deserialize")]
-        after: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        limit: Option<u32>,
-        /// Only the Sessions of this Task, as `--task <task>` filters them.
-        #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
     },
     /// `lf task detail <issue>`: one Task and its supporting detail.
     #[serde(rename = "task.detail")]
@@ -621,11 +602,6 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::SessionList { directory, .. } => {
-                let mut argv = at(directory, &["session", "list", "--json"]);
-                argv.extend(self.session_list_flags());
-                argv
-            }
             Self::TaskDetail { directory, issue } => {
                 at(directory, &["task", "detail", issue, "--json"])
             }
@@ -851,7 +827,7 @@ impl Read {
     ) -> anyhow::Result<()> {
         let label = serde_json::Value::from(machine.label.clone());
         match self {
-            Self::SessionList { .. } | Self::SessionInventory { .. } => {
+            Self::SessionInventory { .. } => {
                 super::ssh::localize_remote_sessions(reading, machine, route)?;
             }
             Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::TaskDetail { .. } => {
@@ -994,9 +970,6 @@ impl Read {
         match self {
             Self::TaskGet { issue, .. }
             | Self::TaskDetail { issue, .. }
-            | Self::SessionList {
-                task: Some(issue), ..
-            }
             | Self::HarnessCatalog {
                 work_id: Some(issue),
                 ..
@@ -1223,19 +1196,6 @@ impl Read {
                 value(&super::screens::task_detail(directory, issue)?)
             }
 
-            Self::SessionList {
-                directory,
-                after,
-                limit,
-                ..
-            } => {
-                if after.is_some() && limit.is_none() {
-                    return Err(invalid("`after` pages a list: name its `limit` too").into());
-                }
-                value(&super::session::read_once(
-                    &self.session_filter(directory)?,
-                )?)
-            }
             Self::TaskGet { directory, issue } => {
                 value(&super::waves::read_task_pane(directory, issue)?)
             }
@@ -1368,25 +1328,8 @@ impl Read {
                     work_id.as_ref(),
                 )?)
             }
-            Self::SessionInventory {
-                work_id,
-                headless,
-                since,
-                after,
-                limit,
-                ..
-            } => {
-                if since.is_some() {
-                    return Err(invalid("`since` reads finished history").into());
-                }
-                value(&super::session::read_once(&SessionFilter {
-                    work: work_id.clone(),
-                    headless: *headless,
-                    raw: true,
-                    limit: page_limit(*limit)? as usize,
-                    after: Some(after.clone().unwrap_or_default()),
-                    ..Default::default()
-                })?)
+            Self::SessionInventory { .. } => {
+                value(&super::session::read_once(&self.inventory_filter()?)?)
             }
 
             Self::ConfigScope {
@@ -1503,8 +1446,7 @@ impl Read {
     /// sent names on that Machine.
     pub(crate) fn directory_mut(&mut self) -> Option<&mut PathBuf> {
         match self {
-            Self::SessionList { directory, .. }
-            | Self::TaskDetail { directory, .. }
+            Self::TaskDetail { directory, .. }
             | Self::TaskGet { directory, .. }
             | Self::TaskStatus { directory, .. }
             | Self::ConfigShow { directory, .. }
@@ -1584,12 +1526,9 @@ impl Read {
                 target,
                 transport,
             ),
-            Self::SessionList {
-                ref directory,
-                limit: None,
-                after: None,
-                ..
-            } => super::session::subscribe_list(self.session_filter(directory)?, transport),
+            Self::SessionInventory {
+                finished: false, ..
+            } => super::session::subscribe_list(self.inventory_filter()?, transport),
             Self::TaskGet { directory, issue } => {
                 super::waves::subscribe_issue_pane(&directory, &issue, transport)
             }
@@ -1700,34 +1639,30 @@ impl Read {
         }
     }
 
-    // The RPC and CLI select the same Sessions. Output format is not a filter.
-    fn session_list_flags(&self) -> Vec<String> {
-        let Self::SessionList {
+    /// The unfinished Sessions one `session.ls` page selects.
+    fn inventory_filter(&self) -> anyhow::Result<SessionFilter> {
+        let Self::SessionInventory {
+            work_id,
             headless,
+            since,
             after,
             limit,
-            task,
             ..
         } = self
         else {
-            unreachable!("session list read")
+            unreachable!("session inventory read")
         };
-        let mut flags = words(session_flags(*headless));
-        if let Some(limit) = limit {
-            flags.extend(words(&["--page", "--limit", &limit.to_string()]));
-            flags.extend(optional("--after", after.as_ref()));
-        } else {
-            flags.extend(words(&["--limit", "0"]));
+        if since.is_some() {
+            return Err(invalid("`since` reads finished history").into());
         }
-        flags.extend(optional("--task", task.as_ref()));
-        flags
-    }
-
-    fn session_filter(&self, directory: &Path) -> anyhow::Result<SessionFilter> {
-        let flags = std::iter::once("sessions".to_owned()).chain(self.session_list_flags());
-        let command = SessionListArgs::augment_args(clap::Command::new("sessions"));
-        let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
-        super::session::list_filter(&args, directory)
+        Ok(SessionFilter {
+            work: work_id.clone(),
+            headless: *headless,
+            raw: true,
+            limit: page_limit(*limit)? as usize,
+            after: Some(after.clone().unwrap_or_default()),
+            ..Default::default()
+        })
     }
 }
 
@@ -1735,14 +1670,6 @@ fn page_limit(limit: u32) -> anyhow::Result<u32> {
     match limit {
         1..=500 => Ok(limit),
         _ => Err(invalid("`limit` is between 1 and 500").into()),
-    }
-}
-
-fn session_flags(headless: bool) -> &'static [&'static str] {
-    if headless {
-        &["--headless"]
-    } else {
-        &[]
     }
 }
 
@@ -1981,52 +1908,10 @@ mod tests {
         let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
         assert_eq!(
             read(
-                r#"{"kind":"session.list","directory":"/r","headless":true,"after":null,"limit":null,"task":null}"#
-            ),
-            [
-                "--cwd",
-                "/r",
-                "session",
-                "list",
-                "--json",
-                "--headless",
-                "--limit",
-                "0"
-            ]
-        );
-        assert_eq!(
-            read(
                 r#"{"kind":"creation.get","creation_id":"reset","work_id":"LOO-1","machine":null}"#
             ),
             ["server", "receipt", "reset", "--task", "LOO-1", "--json"]
         );
-    }
-
-    #[test]
-    fn session_subscription_keeps_conversations_beyond_the_first_hundred() {
-        let home = tempfile::tempdir().unwrap();
-        let store =
-            loopflow_execution::store::opening::open_ephemeral(&home.path().join("store.db"))
-                .unwrap();
-        for index in 0..101 {
-            store.test_session(
-                &format!("session-{index:03}"),
-                &loopflow_execution::session_record::new_artifact_key(),
-            );
-        }
-        let read = Read::SessionList {
-            directory: home.path().into(),
-            headless: false,
-            after: None,
-            limit: None,
-            task: None,
-        };
-        let filter = read.session_filter(home.path()).unwrap();
-        let sessions =
-            loopflow_execution::store::session_projection::session_summaries(&store, &filter, 0)
-                .unwrap();
-        assert_eq!(sessions.len(), 101);
-        assert!(sessions.iter().any(|session| session.id == "session-100"));
     }
 
     #[test]
@@ -2042,34 +1927,34 @@ mod tests {
             "UPDATE agent_sessions SET interactive=0 WHERE id IN ('headless','closed-headless');
              UPDATE agent_sessions SET completed_at=2 WHERE id IN ('closed','closed-headless');"
         ).unwrap();
-        for limit in [None, Some(100)] {
-            for headless in [false, true] {
-                let read = Read::SessionList {
-                    directory: home.path().into(),
-                    headless,
-                    after: None,
-                    limit,
-                    task: None,
-                };
-                let filter = read.session_filter(home.path()).unwrap();
-                let sessions = loopflow_execution::store::session_projection::session_summaries(
-                    &store, &filter, 0,
-                )
-                .unwrap();
-                let mut ids = sessions
-                    .iter()
-                    .map(|row| row.id.as_str())
-                    .collect::<Vec<_>>();
-                ids.sort_unstable();
-                assert_eq!(
-                    ids,
-                    if headless {
-                        vec!["headless", "interactive"]
-                    } else {
-                        vec!["interactive"]
-                    }
-                );
-            }
+        for headless in [false, true] {
+            let read = Read::SessionInventory {
+                work_id: None,
+                machine: None,
+                headless,
+                finished: false,
+                since: None,
+                after: None,
+                limit: 100,
+            };
+            let filter = read.inventory_filter().unwrap();
+            let sessions = loopflow_execution::store::session_projection::session_summaries(
+                &store, &filter, 0,
+            )
+            .unwrap();
+            let mut ids = sessions
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>();
+            ids.sort_unstable();
+            assert_eq!(
+                ids,
+                if headless {
+                    vec!["headless", "interactive"]
+                } else {
+                    vec!["interactive"]
+                }
+            );
         }
     }
 

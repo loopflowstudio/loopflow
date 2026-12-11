@@ -621,7 +621,7 @@ impl SessionFacts {
 pub fn list_sessions(args: &SessionListArgs, json: bool) -> anyhow::Result<()> {
     let directory = std::env::current_dir()?;
     let filter = list_filter(args, &directory)?;
-    if !args.subscribe && list_remote_task(args, json, &filter, &directory)? {
+    if !args.subscribe && list_remote_task(args, json, &filter)? {
         return Ok(());
     }
     if args.subscribe {
@@ -710,6 +710,9 @@ pub(crate) fn subscribe_list(
             async move {
                 match store {
                     Some(store) => read_list(&store, &filter).await,
+                    None if filter.after.is_some() => {
+                        Ok(serde_json::json!({"entries": [], "next": null}))
+                    }
                     None => Ok(serde_json::Value::Array(Vec::new())),
                 }
             }
@@ -880,7 +883,6 @@ fn list_remote_task(
     args: &SessionListArgs,
     json: bool,
     filter: &loopflow_execution::session::SessionFilter,
-    directory: &Path,
 ) -> anyhow::Result<bool> {
     let Some(task) = &filter.work else {
         return Ok(false);
@@ -897,17 +899,38 @@ fn list_remote_task(
     {
         return Ok(false);
     }
-    let mut read = super::read::Read::SessionList {
-        directory: directory.to_owned(),
-        headless: args.headless,
-        after: args.page.then(|| args.after.clone().unwrap_or_default()),
-        limit: args.page.then_some(u32::try_from(args.limit)?),
-        task: Some(task.to_string()),
+    let page = |after: Option<String>| -> anyhow::Result<super::read::Read> {
+        Ok(super::read::Read::SessionInventory {
+            work_id: Some(task.clone()),
+            machine: None,
+            headless: args.headless,
+            finished: false,
+            since: None,
+            after,
+            limit: if args.page {
+                u32::try_from(args.limit)?.min(500)
+            } else {
+                500
+            },
+        })
     };
-    if read.peer_route()?.is_none() {
+    let mut first = page(args.after.clone())?;
+    if first.peer_route()?.is_none() {
         return Ok(false);
     }
-    let reading = read.read()?;
+    let mut reading = first.read()?;
+    if !args.page {
+        // Without `--page` the list is every row: follow the owner's pages.
+        let mut entries = Vec::new();
+        loop {
+            let answer: loopflow_execution::ops::session::SessionPage<serde_json::Value> =
+                serde_json::from_value(reading)?;
+            entries.extend(answer.entries);
+            let Some(next) = answer.next else { break };
+            reading = page(Some(next))?.read()?;
+        }
+        reading = serde_json::Value::Array(entries);
+    }
     if json {
         println!(
             "{}",
@@ -915,6 +938,10 @@ fn list_remote_task(
                 &reading
             )?)?
         );
+    } else if args.page {
+        let answer: loopflow_execution::ops::session::SessionPage =
+            serde_json::from_value(reading)?;
+        print_sessions(answer.entries, Vec::new());
     } else {
         print_sessions(serde_json::from_value(reading)?, Vec::new());
     }

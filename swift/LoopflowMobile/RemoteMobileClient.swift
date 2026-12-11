@@ -213,10 +213,17 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     static func shellID(task: String) -> String { "mobile-\(task)" }
 
     public func creationContext() async throws -> MobileCreationContext {
-        let portfolio = try await query.portfolio()
-        if let error = portfolio.error { throw RegistryQueryError(error) }
-        let machineID = savedMachine.machineID
-        return MobileCreationContext(machineID: machineID, name: savedMachine.endpoint.host ?? "Machine", repositories: portfolio.repos)
+        var repositories: [MobileRepository] = []
+        for work in try await query.works() where work.isRepository && work.ended == nil {
+            var path: String?
+            var failure: String?
+            do { path = try await query.repositoryPath(work.id.rawValue) }
+            // A repository this Machine holds no checkout for stays listed with the reason.
+            catch let refusal as ServerError where refusal.code != nil { failure = refusal.message }
+            repositories.append(MobileRepository(id: work.id, name: work.shortName ?? work.title, path: path, error: failure))
+        }
+        return MobileCreationContext(machineID: savedMachine.machineID, name: savedMachine.endpoint.host ?? "Machine",
+                                     repositories: repositories)
     }
 
     /// Saved before it is sent, then sent once; the answer names the Task and
@@ -224,7 +231,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     public func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
-        let answer = try await journal.submit(taskCreate(submission, requestID: id), requestID: id)
+        let answer = try await journal.submit(workCreate(submission, requestID: id), requestID: id)
         do { return MobileTaskStart(try RegistryQuery.decode(TaskCreated.self, from: answer)) }
         catch { throw SubmittedCreationError(requestID: id, cause: error) }
     }
@@ -234,7 +241,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     public func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
-        let record = try await journal.record(taskCreate(submission, requestID: id), requestID: id)
+        let record = try await journal.record(workCreate(submission, requestID: id), requestID: id)
         guard let lookup = try await journal.reconcile(record) else {
             throw RegistryQueryError("This request is already being sent")
         }
@@ -250,9 +257,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             receipt: receipt, message: lookup.disposition == .inspect ? lookup.explanation : nil)
     }
 
-    private func taskCreate(_ submission: MobileTaskSubmission, requestID: String) -> ServedWrite {
-        .taskCreate(directory: submission.directory, requestID: requestID, title: nil,
-                    request: submission.request, wave: nil, parent: nil, graph: nil, session: nil, run: true)
+    private func workCreate(_ submission: MobileTaskSubmission, requestID: String) -> ServedWrite {
+        .workCreate(creationID: requestID, parent: submission.repository, title: nil,
+                    request: submission.request, flow: nil, session: nil, run: true)
     }
 
     /// The created Task is on screen: its saved creation is done.
@@ -262,17 +269,12 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     public func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask {
         try verifySubmission(submission)
-        guard let task = try await task(id: taskID, directory: submission.directory) else {
-            throw RegistryQueryError("The Task was created, but its workspace is not available yet. Try Open Task again.")
-        }
-        return task
+        return try await task(id: taskID)
     }
 
-    /// One Task's row as a reading of its repository lists it, with the
-    /// conversation it has now; nil when that reading does not list it.
-    public func task(id: String, directory: String) async throws -> MobileTask? {
-        let plan = try await query.viewPlan(expression: "task:\(id)", repoPath: directory)
-        return try mobileTasks(plan).first { $0.work.id == id }.map(MobileTask.init)
+    /// One Task as `work.show` reads it, with the conversation it has now.
+    public func task(id: String) async throws -> MobileTask {
+        MobileTask(try await query.workDetail(id), primarySession: try await primarySession(task: id))
     }
 
     private func verifySubmission(_ submission: MobileTaskSubmission) throws {

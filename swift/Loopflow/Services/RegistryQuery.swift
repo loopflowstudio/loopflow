@@ -384,6 +384,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case memoryPromote(directory: String, id: String, target: MemoryTarget)
     case memoryRetire(directory: String, id: String)
     case taskCreate(directory: String, requestID: String, title: String?, request: String?, wave: String?, parent: String?, graph: String?, session: String?, run: Bool)
+    /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
+    case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool)
     /// `children` nil refuses while the Task has open children.
     case taskComplete(directory: String, issue: String, children: TaskChildPolicy?)
     case taskReopen(directory: String, issue: String)
@@ -451,7 +453,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// identity or precondition, and the server refuses a key on them.
     func idempotencyKey(_ requestID: String) -> String? {
         switch self {
-        case .taskCreate, .sessionNew, .taskSave, .runAnswer, .runAdmit: nil
+        case .taskCreate, .workCreate, .sessionNew, .taskSave, .runAnswer, .runAdmit: nil
         default: requestID
         }
     }
@@ -459,7 +461,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
-        case .workAttend, .workAuto, .runAnswer, .steerSend, .steerRetract, .workspaceSync, .sessionTurnFork:
+        case .workCreate, .workAttend, .workAuto, .runAnswer, .steerSend, .steerRetract, .workspaceSync, .sessionTurnFork:
             return nil
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -623,6 +625,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskCreate(let directory, let requestID, let title, let request, let wave, let parent, let graph, let session, let run):
             TaggedFields("task.create", ["directory": directory, "request_id": requestID, "title": title,
                 "request": request, "wave": wave, "parent": parent, "graph": graph, "session": session, "run": run])
+        case .workCreate(let creationID, let parent, let title, let request, let flow, let session, let run):
+            TaggedFields("work.create", ["creation_id": creationID, "parent_id": parent, "title": title,
+                "request": request, "flow": flow, "session_id": session, "run": run])
         case .taskComplete(let directory, let issue, let children):
             TaggedFields("task.complete", ["directory": directory, "issue": issue, "children": children?.rawValue])
         case .taskReopen(let directory, let issue):

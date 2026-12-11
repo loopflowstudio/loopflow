@@ -89,7 +89,7 @@ struct MobileNewTaskView: View {
             do { try await Task.sleep(for: .milliseconds(350)); _ = model.saveDraft() }
             catch { /* The next edit or disappearance saves the latest draft. */ }
         }
-        .onChange(of: model.draft.directory) { _, _ in _ = model.saveDraft() }
+        .onChange(of: model.draft.repository) { _, _ in _ = model.saveDraft() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { _ = model.saveDraft() } }
         .onDisappear { action?.cancel(); _ = model.saveDraft() }
     }
@@ -105,8 +105,7 @@ struct MobileNewTaskView: View {
                     MobileRepositoryPicker(model: model)
                 } label: {
                     HStack(spacing: Spacing.md) {
-                        Text(context.repositories.first(where: { $0.path == model.draft.directory })?.displayName
-                            ?? "Choose a repository")
+                        Text(model.selectedRepository?.name ?? "Choose a repository")
                             .font(Typography.textStrong)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -117,14 +116,14 @@ struct MobileNewTaskView: View {
                 }
                 .disabled(model.busy || model.storageUnavailable)
                 .accessibilityHint("Search repositories or refresh destinations on this Machine")
-                if !model.draft.directory.isEmpty,
-                   !context.repositories.contains(where: { $0.path == model.draft.directory && $0.error == nil }) {
+                if model.draft.repository != nil,
+                   model.selectedRepository.map({ $0.error != nil }) ?? true {
                     Text("The saved repository is unavailable. Choose a destination.")
                         .font(Typography.text)
                 }
             }
-            if !model.draft.directory.isEmpty {
-                Text(model.draft.submission?.directory ?? model.draft.directory)
+            if let detail = model.draft.submission?.repositoryName ?? model.selectedRepository?.path {
+                Text(detail)
                     .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
                     .textSelection(.enabled)
             }
@@ -246,7 +245,7 @@ struct MobileSavedTaskRequestView: View {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     Label(request.submission.machineName, systemImage: "desktopcomputer")
                         .font(Typography.textStrong)
-                    Text(request.submission.directory)
+                    Text(request.submission.repositoryName)
                         .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
                         .textSelection(.enabled)
                     Text(request.submission.request).font(Typography.text).textSelection(.enabled)

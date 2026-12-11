@@ -15,7 +15,7 @@ struct MobileRemoteTaskWorkspaceTests {
             let disconnect = ShellStartDisconnect()
             let client = try await world.phone(disconnect: disconnect)
             let id = try await world.createTask("Remote work")
-            let task = try #require(try await client.task(id: id, directory: world.repo.path))
+            let task = try await client.task(id: id)
             _ = try await world.laptop.run(["task", "move", task.id, "--machine", "mini", "--json"], cwd: world.repo)
 
             // Not started: mini owns the Task but has no checkout for it yet.
@@ -121,11 +121,36 @@ struct MobileRemoteTaskWorkspaceTests {
         }
     }
 
+    @Test func newWorkIsFiledUnderARepositoryAndRecoveredByItsRequest() async throws {
+        try await withTwoMachines { world in
+            let client = try await world.phone()
+            // The repository has Work once it has filed something.
+            _ = try await world.createTask("Existing work")
+            _ = try await world.laptop.run(["set", "--global", "default_agent", "claude"], cwd: world.repo)
+            let context = try await client.creationContext()
+            let repository = try #require(context.repositories.first, "\(context.repositories)")
+            #expect(repository.path?.hasSuffix(world.repo.path) == true, "\(repository)")
+            let submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID, machineName: context.name,
+                repository: repository.id, repositoryName: repository.name, request: "Fix the retry test")
+            let outcome = try await client.startTask(submission).outcome
+
+            // A lost answer: the same request asks the Machine and files nothing new.
+            let recovered = try await client.recoverTask(submission)
+            #expect(recovered.taskId == outcome.taskId)
+            let task = try await client.createdTask(submission, taskID: recovered.taskId)
+            #expect(task.id == outcome.taskId)
+            #expect(task.title == "Fix the retry test")
+            let works = try await client.query.works()
+            #expect(works.filter { $0.title == "Fix the retry test" }.map(\.parentId) == [repository.id])
+            try await client.taskPresented(submission)
+        }
+    }
+
     @Test func aMoveIsFollowedAndAnOldShellAsksForANewOne() async throws {
         try await withTwoMachines { world in
             let client = try await world.phone()
             let id = try await world.createTask("Moving work")
-            let task = try #require(try await client.task(id: id, directory: world.repo.path))
+            let task = try await client.task(id: id)
             let laptopCheckout = try await world.laptop.json(["task", "checkout", task.id, "--json"], cwd: world.repo,
                                                              as: Checkout.self).worktree
             let size = TerminalGeometry(columns: 80, rows: 24)

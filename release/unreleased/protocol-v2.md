@@ -23,6 +23,10 @@ dispatch authority, routing (`x-runs`), and `lf server describe --json`
 metadata. One additive SQLite migration adds `work_attend_receipts`; no manual
 data cleanup is required.
 
+The iPhone's saved New Task drafts and unconfirmed requests from the previous
+build are not carried over: they named a checkout path that `work.create` does
+not take. Open or check them before updating.
+
 Custom clients must move off removed legacy operations:
 
 - `task.steer` and `session.steer` are `steer.send`.

@@ -663,6 +663,14 @@ struct ServerProtocolTests {
         }
     }
 
+    @Test func workCreationCarriesItsIdentityInTheBody() throws {
+        let write = ServedWrite.workCreate(creationID: "00000000-0000-4000-8000-000000000002",
+            parent: WorkId("repo_00000000000040008000000000000003"), title: nil, request: "Fix the retry test",
+            flow: nil, session: nil, run: false)
+        #expect(try encoded(.request(id: "create-2", operation: .command(write), idempotencyKey: nil))
+            == value("work_create"))
+    }
+
     @Test func workWritesNameTheWorkAlone() throws {
         let work = WorkId("task_00000000000040008000000000000001")
         let writes: [(String, ServedWrite)] = [

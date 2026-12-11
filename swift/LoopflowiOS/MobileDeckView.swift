@@ -278,9 +278,7 @@ struct MobileDeckView: View {
             let target = try await client.query.workLink(url).target
             guard !Task.isCancelled else { return }
             if let id = target.taskId {
-                guard let task = try await client.task(id: id, directory: target.repositoryPath) else {
-                    throw RegistryQueryError("The linked Task is unavailable on this Machine.")
-                }
+                let task = try await client.task(id: id)
                 if let path = target.path {
                     let file = try await client.file(task: task.id, path: path)
                     guard file.state != .missing else {

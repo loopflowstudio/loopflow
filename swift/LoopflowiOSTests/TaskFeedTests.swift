@@ -25,6 +25,8 @@ actor HeldServer: ServerCarrier {
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
+    /// Each keyed write's operation, in order.
+    private(set) var commands: [JSONValue] = []
     private(set) var sessionSteers: [JSONValue] = []
     private(set) var sessionImageSaves: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
@@ -36,12 +38,14 @@ actor HeldServer: ServerCarrier {
     private var refusal: String?
 
     static let repository = "repo_fixture"
+    static let run = "run_00000000000040008000000000000001"
     static func task(_ number: Int) -> String { "task_fixture_\(number)" }
 
     /// `openChildren[i]` open children under `LOO-<i + 1>`. `placement` is the
     /// Machine and checkout running `LOO-1`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
-         placement: (machine: String, path: String)? = nil, terminalTicket: Bool = false) throws {
+         placement: (machine: String, path: String)? = nil, terminalTicket: Bool = false,
+         run: String? = nil) throws {
         self.machineID = machineID
         self.terminalTicket = terminalTicket
         var works = [Self.work(Self.repository, parent: nil, title: "fixture", repository: true)]
@@ -58,6 +62,9 @@ actor HeldServer: ServerCarrier {
                 number, status: paused ? "held" : number == 1 ? "running" : "idle",
                 session: number < 3 ? "session_fixture_\(number)" : nil,
                 workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)", sentence: number == 1 ? "review" : "Idle."))
+            if number == 1, let run {
+                executions[0]["primary_run"] = ["id": Self.run, "state": run, "current_step_id": NSNull()]
+            }
         }
         self.works = works
         self.executions = executions
@@ -161,6 +168,10 @@ actor HeldServer: ServerCarrier {
                 listReaders[id] = kind
                 answer(id, result: NSNull())
                 listReading(id, kind: kind, answers: nil)
+            case "session.ls":
+                let sessions: [[String: Any]] = []
+                answer(id, result: NSNull())
+                reading(try XCTUnwrap(id), body: ["entries": sessions, "next": NSNull()])
             case "session.transcript":
                 let request = try JSONDecoder().decode(JSONValue.self, from: message)
                 transcriptSubscriptions.append(request["operation"])
@@ -198,6 +209,7 @@ actor HeldServer: ServerCarrier {
             answer(id, result: ["path": ".lf/scratch/attachments/screenshot-a1b2c3d4.png", "byte_count": bytes.count])
         case "request" where json["idempotency_key"] is String:
             writes.append(try XCTUnwrap(json["idempotency_key"] as? String))
+            commands.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             children.append(operation?["children"] as? String ?? "null")
             if let refusal {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
@@ -322,8 +334,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(Set(subscribed), ["work.ls", "machines.state"])
         await server.refuse("land is still finishing")
         feed.change(.run(task: "LOO-2"), issue: "LOO-2", verb: "started",
-                    write: .taskRun(directory: "/repo", issue: "LOO-2", graph: nil, from: nil, agent: nil,
-                                    approve: false, atArrival: nil, decision: nil, reason: nil))
+                    write: .runContinue(work: WorkId(HeldServer.task(2))))
         XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .held)

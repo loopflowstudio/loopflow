@@ -467,7 +467,7 @@ final class SessionChatTests: XCTestCase {
         _ = try fixture.savePendingSteer()
         let workspace = try fixture.openWorkspace()
         try await ViewHosting.host(workspace.environment(\.scenePhase, .active)) {
-            try await Self.until { await fixture.server.subscriptions.contains("task.get") }
+            try await Self.until { await fixture.server.subscriptions.contains("session.ls") }
             try workspace.inspect().find(SessionChatView.self).find(button: "Dismiss").tap()
             try await Self.until { (try? fixture.cache.loadDraft(fixture.sessionID).pending.isEmpty) == true }
         }

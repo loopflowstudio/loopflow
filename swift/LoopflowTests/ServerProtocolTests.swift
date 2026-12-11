@@ -812,6 +812,9 @@ struct ServerProtocolTests {
             ("work_ls", "work-tree-1", .read(.workLs(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
             ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001"), task: nil))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
+            ("session_ls", "session_ls", .read(.sessionLs(work: nil, headless: false, machine: nil, limit: 1))),
+            ("run_continue", "run-continue-1", .command(.runContinue(
+                work: WorkId("00000000-0000-4000-8000-000000000004"), from: "implement"))),
             ("session_show", "session-get-1", .read(.sessionShow(session: "session_5e55105e000040008000000000000001", task: nil))),
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
             ("steer_retract", "retract-1", .command(.steerRetract(steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f", task: nil))),

@@ -56,6 +56,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case machinesState(status: [WorkExecutionStatus]? = nil)
     case workspaceLs(work: WorkId? = nil, machine: String? = nil)
     case runShow(RunId, task: String?, machine: String? = nil)
+    /// One page of a Work's unfinished Sessions, on the Machine that runs it.
+    case sessionLs(work: WorkId?, headless: Bool, machine: String?, limit: Int)
     case syncStatus
     case usageReport(work: WorkId?, from: String, before: String)
     case configExplain(destination: JSONValue, key: String)
@@ -167,7 +169,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity,
              .sessionTurnDiffs, .sessionLiveTail, .sessionShow, .harnessCatalog, .workProof, .checkpointGet, .workChanges,
              .workDiff, .workspaceFileRead, .workspaceFilesFind,
-             .workspaceFilesLs, .workspaceFilesWatch:
+             .workspaceFilesLs, .workspaceFilesWatch, .sessionLs:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -296,6 +298,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workspaceFilesWatch(let workspace, let machine):
             TaggedFields("workspace.files.watch", ["workspace_id": workspace.rawValue, "machine": machine])
         case .runShow(let id, let task, let machine): TaggedFields("run.show", ["run_id": id, "work_id": task, "machine": machine])
+        case .sessionLs(let work, let headless, let machine, let limit):
+            TaggedFields("session.ls", ["work_id": work, "machine": machine, "headless": headless, "finished": false,
+                                        "since": String?.none, "after": String?.none, "limit": limit])
         case .syncStatus: TaggedFields("sync.status")
         case .usageReport(let work, let from, let before):
             TaggedFields("usage.report", ["work_id": work, "from": from, "before": before])
@@ -400,7 +405,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case workUnassign(work: WorkId)
     case workMove(work: WorkId, machine: String)
     /// Hold the Work behind its current Run.
-    case runPause(work: WorkId, run: RunId, machine: String?)
+    case runPause(work: WorkId, run: RunId, stop: Bool = false, machine: String?)
+    /// Continue the Work's primary Run, or start one; nil keeps what runs next.
+    case runContinue(work: WorkId, flow: String? = nil, from: String? = nil, agent: String? = nil, machine: String? = nil)
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case workAuto(work: WorkId, auto: Bool, reason: String?, machine: String?)
@@ -505,7 +512,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .workReopen(let work): return ["work", "reopen", work.rawValue, "--json"]
         case .workAbandon, .workClaim, .workUnassign: return nil
         case .workMove(let work, let machine): return ["work", "move", work.rawValue, "--machine", machine, "--json"]
-        case .runPause: return nil
+        case .runPause, .runContinue: return nil
         case .runAdmit(let request):
             guard request.machine == nil else { return nil }
             var argv = request.approve ? ["--batch"] : []
@@ -654,8 +661,10 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("work.claim", ["work_id": work])
         case .workUnassign(let work):
             TaggedFields("work.unassign", ["work_id": work])
-        case .runPause(let work, let run, let machine):
-            TaggedFields("run.pause", ["work_id": work, "run_id": run.rawValue, "stop": false, "machine": machine])
+        case .runPause(let work, let run, let stop, let machine):
+            TaggedFields("run.pause", ["work_id": work, "run_id": run.rawValue, "stop": stop, "machine": machine])
+        case .runContinue(let work, let flow, let from, let agent, let machine):
+            TaggedFields("run.continue", ["work_id": work, "flow": flow, "from": from, "agent": agent, "machine": machine])
         case .workMove(let work, let machine):
             TaggedFields("work.move", ["work_id": work, "machine": machine])
         case .runAdmit(let request):
@@ -1055,6 +1064,11 @@ public struct RegistryQuery: Sendable {
     /// ID, so `lf` resolves it there.
     public func workDetail(selector: String, directory: String) async throws -> WorkDetail {
         try Self.decode(WorkDetail.self, from: await run(["work", "show", selector, "--json"], directory))
+    }
+
+    /// One Run and every step it took, from the Machine that carries it.
+    public func runShow(_ id: RunId, work: WorkId, machine: String?) async throws -> Run {
+        try await serve(.runShow(id, task: work.rawValue, machine: machine)).decode(Run.self)
     }
 
     /// After a lost reply, resubmit the exact request to the same Machine.

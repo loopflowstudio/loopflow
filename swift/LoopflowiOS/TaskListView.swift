@@ -78,6 +78,11 @@ final class TaskFeed {
         }
     }
 
+    /// One Task with this phone's pending changes made.
+    func row(_ id: String) -> MobileTaskRow? {
+        content(for: id).flatMap { pendingChanges.apply(to: [$0], readAt: tasks.readAt).first }
+    }
+
     /// The nearest Wave above the Task.
     func wave(of work: WorkId) -> String? {
         guard let row = content(for: work.rawValue) else { return nil }

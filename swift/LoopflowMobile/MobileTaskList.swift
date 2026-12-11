@@ -54,12 +54,31 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     }
 
     public var location: WorkspaceIdentity? {
+        workspace.map { WorkspaceIdentity(machineId: $0.machine, worktree: $0.workspace.path) }
+    }
+
+    /// The open Workspace, the owner's first.
+    public var workspace: (machine: String, workspace: Workspace)? {
         for placement in ordered {
             if let workspace = placement.execution.workspaces.first(where: { $0.endedAt == nil }) {
-                return WorkspaceIdentity(machineId: placement.machine, worktree: workspace.path)
+                return (placement.machine, workspace)
             }
         }
         return nil
+    }
+
+    /// The primary Run and the Machine carrying it, the owner's first.
+    public var primaryRun: (machine: String, status: RunStatus)? {
+        for placement in ordered {
+            if let status = placement.execution.primaryRun { return (placement.machine, status) }
+        }
+        return nil
+    }
+
+    /// The Run to pause, while one is running and not already held.
+    public var runningRun: (machine: String, status: RunStatus)? {
+        guard !ended, state != .held, let run = primaryRun, run.status.state == .running else { return nil }
+        return run
     }
 
     /// The most pressing of the Machines' answers.

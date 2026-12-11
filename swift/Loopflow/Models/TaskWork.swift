@@ -340,6 +340,12 @@ public enum GraphProcessSummaryState: String, Codable, Sendable, Equatable {
 }
 
 extension TaskSession {
+    /// An unfinished Session as `session.ls` lists it.
+    public init(_ record: SessionRecord) {
+        self.init(id: record.id, title: record.title, interactive: record.interactive,
+                  graphLfProcessId: nil, completedAt: nil)
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = StructuredIdentity.session(try values.decode(String.self, forKey: .id))

@@ -77,10 +77,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         RemoteTaskObservation(saved: saved, machine: savedMachine.machineID) { observe($0) }
     }
 
-    /// One Task as `lf task show` reads it, kept current: each update is a whole reading as sent.
-    public func observeTask(issue: String) -> ServerWatch<RawJSON> {
-        // The Machine finds a Task by its ID from any directory, as Desktop asks.
-        observe(.taskGet(directory: "/", issue: issue))
+    /// A Work's unfinished Sessions on the Machine that runs it, headless ones
+    /// too, kept current.
+    public func observeSessions(work: WorkId, machine: String?) -> ServerWatch<SubscriptionFrame<SessionPage>> {
+        ServerLink.watchReadings(.sessionLs(work: work, headless: true, machine: machine, limit: 100),
+                                 as: SessionPage.self, retry: .persistent()) { [self] in try await connection() }
     }
 
     func observeReady() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {

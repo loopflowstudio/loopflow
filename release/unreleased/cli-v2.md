@@ -48,9 +48,12 @@ Update scripts and habits for the core noun grammar:
   current-checkout delivery (`commit`, `sync`, `publish`, `submit`, `land`).
 - **`lf run`:** `lf run show <RUN_ID>` replaces `lf run status`; `lf run ls
   --work <WORK>` uses the universal `--work` filter; `lf run pause <RUN_ID>
-  [--stop]` takes `RUN_ID`; `lf answer <RUN_ID>@<N> <VALUE>` (or `lf run answer
-  <RUN_ID> --generation <N> <VALUE>`) answers checkpoints and parked standalone
-  Runs (`lf run resume`, `lf run standalone`, and `lf run continue` are removed;
+  [--stop]` takes `RUN_ID`; `lf run <WORK>` also continues a
+  waiting checkpoint (`--generation <N>` or `<RUN_ID>@<N>` fences the exact stop,
+  `--decision` picks a loop's move) and a parked standalone Run (`lf run
+  <RUN_ID>`). There is no separate answer command and no terminal prompt, and any
+  conversation may continue a checkpoint, whoever it is addressed to
+  (`lf run resume`, `lf run standalone`, and `lf run continue` are removed;
   run standalone Flows with `lf flow run <flow>` or bare `lf <flow>`).
 - **`lf session`:** `lf resume [TARGET]` (`lf session resume`) replaces
   `lf session attach` and never silently moves Work across Machines.
@@ -66,3 +69,45 @@ Update scripts and habits for the core noun grammar:
   `session usage`) all accept a single positional Work selector or Session ID;
   `lf open` also takes a `loopflow://` URL. `lf memory budget [--work <W>]` replaces `lf context`, and
   `lf page show <PAGE>` replaces `lf page open <PAGE>`.
+- **`lf ready` and `lf machine`:** `lf ready` is top-level (replacing
+  `lf machine ready`), printing Machine labels, an `inspect: lf work show <label>`
+  hint, and copy-pasteable `lf run` commands (`<work>
+  --generation <gen>` here, `<run_id>@<gen>` for another Machine). `lf machine` consolidates to 9 public
+  subcommands:
+  - `lf machine ls` now includes the local Machine marked `(this machine)`
+    (replacing `lf machine self`, and adding the local row to `lf machine ls --json`);
+    `lf machine ls --check [label]` replaces `lf machine status`.
+  - `lf machine add <label> --label <new>` replaces `lf machine rename`.
+  - `lf machine auth [login|logout|ls|forward]` replaces `lf machine login`,
+    `logout`, `logins`, and `forward` (`lf login` and `lf logout` elide to top
+    level; `auth forward` takes `--work <WORK>` instead of `--task`).
+  - `lf machine doctor --prune` replaces `lf machine prune` (bare `lf prune`
+    now resolves uniquely to `lf worktree prune`).
+  - `lf machine ondemand end <label>` replaces `lf machine end <label>`.
+  - `lf config set machine.public <name> --global` / `unset` replaces
+    `lf machine public <name|off>`. `~/.lf/config.yaml` is now the single
+    declaration for `machine.public`; if a Machine previously set a public name
+    only in SQLite, set it again with `lf config set machine.public <name> --global`
+    after upgrading.
+- **`lf desktop`:** Slims to 11 public subcommands (`ls`, `state`, `actions`,
+  `events`, `do <ACTION> [KEY=VAL…]`, `send`, `send-key`, `capture`, `wait`,
+  `run`, `files`). Gesture wrappers (`back`, `forward`, `goto`, `next`,
+  `previous`, `working-tasks`, `enter`, `zoom`, `focus`, `hide`, `show`,
+  `close`, `reopen`, `move`, `resize`, `graph-log`, `browse`, `page-back`,
+  `page-forward`, `reload`, `switch`) move to `lf desktop do <action> [KEY=VAL…]`.
+  Legacy `lf desktop view`, `dashboard`, and `layout` CLI commands are removed;
+  `lf desktop portfolio` moves to `lf config` (`portfolio` and `repo_root`).
+- **`lf server`, `lf config`, and `lf repo`:** `lf server status --diagnostics`
+  replaces `lf server diagnostics`. `lf repo [--bind <ID> | --relocate <ID>]`
+  replaces `lf config repo`. `lf config import`, `retained`, `migrate`, `repo`,
+  and `scope` are removed.
+- **Removed commands and auto mark:** `lf plan`, `lf eval` (plus `.lf/evals/`
+  and the builtin `add-evals` / `eval-judge` skills), `lf graph`, the retired
+  CLI alias table, and the hidden `lf work symbols|grep|find|files|file|save`
+  CLI commands are removed. `lf work auto on|off` is replaced by
+  `lf work update <WORK> --auto on|off [--reason TEXT]` (`--auto on` writes the
+  mark without starting a Run; use `lf run <WORK>` to start or continue).
+  `--auto off` still disarms any auto-merge Loopflow armed on GitHub, and
+  `lf run pause <RUN_ID>` also disarms an armed merge without writing a hold
+  mark. Drop `lf plan …` from scripts and shell history: with the command gone,
+  that spelling runs the builtin `plan` Flow and starts an agent.

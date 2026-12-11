@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use clap::{CommandFactory, Parser};
 use loopflow::lf::navigation::normalize_args;
-use loopflow::lf::{Cli, Commands, GraphCommand};
+use loopflow::lf::{Cli, Commands};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 use loopflow_execution::graph::compile_graph;
 use loopflow_execution::graph::load_graph;
@@ -15,7 +15,7 @@ fn fixture() -> TempDir {
     let repo = tempfile::tempdir().unwrap();
     fs::create_dir_all(repo.path().join(".lf/skills")).unwrap();
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
-    for name in ["solo", "paired", "rename", "land", "release-run"] {
+    for name in ["solo", "paired", "rm", "land", "release-run"] {
         fs::write(
             repo.path().join(format!(".lf/skills/{name}.md")),
             format!("Skill {name} body."),
@@ -40,7 +40,7 @@ fn global_agent_help_and_no_agent_diagnostic() {
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
     assert_eq!(help.matches("--agent").count(), 1);
-    assert!(help.contains("selects this invocation and its Graph steps; unrelated child work keeps its own preferences"));
+    assert!(help.contains("selects this invocation and its Flow steps; unrelated child work keeps its own preferences"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("does not start an agent"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -178,10 +178,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["debug", "--help"],
             vec!["skill", "show", "debug"],
         ],
-        vec![
-            vec!["help", "graph", "list"],
-            vec!["graph", "list", "--help"],
-        ],
+        vec![vec!["help", "flow", "ls"], vec!["flow", "ls", "--help"]],
         vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
         vec![vec!["help", "land"], vec!["land", "--help"]],
@@ -203,14 +200,10 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["install", "advance-switch", "--help"],
         ],
         vec![
-            vec!["help", "machine", "login"],
-            vec!["machine", "login", "--help"],
+            vec!["help", "machine", "auth", "login"],
+            vec!["machine", "auth", "login", "--help"],
         ],
-        vec![
-            vec!["help", "paired"],
-            vec!["paired", "--help"],
-            vec!["graph", "paired", "-a", "unused", "--help"],
-        ],
+        vec![vec!["help", "paired"], vec!["paired", "--help"]],
     ] {
         let expected = success(run(repo.path(), home.path(), &forms[0]));
         for form in &forms[1..] {
@@ -236,9 +229,9 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
     assert_eq!(unknown.stderr, unknown_flag.stderr);
     let collision = success(run(repo.path(), home.path(), &["help", "release-run"]));
     let collision = String::from_utf8(collision).unwrap();
-    assert!(collision.contains("graph (.lf/graphs/release-run.yaml)"));
+    assert!(collision.contains("flow (.lf/graphs/release-run.yaml)"));
     assert!(collision.contains("lf skill run release-run"));
-    assert!(collision.contains("graph wins untyped lookup"));
+    assert!(collision.contains("flow wins untyped lookup"));
     let skill = success(run(repo.path(), home.path(), &["help", "skill", "paired"]));
     assert!(String::from_utf8_lossy(&skill).contains("Skill paired body."));
     let overview = success(run(repo.path(), home.path(), &["--help"]));
@@ -287,7 +280,7 @@ fn retired_launch_flags_are_rejected() {
     for args in [
         vec!["lf", "--max-turns", "2", "skill", "debug"],
         vec!["lf", "--no-loopflow", "skill", "debug"],
-        vec!["lf", "--steers-after", "42", "graph", "proof"],
+        vec!["lf", "--steers-after", "42", "flow", "run", "proof"],
     ] {
         assert!(Cli::try_parse_from(args).is_err());
     }
@@ -300,7 +293,7 @@ fn run_help_shows_start_and_control_verbs_without_launching() {
     for args in [["run", "--help"], ["help", "run"]] {
         let help = String::from_utf8(success(run(repo.path(), home.path(), &args))).unwrap();
         assert!(help.contains("[WORK] [FLOW]"), "{help}");
-        for verb in ["ls", "show", "pause", "answer"] {
+        for verb in ["ls", "show", "pause"] {
             assert!(
                 help.lines()
                     .any(|line| line.split_whitespace().next() == Some(verb)),
@@ -361,13 +354,13 @@ fn typed_help_inspects_reserved_definitions_without_launching() {
         &["help", "flow", "--", "list"],
     ));
     let graph = String::from_utf8(graph).unwrap();
-    assert!(graph.contains("graph (.lf/graphs/list.yaml)"), "{graph}");
+    assert!(graph.contains("flow (.lf/graphs/list.yaml)"), "{graph}");
     assert!(graph.contains("lf flow run list"), "{graph}");
     for args in [["help", "skill", "list"], ["skill", "list", "--help"]] {
         let output = success(run(repo.path(), home.path(), &args));
         assert!(String::from_utf8_lossy(&output).contains("lf skill ls"));
     }
-    for args in [["skill", "rename"], ["flow", "paired"], ["flow", "r"]] {
+    for args in [["skill", "rm"], ["flow", "paired"], ["flow", "r"]] {
         let output = run(repo.path(), home.path(), &args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
@@ -493,15 +486,15 @@ fn skill_catalog_lists_literal_names_from_nested_sources() {
 fn ambiguous_commands_never_fall_back_to_installed_definitions() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    for args in [&["rename"][..], &["rename", "--help"], &["help", "rename"]] {
+    for args in [&["rm"][..], &["rm", "--help"], &["help", "rm"]] {
         let result = run(repo.path(), home.path(), args);
         assert_eq!(result.status.code(), Some(2));
         let message = String::from_utf8_lossy(&result.stderr);
-        assert!(message.contains("lf session rename"), "{message}");
-        assert!(message.contains("lf machine rename"), "{message}");
+        assert!(message.contains("lf worktree rm"), "{message}");
+        assert!(message.contains("lf machine rm"), "{message}");
     }
-    let selected = success(run(repo.path(), home.path(), &["skill", "show", "rename"]));
-    assert!(String::from_utf8_lossy(&selected).contains("Skill rename body."));
+    let selected = success(run(repo.path(), home.path(), &["skill", "show", "rm"]));
+    assert!(String::from_utf8_lossy(&selected).contains("Skill rm body."));
     assert!(!home.path().join(".lf").exists());
 }
 
@@ -592,7 +585,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
         |args: &[&str]| normalize_args(args.iter().map(|arg| arg.to_string()).collect()).unwrap();
     assert_eq!(
         normalized(&["lf", "machine", "logo"]),
-        ["lf", "machine", "logout"]
+        ["lf", "machine", "auth", "logout"]
     );
     assert_eq!(
         normalized(&["lf", "land", "--no-wait"]),
@@ -600,15 +593,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
     );
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
-        ["lf", "task", "frobnicate", "status"]
-    );
-    assert_eq!(
-        normalized(&["lf", "graph", "land", "--", "--help"]),
-        ["lf", "graph", "land", "--", "--help"]
-    );
-    let parsed = Cli::try_parse_from(normalized(&["lf", "graph", "--", "list"])).unwrap();
-    assert!(
-        matches!(parsed.command, Some(Commands::Graph { cmd: GraphCommand::External(args) }) if args == ["list"])
+        ["lf", "work", "frobnicate", "status"]
     );
 }
 
@@ -891,10 +876,10 @@ fn sign_in_has_one_owner_without_predecessor_aliases() {
     let help = String::from_utf8(success(run(
         repo.path(),
         home.path(),
-        &["machine", "logins", "--help"],
+        &["machine", "auth", "ls", "--help"],
     )))
     .unwrap();
-    assert!(help.contains("lf machine logins"));
+    assert!(help.contains("lf machine auth ls"));
     assert!(help.contains("--json"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -945,30 +930,9 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
         );
         assert!(String::from_utf8_lossy(&help).contains(&format!("lf {}", path.join(" "))));
     }
-    // `lf planning` is the plans namespace; its old repository spellings move.
-    for (old, path) in [
-        (vec!["planning"], vec!["repo", "tracker"]),
-        (vec!["desktop", "task"], vec!["work", "pane"]),
-        (
-            vec!["desktop", "view", "--plan"],
-            vec!["desktop", "view", "show"],
-        ),
-    ] {
-        let help = success(run(
-            repo.path(),
-            home.path(),
-            &[path.clone(), vec!["--help"]].concat(),
-        ));
-        assert_eq!(
-            success(run(
-                repo.path(),
-                home.path(),
-                &[old.clone(), vec!["--help"]].concat()
-            )),
-            help,
-            "{old:?}"
-        );
-    }
+    // A root command typed under another owner is not an abbreviation there.
+    let misplaced = run(repo.path(), home.path(), &["session", "steer", "--help"]);
+    assert_eq!(misplaced.status.code(), Some(2), "{misplaced:?}");
     assert!(!home.path().join(".lf").exists());
 }
 
@@ -1000,28 +964,19 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
         machine_commands,
         [
             "add",
+            "auth",
             "cleanup",
             "credentials",
             "doctor",
-            "end",
-            "forward",
             "hub",
-            "login",
-            "logins",
-            "logout",
+            "id",
             "ls",
             "ondemand",
             "pool",
-            "prune",
-            "public",
-            "ready",
-            "remove",
-            "rename",
+            "rm",
             "run",
             "runs",
-            "self",
-            "state",
-            "status"
+            "state"
         ]
     );
     let help =
@@ -1031,6 +986,8 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
     }
     assert!(!help.contains("screenshot"));
     assert!(!help.contains("machine desktop"));
+    let update = help.lines().find(|line| line.contains("lf work update"));
+    assert!(update.is_some_and(|line| line.contains("auto")), "{help}");
     success(run(repo.path(), home.path(), &["help", "open"]));
     assert!(
         !run(repo.path(), home.path(), &["desktop", "open", "--help"])
@@ -1090,7 +1047,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
     let output = success(run(
         repo.path(),
         home.path(),
-        &["help", "graph", "inspection"],
+        &["help", "flow", "inspection"],
     ));
     assert!(String::from_utf8_lossy(&output).contains("solo → breakpoint"));
     for (definition, expected) in [
@@ -1099,7 +1056,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
         ("- interactive:\n    name: solo\n    id: review\n- interactive:\n    name: solo\n    id: review\n", "duplicate step id"),
     ] {
         fs::write(&graph, definition).unwrap();
-        let output = run(repo.path(), home.path(), &["help", "graph", "inspection"]);
+        let output = run(repo.path(), home.path(), &["help", "flow", "inspection"]);
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         let error = String::from_utf8_lossy(&output.stderr);
@@ -1115,11 +1072,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
         "- step: solo\n",
     )
     .unwrap();
-    let output = success(run(
-        repo.path(),
-        home.path(),
-        &["help", "graph", "validate"],
-    ));
+    let output = success(run(repo.path(), home.path(), &["help", "flow", "validate"]));
     assert!(String::from_utf8_lossy(&output).contains("solo"));
     assert!(!home.path().join(".lf").exists());
 }
@@ -1204,14 +1157,6 @@ fn desktop_verbs_take_pane_paths_without_public_lifetime_tokens() {
     assert!(matches!(cli.command, Some(Commands::Desktop {
         cmd: DesktopCommand::Run { line: Some(line), .. }
     }) if line == "cargo test -p loopflow"));
-    let cli = Cli::try_parse_from(["lf", "desktop", "goto", "2", "--json"]).unwrap();
-    assert!(cli.json);
-    assert!(matches!(
-        cli.command,
-        Some(Commands::Desktop {
-            cmd: DesktopCommand::Goto { index: 2, .. }
-        })
-    ));
     let cli =
         Cli::try_parse_from(["lf", "desktop", "do", "page", "-p", "tiles", "page=2"]).unwrap();
     assert!(matches!(cli.command, Some(Commands::Desktop {
@@ -1221,6 +1166,10 @@ fn desktop_verbs_take_pane_paths_without_public_lifetime_tokens() {
         &["desktop", "text", "hello"][..],
         &["desktop", "read", "--region", "screen"],
         &["desktop", "restore"],
+        &["desktop", "goto", "2"],
+        &["desktop", "view", "show"],
+        &["desktop", "dashboard", "pin"],
+        &["desktop", "portfolio"],
         &["desktop", "zoom"],
         &["desktop", "zoom", "-b", "shell", "--on"],
         &["desktop", "zoom", "-t", "2", "--on"],
@@ -1233,11 +1182,6 @@ fn desktop_verbs_take_pane_paths_without_public_lifetime_tokens() {
         );
     }
     assert!(Cli::try_parse_from(["lf", "desktop", "send-key", "arbitrary-bytes"]).is_err());
-    assert!(Cli::try_parse_from(["lf", "desktop", "zoom", "--on", "--off"]).is_err());
-    assert!(
-        matches!(Cli::try_parse_from(["lf", "desktop", "move", "-p", "browser", "--destination", "session", "--axis", "vertical"]).unwrap().command,
-        Some(Commands::Desktop { cmd: DesktopCommand::Move { destination, .. } }) if destination == "session")
-    );
 }
 
 #[test]
@@ -1254,16 +1198,16 @@ fn portable_help_describes_exact_kind_selection() {
     let help =
         |args: &[&str]| String::from_utf8(success(run(repo.path(), home.path(), args))).unwrap();
     let graph = help(&["help", "team/check"]);
-    assert!(graph.contains("team/check — graph"));
+    assert!(graph.contains("team/check — flow"));
     assert!(graph.contains("team-check"));
     let skill = help(&["help", "team-check"]);
     assert!(skill.contains("team-check — skill"));
-    assert!(!skill.contains("graph wins untyped lookup"));
+    assert!(!skill.contains("flow wins untyped lookup"));
     assert!(!skill.contains("Untyped lookup selects"));
     fs::write(repo.path().join(".lf/graphs/team-check.yaml"), "- solo\n").unwrap();
-    assert!(help(&["help", "team-check"]).contains("team-check — graph"));
+    assert!(help(&["help", "team-check"]).contains("team-check — flow"));
     assert!(help(&["help", "skill", "team-check"])
-        .contains("Untyped lookup selects the same-named graph"));
+        .contains("Untyped lookup selects the same-named flow"));
 }
 
 #[test]
@@ -1328,11 +1272,6 @@ fn structured_help_describes_pane_creation_and_read_results_without_desktop() {
         definition["result_schema"]["properties"]["destination"]["$ref"],
         "#/$defs/DesktopDestination"
     );
-    let view = describe_command(&["desktop".into(), "view".into()], false).unwrap();
-    let schema = &view["definition"]["result_schema"];
-    assert_eq!(schema["anyOf"].as_array().unwrap().len(), 2);
-    assert!(schema["$defs"]["ViewPlan"].is_object());
-    assert!(schema["$defs"]["DesktopOpening"].is_object());
     let read = describe_command(&["desktop".into(), "capture".into()], false).unwrap();
     let region = read["definition"]["arguments"]
         .as_array()
@@ -1352,335 +1291,10 @@ fn structured_help_describes_pane_creation_and_read_results_without_desktop() {
         .unwrap()
         .iter()
         .filter(|command| {
-            // Desktop's Work reads print its presentation types, which carry no schema.
-            ![
-                "lf desktop dashboard rename",
-                "lf desktop wait",
-                "lf desktop portfolio",
-            ]
-            .contains(&command["command"].as_str().unwrap())
+            // A wait prints its subject's presentation type, which carries no schema.
+            command["command"] != "lf desktop wait"
         })
         .all(|command| command["result_schema"].is_object()));
-}
-
-#[test]
-fn desktop_query_plan_reads_backlog_without_execution_or_desktop() {
-    let repo = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    assert!(Command::new("git")
-        .args(["init", "--quiet"])
-        .current_dir(repo.path())
-        .status()
-        .unwrap()
-        .success());
-    let database = home.path().join("loopflow.db");
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let store = runtime
-        .block_on(loopflow_execution::store::open_ephemeral_store(
-            &loopflow_execution::store::StorageConfig::sqlite(database.clone()),
-        ))
-        .unwrap();
-    let conn = rusqlite::Connection::open(&database).unwrap();
-    conn.execute_batch(include_str!(
-        "../../loopflow-execution/tests/fixtures/saved_selection_work.sql"
-    ))
-    .unwrap();
-    let path = repo.path().canonicalize().unwrap().display().to_string();
-    conn.execute("UPDATE repository_plans SET repo=?1", [&path])
-        .unwrap();
-    conn.execute("UPDATE waves SET repo=?1", [&path]).unwrap();
-    // With a checkout, FIX-1 joins FIX-2 in Working, so Working Tasks has two tiles to arrange.
-    conn.execute(
-        "INSERT INTO workspaces(work_id,repo_id,path) SELECT id,repository_id,'/repo/fix-1' FROM tasks WHERE issue_identifier='FIX-1'
-         ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path",
-        [],
-    )
-    .unwrap();
-    // Backlog has one open child and one done one: a phone asks about the open one.
-    conn.execute(
-        "UPDATE tasks SET parent_task_id='task_33333333333333333333333333333333' WHERE issue_identifier IN ('FIX-1','FIX-4')",
-        [],
-    )
-    .unwrap();
-    let counts = || -> (i64, i64, i64) {
-        conn.query_row("SELECT (SELECT count(*) FROM agent_sessions), (SELECT count(*) FROM task_ownership), (SELECT count(*) FROM processes)", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap()
-    };
-    let before = counts();
-    let command = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-        command
-            .env_clear()
-            .env("HOME", home.path())
-            .env("LF_HOME", home.path())
-            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(repo.path())
-            .args(args);
-        command
-    };
-    let invoke = |args: &[&str]| command(args).output().unwrap();
-    let output = invoke(&["desktop", "view", "show", "state:backlog", "--json"]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let plan: loopflow_execution::work::selection::ViewPlan =
-        serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(plan.contents.len(), 1);
-    assert_eq!(plan.contents[0].title, "Backlog");
-    assert!(plan.contents[0].primary_session.is_none());
-    assert!(plan.contents[0].argv.is_none());
-    assert_eq!(plan.contents[0].open_children, Some(1));
-    assert_eq!(counts(), before);
-    let missing = invoke(&["desktop", "view", "show", "query:missing"]);
-    assert_eq!(
-        missing.status.code(),
-        Some(3),
-        "{}",
-        String::from_utf8_lossy(&missing.stderr)
-    );
-    let invalid = invoke(&["desktop", "view", "show", "repo:other"]);
-    assert_eq!(
-        invalid.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&invalid.stderr)
-    );
-    assert_eq!(counts(), before);
-    let saved = invoke(&[
-        "desktop",
-        "dashboard",
-        "query",
-        "query:backlog",
-        "state:backlog",
-    ]);
-    assert!(
-        saved.status.success(),
-        "{}",
-        String::from_utf8_lossy(&saved.stderr)
-    );
-    let saved: loopflow_execution::work::selection::Dashboard =
-        serde_json::from_slice(&saved.stdout).unwrap();
-    let after_save = counts();
-    assert_eq!((after_save.0, after_save.1), (before.0, before.1));
-    // The old spelling still reads the plan.
-    let reopened = invoke(&["desktop", "view", "query:backlog", "--plan"]);
-    assert!(
-        reopened.status.success(),
-        "{}",
-        String::from_utf8_lossy(&reopened.stderr)
-    );
-    let reopened: loopflow_execution::work::selection::ViewPlan =
-        serde_json::from_slice(&reopened.stdout).unwrap();
-    assert_eq!(reopened.saved_revision, Some(saved.revision));
-    assert_eq!(reopened.arrangement, saved.arrangement);
-    assert_eq!(counts(), after_save);
-    let task_id =
-        loopflow_execution::durable::TaskId::parse("task_33333333333333333333333333333333")
-            .unwrap();
-    let revision = runtime
-        .block_on(store.get_task(&task_id))
-        .unwrap()
-        .unwrap()
-        .revision
-        .to_string();
-    let renamed = invoke(&[
-        "desktop",
-        "dashboard",
-        "rename",
-        "task:task_33333333333333333333333333333333",
-        "Later task",
-        "--revision",
-        &revision,
-    ]);
-    assert!(
-        renamed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&renamed.stderr)
-    );
-    assert_eq!(
-        runtime
-            .block_on(store.get_task(&task_id))
-            .unwrap()
-            .unwrap()
-            .title,
-        "Later task"
-    );
-    let stale_name = invoke(&[
-        "desktop",
-        "dashboard",
-        "rename",
-        "task:task_33333333333333333333333333333333",
-        "stale",
-        "--revision",
-        &revision,
-    ]);
-    assert!(!stale_name.status.success());
-    assert_eq!(
-        runtime
-            .block_on(store.get_task(&task_id))
-            .unwrap()
-            .unwrap()
-            .title,
-        "Later task"
-    );
-    let pinned = invoke(&["desktop", "dashboard", "pin", "backlog", "--revision", "1"]);
-    assert!(
-        pinned.status.success(),
-        "{}",
-        String::from_utf8_lossy(&pinned.stderr)
-    );
-    let named = invoke(&[
-        "desktop",
-        "dashboard",
-        "rename",
-        "query:backlog",
-        "Later",
-        "--revision",
-        "2",
-    ]);
-    assert!(
-        named.status.success(),
-        "{}",
-        String::from_utf8_lossy(&named.stderr)
-    );
-    let removed = invoke(&["desktop", "bind", "repository", "backlog"]);
-    assert_eq!(removed.status.code(), Some(2));
-    let before_reads = counts();
-    let defaults = invoke(&["desktop", "view", "show"]);
-    let defaults: loopflow_execution::work::selection::ViewPlan =
-        serde_json::from_slice(&defaults.stdout).unwrap();
-    assert!(defaults.dashboard_id.is_none());
-    // Both Waves and the two idle Tasks; the unstarted one isn't Working.
-    assert_eq!(defaults.contents.len(), 4);
-    let plan = invoke(&["desktop", "view", "show", "query:backlog"]);
-    let plan: loopflow_execution::work::selection::ViewPlan =
-        serde_json::from_slice(&plan.stdout).unwrap();
-    assert_eq!(plan.name.as_deref(), Some("Later"));
-    assert!(plan.pinned);
-    assert_eq!(plan.contents.len(), 1);
-    // Desktop keeps each Work's panes; the command reads only Dashboards.
-    assert!(!invoke(&["desktop", "layout", "repository"])
-        .status
-        .success());
-    assert_eq!(counts(), before_reads);
-    let stale = invoke(&[
-        "desktop",
-        "dashboard",
-        "unpin",
-        "backlog",
-        "--revision",
-        "1",
-    ]);
-    assert!(!stale.status.success());
-    let plan = invoke(&["desktop", "view", "show", "query:backlog"]);
-    let plan: loopflow_execution::work::selection::ViewPlan =
-        serde_json::from_slice(&plan.stdout).unwrap();
-    assert!(plan.pinned);
-    assert_eq!(plan.saved_revision, Some(3));
-    let invoke_input = |args: &[&str], input: &str| {
-        use std::io::Write;
-        let mut child = command(args)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
-    };
-    // Dashboard tile verbs edit a saved record's tile without Desktop.
-    let tile = format!("query:backlog/task:{}", plan.arrangement.order[0].work.id);
-    let hidden = invoke(&["desktop", "dashboard", "hide", &tile]);
-    assert!(
-        hidden.status.success(),
-        "{}",
-        String::from_utf8_lossy(&hidden.stderr)
-    );
-    let arranged: loopflow_execution::work::selection::Dashboard =
-        serde_json::from_slice(&hidden.stdout).unwrap();
-    assert!(arranged.arrangement.project().visible.is_empty());
-    assert_eq!(arranged.arrangement.order.len(), 1);
-    // Hiding never changes whether the order is automatic.
-    assert_eq!(arranged.arrangement.mode, plan.arrangement.mode);
-    // A hidden tile is no longer shown, so hiding it again names nothing.
-    let again = invoke(&["desktop", "dashboard", "hide", &tile]);
-    assert_eq!(again.status.code(), Some(3));
-    let order = defaults.resolution.task_ids();
-    // Working Tasks keeps only the shared order: nothing to size.
-    let sized = invoke(&[
-        "desktop",
-        "dashboard",
-        "resize",
-        &format!("working-tasks/task:{}", order[0]),
-        "--toward",
-        &format!("task:{}", order[1]),
-        "--ratio",
-        "0.6",
-    ]);
-    assert_eq!(sized.status.code(), Some(1));
-    let moved = invoke(&[
-        "desktop",
-        "dashboard",
-        "move",
-        &format!("working-tasks/task:{}", order[order.len() - 1]),
-        "--destination",
-        &format!("task:{}", order[0]),
-    ]);
-    assert!(
-        moved.status.success(),
-        "{}",
-        String::from_utf8_lossy(&moved.stderr)
-    );
-    let moved: Vec<String> = serde_json::from_slice(&moved.stdout).unwrap();
-    assert_eq!(moved[0], order[order.len() - 1]);
-    let reopened = invoke(&["desktop", "view", "show", "query:backlog"]);
-    let reopened: loopflow_execution::work::selection::ViewPlan =
-        serde_json::from_slice(&reopened.stdout).unwrap();
-    assert_eq!(reopened.arrangement, arranged.arrangement);
-    assert_eq!(reopened.saved_revision, Some(arranged.revision));
-    let revision = arranged.revision.to_string();
-    let slots = invoke_input(
-        &[
-            "desktop",
-            "dashboard",
-            "slots",
-            "query:backlog",
-            "--revision",
-            &revision,
-        ],
-        "null",
-    );
-    assert!(
-        slots.status.success(),
-        "{}",
-        String::from_utf8_lossy(&slots.stderr)
-    );
-    let read = invoke(&["desktop", "layout", "query:backlog"]);
-    let read: loopflow_execution::work::selection::Dashboard =
-        serde_json::from_slice(&read.stdout).unwrap();
-    assert_eq!((read.slots, read.revision), (None, arranged.revision + 1));
-    // Desktop keeps each Work's panes; only Dashboards have a stored layout.
-    assert!(!invoke(&[
-        "desktop",
-        "layout",
-        "task:task_22222222222222222222222222222222",
-    ])
-    .status
-    .success());
-    assert_eq!((counts().0, counts().1), (before.0, before.1));
-    assert_eq!(
-        conn.query_row("SELECT count(*) FROM dashboards", [], |row| row
-            .get::<_, i64>(0))
-            .unwrap(),
-        1
-    );
 }
 
 #[test]
@@ -1875,7 +1489,6 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                         "task"
                             | "pr"
                             | "session"
-                            | "graph"
                             | "flow"
                             | "skill"
                             | "wave"
@@ -1986,10 +1599,6 @@ fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
         ("server", &["run", "connect", "describe", "receipt"]),
         ("session", &["observe-status", "send", "receive"]),
         ("machine", &["credentials"]),
-        (
-            "work",
-            &["symbols", "grep", "find", "files", "file", "save"],
-        ),
     ] {
         let mut parent = vec!["lf"];
         let children = if owner.is_empty() {
@@ -2087,4 +1696,85 @@ fn work_diff_files_parses_through_the_task_alias_and_worktree_create_drops_hando
             "{flag}"
         );
     }
+}
+
+#[test]
+fn public_help_says_work_flow_and_run_and_unique_verbs_stand_alone() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let spec: serde_json::Value = serde_json::from_slice(&success(run(
+        repo.path(),
+        home.path(),
+        &["help", "--all", "--json"],
+    )))
+    .unwrap();
+    let retired = regex::Regex::new(r"\b(Tasks?|Graphs?|Waves?|Dashboards?)\b").unwrap();
+    let mut pending = vec![&spec["definition"]];
+    let mut leaves = Vec::new();
+    let mut verbs = std::collections::HashMap::<String, usize>::new();
+    while let Some(command) = pending.pop() {
+        let path: Vec<String> = command["command"]
+            .as_str()
+            .unwrap()
+            .split_whitespace()
+            .skip(1)
+            .map(String::from)
+            .collect();
+        let arguments = command["arguments"].as_array().into_iter().flatten();
+        for described in std::iter::once(command).chain(arguments) {
+            let text = described["description"].as_str().unwrap_or_default();
+            assert!(!retired.is_match(text), "lf {}: {text}", path.join(" "));
+        }
+        let children: Vec<_> = command["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(verb) = path.last() {
+            *verbs.entry(verb.clone()).or_default() += 1;
+            if children.is_empty() {
+                leaves.push(path);
+            }
+        }
+        pending.extend(children);
+    }
+    let resolved = |verb: &str| {
+        normalize_args(vec!["lf".into(), verb.into()])
+            .unwrap_or_else(|error| panic!("lf {verb}: {error}"))[1..]
+            .join(" ")
+    };
+    for path in &leaves {
+        let verb = path.last().unwrap();
+        if verbs[verb] == 1 {
+            assert_eq!(resolved(verb), path.join(" "));
+        }
+    }
+    for (verb, owner) in [
+        ("ready", "ready"),
+        ("attend", "work attend"),
+        ("resume", "session resume"),
+        ("restart", "session restart"),
+        ("prune", "worktree prune"),
+        ("login", "machine auth login"),
+        ("logout", "machine auth logout"),
+        ("doctor", "machine doctor"),
+        ("land", "ws land"),
+    ] {
+        assert_eq!(resolved(verb), owner);
+    }
+    let top: Vec<&str> = spec["definition"]["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| command["command"].as_str().unwrap())
+        .map(|command| command.trim_start_matches("lf "))
+        .collect();
+    assert_eq!(
+        top,
+        [
+            "work", "run", "usage", "memory", "steer", "session", "open", "page", ":", "flow",
+            "skill", "desktop", "ws", "worktree", "server", "ready", "machine", "repo", "config",
+            "self", "help",
+        ]
+    );
 }

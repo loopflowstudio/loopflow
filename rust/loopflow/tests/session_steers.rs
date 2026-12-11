@@ -1171,7 +1171,7 @@ fn close_and_auto_on_retire_idle_task_conversations_without_completing_them() {
         // without involving another provider or a successful Task completion.
         task.repo.create_file(
             ".lf/graphs/retire-proof.yaml",
-            "- cmd: graph show missing-proof\n",
+            "- cmd: flow show missing-proof\n",
         );
         task.repo.stage_all();
         task.repo
@@ -1256,15 +1256,8 @@ fn close_and_auto_on_retire_idle_task_conversations_without_completing_them() {
         if mode == "close" {
             ok(&["work", "unattend", "INF-123"]);
         } else {
-            let run = task.run(&[
-                "-b",
-                "work",
-                "auto",
-                "on",
-                "INF-123",
-                "--graph",
-                "retire-proof",
-            ]);
+            ok(&["work", "update", "INF-123", "--auto", "on"]);
+            let run = task.run(&["-b", "run", "INF-123", "retire-proof"]);
             assert!(
                 String::from_utf8_lossy(&run.stderr).contains("failed 3 times"),
                 "{run:?}"

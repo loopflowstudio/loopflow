@@ -142,18 +142,6 @@ struct SaveTarget {
     permissions: fs::Permissions,
 }
 
-pub(super) fn validate_save(
-    workspace: TaskWorkspace<'_>,
-    path: &str,
-    revision: &str,
-    content: &str,
-) -> OpsResult<String> {
-    match prepare_save(workspace, path, revision, content)? {
-        SavePreparation::Ready(target) => Ok(target.path),
-        SavePreparation::Changed(result) => Err(task_error(result.message)),
-    }
-}
-
 fn prepare_save(
     workspace: TaskWorkspace<'_>,
     path: &str,

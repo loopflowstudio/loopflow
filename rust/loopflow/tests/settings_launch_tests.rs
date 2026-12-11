@@ -246,7 +246,8 @@ for line in sys.stdin:
             "claude:sonnet",
             "--work",
             "INF-123",
-            "graph",
+            "flow",
+            "run",
             "pursue",
         ],
     ] {
@@ -541,7 +542,7 @@ graphs:
         let start = settings_records(home.path()).len();
         if all {
             let mut args = flags.to_vec();
-            args.extend(["-b", "graph", "outer", "Recorded step direction"]);
+            args.extend(["-b", "flow", "run", "outer", "Recorded step direction"]);
             let mut cmd = command(repo.path(), home.path(), &args);
             if let Some(value) = env {
                 cmd.env("LF_AGENT_OVERRIDE", value);
@@ -627,7 +628,7 @@ graphs:
         launch_pair(&[], None, false)[0]["settings"]["agent"]["value"],
         "claude:edited-general"
     );
-    success(command(repo.path(), home.path(), &["repository"]));
+    success(command(repo.path(), home.path(), &["repo"]));
     success(command(
         repo.path(),
         home.path(),
@@ -755,7 +756,7 @@ fn choices_and_fallbacks_agree_in_inspection_runtime_and_exported_recipes() {
         );
         let start = settings_records(home.path()).len();
         let mut args = flags.to_vec();
-        args.extend(["-b", "graph", "fallback"]);
+        args.extend(["-b", "flow", "run", "fallback"]);
         success(prepare(&args));
         success(prepare(&recipe_args(&exported[0], flags)));
         let records = settings_records(home.path());
@@ -1039,7 +1040,7 @@ fn explicit_graph_agent_reaches_composed_routers_and_repeated_steps() {
     success(command(
         repo.path(),
         home.path(),
-        &["-b", "-a", "claude:explicit", "graph", "routed"],
+        &["-b", "-a", "claude:explicit", "flow", "run", "routed"],
     ));
     let records = settings_records(home.path());
     assert_eq!(records.len(), 5); // router, work, decision, repeated work, decision
@@ -1240,7 +1241,7 @@ fn context_namespace_agrees_across_files_and_preparation() {
 fn work_settings_reach_tasks_and_keep_explicit_local_values_on_the_machine() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    repo.create_file(".lf/graphs/work-settings.yaml", "- cmd: graph show code\n");
+    repo.create_file(".lf/graphs/work-settings.yaml", "- cmd: flow show code\n");
     let run = |args: &[&str]| success(command(repo.path(), home.path(), args));
     run(&["work", "create", "--name", "platform"]);
     let task: serde_json::Value = serde_json::from_slice(
@@ -1622,7 +1623,7 @@ exec /usr/bin/python3 "$LF_HOME/claude.py" "$@"
             let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
             db.query_row("SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE provider=?1 AND model=?2 AND interactive=0 AND completed_at IS NOT NULL)", [provider, model], |row| row.get::<_, bool>(0)).unwrap()
         };
-        run(&["-b", "graph", "routing"]);
+        run(&["-b", "flow", "run", "routing"]);
         assert!(ran(worker), "worker should run on {provider}:{worker}");
         assert!(ran(writer), "commit should run on {provider}:{writer}");
         let committed = Command::new("git")
@@ -1638,7 +1639,7 @@ exec /usr/bin/python3 "$LF_HOME/claude.py" "$@"
             fs::remove_file(repo.path().join("edited.txt")).unwrap();
             repo.stage_all();
             repo.commit("Reset the edit");
-            run(&["-a", "codex:exact", "-b", "graph", "routing"]);
+            run(&["-a", "codex:exact", "-b", "flow", "run", "routing"]);
             assert!(ran("exact"));
             let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
             let count: i64 = db.query_row("SELECT count(*) FROM agent_sessions WHERE model='writer' AND completed_at IS NOT NULL", [], |row| row.get(0)).unwrap();

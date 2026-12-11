@@ -360,9 +360,9 @@ fn run_restarts_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult<Ta
 )]
 #[serde(rename_all = "snake_case")]
 pub enum AutoState {
-    /// `lf task auto on` or an `auto: on` configuration turned it on.
+    /// `lf work update --auto on` or an `auto: on` configuration turned it on.
     On,
-    /// `lf task auto off` turned it off; `-b` leaves it off.
+    /// `lf work update --auto off` turned it off; `-b` leaves it off.
     Off,
 }
 
@@ -763,7 +763,7 @@ impl SqliteStore {
     }
 
     /// The Task's overview and, for each of its Graphs in the same order, what
-    /// `lf graph show` says of it.
+    /// `graph.run.get` says of it.
     pub fn task_overview_records(
         &self,
         task: &TaskId,
@@ -1554,7 +1554,7 @@ mod tests {
         drop(store);
         let store = crate::test_fixture::open(&path).unwrap();
         assert_eq!(store.task_auto(&task.id).unwrap(), Some(stopped));
-        // `lf task auto on` lifts it.
+        // `lf work update --auto on` lifts it.
         store
             .set_task_auto(&task.id, &mark(super::AutoState::On, 40), false)
             .unwrap();

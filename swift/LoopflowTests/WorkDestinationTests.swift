@@ -184,7 +184,7 @@ struct WorkDestinationTests {
                 await barrier.wait("creation")
                 return receipt
             }
-            if args.starts(with: ["machine", "self"]) { return #"{"id": "machine-local"}"# }
+            if args.starts(with: ["machine", "id"]) { return #"{"id": "machine-local"}"# }
             throw RegistryQueryError("A created Task reads and prepares nothing after its answer: \(args)")
         }
         let (model, registry) = destinationModel(query: query, repoPath: task.task.repo)
@@ -204,7 +204,7 @@ struct WorkDestinationTests {
         while model.navigation.startingTask != nil, ContinuousClock.now < deadline { await Task.yield() }
         #expect(model.navigation.startingTask == nil)
         let log = requests.withLock { $0 }
-        let unexpected = log.filter { !$0.starts(with: ["task", "create"]) && !$0.starts(with: ["machine", "self"]) }
+        let unexpected = log.filter { !$0.starts(with: ["task", "create"]) && !$0.starts(with: ["machine", "id"]) }
         #expect(unexpected.isEmpty, "\(unexpected)")
         let submitted = try #require(log.first { $0.starts(with: ["task", "create"]) })
         #expect(UUID(uuidString: submitted[3]) != nil)
@@ -264,7 +264,7 @@ struct WorkDestinationTests {
         let query = RegistryQuery { args, _ in
             requests.withLock { $0.append(args) }
             if args.starts(with: ["task", "create"]) { return receipt }
-            if args.starts(with: ["machine", "self"]) { return #"{"id": "machine-local"}"# }
+            if args.starts(with: ["machine", "id"]) { return #"{"id": "machine-local"}"# }
             throw RegistryQueryError("A created Task reads nothing after its answer: \(args)")
         }
         let (model, registry) = destinationModel(query: query, repoPath: task.task.repo)
@@ -276,7 +276,7 @@ struct WorkDestinationTests {
         #expect(model.task(id: task.id)?.task.id == task.id)
         #expect(installedSession(model, registry)?.id == record.id)
         let log = requests.withLock { $0 }
-        #expect(log.filter { !$0.starts(with: ["machine", "self"]) }.map { Array($0.prefix(2)) } == [["task", "create"]])
+        #expect(log.filter { !$0.starts(with: ["machine", "id"]) }.map { Array($0.prefix(2)) } == [["task", "create"]])
         await CreationRecovery.shared.presented(log.filter { $0.starts(with: ["task", "create"]) }.map { $0[3] })
     }
 

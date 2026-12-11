@@ -21,6 +21,22 @@ fn unbound_command(cli: &Path, repo: &Path, args: &[&str]) -> Command {
     command
 }
 
+/// `plan.list` as the server reads it, under the test's own [`EnvGuard`].
+fn plan_list(
+    directory: &std::path::Path,
+    wave: Option<&str>,
+    task: Option<&str>,
+) -> serde_json::Value {
+    loopflow::lf::commands::read::Read::PlanList {
+        directory: directory.to_path_buf(),
+        wave: wave.map(str::to_owned),
+        task: task.map(str::to_owned),
+        all: false,
+    }
+    .read()
+    .expect("read the planning snapshot")
+}
+
 #[test]
 fn stacked_checkout_preserves_inherited_scratch_and_edits() {
     let repo = TestRepo::new();
@@ -332,7 +348,7 @@ fn initializing_worktree_keeps_status_wait_and_roadmap_readable() {
             .output()
             .expect("run lf read surface")
     };
-    let status = run_lf(&["desktop", "task", "INF-123", "--json"]);
+    let status = run_lf(&["work", "pane", "INF-123", "--json"]);
     assert!(
         status.status.success(),
         "status stays readable: {}",
@@ -358,13 +374,7 @@ fn initializing_worktree_keeps_status_wait_and_roadmap_readable() {
     let wait: serde_json::Value = serde_json::from_slice(&wait.stdout).expect("wait JSON");
     assert_eq!(wait["task"]["actions"], status["actions"]);
 
-    let roadmap = run_lf(&["desktop", "plan", "task-pr-tests", "--json"]);
-    assert!(
-        roadmap.status.success(),
-        "roadmap stays readable: {}",
-        String::from_utf8_lossy(&roadmap.stderr)
-    );
-    let roadmap: serde_json::Value = serde_json::from_slice(&roadmap.stdout).expect("roadmap JSON");
+    let roadmap = plan_list(repo.path(), Some("task-pr-tests"), None);
     assert_eq!(roadmap["tasks"]["state"], "ok", "roadmap: {roadmap:#}");
     let roadmap_task = &roadmap["tasks"]["items"][0];
     assert_eq!(roadmap_task["task"]["identifier"], "INF-123");
@@ -393,7 +403,7 @@ fn initializing_worktree_keeps_status_wait_and_roadmap_readable() {
             ],
         )
         .expect("age the initialization marker");
-    let stale = run_lf(&["desktop", "task", "INF-123", "--json"]);
+    let stale = run_lf(&["work", "pane", "INF-123", "--json"]);
     assert!(
         stale.status.success(),
         "stale initialization stays readable"
@@ -406,13 +416,7 @@ fn initializing_worktree_keeps_status_wait_and_roadmap_readable() {
         .as_str()
         .expect("stale action reason")
         .contains("initialization did not complete"));
-    let stale_roadmap = run_lf(&["desktop", "plan", "task-pr-tests", "--json"]);
-    assert!(
-        stale_roadmap.status.success(),
-        "stale roadmap stays readable"
-    );
-    let stale_roadmap: serde_json::Value =
-        serde_json::from_slice(&stale_roadmap.stdout).expect("stale roadmap JSON");
+    let stale_roadmap = plan_list(repo.path(), Some("task-pr-tests"), None);
     let stale_condition = &stale_roadmap["tasks"]["items"][0]["condition"];
     assert_eq!(stale_condition["state"], "blocked");
     assert!(stale_condition["reason"]
@@ -569,7 +573,7 @@ esac
         "{:?}",
         status.actions
     );
-    let plan = read(&["desktop", "plan", "--task", "INF-123", "--json"]);
+    let plan = plan_list(repo.path(), None, Some("INF-123"));
     let row = &plan["tasks"]["items"][0];
     assert_eq!(row["task"]["identifier"], "INF-123");
     assert_eq!(row["actions"]["recommended"], "run");

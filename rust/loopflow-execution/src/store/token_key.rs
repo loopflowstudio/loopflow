@@ -86,7 +86,7 @@ fn has_encrypted_tokens() -> Result<bool, TokenCryptoError> {
 
 fn missing_key(restore: &str) -> TokenCryptoError {
     TokenCryptoError::KeyRetrieval(format!(
-        "existing encrypted credentials have no readable key; {restore}, or run `lf machine logout <provider>` for each unreadable stored login, then sign in again with `lf machine login <provider>`"
+        "existing encrypted credentials have no readable key; {restore}, or run `lf machine auth logout <provider>` for each unreadable stored login, then sign in again with `lf machine auth login <provider>`"
     ))
 }
 
@@ -178,7 +178,7 @@ mod tests {
             std::fs::write(&security, format!("#!/bin/sh\nexit {exit}\n")).unwrap();
             let error = load(true).unwrap_err().to_string();
             assert!(error.contains("unlock the macOS login Keychain"), "{error}");
-            assert!(error.contains("lf machine logout"), "{error}");
+            assert!(error.contains("lf machine auth logout"), "{error}");
             assert!(!path.exists());
         }
 

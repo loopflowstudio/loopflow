@@ -2,7 +2,7 @@
 
 ```bash
 lf server status               # check local client server readiness and any connection error
-lf server diagnostics --json   # live threads, SQLite opens, spawned commands, and held facts
+lf server status --diagnostics --json   # live threads, SQLite opens, spawned commands, and held facts
 lf install                     # update Loopflow and keep its server registration in sync
 ```
 
@@ -33,7 +33,7 @@ they can negotiate the same revision.
 |---|---|
 | Run work on another computer | `lf machine add mini`, then `lf --machine mini …` |
 | Check Desktop's connection to Loopflow | `lf server status` |
-| Check server threads, store opens, and spawns | `lf server diagnostics --json` |
+| Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
 | Install or update Loopflow and its server | `lf install` |
 | Focus a Desktop window or script its panes | `lf desktop` |
 
@@ -43,7 +43,7 @@ clients (Desktop, `lf open`, `lf resume`, browser review pages from
 conversations on this Machine, and the Tasks that run on your other Machines:
 it opens a Task's files, changes, shells and Sessions on the Machine that owns
 it, over SSH connections it keeps open for a minute after use. Work trees and the board read this Machine's store (`work.ls`);
-`machines.state` (`lf machine state`, and `lf machine ready` with
+`machines.state` (`lf machine state`, and `lf ready` with
 `status: ["ready"]`) combines this Machine with every live registered Machine.
 Ordinary CLI commands work without the server; opening a Task or Wave
 conversation is the exception because the server starts its held agent.
@@ -73,7 +73,7 @@ disk or on GitHub.
   connection is lost; neither restarts the agent or replays uncertain
   keystrokes.
 - **Closing Desktop.** Quitting Desktop leaves the server, holders, and running
-  Graphs untouched. After a logout or reboot, the server automatically restarts
+  Flows untouched. After a logout or reboot, the server automatically restarts
   active Task work sessions and runs
   ([after a kill or reboot](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
 
@@ -93,7 +93,7 @@ receipt without retrying. If you already know its execution Machine ID,
 `--origin-machine <id>` reads only that Machine.
 
 - **Task created; start unconfirmed:** the Task exists, but launch confirmation
-  was lost. Inspect its status and Graph history before starting anything.
+  was lost. Inspect its status and Run history before starting anything.
 - **Conversation change unconfirmed:** a new-thread request was interrupted
   while stopping the previous provider. Use **Inspect** to check its receipt;
   recovery never repeats the stop.
@@ -120,12 +120,12 @@ reporting Machine.
 $ lf ready
 Laptop
   LOO-12 (attended): ship-review is waiting for your answer.
-    lf answer run_00000000000000000000000000000012@2 continue
-    lf work show LOO-12
+    inspect: lf work show LOO-12
+    lf run LOO-12 --generation 2
 mini
   LOO-15: explore is waiting for your answer.
-    lf answer run_00000000000000000000000000000015@1 continue
-    lf work show LOO-15
+    inspect: lf work show LOO-15
+    lf run run_00000000000000000000000000000015@1
 gpu-box: unreachable (Connection refused)
 
 $ lf ready --json
@@ -168,7 +168,7 @@ $ lf ready --json
   }
 ]
 
-$ lf answer run_00000000000000000000000000000015@1 continue --json
+$ lf run run_00000000000000000000000000000015@1 --json
 {
   "kind": "accepted",
   "answer": {
@@ -191,7 +191,7 @@ $ lf answer run_00000000000000000000000000000015@1 continue --json
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
 | `work.diff`, `work.proof` | `work.diff` returns checkout diff hunks for `{ work_id, machine, ... }`. `work.proof` takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. |
-| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
+| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["ready"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `run.{admit,ls,show,pause,answer}` | `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs; `run.show` (`{ run_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Run; `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
@@ -308,7 +308,7 @@ peer for `machines.state` over SSH returns `invalid`.
   `unreachable { last_seen_at, reason }` otherwise.
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
-  `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
+  `lf ready` and unfiltered `lf machine state` consumers). Disconnected
   streams retry every five seconds. Under steady writes, the Machine feed groups
   changes into one snapshot with a cooldown of up to one second. An explicit
   subscription checkpoint requests a fresh snapshot immediately. A newer
@@ -319,7 +319,7 @@ peer for `machines.state` over SSH returns `invalid`.
   between checks. Active provider waits expire on a live feed. Disk notices
   (`disk`) travel on each Machine's `MachineState` alongside `provider_limits`,
   pass through `status` filters, and print under the Machine label in
-  `lf machine state` and `lf machine ready`. Cached checkpoints stay visible
+  `lf machine state` and `lf ready`. Cached checkpoints stay visible
   with an “as of” time. Answering while their owner is offline returns
   `unavailable` and names the Machine.
 
@@ -389,11 +389,9 @@ moves and reports what it recorded, regardless of who submitted the answer.
 }
 ```
 
-`session_id: null` answers as the person. Only a local Unix socket client can
-name an addressed Session. Mobile, browser and forwarded SSH clients get
-`invalid` if they supply a Session. The answer records the party in
+`session_id: null` answers as the person; naming a Session records it. The answer records the party in
 `answered_by` and the Machine that first received the reply in `answered_from`.
-Inside an agent conversation, `lf answer` (`lf run answer`) answers as that Session.
+Inside an agent conversation, `lf run` answers as that Session.
 
 For `session.image.save`, the owning Machine sanitizes the `name` hint, adds
 eight random hex digits, and picks the extension from the image bytes. It
@@ -455,7 +453,7 @@ tracker and Tasks canceled only upstream stay open here.
 ## Updates and disabled background access
 
 `lf install` updates the Machine without ending compatible held conversations
-or running Graphs. Existing agents keep their build. New conversations use the
+or running Flows. Existing agents keep their build. New conversations use the
 updated build. The supervisor runs `lf server run`.
 
 An additive update restarts the server after migrating the store. An update
@@ -477,7 +475,7 @@ Settings or enable its user service on Linux. Status checks, Retry, and
 Only the default Machine (`~/.lf`) is registered with macOS Background Items or
 systemd. A server started for a custom `LF_HOME` runs as an ordinary detached
 process: it exits after 10 minutes with no connected clients, held terminals, or
-unfinished Graphs or agents, or once its `LF_HOME` directory is removed. Holders
+unfinished Flows or agents, or once its `LF_HOME` directory is removed. Holders
 started for that home also close their PTYs and exit when the directory is
 removed; holders in an existing home still outlive server restarts and
 `lf install`.
@@ -485,7 +483,7 @@ removed; holders in an existing home still outlive server restarts and
 ## Runtime diagnostics
 
 ```bash
-lf server diagnostics --json
+lf server status --diagnostics --json
 ```
 
 ```json

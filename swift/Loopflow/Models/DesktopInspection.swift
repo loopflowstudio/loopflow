@@ -98,12 +98,12 @@ public struct DesktopViewPart: Codable, Sendable, Equatable {
     public let pages: Int?
     /// A strip's tiles on the shown page; positions still count the whole list.
     public let visible: [WorkWorkspaceKey]
-    /// Hidden by `lf desktop hide` or its hover button; the view's `Show…` menu lists it.
+    /// Hidden by `lf desktop do hide` or its hover button; the view's `Show…` menu lists it.
     public let hidden: Bool
     /// The part's share of its split: the conversation's and backlog's of the top
     /// band's width, the strip's of the view's height.
     public let ratio: Double
-    /// Filling the whole view, as `lf desktop zoom` or its hover button set it.
+    /// Filling the whole view, as `lf desktop do zoom` or its hover button set it.
     public let zoomed: Bool
     public let actions: [String]
 

@@ -33,7 +33,7 @@ Four separate controls answer four different questions:
 1. **Execution boundary:** which files, processes, and networks the OS permits.
 2. **Action policy:** which vendor tools run automatically or ask first.
 3. **Identity:** which accounts and external systems the process tree can use.
-4. **Graph breakpoints** let you review a finished step before the Graph continues.
+4. **Flow checkpoints** let you review a finished step before the Flow continues.
 
 Only the first is general containment. Review steps and approval workflows make
 work legible; they do not contain hostile code, skills, hooks, or MCP servers.
@@ -53,9 +53,9 @@ user can; the execution boundary above is the only containment. See
 ```bash
 lf machine add mini
 lf set --global forward.env '[CLAUDE_CODE_OAUTH_TOKEN]'
-lf machine login codex mini
-lf machine login github mini
-lf machine login linear mini
+lf machine auth login codex mini
+lf machine auth login github mini
+lf machine auth login linear mini
 lf --machine mini -a codex implement
 ```
 
@@ -132,10 +132,8 @@ loopback browser pages receive a per-page scoped capability instead.
   receive `invalid`. Treat a printed loopback URL like a
   capability for that page's declared actions until it is evicted or the
   server restarts.
-- **Checkpoint reply boundaries:** `run.answer` accepts `session_id` only
-  over the local Unix socket (for a live Session addressed by that checkpoint).
-  Tailscale mobile, loopback review pages, and forwarded SSH peer connections
-  cannot claim a Session (`invalid`). For a reply sent through Tailscale or
+- **Checkpoint replies:** `run.answer`'s `session_id` is a record of who
+  answered, not a permission; any client that may call it may set it. For a reply sent through Tailscale or
   a review page, `answered_from` names the Machine that received that request.
   The receiving Machine carries its identity when it forwards over SSH.
 - **Remote access:** do not expose the Unix socket or loopback port over a

@@ -16,7 +16,7 @@ struct WorkObservationTransportTests {
         let lf = try BuiltLf(home: Self.home, cwd: repo)
         _ = try await lf.run(["init", "--quiet"], executable: "/usr/bin/git")
 
-        _ = try await lf.run(["config", "repo", "--json"])
+        _ = try await lf.run(["repo", "--json"])
         let server = LocalServerFixture(lf)
         let printed = try await ServerClient.write(.flowCustomize(directory: repo.path, name: "code"), location: server.location())
         await server.stop()
@@ -29,7 +29,7 @@ struct WorkObservationTransportTests {
     func servedOverSocket() async throws {
         let lf = try BuiltLf(home: Self.home)
         _ = try await lf.run(["init", "--quiet"], executable: "/usr/bin/git")
-        _ = try await lf.run(["config", "repo", "--json"])
+        _ = try await lf.run(["repo", "--json"])
         let server = LocalServerFixture(lf)
         let subscription = ServerClient.subscribe(.allPlans, location: server.location())
         var lines = subscription.lines.makeAsyncIterator()
@@ -48,7 +48,7 @@ struct WorkObservationTransportTests {
     func unservedRead() async throws {
         let lf = try BuiltLf(home: Self.home)
         _ = try await lf.run(["init", "--quiet"], executable: "/usr/bin/git")
-        _ = try await lf.run(["config", "repo", "--json"])
+        _ = try await lf.run(["repo", "--json"])
         let server = LocalServerFixture(lf)
         let subscription = ServerClient.subscribe(.machineSelf, location: server.location())
         do {

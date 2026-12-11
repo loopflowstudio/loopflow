@@ -162,7 +162,7 @@ fn transfer(
         "umask 077".to_owned(),
         crate::machine::ssh::lf_remote_path(),
         format!(
-            "{}={} lf machine self </dev/null >/dev/null",
+            "{}={} lf machine id </dev/null >/dev/null",
             crate::machine::ssh::EXPECTED_MACHINE_ID_ENV,
             sh_quote(machine.id.as_str())
         ),

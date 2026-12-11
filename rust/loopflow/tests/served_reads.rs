@@ -49,11 +49,7 @@ fn container_connects_share_one_server_and_restart_it_after_exit() {
     };
     // A first server waits out first-open migrations before it answers, which
     // a debug build can take longer than the readiness deadline to finish.
-    let migrated = lf()
-        .args(["desktop", "portfolio", "--json"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let migrated = lf().args(["ready"]).stdin(Stdio::null()).output().unwrap();
     assert!(
         migrated.status.success(),
         "{}",
@@ -165,14 +161,11 @@ fn a_dev_rental_keeps_its_stream_and_receives_the_callers_skill_routes() {
             assert_eq!(shown[0]["settings"]["agent"]["value"], model);
             let general = read(repo.path(), home.path(), &["config", "show"], None);
             assert!(general.contains("codex:general"), "{general}");
-            let records: Value = serde_json::from_str(&read(
-                repo.path(),
-                home.path(),
-                &["config", "retained"],
-                None,
-            ))
+            let records: std::collections::BTreeMap<String, Value> = serde_json::from_str(
+                &fs::read_to_string(home.path().join("profile-retention.json")).unwrap(),
+            )
             .unwrap();
-            let receipt = &records[0]["receipt"];
+            let receipt = records.values().next().unwrap();
             assert_eq!(receipt["applied"]["skills"]["probe"]["agents"][0], model);
             assert_eq!(
                 receipt["status"],
@@ -1528,7 +1521,6 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 #[test]
 fn work_scoped_config_reads_match_their_cli_fallbacks() {
     use loopflow::lf::commands::read::Read;
-    use loopflow_execution::engine::config::ScopeTarget;
 
     let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
@@ -1554,12 +1546,8 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
             flow: None,
             step: None,
         };
-        let scope = Read::ConfigScope {
-            target: ScopeTarget::General,
-            directory: Some(directory.clone()),
-            wave: Some(wave),
-        };
-        for query in [settings, scope] {
+        {
+            let query = settings;
             let argv = query.argv().unwrap();
             let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
             let printed: Value =
@@ -1836,19 +1824,12 @@ fn working_task_drop_keeps_its_side_after_another_window_reorders() {
         (move_tile(&b, &a, Some(DropSide::Before)), [&c, &b, &a]),
         (move_tile(&a, &c, Some(DropSide::After)), [&c, &a, &b]),
     ] {
-        let args = spelled(&change);
         let expected = expected.map(String::as_str);
-        assert_eq!(server_write(change), serde_json::json!(expected));
+        assert_eq!(server_write(change.clone()), serde_json::json!(expected));
         assert_eq!(working(), expected);
 
-        // Repeating a relative move through the one-shot CLI leaves it on that side.
-        let cli = read(
-            repo.path(),
-            home.path(),
-            &args.iter().map(String::as_str).collect::<Vec<_>>(),
-            None,
-        );
-        assert_eq!(serde_json::from_str::<Vec<String>>(&cli).unwrap(), expected);
+        // Repeating a relative move leaves it on that side.
+        assert_eq!(server_write(change), serde_json::json!(expected));
         assert_eq!(working(), expected);
     }
 
@@ -2427,7 +2408,7 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     };
     let database = home.path().join("loopflow.db");
     let before = changes(&database);
-    for operation in [&board, &detail, &card] {
+    for operation in [&detail, &card] {
         let served = connection
             .request(Operation::Read(operation.clone()))
             .unwrap()
@@ -2611,12 +2592,15 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     symlink(home.path().join("outside.txt"), repo.path().join("outside")).unwrap();
     symlink("z/nested/Reader.swift", repo.path().join("linked")).unwrap();
 
-    let cli = |query: &[&str]| -> Value {
-        let mut args = vec!["task", "find", "INF-123", "--json"];
-        args.extend_from_slice(query);
-        serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap()
+    let _server = Server::start(repo.path(), home.path());
+    let find = |query: Option<&str>, limit: Option<usize>| {
+        server_read(Read::TaskFind {
+            issue: "INF-123".into(),
+            query: query.map(Into::into),
+            limit,
+        })
     };
-    let inventory = cli(&[]);
+    let inventory = find(None, None);
     assert_eq!(inventory["truncated"], false);
     assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/notes.md");
     assert_eq!(
@@ -2642,20 +2626,23 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     for i in 0..2_100 {
         repo.create_file(&format!("src/file-{i:04}"), "");
     }
-    let page = cli(&[]);
+    // The server learns of new files from its watcher, shortly after they land.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let page = loop {
+        let page = find(None, None);
+        if page["truncated"] == true && page["latest_scratch_page"] == ".lf/scratch/page.HTML" {
+            break page;
+        }
+        assert!(std::time::Instant::now() < deadline, "{page}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
     assert_eq!(page["paths"].as_array().unwrap().len(), 2_000);
     assert_eq!(page["truncated"], true);
     assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
-    let _server = Server::start(repo.path(), home.path());
-    let found = server_read(Read::TaskFind {
-        issue: "INF-123".into(),
-        query: Some("nstrdr".into()),
-        limit: None,
-    });
-    assert_eq!(found, cli(&["--", "nstrdr"]));
+    let found = find(Some("nstrdr"), None);
     assert_eq!(found["paths"], serde_json::json!(["z/nested/Reader.swift"]));
     assert_eq!(found["truncated"], false);
-    let limited = cli(&["--limit", "3", "file"]);
+    let limited = find(Some("file"), Some(3));
     assert_eq!(limited["paths"].as_array().unwrap().len(), 3);
     assert_eq!(limited["truncated"], true);
 }
@@ -2691,13 +2678,8 @@ fn server_operations_match_their_lf_commands() {
         draft: draft.map(str::to_owned),
     };
     // Registration is a write: `lf` owns it, as at Desktop's workspace opening.
-    let repository: Value = serde_json::from_str(&read(
-        repo.path(),
-        home.path(),
-        &["config", "repository", "--json"],
-        None,
-    ))
-    .unwrap();
+    let repository: Value =
+        serde_json::from_str(&read(repo.path(), home.path(), &["repo", "--json"], None)).unwrap();
     // Prepared, not started: a Session a bind preview can name.
     let session: Value = serde_json::from_str(&read(
         repo.path(),
@@ -2878,7 +2860,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::RepoCi { .. }
         | Read::TaskWait { .. } => (
             [
-                plans(),
                 memory(),
                 sessions(true),
                 task_pane(),
@@ -2898,12 +2879,6 @@ fn server_operations_match_their_lf_commands() {
                     directory: repo.path().to_owned(),
                     issue: "INF-123".into(),
                 },
-                Read::PlanBoard {
-                    directory: repo.path().to_owned(),
-                    wave: None,
-                    task: None,
-                    all: false,
-                },
                 Read::SessionCard {
                     id: session["id"].as_str().unwrap().into(),
                 },
@@ -2915,53 +2890,14 @@ fn server_operations_match_their_lf_commands() {
                 task_diff(None, None),
                 task_diff(Some("edit.txt"), None),
                 task_diff(Some("edit.txt"), Some("draft\n")),
-                Read::TaskFile {
-                    issue: "INF-123".into(),
-                    path: "edit.txt".into(),
-                    at: None,
-                    max_bytes: None,
-                },
-                Read::TaskFile {
-                    issue: "INF-123".into(),
-                    path: "edit.txt".into(),
-                    at: Some("parent".into()),
-                    max_bytes: Some(2),
-                },
-                Read::TaskSymbols {
-                    issue: "INF-123".into(),
-                    name: "edit".into(),
-                    path: Some("edit.txt".into()),
-                },
-                Read::TaskGrep {
-                    issue: "INF-123".into(),
-                    query: "edit".into(),
-                    whole_word: true,
-                },
-                Read::TaskFind {
-                    issue: "INF-123".into(),
-                    query: Some("edt".into()),
-                    limit: None,
-                },
-                Read::TaskFiles {
-                    issue: "INF-123".into(),
-                    path: String::new(),
-                    cursor: None,
-                    show_ignored: false,
-                },
                 Read::MachineSelf,
                 Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
-                Read::DesktopPortfolio,
                 Read::ConfigSettings {
                     directory: repo.path().to_owned(),
                     wave: None,
                     skill: Some("implement".into()),
                     flow: None,
                     step: None,
-                },
-                Read::ConfigScope {
-                    target: loopflow_execution::engine::config::ScopeTarget::General,
-                    directory: Some(repo.path().to_owned()),
-                    wave: None,
                 },
                 Read::ConfigCatalog {},
                 Read::ConfigGet {
@@ -2980,19 +2916,6 @@ fn server_operations_match_their_lf_commands() {
                 Read::FlowList {
                     directory: repo.path().to_owned(),
                 },
-                Read::DesktopViewGet {
-                    directory: repo.path().to_owned(),
-                    expression: None,
-                },
-                Read::DesktopViewGet {
-                    directory: repo.path().to_owned(),
-                    expression: Some("state:backlog".into()),
-                },
-                Read::TaskRuns {
-                    directory: repo.path().to_owned(),
-                    task: "INF-123".into(),
-                    after: None,
-                },
                 Read::SessionHistoryGet {
                     id: session["id"].as_str().unwrap().into(),
                 },
@@ -3001,7 +2924,6 @@ fn server_operations_match_their_lf_commands() {
                     work_id: None,
                     machine: None,
                 },
-                Read::GraphRunGet { id: graph },
                 Read::SessionUsage {
                     days: 0,
                     wave: None,
@@ -3025,13 +2947,6 @@ fn server_operations_match_their_lf_commands() {
                 },
                 Read::MachineList {},
                 history(),
-                all_plans(),
-                Read::PlanList {
-                    directory: repo.path().to_owned(),
-                    wave: None,
-                    task: Some("INF-123".into()),
-                    all: false,
-                },
                 Read::RepoTracker {
                     directory: repo.path().to_owned(),
                 },
@@ -3071,11 +2986,6 @@ fn server_operations_match_their_lf_commands() {
             ],
             [
                 history(),
-                all_plans(),
-                Read::ViewSelect {
-                    expression: Some("kind:task state:open".into()),
-                },
-                plans(),
                 memory(),
                 sessions(false),
                 sessions(true),
@@ -3153,9 +3063,79 @@ fn server_operations_match_their_lf_commands() {
         .unwrap()
         .iter()
         .any(|row| { row["name"] == "feature" && row["invocation"] == "lf flow run feature" }));
+    let view = |expression: Option<&str>| Read::DesktopViewGet {
+        directory: repo.path().to_owned(),
+        expression: expression.map(str::to_owned),
+    };
+    for query in [
+        Read::DesktopPortfolio,
+        view(None),
+        view(Some("state:backlog")),
+        plans(),
+        all_plans(),
+        Read::PlanBoard {
+            directory: repo.path().to_owned(),
+            wave: None,
+            task: None,
+            all: false,
+        },
+        Read::TaskFile {
+            issue: "INF-123".into(),
+            path: "edit.txt".into(),
+            at: None,
+            max_bytes: None,
+        },
+        Read::TaskFile {
+            issue: "INF-123".into(),
+            path: "edit.txt".into(),
+            at: Some("parent".into()),
+            max_bytes: Some(2),
+        },
+        Read::TaskSymbols {
+            issue: "INF-123".into(),
+            name: "edit".into(),
+            path: Some("edit.txt".into()),
+        },
+        Read::TaskGrep {
+            issue: "INF-123".into(),
+            query: "edit".into(),
+            whole_word: true,
+        },
+        Read::TaskFind {
+            issue: "INF-123".into(),
+            query: Some("edt".into()),
+            limit: None,
+        },
+        Read::TaskFiles {
+            issue: "INF-123".into(),
+            path: String::new(),
+            cursor: None,
+            show_ignored: false,
+        },
+        Read::PlanList {
+            directory: repo.path().to_owned(),
+            wave: None,
+            task: Some("INF-123".into()),
+            all: false,
+        },
+        Read::TaskRuns {
+            directory: repo.path().to_owned(),
+            task: "INF-123".into(),
+            after: None,
+        },
+        Read::GraphRunGet { id: graph },
+        Read::ViewSelect {
+            expression: Some("kind:task state:open".into()),
+        },
+    ] {
+        assert!(query.argv().is_none(), "{query:?} is server-only");
+        server_read(query);
+    }
     assert_eq!(changes(&database), before, "Desktop reads changed Work");
     for query in reads {
-        let owned = query.argv().unwrap();
+        let owned = query
+            .argv()
+            .unwrap_or_else(|| panic!("no lf command: {query:?}"));
         let argv: Vec<&str> = owned.iter().map(String::as_str).collect();
         let printed = read(repo.path(), home.path(), &argv, query.input());
         let mut served = Value::Null;
@@ -3247,7 +3227,6 @@ fn server_operations_match_their_lf_commands() {
         .unwrap()
     };
     let revision = |work: &str| layout(work)["revision"].as_i64().unwrap();
-    let dashboard = || without_revision(layout("query:served"));
     // A new Write fails to compile here until it is compared too.
     let (writes, arrangement) = match (Write::TaskReopen {
         directory: directory.clone(),
@@ -3513,10 +3492,8 @@ fn server_operations_match_their_lf_commands() {
         };
         compare(write.clone(), &|| write.clone(), &|| effect(&issue));
     }
-    // A save names the revision it replaces, which the first save changed.
-    compare(save(file_revision()), &|| save(file_revision()), &|| {
-        effect("INF-123")
-    });
+    // Only the app saves a file: no `lf` command repeats it.
+    server_write(save(file_revision()));
     // Claiming and unassigning leave the same owner, which each prints from the
     // store. Every claim appends to the ownership log, so the log itself differs.
     for claimed in [true, false] {
@@ -3643,8 +3620,8 @@ fn server_operations_match_their_lf_commands() {
             .clone()
     };
     // Auto is the Task's setting: this Task has taken up no Graph and keeps
-    // the off, served or through `lf`.
-    compare(stop.clone(), &|| stop.clone(), &stopped);
+    // the off.
+    server_write(stop);
     assert!(!stopped().is_null(), "a Task with no Graph lost its off");
     // Why auto went off is a comment on the Task.
     server_write(Write::TaskAutoOff {
@@ -3675,7 +3652,8 @@ fn server_operations_match_their_lf_commands() {
     let manual = Write::DesktopPortfolioSet {
         change: loopflow_execution::portfolio::PortfolioCommand::Manual,
     };
-    compare(manual.clone(), &|| manual.clone(), &portfolio);
+    server_write(manual);
+    assert_eq!(portfolio()["mode"], "manual", "{}", portfolio());
     // A customized Graph is the builtin's copy in the repository.
     let customized = || {
         Value::from(fs::read_to_string(repo.path().join(".lf/flows/code.yaml")).unwrap_or_default())
@@ -3699,7 +3677,7 @@ fn server_operations_match_their_lf_commands() {
     compare(bind_preview.clone(), &|| bind_preview.clone(), &|| {
         effect("INF-123")
     });
-    // Arrangement persists without a Process, in the app as through `lf`.
+    // Arrangement persists without a Process.
     let create = Write::DesktopDashboardQuery {
         directory: directory.clone(),
         id: "served".into(),
@@ -3709,7 +3687,9 @@ fn server_operations_match_their_lf_commands() {
     let created = server_write(create);
     assert_eq!(layout("query:served")["id"], "served", "{created}");
     for write in arrangement {
-        compare(write(), &*write, &dashboard);
+        let before = processes(&database);
+        server_write(write());
+        assert_eq!(processes(&database), before);
     }
     // A refused write names its code and changes nothing; the CLI refuses
     // the same spelling. The default diagnostic log includes the request
@@ -4058,7 +4038,6 @@ fn served_task(home: &Path) -> loopflow_model::id::WorkId {
 /// server returns for it.
 fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
     use loopflow::lf::commands::write::Write;
-    use loopflow_execution::portfolio::PortfolioCommand;
     let path = |path: &Path| path.display().to_string();
     let (directory, words): (String, Vec<String>) = match write {
         Write::MemoryAdd {
@@ -4165,17 +4144,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             path(directory),
             words(&["task", "unassign", issue, "--json"]),
         ),
-        Write::TaskAutoOff {
-            directory,
-            issue,
-            reason,
-        } => {
-            let mut spelled = words(&["task", "auto", "off", issue, "--json"]);
-            if let Some(reason) = reason {
-                spelled.extend(words(&["--reason", reason]));
-            }
-            (path(directory), spelled)
-        }
         Write::TaskSync { directory, issue } => {
             (path(directory), words(&["work", "link", "sync", issue]))
         }
@@ -4213,10 +4181,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             issue,
             request,
         } => (path(directory), request.argv(issue)),
-        Write::TaskAutoOn { directory, issue } => (
-            path(directory),
-            words(&["work", "auto", "on", issue, "--json"]),
-        ),
         Write::TaskPause { directory, issue } => {
             (path(directory), words(&["task", "pause", issue, "--json"]))
         }
@@ -4242,24 +4206,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
                     "--json",
                 ]),
             },
-        ),
-        Write::TaskSave {
-            directory,
-            issue,
-            path: file,
-            revision,
-            ..
-        } => (
-            path(directory),
-            words(&[
-                "task",
-                "save",
-                issue,
-                file,
-                "--revision",
-                revision,
-                "--json",
-            ]),
         ),
         Write::SteerSend { .. } => unreachable!("names no checkout; compared in place"),
         Write::WorkCreate { .. }
@@ -4391,7 +4337,10 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WavePlanReteam { .. }
         | Write::SteerRetract { .. }
         | Write::RunAnswer { .. }
+        | Write::TaskSave { .. }
         | Write::SessionTurnFork { .. }
+        | Write::TaskAutoOn { .. }
+        | Write::TaskAutoOff { .. }
         | Write::WorkAttend { .. } => unreachable!("Desktop-only write"),
         Write::FlowCustomize { directory, name } => (
             path(directory),
@@ -4455,155 +4404,16 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             spelled.push("--json".into());
             (path(directory), spelled)
         }
-        Write::DesktopPortfolioSet { change } => {
-            let mut spelled = words(&["desktop", "portfolio"]);
-            match change {
-                PortfolioCommand::Folder { path: folder } => {
-                    spelled.push("folder".into());
-                    spelled.extend(folder.as_deref().map(path));
-                }
-                PortfolioCommand::Manual => spelled.push("manual".into()),
-                PortfolioCommand::Add { paths } | PortfolioCommand::Import { paths } => {
-                    let verb = if matches!(change, PortfolioCommand::Add { .. }) {
-                        "add"
-                    } else {
-                        "import"
-                    };
-                    spelled.push(verb.into());
-                    spelled.extend(paths.iter().map(|each| path(each)));
-                }
-                PortfolioCommand::Remove { path: removed } => {
-                    spelled.extend(["remove".into(), path(removed)]);
-                }
-            }
-            spelled.push("--json".into());
-            ("/".into(), spelled)
-        }
-        Write::DesktopDashboardQuery {
-            directory,
-            id,
-            expression,
-            revision,
-        } => {
-            let mut spelled = words(&["desktop", "dashboard", "query"]);
-            spelled.extend(revision.map(|revision| format!("--revision={revision}")));
-            spelled.extend(words(&["--", id, expression]));
-            (path(directory), spelled)
-        }
-        Write::DesktopDashboardPin {
-            directory,
-            id,
-            revision,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "pin",
-                &format!("--revision={revision}"),
-                "--",
-                id,
-            ]),
-        ),
-        Write::DesktopDashboardUnpin {
-            directory,
-            id,
-            revision,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "unpin",
-                &format!("--revision={revision}"),
-                "--",
-                id,
-            ]),
-        ),
-        Write::DesktopDashboardRename {
-            directory,
-            id,
-            name,
-            revision,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "rename",
-                &format!("--revision={revision}"),
-                "--",
-                &format!("query:{id}"),
-                name,
-            ]),
-        ),
-        Write::DesktopDashboardHide {
-            directory,
-            id,
-            member,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "hide",
-                &format!("query:{id}/{member}"),
-            ]),
-        ),
-        Write::DesktopDashboardShow {
-            directory,
-            id,
-            member,
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "show",
-                &format!("query:{id}/{member}"),
-            ]),
-        ),
-        Write::DesktopDashboardSlots {
-            directory,
-            id,
-            revision,
-            ..
-        } => (
-            path(directory),
-            words(&[
-                "desktop",
-                "dashboard",
-                "slots",
-                &format!("query:{id}"),
-                &format!("--revision={revision}"),
-            ]),
-        ),
-        Write::DesktopDashboardMove {
-            directory,
-            board,
-            member,
-            destination,
-            side,
-        } => {
-            let mut args = words(&[
-                "desktop",
-                "dashboard",
-                "move",
-                &format!("{board}/{member}"),
-                "--destination",
-                destination,
-            ]);
-            if let Some(side) = side {
-                use loopflow_storage::work::selection::DropSide;
-                args.extend(words(&[
-                    "--side",
-                    match side {
-                        DropSide::Before => "before",
-                        DropSide::After => "after",
-                    },
-                ]));
-            }
-            (path(directory), args)
+        Write::DesktopPortfolioSet { .. }
+        | Write::DesktopDashboardQuery { .. }
+        | Write::DesktopDashboardPin { .. }
+        | Write::DesktopDashboardUnpin { .. }
+        | Write::DesktopDashboardRename { .. }
+        | Write::DesktopDashboardHide { .. }
+        | Write::DesktopDashboardShow { .. }
+        | Write::DesktopDashboardSlots { .. }
+        | Write::DesktopDashboardMove { .. } => {
+            unreachable!("arrangement writes are server-only")
         }
         Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }

@@ -49,7 +49,7 @@ def test_homepage_separates_live_surfaces_from_previews(homepage: Page) -> None:
         "a Flow-driven checkpoint inbox on iPhone are planned"
     )
     expect(homepage.locator(".system")).to_contain_text("reflowed live transcript")
-    expect(homepage.locator(".system")).to_contain_text("lf machine ready")
+    expect(homepage.locator(".system")).to_contain_text("lf ready")
 
 
 def test_homepage_shows_a_complete_one_off_flow_recipe(homepage: Page) -> None:
@@ -62,7 +62,7 @@ def test_homepage_shows_a_complete_one_off_flow_recipe(homepage: Page) -> None:
     ]
     assert commands.splitlines() == [
         "$ lf run ETU-14 --flow .lf/scratch/demo-flow.yaml",
-        "$ lf machine ready",
+        "$ lf ready",
     ]
 
 

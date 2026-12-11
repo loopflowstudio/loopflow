@@ -20,7 +20,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 
 ```bash
 lf doctor                                    # installation, store, lock contention, PTYs, provider retention, stray processes, disk
-lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
+lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution (with active run_id)
 lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error
 lf session show <SESSION_ID> --final         # agent's final output
@@ -50,7 +50,7 @@ lf usage <ID> --days 0 --json                  # every local Session input the T
 lf session ls --work <ID>
 ```
 
-Dirty files under a live Graph are ongoing progress. An idle Task Graph does not
+Dirty files under a live Flow are ongoing progress. An idle Task Run does not
 prove helper Sessions are idle, and a finished launcher does not prove its
 interactive Session closed: check Sessions separately.
 
@@ -127,7 +127,7 @@ lf server status
 ```
 
 Task/Wave launches and Desktop shells require the local server (plain `lf`,
-`lf <skill>`, and `lf graph` do not). For a remote Machine, run
+`lf <skill>`, and standalone Flows via `lf flow run` do not). For a remote Machine, run
 `lf --machine <machine> install server`.
 
 If `lf install` reports that Loopflow was updated but its server is
@@ -142,7 +142,7 @@ after 2, 5, 15, and 30 seconds, then move to the next configured agent. Pi,
 OpenCode, and Antigravity handle their own upstream retries. If the last agent
 exhausts its transient retries, the step stops.
 
-In a Graph step, a usage limit or revoked login on any harness waits 1 minute,
+In a Flow step, a usage limit or revoked login on any harness waits 1 minute,
 then 5 minutes, retrying the same agent in a fresh process with the Machine's
 current login (once per provider) before moving on.
 
@@ -162,10 +162,10 @@ codex:gpt-6.2-astra: provider usage limit after 2 retries (provider_usage_limit:
 codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable
 ```
 
-`lf machine logins` shows recorded refusals. Moves after
-transient retries appear in the Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
+`lf machine auth ls` shows recorded refusals. Moves after
+transient retries appear in the Run log and `~/.lf/logs/lf.log` without marking the Machine refused.
 
-| Error prefix | Meaning | Graph step behavior |
+| Error prefix | Meaning | Flow step behavior |
 |---|---|---|
 | `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then moves to the next agent; if all entries are spent, waits 5, 15, 30, and 60 minutes retrying from the first entry |
 | `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |
@@ -281,7 +281,7 @@ mini
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 ```
 
-`lf machine doctor` (`lf doctor`), `lf machine state`, `lf machine ready`, and
+`lf machine doctor` (`lf doctor`), `lf machine state`, `lf ready`, and
 Loopflow Desktop report a `disk` notice whenever free space on the volume
 holding `LF_HOME` drops below 50 GB (`50,000,000,000` bytes). On a Machine with
 the opt-in hourly cleaner
@@ -297,7 +297,7 @@ receipt surfaces as an `unknown` notice rather than healthy or an error
 lf worktree prune --dry-run                  # preview finished worktree cleanup (`lf wt prune`)
 lf worktree prune                            # remove finished worktrees and branches
 lf worktree prune --branches --dry-run       # preview merged branch cleanup
-lf machine prune                             # prune expired history (>90 days) and compact DBs
+lf machine doctor --prune                    # prune expired history (>90 days) and compact DBs
 ```
 
 `lf worktree prune` never removes unfinished Tasks, active processes, or open PRs,
@@ -318,14 +318,14 @@ days, and lock files whose owners have ended.
 ```bash
 ps -axo pid,etime,command | grep -E '[ /]lf( |$)'
 lf machine doctor --json                     # lists stray agent processes by PID
-lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
+lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 ```
 
 Expect one `lf server run` for `~/.lf`, one `lf holder run` per build with open
 work sessions (each launches its provider—`claude`, `codex`, `opencode`, `pi`,
 or `agy`—directly with no nested `lf` inside the terminal, and exits a minute
 after its last conversation ends), one `lf` per attached terminal view, and
-one `lf` per active Graph or headless run. Servers started for a custom `LF_HOME`
+one `lf` per active Flow or headless run. Servers started for a custom `LF_HOME`
 exit after 10 minutes idle or when that directory is removed, taking their
 holders with them. Stop leftovers individually by PID, never `pkill lf`, which
 kills live work in other checkouts.

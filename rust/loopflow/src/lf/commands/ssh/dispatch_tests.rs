@@ -19,9 +19,9 @@ fn invoke(args: &[&str]) -> Result<Option<(String, Vec<String>)>, clap::Error> {
 fn machine_dispatch_preserves_the_command_payload() {
     for payload in [
         &["--work", "remote-only-task", "implement"][..],
-        &["--ws", "remote-only-worktree", "status"],
+        &["--ws", "remote-only-worktree", "polish"],
         &["--help"],
-        &["task", "move", "LOO-12", "--to", "mini", "--json"],
+        &["work", "move", "LOO-12", "--to", "mini", "--json"],
         &["-i", "-a", "claude", ":", "--", "--machine"],
     ] {
         for selector in [&["--machine", "worker"][..], &["--machine=worker"]] {

@@ -19,10 +19,15 @@ import math
 import os
 import statistics
 import subprocess
+import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "scripts/benchmarks"))
+from server_idle import ServerPeer  # noqa: E402
+
 BUDGET_USABLE_MS = 1000
 
 
@@ -32,25 +37,41 @@ def _lf(args: list[str], cwd: Path) -> tuple[str, float]:
     return done.stdout, (time.monotonic() - start) * 1000
 
 
+def _plan(repo: Path) -> tuple[str, float]:
+    """The planning snapshot, which only the server prints."""
+    status = json.loads(_lf(["server", "status"], repo)[0])
+    start = time.monotonic()
+    with closing(ServerPeer(Path(status["socket"]))) as peer:
+        revision = status["revision"]
+        client = {"kind": "benchmark", "platform": "darwin", "name": "startup", "version": "1"}
+        hello = {"type": "hello", "revision": revision, "min_revision": revision}
+        peer.send({**hello, "client": client})
+        if peer.receive()["type"] != "welcome":
+            raise RuntimeError("the server refused the capture")
+        query = {"kind": "plan.list", "directory": "/", "wave": None, "task": None, "all": True}
+        result = peer.request("plan", query)
+    return json.dumps(result), (time.monotonic() - start) * 1000
+
+
 def capture(repo: Path, output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     reads = []
 
-    def record(verb: str, name: str, args: list[str]) -> str:
-        text, ms = _lf(args, repo)
+    def record(verb: str, name: str, args: list[str] | None) -> str:
+        text, ms = _plan(repo) if args is None else _lf(args, repo)
         (output / name).write_text(text, encoding="utf-8")
         reads.append({"verb": verb, "file": name, "ms": round(ms, 1), "bytes": len(text.encode())})
         return text
 
     home = json.loads(record("home", "home.json", ["machine", "id", "--json"]))["id"]
-    roadmap = json.loads(record("plan", "roadmap.json", ["plan", "list", "--all", "--json"]))
+    roadmap = json.loads(record("plan", "roadmap.json", None))
     waves = json.dumps([row["wave"] for row in roadmap["waves"]])
     (output / "waves.json").write_text(waves, encoding="utf-8")
     reads.append({"verb": "wave", "file": "waves.json", "ms": 0, "bytes": len(waves.encode())})
     record("activity", "activity.json", ["session", "ls", "--finished", "--since", "7d", "--limit", "50", "--json"])
     after, page = None, 0
     while True:
-        args = ["desktop", "sessions", "--json", "--page", "--limit", "100"]
+        args = ["session", "ls", "--json", "--page", "--limit", "100"]
         if after:
             args += ["--after", after]
         after = json.loads(record("session", f"sessions-{page}.json", args))["next"]

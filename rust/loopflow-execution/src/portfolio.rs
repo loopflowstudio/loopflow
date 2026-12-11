@@ -186,7 +186,7 @@ pub fn read_in(directory: &Path) -> Result<Portfolio> {
 pub fn change(command: &PortfolioCommand, directory: &Path) -> Result<Portfolio> {
     let portfolio = change_at(&crate::store::lf_home_dir(), command, directory)?;
     if !matches!(command, PortfolioCommand::Remove { .. }) {
-        register_authored_waves(&portfolio, command, directory)?;
+        register_authored_waves(directory)?;
     }
     Ok(portfolio)
 }
@@ -195,22 +195,20 @@ pub fn change(command: &PortfolioCommand, directory: &Path) -> Result<Portfolio>
 /// the portfolio brings its authored `.lf/wave/` directories into the store. A
 /// removed Wave's kept directory stays removed. Registration never undoes the
 /// membership change; a repository that cannot register is logged.
-fn register_authored_waves(
-    portfolio: &Portfolio,
-    command: &PortfolioCommand,
-    directory: &Path,
-) -> Result<()> {
-    let mut repos: BTreeSet<PathBuf> = portfolio
+pub fn register_authored_waves(directory: &Path) -> Result<()> {
+    let config = crate::config::files::read(&crate::store::lf_home_dir().join("config.yaml"))?;
+    let mut repos: BTreeSet<PathBuf> = reading(&config, directory)?
         .repos
-        .iter()
+        .into_iter()
         .filter(|repo| repo.error.is_none())
-        .map(|repo| PathBuf::from(&repo.path))
+        .map(|repo| PathBuf::from(repo.path))
         .collect();
     // A manual selection saved while the folder mode shows keeps its added
     // repositories out of the reading; they still join.
-    if let PortfolioCommand::Add { paths } | PortfolioCommand::Import { paths } = command {
+    if let Some(selected) = selection(&config)? {
         repos.extend(
-            paths
+            selected
+                .paths
                 .iter()
                 .filter_map(|path| main_repository(path, directory).ok()),
         );

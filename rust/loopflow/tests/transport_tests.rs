@@ -1454,12 +1454,12 @@ impl Drop for Terminal {
 
 #[test]
 fn headless_graph_settles_its_original_step() {
-    headless_run(&["graph", "proof"], false);
+    headless_run(&["flow", "run", "proof"], false);
 }
 
 #[test]
 fn resume_refuses_a_graph_step_and_leaves_it_running() {
-    headless_run(&["graph", "proof"], true);
+    headless_run(&["flow", "run", "proof"], true);
 }
 
 #[test]
@@ -2837,9 +2837,10 @@ impl<'a> ServerProof<'a> {
 #[test]
 fn server_task_watch_replaces_readings_across_repositories() {
     let fixture = Fixture::new();
-    let portfolio = |args: &[&str]| {
+    let select = |paths: &[&std::path::Path]| {
+        let selection = json!({"mode":"manual","paths":paths}).to_string();
         let output = fixture
-            .command(&[&["desktop", "portfolio"], args].concat())
+            .command(&["config", "set", "portfolio", &selection, "--global"])
             .output()
             .unwrap();
         assert!(
@@ -2848,8 +2849,7 @@ fn server_task_watch_replaces_readings_across_repositories() {
             String::from_utf8_lossy(&output.stderr)
         );
     };
-    portfolio(&["manual"]);
-    portfolio(&["add", fixture.repo.path().to_str().unwrap()]);
+    select(&[fixture.repo.path()]);
     let task = support::register_task_without_pr(
         fixture.home.path(),
         &fixture.repo.path().canonicalize().unwrap(),
@@ -2901,7 +2901,7 @@ fn server_task_watch_replaces_readings_across_repositories() {
             break;
         }
     }
-    portfolio(&["add", second.path().to_str().unwrap()]);
+    select(&[fixture.repo.path(), second.path()]);
     loop {
         if contents(&watch.reading(&tasks).unwrap().expect("a reading")).len() == 2 {
             break;

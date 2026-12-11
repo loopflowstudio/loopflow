@@ -74,14 +74,14 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
         }
         ServerCommand::Run => crate::server::run(),
         ServerCommand::Connect => crate::server::connect::run(),
-        ServerCommand::Status => {
+        ServerCommand::Status { diagnostics: false } => {
             println!(
                 "{}",
                 serde_json::to_string(&loopflow_execution::machine::client::status()?)?
             );
             Ok(())
         }
-        ServerCommand::Diagnostics {} => {
+        ServerCommand::Status { diagnostics: true } => {
             let mut connection = loopflow_execution::machine::client::Connection::open()?;
             let answer = connection.request(crate::server::wire::Operation::Server(
                 crate::server::wire::ServerOperation::ServerDiagnostics {},

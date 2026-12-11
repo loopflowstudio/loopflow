@@ -71,14 +71,17 @@ fn task_row(roadmap: &Value) -> Value {
 }
 
 fn capture(binary: &Path, repo: &Path, home: &Path) -> Value {
-    let status = read(binary, repo, home, &["desktop", "task", "FIX-1", "--json"]);
+    let status = read(binary, repo, home, &["work", "pane", "FIX-1", "--json"]);
     // A completed Task has left the open plan; the exact lookup still finds it.
-    let roadmap = read(
-        binary,
-        repo,
-        home,
-        &["desktop", "plan", "--task", "FIX-1", "--json"],
-    );
+    // The planning snapshot has no command; ask the server as Desktop does.
+    let socket = crate::machine::socket_path_at(home).unwrap();
+    let roadmap = crate::machine::client::Connection::open_at(&socket)
+        .unwrap()
+        .request(json!({
+            "kind": "plan.list", "directory": repo, "wave": null, "task": "FIX-1", "all": false,
+        }))
+        .unwrap()
+        .result;
     let row = task_row(&roadmap);
     let overview = &status["overview"];
     assert_eq!(overview["graph"], status["execution"]["work"]["graph"]);

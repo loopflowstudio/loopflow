@@ -162,7 +162,7 @@ struct RegistryQueryTests {
         let read = ServedRead.configSettings(directory: "/r", wave: "product", skill: nil, graph: "release", step: "write-code")
         #expect(read.argv == ["--work", "product", "config", "settings", "--json", "--graph", "release", "--step", "write-code"])
         let scope = ServedRead.configScope(directory: "/r", wave: "product", target: .skill("review"))
-        #expect(scope.argv == ["--work", "product", "config", "scope", "--json", "--skill", "review"])
+        #expect(scope.argv == nil)
         let data = try JSONEncoder().encode(read)
         let value = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(value["kind"] as? String == "config.settings")
@@ -268,7 +268,7 @@ struct RegistryQueryTests {
         #expect(move.cwd == "/r")
         let off = ServedWrite.taskAutoOff(directory: "/r", issue: "FIX-1")
         #expect(try object(off) == object(#"{"kind":"task.auto.off","directory":"/r","issue":"FIX-1","reason":null}"#))
-        #expect(off.argv == ["task", "auto", "off", "FIX-1", "--json"])
+        #expect(off.argv == ["work", "update", "FIX-1", "--auto", "off", "--json"])
         let save = ServedWrite.taskSave(directory: "/", issue: "FIX-1", path: "a.txt", revision: "r", content: "text")
         #expect(try object(save) == object(
             #"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#))

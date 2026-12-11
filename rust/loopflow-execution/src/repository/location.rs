@@ -208,14 +208,14 @@ pub fn checkout_of(
     for existing in selected.iter().chain(locator.iter()) {
         anyhow::ensure!(
             existing == repository,
-            "{} already has repository {existing}; to share its plan, run `lf config repo --bind {existing}` on the Machine naming this hub",
+            "{} already has repository {existing}; to share its plan, run `lf repo --bind {existing}` on the Machine naming this hub",
             path.display()
         );
     }
     if locator.is_none() && selected.is_none() {
         anyhow::ensure!(
             clone_origin(&path).is_some_and(|saved| without_http_credentials(origin).as_ref() == Some(&saved)),
-            "{} has a different origin; choose the checkout of repository {repository} and run `lf config repo --bind {repository}` there",
+            "{} has a different origin; choose the checkout of repository {repository} and run `lf repo --bind {repository}` there",
             path.display()
         );
     }
@@ -291,7 +291,7 @@ pub(crate) fn prepare_registration(
                             && !retained_checkout_matches(repo, &inputs.checkouts)?
                         {
                             return Err(invalid(format!(
-                            "{repo} retains repository {id} but has no Git locator; establish the original checkout with `lf config repo --bind {id}`, or recover the moved checkout with `lf config repo --relocate {id}`"
+                            "{repo} retains repository {id} but has no Git locator; establish the original checkout with `lf repo --bind {id}`, or recover the moved checkout with `lf repo --relocate {id}`"
                         )));
                         }
                         if locator
@@ -308,7 +308,7 @@ pub(crate) fn prepare_registration(
         };
         // Check a locator registered at another address before publishing anything.
         if store.repository_path(&id)?.is_some_and(|path| path != repo) {
-            return Err(invalid(format!("repository identity {id} already locates another local checkout; reconcile with `lf config repo`")));
+            return Err(invalid(format!("repository identity {id} already locates another local checkout; reconcile with `lf repo`")));
         }
         if let Some(common) = &common {
             // A selected identity can retain an older, valid local locator.
@@ -362,7 +362,7 @@ pub fn reconcile(
                             return Err(anyhow!("repository {id} still locates the Git directory at {source}; a copy cannot replace its retained Work"));
                         }
                         if source_locator.is_none() && relocate.is_none() {
-                            return Err(anyhow!("the old address {source} is occupied without a Git locator; for a verified move, run `lf config repo --relocate {id}` from its new location"));
+                            return Err(anyhow!("the old address {source} is occupied without a Git locator; for a verified move, run `lf repo --relocate {id}` from its new location"));
                         }
                     }
                 }
@@ -395,7 +395,7 @@ pub fn reconcile(
             ));
         } else {
             if let Some(existing) = store.repository_id(&destination)? {
-                return Err(anyhow!("Git locator {id} conflicts with retained repository {existing}; use `lf config repo --bind {existing}` only after checking this checkout"));
+                return Err(anyhow!("Git locator {id} conflicts with retained repository {existing}; use `lf repo --bind {existing}` only after checking this checkout"));
             }
             register(store, &destination, Some(id), true)?;
         }

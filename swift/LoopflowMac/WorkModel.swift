@@ -1051,7 +1051,7 @@ final class WorkModel {
     }
 
     /// The backlog and strip hide in navigation; the conversation hides as its session
-    /// pane does, so `lf desktop hide -p session` and the hover button agree.
+    /// pane does, so `lf desktop do hide -p session` and the hover button agree.
     func isHidden(_ part: WaveViewPart, in view: WorkNavigation.Board) -> Bool {
         guard part == .session else { return navigation.hiddenViewParts[view, default: WaveViewPart.hiddenByDefault].contains(part) }
         guard let store = viewWorkspace(view)?.multiplexer, let pane = store.sessionPane else { return false }
@@ -1072,7 +1072,7 @@ final class WorkModel {
     }
 
     /// The part filling a Wave view. The backlog and strip zoom in navigation; the
-    /// conversation zooms as its session pane, so `lf desktop zoom -p session` agrees.
+    /// conversation zooms as its session pane, so `lf desktop do zoom -p session` agrees.
     func zoomedPart(in view: WorkNavigation.Board) -> WaveViewPart? {
         if let part = navigation.zoomedViewParts[view] { return part }
         guard let store = viewWorkspace(view)?.multiplexer, let pane = store.sessionPane,
@@ -2787,7 +2787,7 @@ final class WorkModel {
         }
     }
 
-    /// Turn auto on and run the Task, as `lf task auto on` does. The switch
+    /// Turn auto on and run the Task, as `lf work update --auto on` does. The switch
     /// turns in the click; a refusal turns it back and the Notice says why.
     func turnAutoOn(_ task: RoadmapTask) {
         let issue = task.task.identifier
@@ -3636,7 +3636,7 @@ extension WorkModel {
         }
     }
 
-    /// Hide or show a tile, as `lf desktop hide`/`show` do; its place is kept.
+    /// Hide or show a tile, as `lf desktop do hide`/`show` do; its place is kept.
     func setDashboardTile(_ id: String, member: WorkWorkspaceKey, hidden: Bool) async {
         guard !dashboardSaving, let repoPath else { return }
         dashboardSaving = true

@@ -48,7 +48,7 @@ fn a_graph_step_refused_on_its_pinned_agent_shows_the_message_and_waits() {
     // stop the run. Its schedule and final stop are unit-tested.
     let mut child = fixture
         .command()
-        .args(["-b", "-a", "claude:opus", "graph", "refusal-probe"])
+        .args(["-b", "-a", "claude:opus", "flow", "run", "refusal-probe"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -624,7 +624,7 @@ fn headless_launch_and_graph_keep_current_options() {
         .create_file(".lf/graphs/launch-probe.yaml", "- probe\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Define the probe Graph");
-    let flowed = fixture.run(&["--verbose", "--yolo", "graph", "launch-probe"]);
+    let flowed = fixture.run(&["--verbose", "--yolo", "flow", "run", "launch-probe"]);
     bypass(&flowed, "claude", true);
     assert!(args(&flowed).contains(&"--chrome"));
 }
@@ -1005,7 +1005,7 @@ fn forwarded_secrets_reach_a_remote_launch_only_by_name() {
     // A command that launches no agent carries nothing, so it needs no value.
     let output = local
         .command()
-        .args(["--machine", "fixture", "machine", "self", "--json"])
+        .args(["--machine", "fixture", "machine", "id", "--json"])
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1029,7 +1029,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(
-        stderr.contains("fixture has no Codex login; run `lf machine login codex fixture`"),
+        stderr.contains("fixture has no Codex login; run `lf machine auth login codex fixture`"),
         "{stderr}"
     );
     assert!(!remote.home.path().join("received.json").exists());
@@ -1096,7 +1096,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(
-        stderr.contains("This Machine has no Codex login; run `lf machine login codex`"),
+        stderr.contains("This Machine has no Codex login; run `lf machine auth login codex`"),
         "{stderr}"
     );
     assert!(!local.home.path().join("received.json").exists());

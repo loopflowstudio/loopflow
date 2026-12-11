@@ -189,7 +189,7 @@ pub fn identity(
 }
 
 /// The repository containing `directory` and its planning identity,
-/// registering it on first sight as `lf config repo` does.
+/// registering it on first sight as `lf repo` does.
 pub fn repository_identity(
     directory: &std::path::Path,
     bind: Option<&RepositoryId>,
@@ -219,7 +219,7 @@ pub fn repository_path(id: &RepositoryId) -> Result<std::path::PathBuf> {
         .map(|store| store.repository_path(id))
         .transpose()?
         .flatten()
-        .ok_or_else(|| anyhow!("repository plan {id} has no local checkout; run `lf config repo --bind {id}` in its repository on this Machine"))?;
+        .ok_or_else(|| anyhow!("repository plan {id} has no local checkout; run `lf repo --bind {id}` in its repository on this Machine"))?;
     Ok(path.into())
 }
 
@@ -416,7 +416,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
     let execution = matches!(
         &cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run(_) | TaskCommand::Checkout { .. } | TaskCommand::Auto { .. }
+            cmd: TaskCommand::Run(_) | TaskCommand::Checkout { .. }
         })
     );
     if !connects
@@ -535,8 +535,7 @@ fn launch_task(cli: &Cli) -> Option<&str> {
         Some(
             Commands::Desktop { .. }
             | Commands::Open(_)
-            | Commands::Page { .. }
-            | Commands::Eval { .. },
+            | Commands::Page { .. },
         )
         | Some(Commands::Task {
             cmd: TaskCommand::Show { .. } | TaskCommand::Location { .. },
@@ -556,16 +555,19 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             .as_deref()
             .or(cli.task.as_deref())
             .or(cli.work.as_deref()),
-        Some(Commands::Task {
-            cmd:
-                TaskCommand::Find { issue, .. }
-                | TaskCommand::Grep { issue, .. }
-                | TaskCommand::Symbols { issue, .. },
-        }) => Some(issue),
         Some(Commands::Steer {
             target: Some(target),
             ..
         }) if cli.task.as_ref() == Some(target) => None,
+        // Auto is turned on where the Task runs; `off` routes itself.
+        Some(Commands::Task {
+            cmd:
+                TaskCommand::Update {
+                    issue,
+                    auto: Some(crate::lf::AutoSwitch::On),
+                    ..
+                },
+        }) => Some(issue.as_str()),
         // Ownership is written only on the Task's writer.
         Some(Commands::Task {
             cmd:

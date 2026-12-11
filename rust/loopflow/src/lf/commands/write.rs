@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::desktop::TileEdit;
+use super::desktop::{DashboardEdit, TileEdit};
 use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -79,9 +79,6 @@ macro_rules! writes {
                         if expected != &here {
                             return Err(admission_destination_conflict(expected, &here).into());
                         }
-                    }
-                    Self::RunAnswer { session_id: Some(_), .. } => {
-                        return Err(Self::checkpoint_session_requires_local().into());
                     }
                     Self::RunAnswer { work_id: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
@@ -345,8 +342,8 @@ writes! {
         machine: Option<MachineId>,
         #[serde(flatten)]
         reply: CheckpointReplyRequest,
-        /// A Session on the local socket can answer a checkpoint addressed
-        /// to it; `null` is the person, who may always answer.
+        /// The Session that answered, recorded as provenance; `null` is the
+        /// person.
         #[serde(deserialize_with = "Option::deserialize")]
         session_id: Option<LfSessionId>,
     } => CheckpointReplyResult;
@@ -487,16 +484,21 @@ writes! {
         None => task::run(directory, issue, request, environment)?,
     },
 
-    /// `lf task auto on <issue> --json`, started detached: turns auto on and returns the run, as
-    /// `task.run` does. Nothing else turns auto on.
+    /// Turns auto on and starts the Task's run detached, returning it as `task.run`
+    /// does.
     #[serde(rename = "task.auto.on")]
     TaskAutoOn { directory: PathBuf, issue: String } => task::TaskRun;
     { issue, .. } => match remote {
         Some(remote) => remote.call()?,
-        None => task::auto_on(directory, issue, environment)?,
+        None => task::auto_on(
+            directory,
+            issue,
+            environment,
+            crate::lf::navigation::command_merges,
+        )?,
     },
 
-    /// `lf task auto off <issue> --json`: turns the Task's auto setting off.
+    /// `lf work update <issue> --auto off`: turns the Task's auto setting off.
     #[serde(rename = "task.auto.off")]
     TaskAutoOff {
         directory: PathBuf,
@@ -547,8 +549,7 @@ writes! {
         )?)),
     },
 
-    /// `lf task save <issue> <path> --revision <revision> --json`, with
-    /// `content` on stdin.
+    /// Publish `content` over a Task checkout file read at `revision`.
     #[serde(rename = "task.save")]
     TaskSave {
         directory: PathBuf,
@@ -928,7 +929,7 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the
+    /// `lf -b [--agent <agent>] flow run <name> [message]`, started detached: the
     /// Process carrying the Graph.
     #[serde(rename = "flow.run")]
     FlowRun {
@@ -964,7 +965,7 @@ writes! {
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
-    /// `lf desktop portfolio <change> --json`, run from `/`: which
+    /// `desktop.portfolio.set`, run from `/`: which
     /// repositories the app shows.
     #[serde(rename = "desktop.portfolio.set")]
     DesktopPortfolioSet {
@@ -972,7 +973,7 @@ writes! {
     } => loopflow_execution::portfolio::Portfolio;
     { change } => loopflow_execution::portfolio::change(change, directory)?,
 
-    /// `lf desktop dashboard query [--revision <revision>] -- <id> <expression>`.
+    /// `desktop.dashboard.query [--revision <revision>] -- <id> <expression>`.
     #[serde(rename = "desktop.dashboard.query")]
     DesktopDashboardQuery {
         directory: PathBuf,
@@ -986,17 +987,12 @@ writes! {
         revision,
         ..
     } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Query {
-            container: id.clone(),
-            expression: expression.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Query { expression, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard pin <id> --revision <revision>`.
+    /// `desktop.dashboard.pin <id> --revision <revision>`.
     #[serde(rename = "desktop.dashboard.pin")]
     DesktopDashboardPin {
         directory: PathBuf,
@@ -1004,16 +1000,12 @@ writes! {
         revision: i64,
     } => loopflow_storage::work::selection::Dashboard;
     { id, revision, .. } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Pin {
-            query: id.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Pinned { pinned: true, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard unpin <id> --revision <revision>`.
+    /// `desktop.dashboard.unpin <id> --revision <revision>`.
     #[serde(rename = "desktop.dashboard.unpin")]
     DesktopDashboardUnpin {
         directory: PathBuf,
@@ -1021,16 +1013,12 @@ writes! {
         revision: i64,
     } => loopflow_storage::work::selection::Dashboard;
     { id, revision, .. } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Unpin {
-            query: id.clone(),
-            revision: *revision,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Pinned { pinned: false, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard rename --revision <revision> -- query:<id> <name>`.
+    /// `desktop.dashboard.rename --revision <revision> -- query:<id> <name>`.
     #[serde(rename = "desktop.dashboard.rename")]
     DesktopDashboardRename {
         directory: PathBuf,
@@ -1041,17 +1029,12 @@ writes! {
     {
         id, name, revision, ..
     } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Rename {
-            target: format!("query:{id}"),
-            name: name.clone(),
-            revision: u64::try_from(*revision)?,
-        },
-        &mut std::io::empty(),
+        id,
+        DashboardEdit::Rename { name, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard hide query:<id>/<member>`.
+    /// `desktop.dashboard.hide query:<id>/<member>`.
     #[serde(rename = "desktop.dashboard.hide")]
     DesktopDashboardHide {
         directory: PathBuf,
@@ -1066,7 +1049,7 @@ writes! {
         TileEdit::Hide,
     )?,
 
-    /// `lf desktop dashboard show query:<id>/<member>`.
+    /// `desktop.dashboard.show query:<id>/<member>`.
     #[serde(rename = "desktop.dashboard.show")]
     DesktopDashboardShow {
         directory: PathBuf,
@@ -1081,7 +1064,7 @@ writes! {
         TileEdit::Show,
     )?,
 
-    /// `lf desktop dashboard slots query:<id> --revision <revision>`, with
+    /// `desktop.dashboard.slots query:<id> --revision <revision>`, with
     /// `slots` (JSON) on stdin.
     #[serde(rename = "desktop.dashboard.slots")]
     DesktopDashboardSlots {
@@ -1096,16 +1079,12 @@ writes! {
         slots,
         ..
     } => super::desktop::save_dashboard(
-        None,
         directory,
-        &crate::lf::DashboardCommand::Slots {
-            query: format!("query:{id}"),
-            revision: *revision,
-        },
-        &mut slots.as_bytes(),
+        id,
+        DashboardEdit::Slots { slots, revision: *revision },
     )?,
 
-    /// `lf desktop dashboard move <board>/<member> --destination <destination>`:
+    /// `desktop.dashboard.move <board>/<member> --destination <destination>`:
     /// move to the target's slot, or place the member on its chosen side with `--side before|after`.
     #[serde(rename = "desktop.dashboard.move")]
     DesktopDashboardMove {
@@ -1277,13 +1256,6 @@ macro_rules! directory_of {
 }
 
 impl Write {
-    pub(crate) fn checkpoint_session_requires_local() -> Error {
-        Error::new(
-            ErrorCode::Invalid,
-            "A Session can answer a checkpoint only on the owning Machine's local socket",
-        )
-    }
-
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(
             SteerDeliveryContext::Offline,
@@ -1311,7 +1283,6 @@ impl Write {
             Self::RunAnswer {
                 work_id,
                 machine: Some(expected),
-                session_id,
                 ..
             } => {
                 use super::work_route::{
@@ -1324,9 +1295,6 @@ impl Write {
                 let route = pinned_work_route(work.as_str(), None, expected)?;
                 if is_local_machine(expected)? {
                     return self.execute(None, None, steering, key);
-                }
-                if session_id.is_some() {
-                    return Err(Self::checkpoint_session_requires_local().into());
                 }
                 let (peer, sender) = super::read::peer_of(&route)?;
                 let response = save(&peer, Some(sender), self)?;
@@ -1393,15 +1361,7 @@ impl Write {
             Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
             Self::RunPause { .. } => WriteResult::RunPause(remote.call_with(save)?),
-            Self::RunAnswer {
-                session_id: None, ..
-            } => WriteResult::RunAnswer(remote.call_with(save)?),
-            Self::RunAnswer {
-                session_id: Some(_),
-                ..
-            } => {
-                return Err(Self::checkpoint_session_requires_local().into());
-            }
+            Self::RunAnswer { .. } => WriteResult::RunAnswer(remote.call_with(save)?),
             _ => return self.execute(Some(remote), None, steering, key),
         })
     }
@@ -1900,20 +1860,17 @@ fn carry_checkpoint_reply(
                 .map_err(|_| Error::new(ErrorCode::Invalid, "The sender has an invalid Machine ID"))
         })
         .transpose()?;
+    let decision = loopflow_execution::ops::run::checkpoint::decision(&reply.value)?;
     let args = [
         "run".into(),
-        "answer".into(),
         "--json".into(),
         format!("--generation={}", reply.generation),
     ]
     .into_iter()
+    .chain(decision.map(|decision| format!("--decision={}", decision.as_str())))
     .chain(work.map(|work| format!("--work={work}")))
     .chain(session.map(|session| format!("--session={session}")))
-    .chain([
-        "--".into(),
-        reply.run_step_id.to_string(),
-        reply.value.clone(),
-    ])
+    .chain(["--".into(), reply.run_step_id.to_string()])
     .collect::<Vec<_>>();
     // A continuation uses the owner's settings. Only the answer's attribution
     // comes from the sender, even if the carrier inherits a caller's environment.

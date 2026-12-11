@@ -48,6 +48,14 @@ pub fn detail(
     Ok(Some(detail))
 }
 
+/// The auto mark on a Work, if anyone set one.
+pub fn auto(id: &WorkId) -> anyhow::Result<Option<loopflow_storage::sqlite::Auto>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    Ok(store.task_auto(&TaskId::from_raw(id.as_str()))?)
+}
+
 fn work_reader() -> anyhow::Result<Option<SqliteStore>> {
     let path = crate::store::database_path_from_env()?;
     Ok(SqliteStore::open_work_reader(

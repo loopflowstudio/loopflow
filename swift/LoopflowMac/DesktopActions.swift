@@ -542,7 +542,7 @@ struct DesktopAction {
         },
     ]
 
-    /// `lf desktop hide|show -p backlog|tiles` names a Wave view part in place of a pane.
+    /// `lf desktop do hide|show -p backlog|tiles` names a Wave view part in place of a pane.
     private static let part = DesktopActionArgument(name: "part", kind: .string, required: false)
 
     /// The Wave view part `part=` names; nil when the action addresses a pane.

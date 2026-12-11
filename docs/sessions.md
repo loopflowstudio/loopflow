@@ -61,7 +61,7 @@ lf restart                         # fresh provider thread for this scope, seede
 Managed interactive conversations (Task, Wave, and repository) keep their Work
 open, but the Machine server shuts down an unviewed provider process after
 30 minutes idle ([Idle shutdown and resident cap](#idle-shutdown-and-resident-cap)).
-Unattending a Task (`lf unattend`) or turning on `auto` (`lf work auto on`) also
+Unattending a Task (`lf unattend`) or turning on `auto` (`lf work update <WORK> --auto on`) also
 shuts down an idle, unviewed Task conversation cleanly once any active turn,
 tool call, or unsent draft clears—leaving it dormant until you message it in
 Chat, switch to **TUI**, or run `lf resume`. Once a Task completes, its unviewed
@@ -86,7 +86,7 @@ managed by the local server vs. bare:
 | Kind | Started by | Terminal & lifetime | Server involvement |
 |---|---|---|---|
 | **Work session** | `lf resume <WORK>`, interactive Flow steps, area/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns and wakes idle conversations for direction, breakpoint reviews, and conductor notices |
-| **Worker** | Headless steps of `lf run` / `lf work auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
+| **Worker** | Headless steps of `lf run` | Headless; runs in its own process | Records turns; keeps running if server stops |
 | **Chat** | `lf`, `lf <skill>`, `lf : <prompt>`, `lf -i` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Inside Git: optional (reports turns and wakes on direct steers while running; reads transcript at exit). Outside Git: none (zero server or SQLite writes). |
 | **Batch** | `lf -b <skill>`, `lf -b : <prompt>` | Headless child of its caller; prints output and exits | Inside Git: reads transcript at exit. Outside Git: none. |
 
@@ -229,11 +229,11 @@ next: lf session transcript session_675c · lf session steers session_675c
   thread on the same provider and login, only while attended (`lf attend`)
   and with `auto` off. Otherwise, reopen the conversation explicitly. Cut-off
   turns are never replayed. Pending steers arrive at the first boundary.
-- **Task runs** (`lf run`, `lf work auto on`, and their workers) are carried
+- **Task runs** (`lf run` and its workers) are carried
   again from the step they reached. Checkpoints stay parked, and recovery never
   turns auto on.
 - **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) or
-  that shut down cleanly on `lf unattend` / `lf work auto on` stay dormant
+  that shut down cleanly on `lf unattend` / `lf work update --auto on` stay dormant
   until you message them in Chat, attach them, steer the Session by ID, or steer
   an attended manual Task with no live Run.
 - **Idle-stopped work sessions** stay [dormant until needed](#idle-shutdown-and-resident-cap).
@@ -470,7 +470,7 @@ pending until delivery is recorded.
   A Task steer (`lf steer <task>`) wakes an idle Task conversation only while
   its Task is attended and manual. Otherwise it waits for the next turn or Run
   step. A direct `lf steer <session>` still wakes it.
-  Task progress (Graph runs that settle, position changes, and Task comments
+  Task progress (Flow runs that settle, position changes, and Task comments
   that are not direction) waits for the conversation's next prompt or tool
   call and never wakes a dormant Session. Pending updates can also arrive in a
   turn opened by a steer or notice.
@@ -497,7 +497,7 @@ pending until delivery is recorded.
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
   reaches a breakpoint, fails, merges or closes. A
   steer for a child stays with the child.
-- **Graph steps** show in a Task's open work sessions as the run moves, and
+- **Flow steps** show in a Task's open work sessions as the run moves, and
   none of them takes a turn or a token. Leave a Pi conversation open over an
   overnight loop and its transcript reads:
 
@@ -531,7 +531,7 @@ pending until delivery is recorded.
   Wave and repository steers wait for the next boundary. Several steers saved
   while the server is down arrive together when it returns. Attach with
   `lf resume <session>` to see the reply.
-- **Ended headless Sessions** (finished Graph steps and batches) refuse direct
+- **Ended headless Sessions** (finished Flow steps and batches) refuse direct
   steers (`lf steer <session>`) because no agent is reading them. When the Session
   belongs to a Task, the error points to `lf steer <task>` to reach the Task's
   next step. (Steers saved before a batch finished remain in its history with a
@@ -550,7 +550,7 @@ lf -b steer <session> "now add the migration test"
 ```
 
 On a running Session this saves the steer and returns immediately. Only a
-worker’s own Graph can continue its finished step this way.
+worker’s own Flow can continue its finished step this way.
 
 ## Name, bind, and Desktop reconnect
 
@@ -591,7 +591,7 @@ terminal tells you how to continue.
 | **Connection status unavailable** | Open the pane title menu and click **Refresh session** to reopen the viewer. |
 | **Session ended** or a specific close reason | Read the reason. Open the pane title menu and use **Refresh session** to reopen the conversation. |
 
-Retry and refresh leave Graphs running and never replay keystrokes.
+Retry and refresh leave Flows running and never replay keystrokes.
 See [Connect clients](server.md) for server recovery.
 
 Interactive Sessions keep provider auth or capacity refusals visible and never

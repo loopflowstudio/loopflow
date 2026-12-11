@@ -1273,7 +1273,7 @@ fn a_task_identifier_connects_and_a_viewerless_terminal_reads_detached() {
             home.path(),
             repo.path(),
             None,
-            &["desktop", "sessions", "--json", "--all"],
+            &["session", "ls", "--json", "--all"],
         ));
         let session = sessions
             .as_array()
@@ -2235,17 +2235,15 @@ fn failed_attachment_returns_failure_and_the_same_command_can_retry() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn desktop_workspace_and_default_view_name_a_tasks_wave_overview() {
+fn desktop_workspace_names_a_tasks_wave_overview() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let bin = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
     register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let opened = host(bin.path(), "open", "", 0);
-    for command in [
-        vec!["open", "--workspace", "--host", "desktop"],
-        vec!["desktop", "view"],
-    ] {
+    {
+        let command: [&str; 4] = ["open", "--workspace", "--host", "desktop"];
         let args = [command.as_slice(), &["--work", "INF-123"]].concat();
         let output = lf_with(
             home.path(),

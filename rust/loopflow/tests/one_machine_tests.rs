@@ -248,7 +248,7 @@ fn graph_steps_keep_the_explicit_home() {
     let output = command(
         home.path(),
         repo.path(),
-        &["graph", "home-proof", "--batch"],
+        &["flow", "run", "home-proof", "--batch"],
     )
     .output()
     .unwrap();

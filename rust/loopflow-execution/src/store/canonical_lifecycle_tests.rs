@@ -160,19 +160,14 @@ fn canonical_ids_commands_read_the_upgraded_work_and_native_history() {
             .unwrap()
     };
     // The released checkout predates Git locators; establish it as the original.
-    let bound = lf(&[
-        "config",
-        "repository",
-        "--bind",
-        "REPO_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-    ]);
+    let bound = lf(&["repo", "--bind", "REPO_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]);
     assert!(
         bound.status.success(),
         "{}",
         String::from_utf8_lossy(&bound.stderr)
     );
     for args in [
-        vec!["desktop", "task", "lOo-506", "--json"],
+        vec!["work", "pane", "lOo-506", "--json"],
         vec![
             "task",
             "status",

@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{LfProcessId, RunId, WorkspaceId};
+use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::id::{LfProcessId, LfSessionId, RunId, WorkspaceId};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +43,18 @@ pub enum PrimaryRun<'a> {
         replace: bool,
         converted: bool,
         arrival: Option<&'a LfProcessId>,
+        /// Recorded on the checkpoint `arrival` parked at, if continuing
+        /// answers it.
+        answer: Option<ArrivalAnswer<'a>>,
     },
+}
+
+/// Who continued a parked checkpoint, and with what.
+#[derive(Debug, Clone, Copy)]
+pub struct ArrivalAnswer<'a> {
+    pub value: &'a str,
+    pub from: &'a MachineId,
+    pub by: Option<&'a LfSessionId>,
 }
 
 #[derive(Debug)]
@@ -275,6 +286,28 @@ impl SqliteStore {
                     ));
                 }
             }
+        }
+        if let PrimaryRun::Continue {
+            arrival: Some(arrival),
+            answer: Some(answer),
+            ..
+        } = primary
+        {
+            tx.execute(
+                "UPDATE run_steps SET answered_at=?3,answered_value=?4,answered_from=?5,
+                        answered_by_session=?6
+                 WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1)
+                   AND stop_kind='checkpoint' AND json_extract(stop_payload,'$.id')=?2
+                   AND answered_at IS NULL",
+                params![
+                    task.as_str(),
+                    arrival.as_str(),
+                    crate::rows::now_unix(),
+                    answer.value,
+                    answer.from.as_str(),
+                    answer.by.map(LfSessionId::as_str),
+                ],
+            )?;
         }
         if matches!(
             primary,
@@ -723,6 +756,7 @@ mod tests {
                     replace: false,
                     converted: false,
                     arrival: Some(&carrier),
+                    answer: None,
                 },
                 ownership: &ownership,
                 placement: None,

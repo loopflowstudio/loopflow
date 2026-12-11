@@ -1171,7 +1171,7 @@ mod tests {
         let (graph, entry) = store.graph_process(&graph.as_str()[..8]).unwrap().unwrap();
         assert_eq!(graph.steps[1].run.ended_at, Some(5));
         assert_eq!(graph.steps[1].run.pid, None);
-        // `lf graph show <RUN_ID> --json` shows why the step failed.
+        // `lf run show <RUN_ID> --json` shows why the step failed.
         let shown = &graph.detail(entry).steps[1];
         assert_eq!(
             (shown.exit_code, shown.error.as_deref()),

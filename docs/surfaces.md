@@ -74,7 +74,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force browser (or -
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server`; the dock prints the server's delivery line |
 | Loopflow Desktop | Opens the page in **Files** quietly (`lf desktop files`), and renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat** | Notes, choices, and answers from either the inline card or the full page join **Diff** line comments in Desktop's shared pending notes and go with your next message |
-| Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's file watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
+| Headless Flow step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's file watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
 On the page:
@@ -109,7 +109,7 @@ On the page:
   In a browser, the bottom composer dock shows each queued item as a removable
   chip (click to jump, `×` to remove), an optional overall direction input, a
   toggleable steer preview, and the server's delivery sentence, clearing the
-  queue only on success (even when a headless Graph worker built the page,
+  queue only on success (even when a headless Flow worker built the page,
   `steer.send` reaches the Task's active work or primary interactive Session).
   In Desktop, the browser dock stays hidden so Desktop's comments strip and
   conversation input remain the single queue; drafts survive switching to code
@@ -298,7 +298,7 @@ the strip once every Machine is live and healthy.
 
 ### Repository windows
 
-Open a repository window for the Task workspace and Dashboards.
+Open a repository window for the Task workspace.
 
 - **Sidebar (⌘1–9):** your [Working Tasks](#working-tasks-in-the-sidebar) in
   shared order (dragging reorders them for Wave views and CLI lists too).
@@ -316,7 +316,7 @@ Open a repository window for the Task workspace and Dashboards.
 - **Task workspace:** three resizable panes: `session` (conversation — **TUI**
   when a live terminal is attached, or directly in [**Chat**](#chat-and-tui-in-a-session-pane)
   when no terminal is open here, with **⌘⇧G** switching in place), `shell`
-  (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
+  (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Run
   log, local dev URLs). The focused pane sits on a lit stage above the quieter
   desk, shifting with focus with subtle Force Touch feedback (instant and
   silent under Reduce Motion). Use **⌘⌃←** / **⌘⌃→** to cycle visible Browser tabs
@@ -343,10 +343,7 @@ Open a repository window for the Task workspace and Dashboards.
   is marked **Stale — edited since**. With no recorded checks, the strip reads
   **No verification commands recorded**. An unreadable transcript names why
   beside any partial receipts.
-- **Dashboards:** saved side-by-side grids of Tasks selected by query. Each
-  tile is headed by the Task's sidebar row, with the sentence saying where its
-  workflow stands.
-- **One row for a Task:** the sidebar, a Dashboard tile, the title bar, the
+- **One row for a Task:** the sidebar, the title bar, the
   Task's own page and the Portfolio show the same status word for a Task, and
   the same line when it needs someone. The Portfolio's Now list holds the
   Tasks that need someone; one that waits only to be started is in the
@@ -362,8 +359,8 @@ Open a repository window for the Task workspace and Dashboards.
   note's **Actions** menu to edit it, promote it to its owner's parent, or retire
   it. The panel shows pending sync, and the composer shows where the note
   travels.
-- **⌘K:** jump to a repository, Wave, Task, or Graph. Session actions apply to
-  the focused Session. **Graph processes** appears for a started Task on screen,
+- **⌘K:** jump to a repository, area, Task, or Flow. Session actions apply to
+  the focused Session. **Run processes** appears for a started Task on screen,
   and **Sort by status** appears for a visible Working Tasks sidebar.
 - **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,
   Machines, and scoped configuration files.
@@ -384,17 +381,6 @@ Task left on your Mac from before it moved is never shown in its place.
 | mini doesn't answer | An error naming mini, with **Retry**; never an empty diff or a shell on your Mac |
 | The Task moves to code-1 | The header names code-1 and Files and Changes reload from it. Shells and Sessions already open stay on mini, labelled, until they end; **New shell** starts one on code-1 |
 | You have unsaved edits when it moves | Save writes them to code-1 if the file there is unchanged since you opened it; otherwise Desktop shows both versions and keeps your edit |
-
-Save and open Dashboards from the CLI too:
-
-```bash
-lf desktop view 'state:available'
-lf desktop dashboard query attention 'state:available or state:blocked'
-```
-
-Queries support `wave:`, `task:`, `kind:task|wave`, and
-`state:open|available|busy|blocked|error|unstarted|idle|active|moving|backlog|working|done|auto`
-(`auto`: an open Task with auto on), combined with whitespace (AND), `or`, and parentheses.
 
 ### Chat and TUI in a Session pane
 
@@ -719,9 +705,9 @@ previous focus. Chat actions other than the bare `h` shortcut also appear in
 
 #### Headless Sessions
 
-Graph steps and standalone batches open directly in **Chat**. Find every
+Flow steps and standalone batches open directly in **Chat**. Find every
 headless Session in the Task detail page’s **Headless Sessions** section.
-The Task actions menu (**⌘/**), Dashboard menu, and Session pane switcher show
+The Task actions menu (**⌘/**) and Session pane switcher show
 all running headless Sessions and the five most recently ended.
 Split panes can show different transcripts side by side and restore them after
 a Desktop restart. Choose an interactive Session in the switcher to return to
@@ -763,8 +749,7 @@ strip hidden or while a disconnected terminal shows its last screen.
 | Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |
 
 A checkout file opens beside the terminal and leaves keyboard focus there.
-Desktop enters the Task from a Dashboard tile and restores the split from a
-zoomed terminal.
+Desktop opens the Task and restores the split from a zoomed terminal.
 
 File paths must be absolute, exist, and contain no parent-directory segments.
 A file link can include a line or range as `#L<n>`, `#L<n>-L<m>`, or `#L<n>-<m>`. Remote file URLs can name the
@@ -810,10 +795,10 @@ connection returns. See [Connect clients](server.md) for connection recovery.
 
 Mac and iPhone show two groups within Working. **Active** holds the ordinary
 working rows. Turning auto off moves a Shipping Task to Active immediately
-if its Graph still has a landing ahead. It returns to Shipping after landing
+if its Flow still has a landing ahead. It returns to Shipping after landing
 when only automatic steps remain.
-**Shipping** holds Tasks with auto on and Tasks on a landing Graph with no human
-step left before landing. Graphs such as `research` stay Active unless auto is on.
+**Shipping** holds Tasks with auto on and Tasks on a landing Flow with no human
+step left before landing. Flows such as `research` stay Active unless auto is on.
 Paused Tasks stay in Active with an Idle row when their conversation has no
 activity, and stay out of Portfolio Now. Each group keeps the shared Working order.
 
@@ -824,7 +809,7 @@ Drag a row in the repository sidebar or the Working Tasks grid to save its
 position on this Machine. Wave views, `lf work ls`, and the
 phone feed follow the same relative order. Working Tasks start newest first,
 with canonical Task ID breaking ties. New arrivals appear above rows you’ve
-arranged. Sidebar and phone rows show the current Graph step beside the status
+arranged. Sidebar and phone rows show the current Flow step beside the status
 when the Machine reports it.
 
 Turn on **Sort by status** in a repository or Wave sidebar, or from **⌘K**,
@@ -835,8 +820,7 @@ Sending a prompt updates the open Task’s status, but its row stays in the
 group it occupied when you opened it or turned sorting on. Other rows can
 move above or below it. Leaving the Task or changing the filter releases
 its group. Turn sorting off to restore the shared order and drag rows in
-the repository sidebar. The Working Tasks grid uses the shared order, and
-saved Dashboards use their own arrangement.
+the repository sidebar. The Working Tasks grid uses the shared order.
 
 A drop shows immediately. If another window has already reordered the list,
 the Task still lands on the side of the target you chose. A refused drop
@@ -964,12 +948,11 @@ You take part after explore and ship-review.
 
 **Start** runs that workflow. **Start with…** lists the others; picking one
 starts the Task on it. When the Machine would refuse the run, Start is off and
-its tooltip says why. The brief beside it names the Task. In a Dashboard tile
-it is one line: "Not started" and **Start**.
+its tooltip says why. The brief beside it names the Task.
 
 #### Start picks a workflow
 
-Start runs a Task's Graph, which Desktop calls its workflow. The button names
+Start runs a Task's Flow, which Desktop calls its workflow. The button names
 the one it will run: `Start with feature`, the Task's own, else its Wave's, else
 the repository's. ▾ lists the others, each with its description and how many
 times it stops for you:
@@ -993,10 +976,10 @@ Several Tasks whose workflows differ show the split,
 workflow"; clicking Start runs each on its own. Pick a workflow below it to run
 all of them on that one. Workflows under "Run without stopping" never wait for
 you; one that lands the PR before any stop, like `quick`, reads **merges without
-asking** (`lf work auto off` still holds before `land`). **More ›** holds the pieces other
-Graphs include, such as `build` and `deliver`, and Graphs with no
+asking** (`lf work update <WORK> --auto off` still holds before `land`). **More ›** holds the pieces other
+Flows include, such as `build` and `deliver`, and Flows with no
 `description:` ([describe a Flow](orchestration.md#describe-a-flow)). A
-Graph that runs for a Wave is not offered for a Task. The
+Flow that runs for a Wave is not offered for a Task. The
 [New Task](#new-task) sheet's workflow menu and an unstarted Task's
 **Start with…** are this list.
 
@@ -1033,7 +1016,6 @@ and puts the next step on a button:
 | **Choose Work.** Pick a Task or a Wave in the sidebar, or press ⌘K to find one in any repository. | |
 | **Selected Work is unavailable.** The latest plan does not include it. Its workspace and conversations are kept. | **Read the plan again** |
 | **Nothing needs action.** No live or stopped work across these Waves. | **Show roadmap** |
-| **This dashboard is no longer available.** | **Show working Tasks** |
 | **No activity in this window.** Work creation, runs, PRs and steers appear here. | |
 
 A repository with no Waves, no Tasks and no conversation opens on the first
@@ -1052,8 +1034,7 @@ fatal: not a git repository (or any of the parent directories): .git
 ```
 
 The message is selectable, so it can be pasted into a conversation. A state gets a button only for something Desktop can do from
-there; one with no next step has none. In a dashboard tile the same state is
-one line: its title and its button.
+there; one with no next step has none.
 
 ### Settings
 
@@ -1081,7 +1062,7 @@ shows the path to `config.yaml`. Once an edit creates the YAML file, Open shows 
 A dot beside the pane means the selected file declares a setting. Switching to
 a personal pane keeps the checkout and destination ready for your return.
 
-Expand **Skill or Graph step** to see launch settings for that target.
+Expand **Skill or Flow step** to see launch settings for that target.
 **Inspect general work** returns to all settings. A step needs an `id:` before you can save its
 preferences. Git & Release applies to the repository. While viewing a Wave,
 **Inspect repository settings** returns to its checkout. Opening a search result
@@ -1172,7 +1153,7 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   Task title, a Machine badge for remote Tasks, and a lit stage surface on the
   active Session. An open stream supplies a live snippet. A saved snippet shows
   its time today or its date on earlier days. Cards without either show the
-  Graph step when available. Tap a tile to open its Chat.
+  Flow step when available. Tap a tile to open its Chat.
 - **Task workflow actions.** The top header stays one calm row; open its `···`
   menu for **Run** / **Continue** / **Pause**, **Auto**, **Complete**, **Start
   from…**, and **Abandon** (along with any refusal reason) alongside Chat
@@ -1351,28 +1332,34 @@ appear, Chat scrolls to the reading handoff.
 
 ## Script Desktop
 
-`lf desktop` is Desktop's pane and window API, the equivalent of tmux's or
-cmux's CLI:
+`lf desktop` is Desktop's live pane and window API, matching Rex's client/action
+model: four read commands (`ls`, `state`, `actions`, `events`), generic action
+dispatch (`do <ACTION> [KEY=VAL…]`), and six typed terminal/file verbs (`send`,
+`send-key`, `capture`, `wait`, `run`, `files`):
 
 ```bash
+lf desktop ls                                     # list open Work and panes in this window
+lf desktop actions                                # list every registry action, its KEY=VALUE args, and shortcuts
 lf desktop run 'cargo test -p loopflow'           # new shell tab in this Task's worktree
 lf desktop wait -p shell:2 --for 5m               # wait and exit with that command's status
 lf desktop capture -p shell:2 --trim | tail -3    # read terminal output
 lf --work LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
+lf desktop send-key enter -p session              # submit a single key
 lf desktop do toggle-chat -p session              # flip an interactive Session pane between TUI and Chat (⌘⇧G)
 lf desktop do chat-find -p session                # open in-thread Find in Chat (⌘F)
-lf desktop browse http://localhost:5173
-lf desktop move -p browser --destination session --axis vertical
-lf desktop goto 2                                 # same as ⌘2
-lf desktop capture -p backlog                     # the Wave's backlog as text: counts, then rows in order, each with who claimed it
-lf desktop zoom --on -p backlog                   # zoom a pane; --off restores
+lf desktop do browse url=http://localhost:5173
+lf desktop do move -p browser destination=session axis=vertical
+lf desktop do goto index=2                        # same as ⌘2
+lf desktop capture -p backlog                     # the area's backlog as text: counts, then rows in order, each with who claimed it
+lf desktop do zoom -p backlog on=true             # zoom a pane; on=false restores
 ```
 
 Without `--work` or `-p`, commands act on the terminal they ran in. `--work`
-selects the base view. `-p` targets a pane
-(`session`, `shell`, `browser`), Wave view part (`backlog`, `tiles`), tab
-(`shell:2`), or Dashboard tile (`3`, `LOO-12`, `TILE/PANE`). `lf desktop state`
-lists every part. `send` types without submitting; `send-key enter` submits.
+selects the base view. `-p` targets a pane (`session`, `shell`, `browser`),
+view part (`backlog`, `tiles`), or tab (`shell:2`). `lf desktop state` lists
+every window and pane. `send` types without submitting; `send-key enter`
+submits. Configure Desktop's repository portfolio through `lf config`:
+`lf config get|set|unset portfolio --global` and `repo_root`.
 
 ## Build your own view
 
@@ -1386,8 +1373,9 @@ lf work show LOO-12 --subscribe --json
 lf memory ls --subscribe --json
 lf session ls --subscribe --json
 lf session transcript <id> --subscribe --json
+lf machine state --subscribe --json
+lf ready --subscribe --json
 lf repo tracker --subscribe --json
-lf desktop view ls --subscribe --json
 ```
 
 Each line is `{"answers": null, "unavailable": null, "body": {…}}`, where
@@ -1421,11 +1409,10 @@ Clients reading the same conversation share its cached tail. Each page holds
 up to 64 items and 256 KiB. For paging, text chunks, and the JSON contract, see
 [Live bounded transcripts](telemetry.md#live-bounded-transcripts).
 
-One-shot helpers for custom hosts (these work without macOS or Desktop):
+One-shot helpers and streams for custom hosts:
 
 ```bash
-lf desktop view show 'wave:product'       # resolve a Dashboard query for your own host
-lf --work LOO-12 open --link --json       # target, fallback command, and route
+lf --work LOO-12 open --link --json       # target, fallback command, and route (works without macOS or Desktop)
 lf desktop events --json                  # stream Desktop window and pane changes
 lf help desktop --all --json              # full schema of every Desktop command
 ```

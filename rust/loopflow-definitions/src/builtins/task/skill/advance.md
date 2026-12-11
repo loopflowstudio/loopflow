@@ -10,16 +10,16 @@ run.
 
 **A review is ready.** Save the design, the feedback as it was said and the
 remaining work, and keep talking here. Feedback is not a command to close a
-Session or launch a Graph; ambiguous feedback starts nothing.
+Session or launch a Flow; ambiguous feedback starts nothing.
 
 **A Task continues.** Read `lf work show <issue>` and check `lf machine state --json` on the
-Machine that runs the Work before starting anything. Leave a running Run alone. A stopped Graph is history: check what it finished and changed.
+Machine that runs the Work before starting anything. Leave a running Run alone. A stopped Flow is history: check what it finished and changed.
 Use `lf run <issue>` only when the request names the next work; a Task
 waiting at a breakpoint takes the proposed continuation, and `--from <step>` starts
-elsewhere. A finished Graph alone is no reason to run it again.
+elsewhere. A finished Flow alone is no reason to run it again.
 
 **A design has no Task.** Continue in its checkout: implement directly or run
-the chosen Graph, such as `lf pursue`. No Task, Wave or tracker setup is
+the chosen Flow, such as `lf pursue`. No Task, Wave or tracker setup is
 needed, and "keep coding" doesn't ask for one. Only when managed work is asked
 for, use `launch-plan`.
 

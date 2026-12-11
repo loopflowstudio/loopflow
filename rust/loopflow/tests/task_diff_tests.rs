@@ -169,7 +169,13 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         .as_str()
         .unwrap()
         .contains("rename from original.txt"));
-    let file = query(&["work", "file", "INF-123", "edit.txt", "--json"], None);
+    let read_file = || {
+        let file =
+            loopflow_execution::ops::task::task_file("INF-123", "edit.txt", None, None, false)
+                .unwrap();
+        serde_json::to_value(file).unwrap()
+    };
+    let file = read_file();
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
         Some("draft\n"),
@@ -180,22 +186,15 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         fs::read_to_string(repo.path().join("edit.txt")).unwrap(),
         "working\n"
     );
-    assert_eq!(
-        file,
-        query(&["work", "file", "INF-123", "edit.txt", "--json"], None)
-    );
-    let saved = query(
-        &[
-            "work",
-            "save",
-            "INF-123",
-            "edit.txt",
-            "--revision",
-            file["revision"].as_str().unwrap(),
-            "--json",
-        ],
-        Some("draft\n"),
-    );
+    assert_eq!(file, read_file());
+    let saved = loopflow_execution::ops::task::task_save(
+        "INF-123",
+        "edit.txt",
+        file["revision"].as_str().unwrap(),
+        "draft\n",
+    )
+    .unwrap();
+    let saved = serde_json::to_value(saved).unwrap();
     assert_eq!(saved["published"], true);
     assert_eq!(saved["file"]["content"], "draft\n");
     assert_ne!(saved["file"]["revision"], file["revision"]);

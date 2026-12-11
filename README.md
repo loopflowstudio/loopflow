@@ -40,7 +40,7 @@ Each Task carries:
 - **A Flow and its Runs.** Steps like `design`, `implement`, `qa`, `ship-review`,
   and `deliver`, each running on its configured agent in the Task's Workspace.
   At a `- checkpoint`, the Run parks until you answer it (`lf ready` →
-  `lf answer`) or reply in the Task conversation.
+  `lf run`) or reply in the Task conversation.
 - **Its own pull request, branch, and tracker issue,** kept together through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history and spend.** Every conversation, Run, step, and rollup cost
@@ -80,7 +80,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 lf design                                             # work on a design together in this terminal
 lf run <ID> ship-api                                  # run a named Flow on a Task
 lf run <ID> --flow .lf/scratch/custom-flow.yaml       # freeze an ephemeral Flow for one Run
-lf answer <run-id>@<n> continue                       # answer a parked checkpoint (or `lf answer <ID>` interactively)
+lf run <ID>                                           # continue past a waiting checkpoint
 ```
 
 Built-in Flows (`feature`, `code`, `quick`, `research`, `optimize`) work out of
@@ -125,7 +125,7 @@ whenever you want.
 | Mix Claude Code, Codex, OpenCode, Pi, and Antigravity, or fail over on rate limits | `lf config set --global agents claude,codex` |
 | Inspect Skill→Agent routing, spend, and fallback counts | `lf config` · `lf config explain agent` |
 | Run an agent-authored ephemeral Flow from a scratch file | `lf run <ID> --flow .lf/scratch/flow.yaml` |
-| Answer a parked checkpoint from the CLI | `lf ready` · `lf answer <run-id>@<n> continue` |
+| Continue past a waiting checkpoint | `lf ready` · `lf run <ID>` |
 | Stack a dependent Task on an open Task's branch | `lf sync <parent-ID>` |
 | Adopt a dirty checkout or existing conversation as a Task | `lf work create --worktree . --title "…"` |
 | Open a Task conversation here, or in a sibling tab | `lf open <ID>` |
@@ -136,7 +136,7 @@ whenever you want.
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, area, or Task and sync across Machines | `lf memory add "…"` |
 | Draft release notes and run your repository's release workflow | `lf release-run 'ship <version>'` |
-| Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
+| Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine auth login codex mini` |
 
 ## Requirements
 

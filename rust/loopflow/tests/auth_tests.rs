@@ -26,8 +26,8 @@ fn service_auth_survives_subscription_removal() {
             .find(|row| row["provider"] == "opencodezen")
             .unwrap()
     };
-    run(&["machine", "login", "opencode", "--api-key"]);
-    let row = opencode(run(&["machine", "logins", "--json"]));
+    run(&["machine", "auth", "login", "opencode", "--api-key"]);
+    let row = opencode(run(&["machine", "auth", "ls", "--json"]));
     assert_eq!(row["state"], "signed_in");
     let rt = tokio::runtime::Runtime::new().unwrap();
     let store = rt
@@ -38,12 +38,12 @@ fn service_auth_survives_subscription_removal() {
         .block_on(store.get_provider_token("opencodezen"))
         .unwrap()
         .is_some());
-    run(&["machine", "logout", "opencode"]);
+    run(&["machine", "auth", "logout", "opencode"]);
     assert!(rt
         .block_on(store.get_provider_token("opencodezen"))
         .unwrap()
         .is_none());
-    let all = run(&["machine", "logins", "--json"]);
+    let all = run(&["machine", "auth", "ls", "--json"]);
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&all.stdout).unwrap();
     let providers: Vec<_> = rows
         .iter()

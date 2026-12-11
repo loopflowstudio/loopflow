@@ -188,7 +188,7 @@ pub fn remove_ondemand(store: &SqliteStore, name: &str) -> StoreResult<()> {
     let live = store.live_rentals(name)?;
     if live > 0 {
         return Err(invalid(format!(
-            "{name} still has {live} live machine(s); `lf machine end` gives them back"
+            "{name} still has {live} live machine(s); `lf machine ondemand end` gives them back"
         )));
     }
     if !edit(&file, &["ondemands", name], None)? {

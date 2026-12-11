@@ -164,7 +164,7 @@ extension WorkModel {
 }
 
 /// A Wave view's footer: its Tasks as tiles filling the Wave plan's strip in the shared
-/// order; the repository page's are its Working Tasks. `lf desktop move -p N` reorders
+/// order; the repository page's are its Working Tasks. `lf desktop do move -p N` reorders
 /// them. The page lives in navigation, so it follows an entered tile and survives back.
 struct WaveTiles: View {
     let model: WorkModel

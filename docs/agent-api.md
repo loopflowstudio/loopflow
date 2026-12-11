@@ -91,7 +91,7 @@ lf run pause RUN_ID --stop                            # stop its running Flow; s
 lf run pause RUN_ID                                   # hold the Run and keep its conversation open
 lf run INF-123                                        # continue from the saved position
 lf ready --json                                       # list checkpoints waiting across Machines
-lf answer RUN_ID@1 continue --json                    # answer a parked checkpoint atomically (non-TTY requires @N or --generation)
+lf run INF-123 --generation 1 --json                  # continue only that checkpoint stop, once
 ```
 
 Running Sessions read steers after a tool call or on their next turn.
@@ -111,7 +111,7 @@ Run is [paused](work.md#pause-a-task). If the harness is missing or has no
 login here, `lf session steers SESSION` and `lf session ls` show why.
 The next eligible steer queues another start.
 
-Once pause cleanup settles, `lf run` and `lf work auto on` lift the hold.
+Once pause cleanup settles, `lf run` lifts the pause hold.
 Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here.
 
 A stopped or crashed Run stays as history and never resumes in place. Read
@@ -187,12 +187,13 @@ schemas.
 Each repository has one Work tree. Every descendant inherits briefs,
 settings, memory, and the nearest tracker Project link along its parent
 chain. A Work can have its own Workspace and PR history with one current PR.
-`lf run` and `lf work auto on` advance its captured Flow. Independent
+`lf run` advances its captured Flow (use `lf work update <WORK> --auto on|off`
+to set or hold automatic continuation and merge). Independent
 Runs keep their own position.
 
 LfSession keeps a continuable conversation, whether interactive or headless,
 and records the lf attached to it and the agent it runs: pid, OS start time and
-exit. A Graph run is one lf process and the steps it starts; the run and each
+exit. A Flow Run is one lf process and the steps it starts; the run and each
 step record their own pid, start, end, exit code and error. No table records lf
 commands themselves: one an agent issues is a tool call in its transcript.
 Alive means the OS still has the recorded pid with the recorded start time.
@@ -200,7 +201,7 @@ Provider turns and retries remain history inside the conversation; they do not
 create another generic execution object.
 
 A recorded pid grants neither process-control authority nor permission to move
-a Graph cursor. Each attachment starts a new agent with a fresh token, which
+a Flow cursor. Each attachment starts a new agent with a fresh token, which
 fences out the old writer; the conversation keeps its identity.
 Passive observation acquires no claim. See the [contract and cutover status](dev/reference-cutover.md#cutover-status)
 for the remaining reader, wire and lifecycle conversion.
@@ -212,7 +213,7 @@ checkout, follow the requested tools and repository conventions, and answer in
 the current Session. Standalone native skills retain their own guidance.
 
 The Work model and its commands are in that text, so every launch carries
-them. Association supplies context and ownership; the selected skill or Graph supplies
+them. Association supplies context and ownership; the selected skill or Flow supplies
 the procedure. Keep repeatable instructions with that skill and repository rules
 in its agent guide.
 

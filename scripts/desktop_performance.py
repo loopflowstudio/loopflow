@@ -1394,7 +1394,7 @@ def _private_home(home: Path, lf: Path) -> Path:
     # five-minute wait for a reading that cannot come.
     environment = {k: v for k, v in os.environ.items() if not k.startswith(("LF_", "LOOPFLOW_"))}
     probe = subprocess.run(
-        [str(lf), "plan", "list", "--all", "--json"],
+        [str(lf), "work", "ls", "--all", "--json"],
         cwd=home,
         env={**environment, "LF_HOME": str(home)},
         capture_output=True,

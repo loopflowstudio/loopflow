@@ -134,7 +134,7 @@ impl StoppedRun {
                 eprintln!("  follow: lf run show {run_id}");
                 if merges {
                     eprintln!(
-                        "  merges: this run may merge the PR; `lf work auto off {name}` stops it"
+                        "  merges: this run may merge the PR; `lf work update {name} --auto off` stops it"
                     );
                 }
             }

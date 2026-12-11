@@ -235,7 +235,7 @@ struct TaskGraphTests {
                 return try await reader.ensure(issue: String(args[2].dropFirst("ensured-".count)))
             case ("session", "list"): return try await reader.inventory()
             case ("plan", "list"): return roadmapJSON
-            case ("machine", "self"): return #"{"id":"\#(fixtureMachineId)"}"#
+            case ("machine", "id"): return #"{"id":"\#(fixtureMachineId)"}"#
             default: throw RegistryQueryError("The fixture has no \(args.prefix(2).joined(separator: " "))")
             }
         }
@@ -716,7 +716,7 @@ private actor GraphSource {
             return String(decoding: try JSONSerialization.data(withJSONObject: roadmap), as: UTF8.self)
         case ("session", "ls"): return #"{"truncated":false,"items":[]}"#
         case ("session", "list"): return #"{"entries":\#(session),"next":null}"#
-        case ("graph", "list"): return catalog
+        case ("flow", "ls"): return catalog
         case ("-b", "task") where args.dropFirst(2).first == "run":
             controls.append(args)
             // The fixture refuses W2-131's launch.

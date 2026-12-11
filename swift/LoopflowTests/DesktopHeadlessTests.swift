@@ -393,7 +393,7 @@ struct DesktopHeadlessTests {
             run: { args, _ in
                 if args.prefix(2) == ["plan", "list"] { return String(decoding: planning, as: UTF8.self) }
                 if args.prefix(2) == ["task", "run"] || args.prefix(2) == ["task", "complete"]
-                    || args.prefix(2) == ["task", "reopen"] || args.contains("auto") {
+                    || args.prefix(2) == ["task", "reopen"] || args.contains("--auto") {
                     await started.add(args)
                 }
                 return "{}"
@@ -447,11 +447,11 @@ struct DesktopHeadlessTests {
         #expect(throws: (any Error).self) {
             try header.inspect().find(viewWithAccessibilityIdentifier: "task-auto")
         }
-        // Off until someone turns it on with `lf task auto on`.
+        // Off until someone turns it on with `lf work update <task> --auto on`.
         let autoShip = try waiting.inspect().find(viewWithAccessibilityIdentifier: "task-auto").toggle()
         #expect(try !autoShip.isOn())
         try autoShip.tap()
-        #expect(try await tapped(2) == ["--work", task.task.identifier, "task", "auto", "on", "--json"])
+        #expect(try await tapped(2) == ["work", "update", task.task.identifier, "--auto", "on", "--json"])
 
         // At its end nothing remains to run.
         let ended = try view(position: ["kind": "at", "step": "end"])
@@ -491,13 +491,13 @@ struct DesktopHeadlessTests {
         for _ in 0..<200 where await started.calls.count == sent { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await started.calls.last == ["task", "reopen", task.task.identifier, "--json"])
 
-        // The switch turns in the click with no Notice; turning it off sends lf task auto off.
+        // The switch turns in the click with no Notice; turning it off sends lf work update --auto off.
         model.navigation.notices.clear(key: "complete-\(task.task.identifier)")
         model.turnAutoOff(task)
         #expect(model.pendingChanges.autoRequest(for: task.task.identifier) == false)
         #expect(model.navigation.notices.current?.text.contains("requested") != true)
         for _ in 0..<200 where await started.calls.last?.contains("off") != true { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await started.calls.last == ["task", "auto", "off", task.task.identifier, "--json"])
+        #expect(await started.calls.last == ["work", "update", task.task.identifier, "--auto", "off", "--json"])
     }
 
     @Test("Task lifecycle controls remain available without a Workflow", arguments: ["unstarted", "completed", "canceled"])
@@ -558,14 +558,14 @@ struct DesktopHeadlessTests {
         _ = try bar.find(viewWithAccessibilityIdentifier: "task-complete")
     }
 
-    @Test("A Task with auto on reads on and switches off with lf task auto off")
+    @Test("A Task with auto on reads on and switches off with lf work update --auto off")
     func autoOnRow() async throws {
         let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self,
             from: Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json")))
         let task = try #require(snapshot.waves.first?.tasks.items.first { $0.selectionStates.contains(.auto) })
         let sent = Recorder()
         let model = WorkModel(query: RegistryQuery(run: { args, _ in
-            if args.prefix(2) == ["task", "auto"] { await sent.add(args) }
+            if args.contains("--auto") { await sent.add(args) }
             return "{}"
         }))
         // Rust's refusal to turn it on again never disables turning it off.
@@ -575,7 +575,7 @@ struct DesktopHeadlessTests {
         #expect(!button.isDisabled())
         try button.tap()
         for _ in 0..<200 where await sent.calls.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await sent.calls.last == ["task", "auto", "off", task.task.identifier, "--json"])
+        #expect(await sent.calls.last == ["work", "update", task.task.identifier, "--auto", "off", "--json"])
     }
 
     @Test("A Task lists available conversations before working ones, its primary leading each")

@@ -1,19 +1,19 @@
 ---
-description: Move a Task through its Graph until it's done or stuck, asking for judgment inline when interactive.
+description: Move a Task through its Flow until it's done or stuck, asking for judgment inline when interactive.
 requires: a Task, or the current checkout's Task
 produces: a finished Task, or exactly what it is waiting on and the command to open its Session
 action_style: procedural
 ---
-Move the Task as far forward as its Graph allows, following the lifecycle invariants in `LOOPFLOW.md`.
+Move the Task as far forward as its Flow allows, following the lifecycle invariants in `LOOPFLOW.md`.
 
 - A paused Task stays quiet (report its saved step and `lf run <issue>`).
 - An unowned Task is read/discuss only — never launch or ship it.
-- Never start a second Graph run when the primary Run is running or liveness is unknown.
+- Never start a second Flow run when the primary Run is running or liveness is unknown.
 
 ## Method
 
 1. **Read fresh state:** `lf work show <issue> --json` for the brief and Work ID, `lf machine state --json` on the Machine that runs it, and `lf run show <run-id>` for its steps. Read the design and `.lf/scratch/`. If the Task is missing or ambiguous, ask (headless: stop).
-2. **Inspect position:** read what any stopped Graph already finished before launching only what remains:
+2. **Inspect position:** read what any stopped Flow already finished before launching only what remains:
    ```bash
    lf run <issue>                 # continue or rerun stopped work
    lf run <issue> --from <step>   # jump back or forward
@@ -21,7 +21,7 @@ Move the Task as far forward as its Graph allows, following the lifecycle invari
    ```
    Scratch history never approves a design or skips a review.
 3. **Advance & stay with it:** read a failed step's log, fix the cause if you can, and relaunch with `--reason '<what changed>'` only when something changed. Sync conflicting PRs (`lf sync`, resolve, verify). Reread status after each action until done or genuinely blocked.
-4. **Complete merged work:** once merged with no live Graph and the outcome holds, run `lf work complete <issue>` and reread status.
+4. **Complete merged work:** once merged with no live Flow and the outcome holds, run `lf work complete <issue>` and reread status.
 
 ## Finish
 

@@ -234,7 +234,7 @@ pub enum Read {
     #[serde(rename = "desktop.view.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::work::selection::ViewPlan>>()))]
     DesktopViewList { directory: PathBuf },
-    /// `lf desktop view list --all [--expression <expression>]`: one selection
+    /// `desktop.view.list` across repositories: one selection
     /// across the portfolio repositories, as the phone lists open Tasks.
     #[serde(rename = "view.select")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::work::selection::ViewPlan>>()))]
@@ -256,7 +256,7 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
-    /// `lf plan board`: compact Task rows for a board.
+    /// `plan.board`: compact Task rows for a board.
     #[serde(rename = "plan.board")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::PlanBoard>()))]
     PlanBoard {
@@ -339,8 +339,7 @@ pub enum Read {
     #[serde(rename = "work.link.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::sqlite::work_tree::WorkLink>>()))]
     WorkLinkList { work_id: WorkId },
-    /// `lf task file <issue> <path> [--at <rev>]`: one file of a Task's
-    /// checkout, or its version at a commit.
+    /// One file of a Task's checkout, or its version at a commit.
     #[serde(rename = "task.file")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileSnapshot>()))]
     TaskFile {
@@ -369,7 +368,7 @@ pub enum Read {
         query: String,
         whole_word: bool,
     },
-    /// `lf task find <issue> [query]`: matching paths across the Task checkout.
+    /// Matching paths across the Task checkout.
     #[serde(rename = "task.files.find")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileInventory>()))]
     TaskFind {
@@ -379,8 +378,7 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         limit: Option<usize>,
     },
-    /// `lf task files <issue> <path> [--cursor <cursor>] [--show-ignored]`:
-    /// one page of a Task checkout directory's immediate entries.
+    /// One page of a Task checkout directory's immediate entries.
     #[serde(rename = "task.files")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDirectory>()))]
     TaskFiles {
@@ -532,7 +530,7 @@ pub enum Read {
     #[serde(rename = "machine.self")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
     MachineSelf,
-    /// `lf desktop portfolio`: the repositories this Machine's windows show.
+    /// `desktop.portfolio`: the repositories this Machine's windows show.
     #[serde(rename = "desktop.portfolio")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::portfolio::Portfolio>()))]
     DesktopPortfolio,
@@ -643,7 +641,7 @@ pub enum Read {
         task: String,
         after: Option<String>,
     },
-    /// `lf graph show <id>`: one Graph that ran, with its steps.
+    /// One Graph that ran, with its steps.
     #[serde(rename = "graph.run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::durable::GraphProcessDetail>()))]
     GraphRunGet { id: String },
@@ -790,7 +788,17 @@ impl Read {
             | Self::SkillList { .. }
             | Self::SessionLiveTail { .. }
             | Self::SessionShow { .. }
-            | Self::CheckpointGet { .. } => return None,
+            | Self::CheckpointGet { .. }
+            // Only Desktop reads these, over the server.
+            | Self::DesktopViewList { .. }
+            | Self::ViewSelect { .. }
+            | Self::DesktopViewGet { .. }
+            | Self::DesktopLayout { .. }
+            | Self::DesktopPortfolio
+            | Self::PlanBoard { .. }
+            | Self::PlanList { .. }
+            | Self::TaskRuns { .. }
+            | Self::GraphRunGet { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "show", id, "--history"]),
             Self::SessionTranscript {
                 session_id: id,
@@ -831,14 +839,6 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::DesktopViewList { directory } => {
-                at(directory, &["desktop", "view", "list", "--json"])
-            }
-            Self::ViewSelect { expression } => {
-                let mut argv = words(&["desktop", "view", "list", "--all", "--json"]);
-                argv.extend(optional("--expression", expression.as_ref()));
-                argv
-            }
             Self::SessionList { directory, .. } => {
                 let mut argv = at(directory, &["session", "list", "--json"]);
                 argv.extend(self.session_list_flags());
@@ -848,21 +848,6 @@ impl Read {
                 at(directory, &["task", "detail", issue, "--json"])
             }
             Self::SessionCard { id } => words(&["session", "show", id, "--json"]),
-            Self::PlanBoard {
-                directory,
-                wave,
-                task,
-                all,
-            } => {
-                let mut argv = at(directory, &["plan", "board"]);
-                argv.extend(wave.clone());
-                argv.extend(optional("--task", task.as_ref()));
-                if *all {
-                    argv.push("--all".into());
-                }
-                argv.push("--json".into());
-                argv
-            }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkShow { work_id } => words(&["work", "show", work_id.as_str(), "--json"]),
             Self::WorkList { .. } | Self::RunList { .. } | Self::SessionInventory { .. } => {
@@ -892,69 +877,17 @@ impl Read {
                 draft,
                 ..
             } => diff_argv(work_id.as_str(), path, base, head, draft),
-            Self::TaskFile {
-                issue,
-                path,
-                at,
-                max_bytes,
-            } => {
-                let mut argv = words(&["task", "file", issue, path, "--json"]);
-                argv.extend(optional("--at", at.as_ref()));
-                argv.extend(optional("--max-bytes", *max_bytes));
-                argv
-            }
-            Self::TaskSymbols { issue, name, path } => {
-                let mut argv = words(&["task", "symbols", issue, "--json"]);
-                argv.extend(optional("--path", path.as_ref()));
-                argv.extend(words(&["--", name]));
-                argv
-            }
-            Self::TaskGrep {
-                issue,
-                query,
-                whole_word,
-            } => {
-                let mut argv = words(&["task", "grep", issue, "--json"]);
-                if *whole_word {
-                    argv.push("--whole-word".into());
-                }
-                argv.extend(["--".into(), query.clone()]);
-                argv
-            }
-            Self::TaskFind {
-                issue,
-                query,
-                limit,
-            } => {
-                let mut argv = words(&["task", "find", issue, "--json"]);
-                if let Some(limit) = limit {
-                    argv.extend(["--limit".into(), limit.to_string()]);
-                }
-                if let Some(query) = query {
-                    argv.extend(["--".into(), query.clone()]);
-                }
-                argv
-            }
-            Self::TaskFiles {
-                issue,
-                path,
-                cursor,
-                show_ignored,
-            } => {
-                let mut argv = words(&["task", "files", issue, path, "--json"]);
-                argv.extend(optional("--cursor", cursor.as_ref()));
-                if *show_ignored {
-                    argv.push("--show-ignored".into());
-                }
-                argv
-            }
-            // No command streams it; this is the read each revision repeats.
-            Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
-            Self::MachineSelf => words(&["machine", "self", "--json"]),
+            Self::TaskFile { .. }
+            | Self::TaskSymbols { .. }
+            | Self::TaskGrep { .. }
+            | Self::TaskFind { .. }
+            | Self::TaskFiles { .. }
+            | Self::TaskFilesWatch { .. } => return None,
+            Self::MachineSelf => words(&["machine", "id", "--json"]),
             Self::MachinesState { status }
                 if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
             {
-                words(&["machine", "ready", "--json"])
+                words(&["ready", "--json"])
             }
             Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
             Self::MachinesState { .. } => return None,
@@ -970,28 +903,8 @@ impl Read {
             | Self::WorkspaceSymbols { .. }
             | Self::WorkspaceFilesWatch { .. } => return None,
             Self::RunShow { run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
-            Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog {} => words(&["config", "catalog", "--json"]),
-            Self::ConfigScope {
-                directory,
-                wave,
-                target,
-            } => {
-                let mut argv = optional("--work", wave.as_ref());
-                argv.extend(directory.as_ref().map_or_else(
-                    || words(&["config", "scope", "--global", "--json"]),
-                    |dir| at(dir, &["config", "scope", "--json"]),
-                ));
-                use loopflow_execution::engine::config::ScopeTarget;
-                match target {
-                    ScopeTarget::General => {}
-                    ScopeTarget::Skill { name } => argv.extend(words(&["--skill", name])),
-                    ScopeTarget::Step { graph, step } => {
-                        argv.extend(words(&["--graph", graph, "--step", step]))
-                    }
-                }
-                argv
-            }
+            Self::ConfigScope { .. } => return None,
             Self::ConfigGet { destination, key } => {
                 destination_argv(destination, &["config", "get", key, "--json"])
             }
@@ -1012,28 +925,6 @@ impl Read {
                 argv.extend(optional("--step", step.as_ref()));
                 argv
             }
-            // `desktop layout` always prints JSON.
-            Self::DesktopLayout { directory, work } => at(directory, &["desktop", "layout", work]),
-            Self::DesktopViewGet {
-                directory,
-                expression,
-            } => {
-                let mut argv = at(directory, &["desktop", "view", "show"]);
-                argv.extend(expression.clone());
-                argv.push("--json".into());
-                argv
-            }
-            Self::TaskRuns {
-                directory,
-                task,
-                after,
-            } => {
-                let mut argv = at(directory, &["graph", "list", "--runs", "--for-task", task]);
-                argv.extend(optional("--after", after.as_ref()));
-                argv.push("--json".into());
-                argv
-            }
-            Self::GraphRunGet { id } => words(&["graph", "show", id, "--json"]),
             Self::SessionUsage {
                 days,
                 wave,
@@ -1061,26 +952,11 @@ impl Read {
                 argv
             }
             Self::MachineStatus { machine } => {
-                words(&["machine", "status", machine.as_str(), "--json"])
+                words(&["machine", "ls", "--check", machine.as_str(), "--json"])
             }
-            Self::MachineList {} => words(&["machine", "list", "--json"]),
+            Self::MachineList {} => words(&["machine", "ls", "--json"]),
             Self::SessionHistory(window) => {
                 let mut argv = window.argv();
-                argv.push("--json".into());
-                argv
-            }
-            Self::PlanList {
-                directory,
-                wave,
-                task,
-                all,
-            } => {
-                let mut argv = at(directory, &["plan", "list"]);
-                argv.extend(wave.clone());
-                argv.extend(optional("--task", task.as_ref()));
-                if *all {
-                    argv.push("--all".into());
-                }
                 argv.push("--json".into());
                 argv
             }
@@ -1963,7 +1839,6 @@ impl Read {
             } => value(&graph_inventory::page(
                 directory,
                 &graph_inventory::GraphProcessInventoryArgs {
-                    runs: true,
                     for_task: Some(task.clone()),
                     after: after.clone(),
                     ..Default::default()
@@ -2637,20 +2512,6 @@ mod tests {
         let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
         assert_eq!(
             read(
-                r#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#
-            ),
-            [
-                "task",
-                "file",
-                "FIX-1",
-                ".lf/scratch/explore.html",
-                "--json",
-                "--max-bytes",
-                "262144"
-            ]
-        );
-        assert_eq!(
-            read(
                 r#"{"kind":"session.history","since":"7d","limit":50,"wave":null,"project":"p","task":null}"#
             ),
             [
@@ -2686,18 +2547,6 @@ mod tests {
                 r#"{"kind":"task.diff","issue":"FIX-1","path":null,"base":"parent","draft":null}"#
             ),
             ["work", "diff", "FIX-1", "--base", "parent", "--json"]
-        );
-        assert_eq!(
-            read(r#"{"kind":"desktop.view.get","directory":"/r","expression":"state:backlog"}"#),
-            [
-                "--cwd",
-                "/r",
-                "desktop",
-                "view",
-                "show",
-                "state:backlog",
-                "--json"
-            ]
         );
         assert_eq!(
             read(

@@ -198,8 +198,8 @@ impl LaunchInput {
     }
 }
 
-/// `lf task run` and `lf task auto on` leave their terminal: the Graph they start outlives the caller,
-/// and `lf -b task run` waits for it. Returns whether a detached child ran the
+/// `lf run` leaves its terminal: the Graph it starts outlives the caller,
+/// and `lf -b run` waits for it. Returns whether a detached child ran the
 /// command; an already detached process or a Graph step runs here.
 pub fn detach_current() -> Result<bool> {
     if cfg!(test) || crate::os_process::detached::launched() || crate::journal::graph_step() {

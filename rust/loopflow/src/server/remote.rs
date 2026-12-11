@@ -958,33 +958,6 @@ mod tests {
                     "{answer:?}"
                 );
             }
-            let operation = Operation::Write(crate::lf::commands::write::Write::RunAnswer {
-                work_id: None,
-                machine: None,
-                reply: loopflow_model::contract::CheckpointReplyRequest {
-                    run_step_id: loopflow_model::id::RunStepId::new(),
-                    generation: 1,
-                    value: "continue".into(),
-                },
-                session_id: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
-            });
-            client
-                .send(text(&ClientMessage::Request {
-                    id: "checkpoint".into(),
-                    operation,
-                    select: None,
-                    sender: None,
-                    idempotency_key: None,
-                }))
-                .await
-                .unwrap();
-            let answer = receive(&mut client).await.unwrap();
-            assert!(
-                matches!(&answer, ServerMessage::Error {
-                id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
-            } if id == "checkpoint" && message.contains("local socket")),
-                "{answer:?}"
-            );
             // A Session without a held terminal is refused without starting a provider.
             client
                 .send(text(&ClientMessage::Request {

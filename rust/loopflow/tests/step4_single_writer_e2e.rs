@@ -49,7 +49,7 @@ fn run_pause_names_the_run_and_holds_its_work() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: review\n",
+        "- cmd: flow show proof\n- breakpoint: review\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits");
@@ -97,7 +97,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
+        "- cmd: flow show proof\n- breakpoint: review\n- breakpoint: second\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits twice");
@@ -213,21 +213,6 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         error.downcast_ref::<Error>().expect("typed refusal").code
     };
     assert_eq!(refused("continue", generation + 1), ErrorCode::Conflict);
-    // The person may always answer; a Session only what is addressed to it.
-    let error = Connection::open()
-        .unwrap()
-        .request(reply_by(
-            generation,
-            "continue",
-            Some(LfSessionId::from("session-not-addressed".to_owned())),
-        ))
-        .unwrap_err();
-    let error = error.downcast_ref::<Error>().expect("typed refusal");
-    assert_eq!(error.code, ErrorCode::Conflict);
-    assert!(
-        error.message.contains("addressed to the person"),
-        "{error:?}"
-    );
     // `review` closes no loop, so only the step's own proposal answers it.
     assert_eq!(refused("advance", generation), ErrorCode::Invalid);
 
@@ -474,7 +459,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
 
     let checkpoint = wait_for(|| {
         let ready: MachineState = serde_json::from_value(
-            json_cli(path, &home, &["machine", "ready", "--json"])[0]["reading"]["value"].take(),
+            json_cli(path, &home, &["ready", "--json"])[0]["reading"]["value"].take(),
         )
         .unwrap();
         ready
@@ -573,25 +558,12 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
 
     let step = checkpoint.run_step_id.as_str();
     let generation = checkpoint.generation.to_string();
-    assert!(
-        read(path, &home, &["machine", "ready"], None).contains(&format!(
-            "lf answer {}@{generation} continue",
-            checkpoint.run_id
-        ))
-    );
+    assert!(read(path, &home, &["ready"], None).contains(&format!("--generation {generation}")));
     let answer = || -> CheckpointReplyResult {
         serde_json::from_value(json_cli(
             path,
             &home,
-            &[
-                "run",
-                "answer",
-                step,
-                "--generation",
-                &generation,
-                "continue",
-                "--json",
-            ],
+            &["run", step, "--generation", &generation, "--json"],
         ))
         .unwrap()
     };
@@ -607,6 +579,15 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         (run.status.state == RunState::Ended).then_some(run)
     });
     check_listing(&ended);
+    // The command `lf ready` printed, pasted again, reads the same answer.
+    assert_eq!(
+        json_cli(
+            path,
+            &home,
+            &["run", work, "--generation", &generation, "--json"]
+        )["kind"],
+        "already_answered"
+    );
     work_detail(checkout);
     let open_work = json_cli(path, &home, &["work", "ls", "--json"]);
     assert!(open_work
@@ -683,7 +664,7 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         let admitted = json_cli(path, home, &args);
         let ready = wait_for(|| {
             let ready: MachineState = serde_json::from_value(
-                json_cli(path, home, &["machine", "ready", "--json"])[0]["reading"]["value"].take(),
+                json_cli(path, home, &["ready", "--json"])[0]["reading"]["value"].take(),
             )
             .unwrap();
             ready
@@ -694,20 +675,25 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
                 .into_iter()
                 .find(|stop| stop.addressee == CheckpointParty::Person)
         });
+        let kind = if title == "Named" {
+            read(path, home, &["run", work], None);
+            "already_answered"
+        } else {
+            "accepted"
+        };
         let reply = json_cli(
             path,
             home,
             &[
                 "run",
-                "answer",
                 ready.run_step_id.as_str(),
                 "--generation",
                 &ready.generation.to_string(),
-                "continue",
                 "--json",
             ],
         );
-        assert_eq!(reply["kind"], "accepted");
+        assert_eq!(reply["kind"], kind);
+        assert_eq!(reply["answer"]["answered_value"], "continue");
         let run_id = admitted["run_id"].as_str().unwrap();
         let run = json_cli(path, home, &["run", "show", run_id, "--json"]);
         assert_eq!(run["status"]["state"], "ended");
@@ -736,7 +722,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     std::env::set_var("LF_HOME", &home);
     support::seed_store(&home);
     let repo = TestRepo::new();
-    repo.create_file(".lf/graphs/proof.yaml", "- cmd: graph show proof\n");
+    repo.create_file(".lf/graphs/proof.yaml", "- cmd: flow show proof\n");
     repo.stage_all();
     repo.commit("A Graph an ephemeral Flow's command can show");
     repo.push();
@@ -758,7 +744,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     };
     let admitted: loopflow_model::contract::RunAdmitResult = serde_json::from_value(
         connection
-            .request(admit("- cmd: graph show proof\n"))
+            .request(admit("- cmd: flow show proof\n"))
             .unwrap()
             .result,
     )
@@ -804,7 +790,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
+        "- cmd: flow show proof\n- breakpoint: review\n- breakpoint: second\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits twice");
@@ -961,16 +947,18 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         std::slice::from_ref(&second.0),
         "the opened child's checkpoint is the person's"
     );
-    let late = reply(&second, Some(&session)).unwrap_err();
-    let late = late.downcast_ref::<Error>().expect("typed refusal");
-    assert_eq!(late.code, ErrorCode::Conflict);
-    assert!(late.message.contains("addressed to the person"), "{late:?}");
+    // The address routes the notice; any Session asked to continue may.
     let answered: CheckpointReplyResult =
-        serde_json::from_value(reply(&second, None).unwrap()).unwrap();
+        serde_json::from_value(reply(&second, Some(&session)).unwrap()).unwrap();
     let CheckpointReplyResult::Accepted { answer } = answered else {
-        panic!("the person answers: {answered:?}");
+        panic!("the parent Session answers: {answered:?}");
     };
-    assert_eq!(answer.answered_by, CheckpointParty::Person);
+    assert_eq!(
+        answer.answered_by,
+        CheckpointParty::Session {
+            session_id: session.clone()
+        }
+    );
 }
 
 /// Demo step 3: a Session's resumable input, its one Work, and its provider
@@ -1162,12 +1150,7 @@ exec {lf} server connect
     let repo_path = repo.to_str().unwrap();
     let identity = store.sqlite.repository_id(repo_path).unwrap().unwrap();
     let scope = SyncScope::repository(identity.clone());
-    read(
-        repo,
-        &mini,
-        &["config", "repo", "--bind", identity.as_str()],
-        None,
-    );
+    read(repo, &mini, &["repo", "--bind", identity.as_str()], None);
     let share_plan = |from: &loopflow_storage::sqlite::SqliteStore,
                       to: &loopflow_storage::sqlite::SqliteStore,
                       sender: &MachineId| {
@@ -1302,14 +1285,14 @@ exec {lf} server connect
         ErrorCode::NotFound,
     )
     .contains("--work"));
-    let text = read(repo, &laptop, &["machine", "ready"], None);
+    let text = read(repo, &laptop, &["ready"], None);
     assert!(text.contains("Studio Mini\n"), "{text}");
     assert!(
         text.contains("review is waiting for your answer."),
         "{text}"
     );
     assert!(
-        text.contains("lf answer run_") && text.contains("@1 continue"),
+        text.contains("lf run run_") && text.contains("@1"),
         "{text}"
     );
     let cli = json_cli(
@@ -1449,7 +1432,7 @@ exec {lf} server connect
         );
         output
     };
-    let output = laptop_cli(&["machine", "ready", "--json"]);
+    let output = laptop_cli(&["ready", "--json"]);
     let offline: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(offline
         .as_array()
@@ -1483,16 +1466,6 @@ exec {lf} server connect
         false
     );
 
-    assert!(refusal(
-        peer_connection
-            .request(change(
-                Some(work_id.clone()),
-                Some(LfSessionId::from("session_fixture"))
-            ))
-            .unwrap_err(),
-        ErrorCode::Invalid,
-    )
-    .contains("local socket"));
     let mut wrong_origin = sender;
     wrong_origin.selection.profile.origin = "invalid".into();
     let mut wrong_peer = Connection::open_on(&peer, wrong_origin, None).unwrap();
@@ -1550,11 +1523,9 @@ exec {lf} server connect
         .current_dir(repo)
         .args([
             "run",
-            "answer",
             next["run_step_id"].as_str().unwrap(),
             "--generation",
             &next["generation"].to_string(),
-            "continue",
             "--work",
             work,
             "--json",

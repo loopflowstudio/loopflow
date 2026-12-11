@@ -67,7 +67,7 @@ fn unadded_machine_is_rejected_before_any_local_credential_command() {
         );
     }
     let output = command(home.path())
-        .args(["machine", "login", "github", "unadded"])
+        .args(["machine", "auth", "login", "github", "unadded"])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -125,7 +125,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     };
     let run = |args: &[&str]| cli().args(args).output().unwrap();
     let login = |provider| {
-        let output = success(run(&["machine", "logins", "--json"]));
+        let output = success(run(&["machine", "auth", "ls", "--json"]));
         serde_json::from_str::<Vec<LoginRow>>(&output)
             .unwrap()
             .into_iter()
@@ -182,7 +182,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     assert_eq!(row.account.as_deref(), Some("fixture-viewer"));
     success(
         cli()
-            .args(["machine", "login", "opencode", "--api-key"])
+            .args(["machine", "auth", "login", "opencode", "--api-key"])
             .env("OPENCODE_API_KEY", "fixture-opencode-key")
             .output()
             .unwrap(),
@@ -199,13 +199,16 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     fs::rename(&key, &saved_key).unwrap();
     let row = login(Provider::Linear);
     assert_eq!(row.state, LoginState::Unknown);
-    assert!(row.account.unwrap().contains("lf machine logout linear"));
+    assert!(row
+        .account
+        .unwrap()
+        .contains("lf machine auth logout linear"));
     let sibling = login(Provider::OpenCodeZen);
     assert_eq!(sibling.state, LoginState::Unknown);
     assert!(sibling
         .account
         .unwrap()
-        .contains("lf machine logout opencodezen"));
+        .contains("lf machine auth logout opencodezen"));
     let pending = queue("Publish after key recovery");
     let error = failure(sync(&pending.id));
     assert!(error.contains("restore the retained key file"), "{error}");
@@ -223,11 +226,11 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     }
 
     fs::remove_file(&key).unwrap();
-    success(run(&["machine", "logout", "linear"]));
+    success(run(&["machine", "auth", "logout", "linear"]));
     assert_eq!(login(Provider::Linear).state, LoginState::SignedOut);
     assert!(!key.exists());
     assert!(failure(receive()).contains("restore the retained key file"));
-    success(run(&["machine", "logout", "opencode"]));
+    success(run(&["machine", "auth", "logout", "opencode"]));
     assert!(!key.exists());
     success(receive());
     assert_eq!(login(Provider::Linear).state, LoginState::SignedIn);

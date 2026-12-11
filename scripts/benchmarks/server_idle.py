@@ -559,11 +559,10 @@ def main() -> int:
                         "type": "subscribe",
                         "id": "board-1",
                         "operation": {
-                            "kind": "plan.list",
-                            "directory": str(repo0),
-                            "wave": None,
-                            "task": None,
-                            "all": True,
+                            "kind": "work.ls",
+                            "root": None,
+                            "depth": None,
+                            "include_ended": True,
                         },
                         "resume": None,
                     }

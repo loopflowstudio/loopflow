@@ -817,7 +817,6 @@ impl Read {
             }
 
             // `desktop layout` always prints JSON.
-
             Self::MachineList {} => words(&["machine", "list", "--json"]),
 
             Self::RepoTracker { directory } => at(directory, &["repo", "tracker", "--json"]),
@@ -1604,7 +1603,6 @@ impl Read {
                 &loopflow_execution::engine::config::explain(destination, key)?,
             ),
 
-
             Self::MachineList {} => value(&block_on(machines())??),
 
             Self::RepoTracker { directory } => value(&super::tracker::read_status(directory)?),
@@ -1716,10 +1714,7 @@ impl Read {
         terminals: Option<Arc<Registry>>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> anyhow::Result<Subscription> {
-        let events = matches!(
-            self,
-            Self::TaskGet { .. } | Self::TaskStatus { .. }
-        );
+        let events = matches!(self, Self::TaskGet { .. } | Self::TaskStatus { .. });
         let transport = Transport::Pull {
             wake: Box::new(wake),
             events,

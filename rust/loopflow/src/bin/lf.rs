@@ -3239,12 +3239,14 @@ fn execute_command(
                 loopflow::lf::PlanCommand::Board {
                     wave, task, all, ..
                 },
-        }) => loopflow::lf::commands::screens::print_answer(&loopflow::lf::commands::screens::board(
-            &std::env::current_dir()?,
-            wave.as_deref(),
-            task.as_deref(),
-            *all,
-        )?),
+        }) => {
+            loopflow::lf::commands::screens::print_answer(&loopflow::lf::commands::screens::board(
+                &std::env::current_dir()?,
+                wave.as_deref(),
+                task.as_deref(),
+                *all,
+            )?)
+        }
         Some(Commands::Plan {
             cmd:
                 loopflow::lf::PlanCommand::List {

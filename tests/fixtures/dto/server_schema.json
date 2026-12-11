@@ -330,17 +330,6 @@
         }
       ]
     },
-    "BoardPr": {
-      "properties": {
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "type": "object"
-    },
     "BoundaryGap": {
       "additionalProperties": false,
       "description": "Boundaries the hook could not record, in Unix seconds.",
@@ -1646,28 +1635,6 @@
           "type": "string"
         }
       ]
-    },
-    "ClosedTaskPageSnapshot": {
-      "description": "A page of closed Work in closing order.",
-      "properties": {
-        "next": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tasks": {
-          "items": {
-            "$ref": "#/$defs/RoadmapTask"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "tasks",
-        "next"
-      ],
-      "type": "object"
     },
     "Combination": {
       "enum": [
@@ -3017,98 +2984,6 @@
           "const": "busy",
           "description": "The server is at capacity or the client fell behind; retry shortly.",
           "type": "string"
-        }
-      ]
-    },
-    "Evidence": {
-      "description": "A reading, or the reason there is none. \"We looked and found nothing\" and\n\"we could not look\" are different facts, and an audit surface that renders\nthem the same is lying — so the wire says which.",
-      "oneOf": [
-        {
-          "description": "The source answered. `truncated` says a cap hid older items, so a full\npage never reads as \"that was all there was\".",
-          "properties": {
-            "items": {
-              "items": {
-                "$ref": "#/$defs/PlanBoardTask"
-              },
-              "type": "array"
-            },
-            "state": {
-              "const": "ok",
-              "type": "string"
-            },
-            "truncated": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "state",
-            "items",
-            "truncated"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "The source could not be read. Never rendered as emptiness.",
-          "properties": {
-            "reason": {
-              "type": "string"
-            },
-            "state": {
-              "const": "unavailable",
-              "type": "string"
-            }
-          },
-          "required": [
-            "state",
-            "reason"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Evidence2": {
-      "description": "A reading, or the reason there is none. \"We looked and found nothing\" and\n\"we could not look\" are different facts, and an audit surface that renders\nthem the same is lying — so the wire says which.",
-      "oneOf": [
-        {
-          "description": "The source answered. `truncated` says a cap hid older items, so a full\npage never reads as \"that was all there was\".",
-          "properties": {
-            "items": {
-              "items": {
-                "$ref": "#/$defs/RoadmapTask"
-              },
-              "type": "array"
-            },
-            "state": {
-              "const": "ok",
-              "type": "string"
-            },
-            "truncated": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "state",
-            "items",
-            "truncated"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "The source could not be read. Never rendered as emptiness.",
-          "properties": {
-            "reason": {
-              "type": "string"
-            },
-            "state": {
-              "const": "unavailable",
-              "type": "string"
-            }
-          },
-          "required": [
-            "state",
-            "reason"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -5476,7 +5351,7 @@
           "$ref": "#/$defs/Write"
         }
       ],
-      "description": "What a request asks for, named by its `kind`: a dotted resource and verb\n(`task.complete`, `plan.list`)."
+      "description": "What a request asks for, named by its `kind`: a dotted resource and verb\n(`task.complete`, `work.ls`)."
     },
     "Outcome": {
       "oneOf": [
@@ -5630,70 +5505,6 @@
       "required": [
         "protocol_version",
         "not_taken"
-      ],
-      "type": "object"
-    },
-    "PlanBoard": {
-      "properties": {
-        "generated_at": {
-          "type": "string"
-        },
-        "tasks": {
-          "$ref": "#/$defs/Evidence"
-        }
-      },
-      "required": [
-        "tasks",
-        "generated_at"
-      ],
-      "type": "object"
-    },
-    "PlanBoardTask": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "identifier": {
-          "type": "string"
-        },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BoardPr"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "section": {
-          "$ref": "#/$defs/TaskSection"
-        },
-        "state": {
-          "$ref": "#/$defs/TaskState"
-        },
-        "title": {
-          "type": "string"
-        },
-        "waiting_on": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NextMove"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "identifier",
-        "title",
-        "section",
-        "state",
-        "pr",
-        "waiting_on"
       ],
       "type": "object"
     },
@@ -6902,68 +6713,6 @@
         "publication",
         "merge_commit",
         "abandoned_at"
-      ],
-      "type": "object"
-    },
-    "ProjectStatus": {
-      "description": "Shared Project status, independent of a provider’s display label.",
-      "enum": [
-        "backlog",
-        "planned",
-        "started",
-        "paused",
-        "completed",
-        "canceled"
-      ],
-      "type": "string"
-    },
-    "ProjectSummary": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "slug": {
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/ProjectStatus"
-        },
-        "sync": {
-          "$ref": "#/$defs/TrackerSync"
-        },
-        "tracker_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "unbound": {
-          "description": "A live Wave's Project the repository's tracker does not hold yet: what\nthat means and the command that makes it. `None` once bound, for a\nremoved Wave, or without a tracker.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "url": {
-          "description": "Where the tracker shows the Project; `None` until a read sees it.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "sync",
-        "id",
-        "tracker_id",
-        "slug",
-        "name",
-        "status",
-        "url",
-        "unbound"
       ],
       "type": "object"
     },
@@ -8392,52 +8141,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf plan board`: compact Task rows for a board.",
-          "properties": {
-            "all": {
-              "type": "boolean"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "plan.board",
-              "type": "string"
-            },
-            "task": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "wave": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "wave",
-            "task",
-            "all"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/PlanBoard"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf task detail <issue>`: one Task and its supporting detail.",
           "properties": {
             "directory": {
@@ -8706,30 +8409,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf work sync-status --json`: delivery for the Personal and repository channels.",
-          "properties": {
-            "kind": {
-              "const": "sync.status",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/SyncStatus"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf --cwd <directory> task status <issue> --json`: one Task's status\nand its planning.",
           "properties": {
             "directory": {
@@ -8757,98 +8436,6 @@
           "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/Untyped"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf work diff <issue> --files --base <base> [--head <head>]`: a Task's changed files.",
-          "properties": {
-            "base": {
-              "type": "string"
-            },
-            "head": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.changes",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "issue",
-            "base",
-            "head"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/TaskChangesSnapshot"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf work diff <issue> [path] --base <base>`, or with `--draft` and the\ndraft on stdin: one Task's patch.",
-          "properties": {
-            "base": {
-              "type": "string"
-            },
-            "draft": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "head": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.diff",
-              "type": "string"
-            },
-            "path": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "issue",
-            "path",
-            "base",
-            "draft",
-            "head"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/TaskDiffSnapshot"
           },
           "x-subscribable": true
         },
@@ -10639,49 +10226,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "One page of a Wave's closed Tasks for the released Desktop. Only `closed` lists\nexist; open Tasks are `plan.list`'s.",
-          "properties": {
-            "after": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "closed": {
-              "type": "boolean"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.list",
-              "type": "string"
-            },
-            "wave": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "wave",
-            "after",
-            "closed"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/ClosedTaskPageSnapshot"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf machine list`: your registered Machines.",
           "examples": [
             {
@@ -10709,52 +10253,6 @@
               "$ref": "#/$defs/MachineListing"
             },
             "type": "array"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf --cwd <directory> plan list [wave] [--task <task>] [--all]`:\nWaves and Tasks. Read once, it first asks the tracker about each\nrepository read; its subscription reads the store.",
-          "properties": {
-            "all": {
-              "type": "boolean"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "plan.list",
-              "type": "string"
-            },
-            "task": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "wave": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "wave",
-            "task",
-            "all"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/RoadmapSnapshot"
           },
           "x-subscribable": true
         },
@@ -11169,51 +10667,6 @@
             }
           ],
           "x-subscribable": true
-        }
-      ]
-    },
-    "Reading": {
-      "description": "One value, or the reason it could not be read: the single-value form of\n`Evidence`.",
-      "oneOf": [
-        {
-          "properties": {
-            "state": {
-              "const": "ok",
-              "type": "string"
-            },
-            "value": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/ProjectSummary"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "state",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "The source could not be read. Never rendered as absence.",
-          "properties": {
-            "reason": {
-              "type": "string"
-            },
-            "state": {
-              "const": "unavailable",
-              "type": "string"
-            }
-          },
-          "required": [
-            "state",
-            "reason"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -11725,31 +11178,6 @@
         "type": "integer"
       },
       "description": "Every domain's revision, by name, as clients see them: a write's answer\ncarries the domains it advanced, a reading the domains it was read at. A\ndomain added to `store_revisions` appears here without a type change.",
-      "type": "object"
-    },
-    "RoadmapSnapshot": {
-      "description": "`lf plan list` — every Wave's plan joined to durable Work and local delivery\nevidence, bucketed by planning section.",
-      "properties": {
-        "generated_at": {
-          "description": "RFC3339 time this read was taken.",
-          "type": "string"
-        },
-        "tasks": {
-          "$ref": "#/$defs/Evidence2",
-          "description": "Every Task once; each names its Wave."
-        },
-        "waves": {
-          "items": {
-            "$ref": "#/$defs/WaveRoadmap"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "tasks",
-        "generated_at",
-        "waves"
-      ],
       "type": "object"
     },
     "RoadmapTask": {
@@ -17136,40 +16564,6 @@
         }
       ]
     },
-    "SyncChannelStatus": {
-      "additionalProperties": false,
-      "properties": {
-        "degraded_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "in_flight_sequence": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "pending_unsent": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "scope": {
-          "$ref": "#/$defs/SyncScope"
-        }
-      },
-      "required": [
-        "scope",
-        "pending_unsent",
-        "in_flight_sequence",
-        "degraded_reason"
-      ],
-      "type": "object"
-    },
     "SyncClass": {
       "enum": [
         "stale_empty",
@@ -17265,21 +16659,6 @@
           "type": "object"
         }
       ]
-    },
-    "SyncStatus": {
-      "additionalProperties": false,
-      "properties": {
-        "channels": {
-          "items": {
-            "$ref": "#/$defs/SyncChannelStatus"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "channels"
-      ],
-      "type": "object"
     },
     "SyncStrategy": {
       "enum": [
@@ -22033,117 +21412,6 @@
     "WaveId": {
       "type": "string"
     },
-    "WaveRoadmap": {
-      "properties": {
-        "graph": {
-          "description": "The graph the Wave's Tasks take up by default.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "project": {
-          "$ref": "#/$defs/Reading",
-          "description": "The Wave's one Project; `None` for a Wave that has made none yet."
-        },
-        "wave": {
-          "$ref": "#/$defs/WaveSnapshot"
-        }
-      },
-      "required": [
-        "graph",
-        "wave",
-        "project"
-      ],
-      "type": "object"
-    },
-    "WaveSnapshot": {
-      "description": "One entry in Desktop's Wave inventory and plan. Every wire field is required or\nexplicitly Optional, no serde defaults.",
-      "properties": {
-        "active_tasks": {
-          "description": "Non-terminal Tasks owned by this Wave.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "created_at": {
-          "description": "RFC3339 creation time, `null` when the row predates the column.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "goal": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "machine": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Machine"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Local execution placement and its route; absent for unplaced planning."
-        },
-        "name": {
-          "type": "string"
-        },
-        "parent_wave_id": {
-          "description": "Parent wave id in the chord tree, `null` for a root wave.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "repo": {
-          "description": "Primary repo path.",
-          "type": "string"
-        },
-        "retired_at": {
-          "description": "Tombstone time for stable-id history; active locator reads exclude it.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "retirement_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "status": {
-          "$ref": "#/$defs/WorkStatus",
-          "description": "Current planning lifecycle derived from stable Work and concrete facts."
-        },
-        "superseded_by_wave_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "status",
-        "goal",
-        "repo",
-        "active_tasks",
-        "created_at",
-        "parent_wave_id",
-        "retired_at",
-        "superseded_by_wave_id",
-        "retirement_reason",
-        "machine"
-      ],
-      "type": "object"
-    },
     "Welcome": {
       "additionalProperties": false,
       "properties": {
@@ -22927,14 +22195,6 @@
         "machines"
       ],
       "type": "object"
-    },
-    "WorkStatus": {
-      "enum": [
-        "ready",
-        "done",
-        "abandoned"
-      ],
-      "type": "string"
     },
     "WorkUsage": {
       "additionalProperties": false,

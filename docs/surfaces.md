@@ -237,6 +237,11 @@ the strip once every Machine is live and healthy.
   [work memory](work.md#memory). Expand **Settings & Routing** to see which
   scope selected a Skill’s Agent and how much it cost. Unpriced spend appears
   as `—`.
+- **Checkout files and changes.** In a placed Work’s **Workspace** section,
+  choose **Files** to browse folders and read source or **Changes** to review
+  the checkout against the Work’s base. Select a changed path for its patch,
+  then choose **Whole file** to read the current source. The sheet reads from
+  the Machine named in its header. Use **Refresh** to see newer edits.
 - **Session panes.** Sessions open in [**Chat**](#chat-and-tui-in-a-session-pane)
   beside the sidebar, with the Work Page companion on the right when both are
   shown. Only the focused pane lifts onto the lit stage sheet. The pane strip

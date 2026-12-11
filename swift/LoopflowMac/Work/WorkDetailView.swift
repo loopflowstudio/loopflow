@@ -16,6 +16,7 @@ struct WorkDetailView: View {
     @State private var detail: WorkDetail?
     @State private var detailError: String?
     @State private var showBind = false
+    @State private var checkoutBrowser: WorkCheckoutBrowser?
 
     private var work: Work? {
         if case .work(let id) = selection { return store.projection.work(id) }
@@ -151,6 +152,9 @@ struct WorkDetailView: View {
         .sheet(isPresented: $showBind) {
             WorkBindSheet(store: store, selection: selection)
         }
+        .sheet(item: $checkoutBrowser) { browser in
+            WorkCheckoutBrowserView(browser: browser)
+        }
     }
 
     private struct DetailRead: Hashable {
@@ -284,6 +288,18 @@ struct WorkDetailView: View {
                 Text(workspace.branch).contentStrongFont()
             }
             Text(workspace.path).codeFont().textSelection(.enabled)
+            if let work = workspace.workId, workspace.endedAt == nil {
+                HStack(spacing: Spacing.xs) {
+                    ForEach(WorkCheckoutBrowser.Tab.allCases, id: \.self) { tab in
+                        Button(tab.rawValue) {
+                            checkoutBrowser = WorkCheckoutBrowser(workspace: workspace.id, work: work,
+                                machine: report.machine, machineLabel: report.label, branch: workspace.branch,
+                                tab: tab, query: query)
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.neutral))
+                    }
+                }
+            }
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
                 let title = pr.number.map { "PR #\($0)" } ?? "Pull request"

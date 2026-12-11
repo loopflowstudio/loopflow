@@ -21,6 +21,8 @@ struct OffscreenSnapshotHarnessTests {
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
+        case files = "LoopflowMac.WorkCheckoutBrowserView · Files"
+        case changes = "LoopflowMac.WorkCheckoutBrowserView · Changes"
     }
 
     private struct Surface: Sendable {
@@ -37,6 +39,10 @@ struct OffscreenSnapshotHarnessTests {
                                    viewports: [("narrow", 900, 720), ("wide", 1440, 900)])
         static let workArea = Surface(group: "desktop", name: "work-area", scene: .workArea,
                                        viewports: [("wide", 1440, 900)])
+        static let checkout = [
+            Surface(group: "desktop", name: "checkout-files", scene: .files, viewports: [("sheet", 920, 620)]),
+            Surface(group: "desktop", name: "checkout-changes", scene: .changes, viewports: [("sheet", 920, 620)]),
+        ]
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
             (.pinnedDiff, "pinned-diff"), (.provenance, "provenance"),
@@ -54,7 +60,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
             mobileChat,
             Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
-        ] + cards
+        ] + checkout + cards
     }
 
     private struct Snapshot: Codable {
@@ -81,7 +87,7 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test(arguments: [Surface.mobileChat, Surface.work] + Surface.cards)
+    @Test(arguments: [Surface.mobileChat, Surface.work] + Surface.checkout + Surface.cards)
     private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -170,7 +176,10 @@ struct OffscreenSnapshotHarnessTests {
                     let file = "\(surface.id)-\(viewport.name)-\(name).png"
                     let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
-                    if let card = try Fixtures.card(for: surface.scene) {
+                    if surface.scene == .files || surface.scene == .changes {
+                        let view = try await Fixtures.checkout(surface.scene == .files ? .files : .changes)
+                        bitmap = try render(view, size: size, theme: theme, density: density)
+                    } else if let card = try Fixtures.card(for: surface.scene) {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
                     } else {
                         bitmap = try render(fixtures.view(for: surface.scene, workStore: workStore, areaStore: workAreaStore, deck: deck),
@@ -276,6 +285,20 @@ struct OffscreenSnapshotHarnessTests {
             "Checking the waiting reason on the Task row…",
         ]
 
+        static func checkout(_ tab: WorkCheckoutBrowser.Tab) async throws -> WorkCheckoutBrowserView {
+            let browser = CheckoutBrowserFixture.browser(tab)
+            if tab == .files {
+                browser.open(TaskFileEntry(path: "Sources", kind: .directory))
+            }
+            await browser.read(browser.listingRequest)
+            browser.select(preview: tab == .files ? .file(CheckoutBrowserFixture.path) : .diff(CheckoutBrowserFixture.path))
+            await browser.read(try #require(browser.previewRequest))
+            guard case .value = browser.listing, case .value = browser.content else {
+                throw RegistryQueryError("Checkout snapshot fixture failed to load")
+            }
+            return WorkCheckoutBrowserView(browser: browser)
+        }
+
         // The offscreen render samples the Session panes before SwiftUI's view task runs.
         func openWorkTranscripts(_ workStore: WorkStore, deck: WorkSessionDeckStore) async {
             for address in workStore.projection.retainedSessions {
@@ -297,7 +320,7 @@ struct OffscreenSnapshotHarnessTests {
             case .picker: try picker()
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
-            case .checkpoint, .pageCard, .pinnedDiff, .provenance: EmptyView()
+            case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes: EmptyView()
             }
         }
 

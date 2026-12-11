@@ -15,6 +15,7 @@ use crate::lf::commands::task_row::{
     RelatedWork, TaskDetail, TaskEvidence, TaskGraphRow, TaskReading, TaskRow, TaskThread,
 };
 use loopflow_execution::durable::{TaskSection, TaskState};
+use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
 use loopflow_execution::session_record::SessionHistory;
 use loopflow_execution::store::{open_existing_store, SharedStore};
@@ -739,21 +740,30 @@ pub fn subscribe_task_status(
     })
 }
 
-fn peer_status(repo: &Path, task: &Task) -> super::read::Read {
-    super::read::Read::TaskStatus {
-        directory: repo.to_owned(),
-        issue: task.id.to_string(),
-    }
-}
+/// Set on a status read sent to the owner, which then answers from its own
+/// record. Two Machines that each name the other would otherwise ask forever.
+const OWNER_ASKED_ENV: &str = "LF_OWNER_ASKED";
 
-pub(super) fn owner_detail(peer: &TaskPeer, repo: &Path, task: &Task) -> Result<TaskDetail> {
-    let until = Some(TaskPeer::deadline());
-    let mut connection = peer.connect(repo, task, until)?;
-    let answer = connection.query_until(
-        crate::server::wire::Operation::Read(peer_status(repo, task)),
-        until,
-    )?;
-    let mut detail: TaskDetail = serde_json::from_value(answer.result)?;
+/// How long this Machine waits for the owner's status.
+const OWNER_STATUS: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// `lf task status <issue> --json` on the Machine that runs the Task.
+pub(super) fn owner_detail(peer: &TaskPeer, task: &Task) -> Result<TaskDetail> {
+    let machine = peer.machine()?;
+    let args = ["task", "status", task.id.as_str(), "--json"].map(str::to_owned);
+    let answer = loopflow_execution::runtime::block_on(ssh::request_at(
+        &machine.id,
+        &machine.route,
+        &args,
+        None,
+        OWNER_STATUS,
+        &[
+            (ssh::REPO_ID_ENV, task.repository_id.as_str()),
+            (OWNER_ASKED_ENV, "1"),
+        ],
+        false,
+    ))?;
+    let mut detail: TaskDetail = serde_json::from_slice(&answer)?;
     if detail.reading == TaskReading::Here {
         detail.reading = TaskReading::Owner;
         detail.evidence.runs_on = Some(peer.runs_on.clone());
@@ -773,12 +783,10 @@ pub enum RemoteStatus {
 
 /// `lf task status <issue>` (`--json`, `--subscribe`) for a Task another
 /// Machine runs, from that Machine's server.
-pub fn print_remote_task_status(
-    repo: &Path,
-    task: &Task,
-    json: bool,
-    subscribe: bool,
-) -> Result<RemoteStatus> {
+pub fn print_remote_task_status(task: &Task, json: bool, subscribe: bool) -> Result<RemoteStatus> {
+    if std::env::var_os(OWNER_ASKED_ENV).is_some() {
+        return Ok(RemoteStatus::Here);
+    }
     let Some(store) = loopflow_execution::machine::task::read_registry()? else {
         return Ok(RemoteStatus::Here);
     };
@@ -789,13 +797,9 @@ pub fn print_remote_task_status(
         if peer.registered.is_none() {
             return Ok(RemoteStatus::Here);
         }
-        print_remote_readings(
-            peer.connect(repo, task, None)?,
-            peer_status(repo, task),
-            &peer,
-        )?;
+        print_remote_readings(&peer, task)?;
     } else {
-        let detail = match owner_detail(&peer, repo, task) {
+        let detail = match owner_detail(&peer, task) {
             Ok(detail) => detail,
             Err(error) => {
                 return Ok(RemoteStatus::Unobserved {
@@ -897,23 +901,44 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
     }
 }
 
-/// The `--subscribe` readings of the Machine's server, one JSON line each.
-fn print_remote_readings(
-    connection: loopflow_execution::machine::client::Connection,
-    read: super::read::Read,
-    peer: &TaskPeer,
-) -> Result<()> {
+/// The owner's `lf task status --subscribe` readings, one JSON line each.
+fn print_remote_readings(peer: &TaskPeer, task: &Task) -> Result<()> {
     use loopflow_execution::{engine::select::select, read_stream};
+    use std::io::{BufRead as _, Write as _};
+    let machine = peer.machine()?;
     let selected = read_stream::selected();
+    let mut command = ["lf", "task", "status", task.id.as_str(), "--subscribe"]
+        .map(str::to_owned)
+        .to_vec();
     // The peer can report an unobserved Task if its claim changes. Read the
     // source of each frame before projecting the caller's view.
-    let peer_paths = selected.clone().map(|mut paths| {
-        paths.push("reading.kind".into());
-        paths
-    });
+    if let Some(paths) = &selected {
+        command.push("--select".into());
+        let mut paths = paths.clone();
+        if !paths.iter().any(|path| path == "reading.kind") {
+            paths.push("reading.kind".into());
+        }
+        command.push(paths.join(","));
+    }
+    let preamble = ssh::build_preamble(
+        &command,
+        &[
+            (ssh::REPO_ID_ENV, task.repository_id.as_str()),
+            (ssh::EXPECTED_MACHINE_ID_ENV, machine.id.as_str()),
+            (OWNER_ASKED_ENV, "1"),
+        ],
+    );
+    let argv = ssh::ssh_argv(&machine.route, false, &preamble)?;
+    let mut child = std::process::Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdout(std::process::Stdio::piped())
+        .spawn()?;
+    let lines = std::io::BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
     let owner = serde_json::to_value(TaskReading::Owner)?;
     let runs_on = serde_json::to_value(&peer.runs_on)?;
-    super::server::print_subscription(connection, read, peer_paths, |frame| {
+    let mut out = std::io::stdout().lock();
+    for line in lines {
+        let mut frame: serde_json::Value = serde_json::from_str(&line?)?;
         let body = &mut frame["body"];
         if body.is_object() {
             if body["reading"]["kind"] == "here" {
@@ -926,7 +951,18 @@ fn print_remote_readings(
                 *body = select(body, paths);
             }
         }
-    })
+        if let Err(error) = writeln!(out, "{frame}").and_then(|()| out.flush()) {
+            child.kill()?;
+            child.wait()?;
+            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                return Ok(());
+            }
+            return Err(error.into());
+        }
+    }
+    let status = child.wait()?;
+    anyhow::ensure!(status.success(), "{} stopped: {status}", machine.name());
+    Ok(())
 }
 
 /// `lf task show <issue> --subscribe`: `lf task show --json` now and each time it
@@ -1239,37 +1275,6 @@ fn print_detail_json(detail: &TaskDetail) -> Result<()> {
         serde_json::to_string_pretty(&loopflow_execution::read_stream::selected_answer(detail)?)?
     );
     Ok(())
-}
-
-/// `lf --cwd <directory> task status <issue> --json`, read from the store.
-pub(crate) fn read_task_detail(
-    directory: &Path,
-    issue: &str,
-    ask_owner: bool,
-) -> Result<TaskDetail> {
-    let repo = loopflow_execution::ops::task::task_repository(directory, Some(issue))?;
-    let store = loopflow_execution::store::read_existing_registry()?
-        .map(Arc::new)
-        .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
-    let task = loopflow_execution::ops::task::registered_task(&store.sqlite, &repo, issue)?;
-    let mut unanswered = None;
-    if ask_owner {
-        if let Some(peer) = TaskPeer::resolve(&store.sqlite, &task.id)? {
-            match owner_detail(&peer, &repo, &task) {
-                Ok(detail) => return Ok(detail),
-                Err(error) => unanswered = Some(format!("{error:#}")),
-            }
-        }
-    }
-    loopflow_execution::runtime::block_on(async {
-        let status = loopflow_execution::ops::task::registered_task_status(
-            &store,
-            task,
-            crate::lf::navigation::command_merges,
-        )
-        .await?;
-        task_detail(&store, status, unanswered).await
-    })
 }
 
 async fn task_detail(

@@ -887,7 +887,6 @@ mod tests {
         assert!(accepted.is_empty(), "{accepted:#?}");
         let unrecorded: Vec<_> = super::catalog::CATALOG
             .iter()
-            .filter(|spec| spec.audience != super::catalog::Audience::Legacy)
             .filter(|spec| !recorded.contains(spec.kind))
             .map(|spec| spec.kind)
             .collect();
@@ -951,9 +950,6 @@ mod tests {
         for group in super::OPERATIONS {
             for arm in schema["$defs"][group]["oneOf"].as_array().unwrap() {
                 let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
-                if arm["x-audience"] == "legacy" {
-                    continue;
-                }
                 // `plan.sync` is the one operation about a path itself.
                 for (name, field) in arm["properties"].as_object().unwrap() {
                     // A flag such as `run` names no Work or Run.

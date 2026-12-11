@@ -349,50 +349,56 @@ fn routed_task_session(
     task: &str,
     agent: Option<&str>,
 ) -> Result<(LfSessionId, Option<String>)> {
-    use crate::lf::commands::{read::Read, waves::DesktopTaskPane, write::Write};
+    use crate::lf::commands::read::Read;
     use loopflow_execution::ops::session::SessionRecord;
-    let pane: DesktopTaskPane = serde_json::from_value(
+    use loopflow_model::contract::{Session, WorkspaceList};
+    let work_id = loopflow_model::id::WorkId::parse(task)?;
+    // Preparing a conversation would create a checkout, so require one first.
+    let listed: WorkspaceList = serde_json::from_value(
         client
-            .query(Read::TaskGet {
-                directory: target.repository_path.clone(),
-                issue: task.to_owned(),
+            .query(Read::WorkspaceList {
+                work_id: Some(work_id.clone()),
+                machine: None,
             })?
             .result,
     )?;
-    let row = pane.row.context("Task is unavailable on its Machine")?;
-    if row.reference.workspace.is_none() {
-        anyhow::ensure!(
-            row.lifecycle != loopflow_execution::durable::TaskState::Unstarted,
-            "Not started; run lf run {}",
-            row.task.identifier
-        );
-        anyhow::bail!(
-            "The checkout for {} is unavailable on its Machine",
-            row.task.identifier
-        );
-    }
+    anyhow::ensure!(
+        !listed.workspaces.is_empty(),
+        "The checkout for {task} is unavailable on its Machine; if it has not started, run lf run {task}"
+    );
     if let Some(exact) = &target.url.session {
-        let id = loopflow_model::id::LfSessionId::from(exact.as_str());
-        anyhow::ensure!(
-            pane.overview
-                .is_some_and(|overview| overview.sessions.iter().any(|s| s.id == id)),
-            "Session does not belong to the selected Work. Nothing was opened."
-        );
-        Ok((id, None))
-    } else {
-        let record: SessionRecord = serde_json::from_value(
+        let id = LfSessionId::from(exact.as_str());
+        let shown: Option<Session> = serde_json::from_value(
             client
-                .request(Write::SessionResume {
-                    directory: target.repository_path.clone(),
-                    id: None,
-                    task: Some(task.to_owned()),
-                    wave: None,
-                    agent: agent.map(str::to_owned),
+                .query(Read::SessionShow {
+                    session_id: id.clone(),
+                    work_id: Some(work_id.clone()),
+                    machine: None,
                 })?
                 .result,
         )?;
-        Ok((record.id, record.provider))
+        anyhow::ensure!(
+            shown.is_some_and(|session| session.work_id == Some(work_id)),
+            "Session does not belong to the selected Work. Nothing was opened."
+        );
+        return Ok((id, None));
     }
+    // `lf` forwards this to the Machine that runs the Task.
+    let mut command = Command::new(loopflow_execution::os_process::resolve_lf_binary()?);
+    command.arg("--cwd").arg(&target.repository_path);
+    if let Some(agent) = agent {
+        command.args(["--agent", agent]);
+    }
+    let output = command
+        .args(["session", "resume", "--work", task, "--prepare", "--json"])
+        .output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    let record: SessionRecord = serde_json::from_slice(&output.stdout)?;
+    Ok((record.id, record.provider))
 }
 
 /// Launch Services acceptance is opening; Desktop attaches from the link.

@@ -320,7 +320,7 @@ pub(super) fn run_with_io(
             output(&mut io, &String::from_utf8(bytes)?)?;
             return Ok(());
         }
-        let record = prepared_remotely(record, &target, None)?;
+        let record = prepared_remotely(record, &target)?;
         if cli.json {
             output(&mut io, &format!("{}\n", serde_json::to_string(&record)?))?;
         } else {
@@ -414,12 +414,10 @@ fn viewed_remotely(
 }
 
 /// A Session `target` prepared, opened here by `lf open --here`, which this
-/// Machine's server attaches where it runs. `route` is the Task this Machine
-/// routed the resume for.
+/// Machine's server attaches where it runs.
 pub(super) fn prepared_remotely(
     record: SessionRecord,
     target: &Machine,
-    route: Option<&TaskExecutionRoute>,
 ) -> anyhow::Result<SessionRecord> {
     anyhow::ensure!(
         record
@@ -429,7 +427,7 @@ pub(super) fn prepared_remotely(
         "Session reply does not belong to the addressed Machine"
     );
     let mut value = serde_json::to_value(record)?;
-    localize_remote_session(&mut value, target, route)?;
+    localize_remote_session(&mut value, target, None)?;
     Ok(serde_json::from_value(value)?)
 }
 

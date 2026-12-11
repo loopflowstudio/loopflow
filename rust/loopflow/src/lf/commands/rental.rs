@@ -1002,7 +1002,7 @@ pub fn place(
             .ok_or_else(|| {
                 anyhow!("{issue} is owned on {name}; check its move before running it")
             })?;
-        let detail = super::waves::owner_detail(&peer, repo, &task)
+        let detail = super::waves::owner_detail(&peer, &task)
             .with_context(|| format!("could not read {issue} on {name}"))?;
         if let TaskReading::Unobserved { reason } = &detail.reading {
             return Err(anyhow!("could not read {issue} on {name}: {reason}"));
@@ -1081,6 +1081,22 @@ fn place_on_rental(
     Ok(placed)
 }
 
+/// Whether the owner's plan has no such Task, so nothing can have started there.
+fn lacks_task(peer: &TaskPeer, repo: &Path, task: &Task) -> bool {
+    let until = Some(TaskPeer::deadline());
+    let asked = loopflow_model::id::WorkId::parse(task.id.as_str())
+        .map_err(anyhow::Error::from)
+        .and_then(|work_id| {
+            peer.connect(repo, task, until)?.query_until(
+                crate::server::wire::Operation::Read(super::read::Read::WorkShow { work_id }),
+                until,
+            )
+        });
+    asked.is_err_and(|error| {
+        Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::NotFound
+    })
+}
+
 /// The launch error stays primary. If the owner cannot be read, the next
 /// invocation retries on that owner rather than placing a second run.
 pub(super) fn release_if_unstarted(placed: &PlacedTask) {
@@ -1100,7 +1116,7 @@ fn release(placed: &PlacedTask) -> anyhow::Result<()> {
     else {
         return Ok(());
     };
-    let unstarted = match super::waves::owner_detail(&peer, &placed.repo, &task) {
+    let unstarted = match super::waves::owner_detail(&peer, &task) {
         Ok(detail) if !graph_started(&detail) => match detail.reading {
             TaskReading::Owner => true,
             TaskReading::Unobserved { .. } => {
@@ -1113,7 +1129,7 @@ fn release(placed: &PlacedTask) -> anyhow::Result<()> {
             }
             TaskReading::Here => false,
         },
-        Err(error) => Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::NotFound,
+        Err(_) => lacks_task(&peer, &placed.repo, &task),
         Ok(_) => false,
     };
     if !unstarted {

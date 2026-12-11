@@ -54,8 +54,6 @@ impl Serialize for Callers {
 pub(crate) enum Audience {
     Public,
     Internal,
-    /// Scheduled for deletion once its last client moves.
-    Legacy,
 }
 
 /// How a client retries after losing the answer.
@@ -109,10 +107,6 @@ impl OperationSpec {
     }
     const fn internal(mut self) -> Self {
         self.audience = Audience::Internal;
-        self
-    }
-    const fn legacy(mut self) -> Self {
-        self.audience = Audience::Legacy;
         self
     }
     const fn replay(mut self, replay: Replay) -> Self {
@@ -173,10 +167,8 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("steer.get").resident(),
     read("checkpoint.get").resident(),
     read("creation.get").resident(),
-    read("task.get").legacy(),
     read("work.show"),
     read("work.ls"),
-    read("task.status").legacy(),
     read("machine.state").resident(),
     read("machines.state").all_machines(),
     read("workspace.ls").resident(),
@@ -242,7 +234,6 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("session.rename").resident(),
     write("session.status").only(Callers::LOCAL).internal(),
     write("session.bind").resident(),
-    write("session.resume").legacy(),
     write("flow.customize"),
     write("skill.customize"),
     write("workspace.commit").resident(),

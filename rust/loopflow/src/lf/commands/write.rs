@@ -123,10 +123,6 @@ macro_rules! writes {
                 if let Self::RunAdmit(request) = &self {
                     super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
                 }
-                if let Self::SessionResume { task: Some(issue), .. } = &self
-                {
-                    super::work_route::require_peer_task(&sender.repository, issue)?;
-                }
                 self.execute(None, Some(sender), steering, key)
             }
 
@@ -512,19 +508,6 @@ writes! {
         session_id, task, preview, ..
     } => super::session::bound(session_id.as_str(), task, *preview)?,
 
-    /// `lf [--agent <agent>] session resume [<id>] [--task <task>] [--wave <wave>]
-    /// --prepare --json`, with `--repo <directory>` when it names none of them:
-    /// the conversation and the command that opens it, no provider started.
-    #[serde(rename = "session.resume")]
-    SessionResume {
-        directory: PathBuf,
-        id: Option<String>,
-        task: Option<String>,
-        wave: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::ops::session::SessionRecord;
-    { .. } => self.prepare_session(remote)?,
-
     /// `lf flow customize <name>` in `directory`.
     #[serde(rename = "flow.customize")]
     FlowCustomize { directory: PathBuf, name: String } => super::graph::Customized;
@@ -746,7 +729,6 @@ macro_rules! directory_of {
             | Write::MemoryEdit { directory, .. }
             | Write::MemoryPromote { directory, .. }
             | Write::MemoryRetire { directory, .. }
-            | Write::SessionResume { directory, .. }
             | Write::FlowCustomize { directory, .. }
             | Write::SkillCustomize { directory, .. }
             | Write::FlowRun { directory, .. }
@@ -1072,7 +1054,6 @@ impl Write {
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
         use loopflow_execution::machine::task::{remote_ownership_writer, remote_task};
         let (route, launching) = match self {
-            Self::SessionResume { .. } => return self.remote_session(),
             Self::WorkAttend {
                 work_id, machine, ..
             }
@@ -1143,123 +1124,6 @@ impl Write {
         let write = self.clone();
         let machine = find_machine(route.machine_id.as_str())?;
         Remote::new(machine, route.repository_id, write, launching, source).map(Some)
-    }
-
-    /// A conversation that lives on another Machine, prepared there. A named
-    /// Task decides the Machine, wherever its Session last moved; otherwise
-    /// `lf` routes the spelling as it would from a terminal.
-    fn remote_session(&self) -> anyhow::Result<Option<Remote>> {
-        let (directory, task) = match self {
-            Self::SessionResume {
-                directory, task, ..
-            } => (directory, task),
-            _ => return Ok(None),
-        };
-        let (machine, route, wave, repository) = match task {
-            Some(task) => {
-                let Some(route) =
-                    loopflow_execution::machine::task::remote_task(task, Some(directory))?
-                else {
-                    return Ok(None);
-                };
-                (route.machine_id.clone(), Some(route), None, None)
-            }
-            None => {
-                let (cli, args) = self.session_spelling()?;
-                let Some(forward) = super::work_route::forward(&cli, &args, directory)? else {
-                    return Ok(None);
-                };
-                (
-                    forward.machine,
-                    forward.route,
-                    forward.wave,
-                    forward.repository,
-                )
-            }
-        };
-        let machine = match route.as_ref().map(|route| &route.source) {
-            Some(loopflow_execution::durable::TaskExecutionSource::Owner) => {
-                super::work_route::owner_machine(&machine)?
-            }
-            _ => find_machine(machine.as_str())?,
-        };
-        let repository = match repository.or(route.as_ref().map(|route| route.repository_id.clone())) {
-            Some(repository) => repository,
-            None => loopflow_execution::machine::task::current_repository(directory)?
-                .ok_or_else(|| {
-                    anyhow!(
-                        "this Session runs on Machine {}; run `lf repo` here so it can address the repository",
-                        machine.id
-                    )
-                })?,
-        };
-        let mut write = self.clone();
-        if let (Self::SessionResume { task, .. }, Some(route)) = (&mut write, &route) {
-            *task = Some(route.task_id.to_string());
-        }
-        if let Self::SessionResume { wave: resumed, .. } = &mut write {
-            *resumed = resumed.take().or(wave);
-        }
-        let mut remote = Remote::new(machine, repository, write, false, None)?;
-        remote.route = route;
-        Ok(Some(remote))
-    }
-
-    /// `session.resume`: the conversation prepared where it
-    /// lives, no provider started.
-    fn prepare_session(
-        &self,
-        remote: Option<Remote>,
-    ) -> anyhow::Result<loopflow_execution::ops::session::SessionRecord> {
-        let Some(remote) = remote else {
-            let (cli, _) = self.session_spelling()?;
-            return super::session::prepared(&cli, self.directory());
-        };
-        super::ssh::prepared_remotely(remote.call()?, &remote.machine, remote.route.as_ref())
-    }
-
-    /// The Session preparation as `lf` spells it. Its local preparation still
-    /// reads Clap's Session arguments; nothing sends this spelling.
-    fn session_spelling(&self) -> anyhow::Result<(crate::lf::Cli, Vec<String>)> {
-        let mut args = vec![
-            "lf".to_owned(),
-            "--cwd".to_owned(),
-            self.directory().display().to_string(),
-        ];
-        let words: Vec<&str> = match self {
-            Self::SessionResume {
-                id,
-                task,
-                wave,
-                agent,
-                ..
-            } => {
-                let mut words = Vec::new();
-                if let Some(agent) = agent {
-                    words.extend(["--agent", agent]);
-                }
-                words.extend(["session", "resume"]);
-                if id.is_none() && task.is_none() && wave.is_none() {
-                    words.push("--repository");
-                }
-                words.extend(id.as_deref());
-                if let Some(task) = task {
-                    words.extend(["--work", task]);
-                }
-                if let Some(wave) = wave {
-                    words.extend(["--work", wave]);
-                }
-                words.extend(["--prepare", "--json"]);
-                words
-            }
-
-            _ => anyhow::bail!("not a Session preparation"),
-        };
-        args.extend(words.into_iter().map(str::to_owned));
-        let mut cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
-            .and_then(crate::lf::Cli::checked)?;
-        super::work_route::resolve_navigation(&mut cli, self.directory())?;
-        Ok((cli, args))
     }
 
     pub(crate) fn directory(&self) -> &Path {
@@ -1457,8 +1321,6 @@ pub(super) struct Remote {
     machine: Machine,
     change: Write,
     sender: Sender,
-    /// The Task this Machine routed the change for, as it knows it.
-    route: Option<loopflow_execution::durable::TaskExecutionRoute>,
 }
 
 impl Remote {
@@ -1501,7 +1363,6 @@ impl Remote {
                 selection,
                 secrets,
             },
-            route: None,
         })
     }
 

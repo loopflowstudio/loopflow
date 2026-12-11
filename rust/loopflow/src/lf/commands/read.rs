@@ -220,10 +220,6 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
-    /// `lf --cwd <directory> task pane <issue>`: the Task pane.
-    #[serde(rename = "task.get")]
-    #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::DesktopTaskPane>()))]
-    TaskGet { directory: PathBuf, issue: String },
     /// `lf work show <work_id> --json`: saved planning and local spend.
     #[serde(rename = "work.show")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
@@ -239,11 +235,6 @@ pub enum Read {
         depth: Option<u32>,
         include_ended: bool,
     },
-    /// `lf --cwd <directory> task status <issue> --json`: one Task's status
-    /// and its planning.
-    #[serde(rename = "task.status")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::schema::Untyped>()))]
-    TaskStatus { directory: PathBuf, issue: String },
     /// `lf work diff <work> [path] --base <base>`, read where the Work runs.
     /// `lf work diff <work> --files --base <base> --json`: what the Work's
     /// checkout changed, without the patches.
@@ -598,13 +589,9 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkShow { work_id } => words(&["work", "show", work_id.as_str(), "--json"]),
             Self::WorkList { .. } | Self::RunList { .. } | Self::SessionInventory { .. } => {
                 return None
-            }
-            Self::TaskStatus { directory, issue } => {
-                at(directory, &["task", "status", issue, "--json"])
             }
             Self::WorkChanges {
                 work_id,
@@ -767,11 +754,6 @@ impl Read {
         cancelled: &dyn Fn() -> bool,
         query: impl FnOnce(&Machine, Option<Sender>, &Read) -> anyhow::Result<Response>,
     ) -> anyhow::Result<serde_json::Value> {
-        // A status asks whichever Machine claims the Task and reads here
-        // when that Machine cannot answer.
-        if let Self::TaskStatus { directory, issue } = &self {
-            return value(&super::waves::read_task_detail(directory, issue, true)?);
-        }
         if let Some(id) = self.take_machine() {
             if let Some(peer) = super::work_route::explicit_peer(&id)? {
                 return Ok(query(&peer, None, &self)?.result);
@@ -817,29 +799,9 @@ impl Read {
         machine: &Machine,
         route: &loopflow_execution::durable::TaskExecutionRoute,
     ) -> anyhow::Result<()> {
-        let label = serde_json::Value::from(machine.label.clone());
         match self {
             Self::SessionInventory { .. } => {
                 super::ssh::localize_remote_sessions(reading, machine, route)?;
-            }
-            Self::TaskGet { .. } | Self::TaskStatus { .. } => {
-                // Unbound here, the owner's path is the only one there is.
-                if let Ok(repo) = super::work_route::repository_path(&route.repository_id) {
-                    let repo = serde_json::Value::from(repo.display().to_string());
-                    for pointer in ["/task/repo", "/row/task/repo"] {
-                        replace_present(reading, pointer, &repo);
-                    }
-                }
-                replace_present(reading, "/row/reference/workspace/machine_label", &label);
-                // The owner names itself by its own hostname; here it has this Machine's label.
-                for pointer in ["/row/runtime/owner/machine", "/ownership/owner/machine"] {
-                    if let Some(owner) = reading
-                        .pointer_mut(pointer)
-                        .filter(|owner| owner["id"] == machine.id.as_str())
-                    {
-                        owner["label"] = label.clone();
-                    }
-                }
             }
             Self::CreationGet { .. } => {
                 // A Reset's receipt carries the Session as the direct answer did.
@@ -908,34 +870,28 @@ impl Read {
     pub(crate) fn follows_task(&self) -> bool {
         matches!(
             self,
-            Self::TaskGet { .. }
-                | Self::TaskStatus { .. }
-                | Self::SteerGet {
-                    work_id: Some(_),
-                    machine: None,
-                    ..
-                }
-                | Self::SessionContinuity {
-                    work_id: Some(_),
-                    machine: None,
-                    ..
-                }
-                | Self::SessionLiveTail {
-                    work_id: Some(_),
-                    machine: None,
-                    ..
-                }
-                | Self::SessionShow {
-                    work_id: Some(_),
-                    machine: None,
-                    ..
-                }
-                | Self::SessionTranscript {
-                    work_id: Some(_),
-                    before: None,
-                    machine: None,
-                    ..
-                }
+            Self::SteerGet {
+                work_id: Some(_),
+                machine: None,
+                ..
+            } | Self::SessionContinuity {
+                work_id: Some(_),
+                machine: None,
+                ..
+            } | Self::SessionLiveTail {
+                work_id: Some(_),
+                machine: None,
+                ..
+            } | Self::SessionShow {
+                work_id: Some(_),
+                machine: None,
+                ..
+            } | Self::SessionTranscript {
+                work_id: Some(_),
+                before: None,
+                machine: None,
+                ..
+            }
         )
     }
 
@@ -957,16 +913,14 @@ impl Read {
 
     pub(crate) fn workspace_task_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::TaskGet { issue, .. }
-            | Self::HarnessCatalog {
+            Self::HarnessCatalog {
                 work_id: Some(issue),
                 ..
             }
             | Self::CreationGet {
                 work_id: Some(issue),
                 ..
-            }
-            | Self::TaskStatus { issue, .. } => Some(issue),
+            } => Some(issue),
             _ => None,
         }
     }
@@ -1010,18 +964,11 @@ impl Read {
         if let Some(work) = self.addressed_work() {
             return task::remote_task(work.as_str(), None);
         }
-        let status = matches!(self, Self::TaskStatus { .. });
         let directory = self.directory_mut().cloned();
         let Some(issue) = self.workspace_task_mut() else {
             return Ok(None);
         };
-        // While a move is in flight the source still reports its progress. File
-        // operations always follow the execution route, even if that peer is down.
-        if status {
-            task::remote_ownership_writer(issue, directory.as_deref())
-        } else {
-            task::remote_task(issue, directory.as_deref())
-        }
+        task::remote_task(issue, directory.as_deref())
     }
 
     pub(crate) fn address_peer(
@@ -1180,9 +1127,6 @@ impl Read {
                 };
                 value(&outcome)
             }
-            Self::TaskGet { directory, issue } => {
-                value(&super::waves::read_task_pane(directory, issue)?)
-            }
             Self::WorkShow { work_id } => value(&super::work::detail(None, work_id.as_str())?),
             Self::WorkList {
                 root,
@@ -1193,9 +1137,6 @@ impl Read {
                 *depth,
                 *include_ended,
             )?),
-            Self::TaskStatus { directory, issue } => {
-                value(&super::waves::read_task_detail(directory, issue, false)?)
-            }
             Self::WorkChanges {
                 work_id,
                 base,
@@ -1430,9 +1371,7 @@ impl Read {
     /// sent names on that Machine.
     pub(crate) fn directory_mut(&mut self) -> Option<&mut PathBuf> {
         match self {
-            Self::TaskGet { directory, .. }
-            | Self::TaskStatus { directory, .. }
-            | Self::ConfigShow { directory, .. }
+            Self::ConfigShow { directory, .. }
             | Self::SkillShow { directory, .. }
             | Self::FlowList { directory }
             | Self::FlowShow { directory, .. }
@@ -1491,10 +1430,9 @@ impl Read {
         terminals: Option<Arc<Registry>>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> anyhow::Result<Subscription> {
-        let events = matches!(self, Self::TaskGet { .. } | Self::TaskStatus { .. });
         let transport = Transport::Pull {
             wake: Box::new(wake),
-            events,
+            events: false,
             clock: self.reading_clock(),
         };
         let subscription = match self {
@@ -1512,9 +1450,6 @@ impl Read {
             Self::SessionInventory {
                 finished: false, ..
             } => super::session::subscribe_list(self.inventory_filter()?, transport),
-            Self::TaskGet { directory, issue } => {
-                super::waves::subscribe_issue_pane(&directory, &issue, transport)
-            }
             Self::WorkList {
                 root,
                 depth,
@@ -1523,10 +1458,6 @@ impl Read {
             Self::WorkShow { work_id } => {
                 super::work::subscribe_detail(None, work_id.to_string(), transport)
             }
-            Self::TaskStatus { directory, issue } => {
-                super::waves::subscribe_task_status(&directory, issue, transport)
-            }
-
             Self::SteerGet {
                 steer_id: steer, ..
             } => {
@@ -1679,12 +1610,6 @@ fn value(value: &impl Serialize) -> anyhow::Result<serde_json::Value> {
 }
 
 /// Set `pointer` in `reading` to `value` when `reading` carries it.
-fn replace_present(reading: &mut serde_json::Value, pointer: &str, value: &serde_json::Value) {
-    if let Some(slot) = reading.pointer_mut(pointer) {
-        *slot = value.clone();
-    }
-}
-
 /// The Machine a Task route names and the sender its repository sends as.
 pub(crate) fn peer_of(
     route: &loopflow_execution::durable::TaskExecutionRoute,
@@ -1952,7 +1877,6 @@ mod tests {
         use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
         use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
         use serde_json::json;
-        use std::path::PathBuf;
 
         fn mini() -> Machine {
             Machine {
@@ -1973,52 +1897,6 @@ mod tests {
                 machine_id: machine.id.clone(),
                 source: TaskExecutionSource::Owner,
             }
-        }
-
-        fn task_get() -> Read {
-            Read::TaskGet {
-                directory: PathBuf::from("/src/app"),
-                issue: "LOO-7".into(),
-            }
-        }
-
-        #[test]
-        fn a_task_pane_names_the_task_and_owner_as_this_machine_does() {
-            let machine = mini();
-            let route = route_on(&machine);
-            let mut pane = json!({
-                "task": { "id": route.task_id.as_str(), "identifier": "LOO-7" },
-                "row": {
-                    "task": { "id": route.task_id.as_str(), "repo": "/workspace/app" },
-                    "runtime": {
-                        "work_id": route.task_id.as_str(),
-                        "owner": { "machine": { "id": machine.id.as_str(), "label": "self" } },
-                    },
-                    "reference": { "workspace": { "machine_label": "self", "worktree": "/workspace/app.loo-7" } },
-                },
-                "ownership": { "owner": { "machine": { "id": "home_other", "label": "other" } } },
-            });
-            task_get()
-                .localize_peer_reading(&mut pane, &machine, &route)
-                .unwrap();
-            let local = route.task_id.to_string();
-            assert_eq!(pane["task"]["id"], local.as_str());
-            assert_eq!(pane["row"]["task"]["id"], local.as_str());
-            assert_eq!(pane["row"]["runtime"]["work_id"], local.as_str());
-            assert_eq!(
-                pane["row"]["reference"]["workspace"]["machine_label"],
-                "mini"
-            );
-            assert_eq!(pane["row"]["runtime"]["owner"]["machine"]["label"], "mini");
-            // A Machine other than the route's keeps the label it came with.
-            assert_eq!(pane["ownership"]["owner"]["machine"]["label"], "other");
-            // The files live in the owner's checkout; an unbound repository
-            // has no path here but the owner's.
-            assert_eq!(
-                pane["row"]["reference"]["workspace"]["worktree"],
-                "/workspace/app.loo-7"
-            );
-            assert_eq!(pane["row"]["task"]["repo"], "/workspace/app");
         }
 
         #[test]
@@ -2065,21 +1943,6 @@ mod tests {
                     "Continue with: lf open --work {} --session abc123",
                     route.task_id
                 )
-            );
-        }
-
-        #[test]
-        fn a_selected_reading_gains_no_keys() {
-            let machine = mini();
-            let route = route_on(&machine);
-            let mut selected =
-                json!({ "row": { "task": { "identifier": "LOO-7" } }, "task": null });
-            task_get()
-                .localize_peer_reading(&mut selected, &machine, &route)
-                .unwrap();
-            assert_eq!(
-                selected,
-                json!({ "row": { "task": { "identifier": "LOO-7" } }, "task": null })
             );
         }
     }

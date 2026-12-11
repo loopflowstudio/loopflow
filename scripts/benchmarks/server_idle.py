@@ -571,9 +571,8 @@ def main() -> int:
                         "type": "subscribe",
                         "id": "task-1",
                         "operation": {
-                            "kind": "task.get",
-                            "directory": str(repo0),
-                            "issue": task_id,
+                            "kind": "work.show",
+                            "work_id": task_id,
                         },
                         "resume": None,
                     }

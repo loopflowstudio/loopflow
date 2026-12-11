@@ -2145,7 +2145,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
 }
 
 #[test]
-fn observed_git_changes_reach_subscriptions_and_requests_on_the_same_connection() {
+fn observed_git_changes_reach_requests_on_the_same_connection() {
     use loopflow::lf::commands::read::Read;
     use loopflow::server::wire::Operation;
 
@@ -2159,17 +2159,6 @@ fn observed_git_changes_reach_subscriptions_and_requests_on_the_same_connection(
     register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let _server = Server::start(repo.path(), home.path());
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
-    let pane = || Read::TaskGet {
-        directory: repo.path().to_owned(),
-        issue: "INF-123".into(),
-    };
-    let id = connection.subscribe(pane()).unwrap();
-    let frame = connection.reading(&id).unwrap().unwrap();
-    assert!(frame["unavailable"].is_null(), "{frame}");
-    assert_eq!(
-        frame["body"]["row"]["condition"]["local_progress"]["dirty"], false,
-        "{frame}"
-    );
     let changes = || {
         Operation::Read(Read::WorkChanges {
             work_id: served_task(home.path()),
@@ -2182,18 +2171,7 @@ fn observed_git_changes_reach_subscriptions_and_requests_on_the_same_connection(
     assert!(before["files"].as_array().unwrap().is_empty(), "{before}");
     repo.create_file("edit.txt", "after\n");
     repo.create_file("new.txt", "new\n");
-    // External edits wake the dependent view without a store commit. One-shot
-    // requests then read the same observation, rather than bypassing it.
-    let changed = connection.reading(&id).unwrap().unwrap();
-    assert_eq!(
-        changed["body"]["row"]["condition"]["local_progress"]["dirty"], true,
-        "{changed}"
-    );
-    let detail = connection.request(Operation::Read(pane())).unwrap().result;
-    assert_eq!(
-        detail["row"]["condition"]["local_progress"]["dirty"], true,
-        "{detail}"
-    );
+    // External edits reach the next request without a store commit.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let after = loop {
         let after = connection.request(changes()).unwrap().result;
@@ -2500,10 +2478,6 @@ fn server_operations_match_their_lf_commands() {
     // Planning status also serves a Work folder without Git.
     let work_folder = home.path().join("folder");
     fs::create_dir_all(&work_folder).unwrap();
-    let task_pane = || Read::TaskGet {
-        directory: repo.path().to_owned(),
-        issue: "INF-123".into(),
-    };
     let memory = || Read::MemoryList {
         directory: repo.path().to_owned(),
         args: loopflow::lf::commands::memory::ListArgs {
@@ -2524,10 +2498,8 @@ fn server_operations_match_their_lf_commands() {
         Read::SessionShow { .. }
         | Read::CreationGet { .. }
         | Read::CheckpointGet { .. }
-        | Read::TaskGet { .. }
         | Read::WorkShow { .. }
         | Read::WorkList { .. }
-        | Read::TaskStatus { .. }
 // The step 4 demo compares a served Run with the store it reads.
         | Read::RunShow { .. }// The step 4 demo reads machine.state; Sessions carry live process evidence.
         | Read::MachineStateGet { .. }
@@ -2563,17 +2535,12 @@ fn server_operations_match_their_lf_commands() {
         | Read::RepoCi { .. } => (
             [
                 memory(),
-                task_pane(),
                 Read::WorkspaceList {
                     work_id: None,
                     machine: None,
                 },
                 Read::WorkShow {
                     work_id: served_task(home.path()),
-                },
-                Read::TaskStatus {
-                    directory: repo.path().to_owned(),
-                    issue: "INF-123".into(),
                 },
 
                 Read::WorkChanges {
@@ -2646,11 +2613,6 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 Read::RepoTracker {
                     directory: work_folder,
-                },
-                task_pane(),
-                Read::TaskStatus {
-                    directory: repo.path().to_owned(),
-                    issue: "INF-123".into(),
                 },
             ],
         ),
@@ -2816,7 +2778,7 @@ fn server_operations_match_their_lf_commands() {
         | Write::SessionTurnFork { .. }
         | Write::SessionBind { .. }// program_status_cli_observes_available_without_completing_work drives its spelling.
         | Write::SessionStatus { .. }
-        | Write::SessionResume { .. }// Connecting and reteaming reach Linear; served_planning_binding_matches_cli
+        // Connecting and reteaming reach Linear; served_planning_binding_matches_cli
         // compares their spelling.
         // Task sync exchanges with the tracker; its spelling is below.
         | Write::FlowCustomize { .. }
@@ -2845,27 +2807,6 @@ fn server_operations_match_their_lf_commands() {
                     task: "INF-123".into(),
                     preview: false,
                 },
-                // The repository's conversation, one Session and its fresh
-                // thread: prepared, never started.
-                Write::SessionResume {
-                    directory: directory.clone(),
-                    id: None,
-                    task: None,
-                    wave: None,
-                    agent: None,
-                },
-                Write::SessionResume {
-                    directory: directory.clone(),
-                    id: Some(session.clone()),
-                    task: None,
-                    wave: None,
-                    agent: None,
-                },
-
-
-
-
-
         ],
     };
     // Compare the saved Work after a served write and its CLI equivalent.
@@ -2986,12 +2927,14 @@ fn server_operations_match_their_lf_commands() {
         reason: Some("waiting on the design".into()),
         machine: None,
     });
-    let pane = Read::TaskGet {
-        directory: directory.clone(),
-        issue: "INF-123".into(),
-    }
-    .read()
+    let pane = isolated_lf(
+        repo.path(),
+        home.path(),
+        &["task", "pane", "INF-123", "--json"],
+    )
+    .wait_with_output()
     .unwrap();
+    let pane: Value = serde_json::from_slice(&pane.stdout).unwrap();
     assert!(!pane["execution"]["auto"]["by"].is_null(), "{pane}");
     assert!(
         pane["comments"]["comments"]
@@ -3117,48 +3060,6 @@ fn server_operations_match_their_lf_commands() {
             .iter()
             .any(|line| line.contains("request finished") && line.contains("code=0")));
     }
-
-    // A provider transcript without a usable cwd adopts the request's directory,
-    // even when another request prepares a conversation in a different repository.
-    let before = processes(&database);
-    std::thread::scope(|threads| {
-        let requests: Vec<_> = [("codex", repo.path()), ("claude", other_repo.path())]
-            .into_iter()
-            .map(|(provider, directory)| {
-                let id = uuid::Uuid::new_v4().to_string();
-                let transcript = if provider == "codex" {
-                    home.path().join(format!(
-                        ".codex/sessions/2026/11/04/rollout-time-{id}.jsonl"
-                    ))
-                } else {
-                    home.path()
-                        .join(format!(".claude/projects/test/{id}.jsonl"))
-                };
-                fs::create_dir_all(transcript.parent().unwrap()).unwrap();
-                fs::write(transcript, "{}\n").unwrap();
-                threads.spawn(move || {
-                    let saved = server_write(Write::SessionResume {
-                        directory: directory.to_owned(),
-                        id: Some(id),
-                        task: None,
-                        wave: None,
-                        agent: None,
-                    });
-                    assert_eq!(
-                        Path::new(saved["cwd"].as_str().unwrap())
-                            .canonicalize()
-                            .unwrap(),
-                        directory.canonicalize().unwrap()
-                    );
-                    assert_eq!(saved["provider"], provider);
-                })
-            })
-            .collect();
-        for request in requests {
-            request.join().unwrap();
-        }
-    });
-    assert_eq!(processes(&database), before);
 
     // An admitted request survives a lost reply. Never resend it: inspect the
     // persisted result after dropping the connection while the write is held.
@@ -3484,32 +3385,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             spelled.extend(words(&["--", id.as_str()]));
             ("/".into(), spelled)
         }
-        Write::SessionResume {
-            directory,
-            id,
-            task,
-            wave,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["session", "resume"]));
-            if id.is_none() && task.is_none() && wave.is_none() {
-                spelled.push("--repository".into());
-            }
-            spelled.extend(id.clone());
-            if let Some(task) = task {
-                spelled.extend(words(&["--work", task]));
-            }
-            if let Some(wave) = wave {
-                spelled.extend(words(&["--work", wave]));
-            }
-            spelled.extend(words(&["--prepare", "--json"]));
-            (path(directory), spelled)
-        }
-
         Write::SteerRetract { .. }
         | Write::RunAnswer { .. }
         | Write::SessionTurnFork { .. }

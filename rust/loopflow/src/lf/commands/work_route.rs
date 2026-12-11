@@ -41,6 +41,20 @@ impl TaskPeer {
         }))
     }
 
+    /// The SSH route to that Machine.
+    pub fn machine(&self) -> Result<Machine> {
+        match &self.registered {
+            Some(machine) => Ok(machine.clone()),
+            None => {
+                owner_machine(
+                    self.runs_on.machine.id.as_ref().ok_or_else(|| {
+                        anyhow!("{} has no Machine ID", self.runs_on.machine.name())
+                    })?,
+                )
+            }
+        }
+    }
+
     pub fn connect(
         &self,
         repo: &Path,
@@ -53,14 +67,7 @@ impl TaskPeer {
             selection: Selection::capture(repo, None)?,
             secrets: Secrets::default(),
         };
-        let machine =
-            match &self.registered {
-                Some(machine) => machine.clone(),
-                None => owner_machine(self.runs_on.machine.id.as_ref().ok_or_else(|| {
-                    anyhow!("{} has no Machine ID", self.runs_on.machine.name())
-                })?)?,
-            };
-        loopflow_execution::machine::client::Connection::open_on(&machine, sender, until)
+        loopflow_execution::machine::client::Connection::open_on(&self.machine()?, sender, until)
     }
 
     pub fn deadline() -> Instant {
@@ -638,8 +645,6 @@ pub struct Forward {
     pub machine: MachineId,
     args: Vec<String>,
     pub(super) route: Option<TaskExecutionRoute>,
-    /// The Wave a bare resume resolved here, which the destination opens.
-    pub(super) wave: Option<String>,
     /// The repository the destination resolves its own checkout from.
     pub(super) repository: Option<RepositoryId>,
 }
@@ -779,7 +784,6 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
             machine: route.machine_id.clone(),
             args: forwarded,
             route: Some(route),
-            wave: None,
             repository: None,
         }));
     }
@@ -823,7 +827,6 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         machine: route.machine_id.clone(),
         args: forwarded,
         route: Some(route),
-        wave: None,
         repository: None,
     }))
 }
@@ -866,7 +869,6 @@ fn moved_session(cli: &Cli, args: &[String]) -> Result<Option<Forward>> {
         machine,
         args: args[1..].to_vec(),
         route: None,
-        wave: None,
         repository: None,
     }))
 }
@@ -1016,7 +1018,6 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
         machine,
         args: forwarded,
         route: None,
-        wave,
         repository: Some(repository),
     }))
 }

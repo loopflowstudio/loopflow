@@ -918,8 +918,7 @@ fn run_work_status(
     let mut remote_line = None;
     if let Some(task) = &status.task {
         use loopflow::lf::commands::waves::RemoteStatus;
-        match loopflow::lf::commands::waves::print_remote_task_status(repo, task, json, subscribe)?
-        {
+        match loopflow::lf::commands::waves::print_remote_task_status(task, json, subscribe)? {
             RemoteStatus::Printed => return Ok(()),
             RemoteStatus::Here => {}
             RemoteStatus::Unobserved { runs_on, reason } => {

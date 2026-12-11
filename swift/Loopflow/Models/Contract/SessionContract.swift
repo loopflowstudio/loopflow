@@ -1,3 +1,22 @@
+public enum SessionState: String, Codable, Sendable, Hashable {
+    /// Metadata has no trustworthy live/closed observation.
+    case unknown
+    case active
+    /// Its agent runs, but no terminal shows it.
+    case detached
+    case closed
+}
+
+public enum SessionAvailability: String, Codable, Sendable, Hashable {
+    case available
+
+    public var label: String {
+        switch self {
+        case .available: "Available"
+        }
+    }
+}
+
 public struct Session: Codable, Equatable, Sendable {
     public let status: SessionStatus
     public let workId: WorkId?

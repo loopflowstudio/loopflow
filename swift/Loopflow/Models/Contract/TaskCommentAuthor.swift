@@ -1,25 +1,5 @@
 import Foundation
 
-public struct TaskComment: Decodable, Sendable, Hashable, Identifiable {
-    public let id: String
-    public let body: String
-    public let author: TaskCommentAuthor
-    public let createdAt: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, body, author
-        case createdAt = "created_at"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        body = try container.decode(String.self, forKey: .body)
-        author = try container.decode(TaskCommentAuthor.self, forKey: .author)
-        createdAt = try container.decode(String?.self, forKey: .createdAt)
-    }
-}
-
 /// A person has a provider user; an integration has none. An agent's
 /// direction is its Session's, written for its requester.
 public enum TaskCommentAuthor: Codable, Sendable, Hashable {

@@ -9,27 +9,6 @@ func fixtureWorkspace(_ path: String) -> WorkspaceIdentity {
     WorkspaceIdentity(machineId: fixtureMachineId, worktree: path)
 }
 
-func fixtureViewPlan(owner: WorkWorkspaceKey, members: [WorkViewPlan.Content],
-                     slots: DashboardSlotLayout = DashboardSlotLayout(root: .slot(0))) -> WorkViewPlan {
-    let refs = members.map { WorkMemberRef(source: [owner.id], work: $0.work) }
-    return WorkViewPlan(name: nil, pinned: false, dashboardID: nil, repository: owner.repository, repositoryPath: "/src/fixture",
-        selection: WorkSelection(id: owner.id, expression: owner.kind == .repository ? .repository : .wave(owner.id)), savedRevision: nil,
-        resolution: WorkSelectionResolution(attention: [], members: refs, unavailable: []),
-        arrangement: WorkArrangement(order: refs, hidden: [], mode: .auto),
-        projection: WorkArrangementProjection(visible: refs, suppressed: []), slots: slots, contents: members, viewer: nil)
-}
-func fixtureStartedPlan(_ tasks: [(id: String, states: [WorkSelectionState])], repository: String = "repo") -> WorkViewPlan {
-    let members = tasks.map {
-        WorkViewPlan.Content(work: .init(repository: repository, kind: .task, id: $0.id), title: $0.id,
-            states: $0.states, identifier: nil, workingGroup: .active, graphStep: nil, primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
-    }
-    return fixtureViewPlan(owner: .init(repository: repository, kind: .repository, id: repository), members: members)
-}
-
-func fixtureWorkingPlan(_ ids: [String]) -> WorkViewPlan {
-    fixtureStartedPlan(ids.map { ($0, [.open, .working]) })
-}
-
 /// A command in a terminal of its own, as a Ghostty pane would run it.
 @MainActor
 final class TerminalRun {

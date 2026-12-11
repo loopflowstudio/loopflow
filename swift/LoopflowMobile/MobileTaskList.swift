@@ -23,6 +23,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public var ended: Bool
     public var owned: Bool
     public var auto: Bool
+    public var attended: Bool
 
     public init(id: WorkId, identifier: String? = nil, title: String, owner: String? = nil, lineage: [WorkId] = [],
                 openChildren: Int = 0, placements: [Placement] = [], unread: String? = nil, ended: Bool = false,
@@ -38,6 +39,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         self.ended = ended
         self.owned = owned ?? (owner != nil)
         auto = placements.contains { $0.execution.auto }
+        attended = placements.contains { $0.execution.attended }
     }
 
     /// The owner's reading first, so its Session and Workspace are the ones shown.
@@ -227,6 +229,7 @@ extension PendingChanges {
                 case .claim: rows[index].owned = true
                 case .unassign: rows[index].owned = false
                 case .auto(_, let on): rows[index].auto = on
+                case .attend(_, let on): rows[index].attended = on
                 case .pause:
                     for placement in rows[index].placements.indices {
                         rows[index].placements[placement].execution.status = .held

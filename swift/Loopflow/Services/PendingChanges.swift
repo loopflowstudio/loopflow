@@ -14,6 +14,7 @@ public enum PendingCommand: Equatable, Sendable {
     case claim(task: String, owner: TaskOwner?)
     case pause(task: String)
     case auto(task: String, on: Bool)
+    case attend(task: String, on: Bool)
     /// The workflow control says the run is starting or the step is stopping;
     /// rows wait for the Machine.
     case run(task: String)
@@ -24,7 +25,7 @@ public enum PendingCommand: Equatable, Sendable {
     public var task: String? {
         switch self {
         case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task, _), .unassign(let task),
-             .pause(let task), .auto(let task, _), .run(let task), .interrupt(let task): task
+             .pause(let task), .auto(let task, _), .attend(let task, _), .run(let task), .interrupt(let task): task
         case .memory: nil
         }
     }

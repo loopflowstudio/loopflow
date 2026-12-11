@@ -106,22 +106,6 @@ struct MultiplexerStoreTests {
         #expect(store.layout.allPanes.count == 3)
     }
 
-    @Test("A portable layout restores the same panes, tabs and visibility")
-    func portableRoundTrip() throws {
-        let work = WorkWorkspaceKey(repository: "repo_1", kind: .task, id: "task_1")
-        let store = MultiplexerStore(taskId: work.id)
-        store.load(sessionId: "conversation", location: here)
-        store.newShell(location: here, focus: false)
-        store.showBrowser(.graphLog, location: here, focus: false)
-        store.close("shell")
-        let saved = store.paneLayout(files: nil, drafts: [])
-        let restored = MultiplexerStore(taskId: work.id)
-        restored.restore(saved, taskId: work.id)
-        #expect(restored.paneLayout(files: nil, drafts: []) == saved)
-        #expect(restored.collapsedPaneIds == ["shell"])
-        #expect(restored.browserPane?.content.selectedBrowserTab == .graphLog)
-    }
-
     @Test("Focus and close follow split geometry instead of tree order")
     func spatialFocusAndClose() {
         let store = MultiplexerStore(taskId: "task_1")

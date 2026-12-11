@@ -1,56 +1,5 @@
 import Foundation
 
-public struct WaveWorkMap: Sendable, Hashable {
-    public let objective: String
-    public let project: WorkReading<ProjectPlanningSnapshot?>
-    public let tasks: WorkEvidence<RoadmapTask>
-
-    public init(objective: String, project: WorkReading<ProjectPlanningSnapshot?>, tasks: WorkEvidence<RoadmapTask>) {
-        self.objective = objective
-        self.project = project
-        self.tasks = tasks
-    }
-}
-
-public enum ProjectStatus: String, Decodable, Sendable, Hashable {
-    case backlog, planned, started, paused, completed, canceled
-}
-
-public struct ProjectPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable {
-    public let sync: TrackerSync
-    public let id: String
-    public let trackerId: String?
-    public let slug: String
-    public let name: String
-    public let status: ProjectStatus
-    /// Where the tracker shows this Project, once a read has seen it.
-    public let url: URL?
-    /// Set while the repository's tracker does not hold this Project yet: what
-    /// that means and the command that makes it, as the CLI prints it.
-    public let unbound: String?
-
-    public func matches(reference: String) -> Bool {
-        id == reference || slug == reference || trackerId == reference
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, slug, name, status, sync, url, unbound
-        case trackerId = "tracker_id"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        sync = try values.decode(TrackerSync.self, forKey: .sync)
-        id = try values.decode(String.self, forKey: .id)
-        trackerId = try values.decode(String?.self, forKey: .trackerId)
-        slug = try values.decode(String.self, forKey: .slug)
-        name = try values.decode(String.self, forKey: .name)
-        status = try values.decode(ProjectStatus.self, forKey: .status)
-        url = try values.decode(URL?.self, forKey: .url)
-        unbound = try values.decode(String?.self, forKey: .unbound)
-    }
-}
-
 public struct TrackerState: Decodable, Sendable, Hashable {
     public let state: State
     public let syncedAt: Int64?
@@ -192,17 +141,6 @@ public struct TaskRuntimeSnapshot: Decodable, Sendable, Hashable {
         case workId = "work_id"
         case completionPending = "completion_pending"
         case updatedAt = "updated_at"
-    }
-}
-
-/// A Machine for display. A missing id is an unknown Machine.
-public struct MachineRef: Codable, Sendable, Hashable {
-    public let id: String?
-    public let label: String?
-
-    public init(id: String?, label: String?) {
-        self.id = id
-        self.label = label
     }
 }
 
@@ -496,10 +434,6 @@ public struct TaskConditionSnapshot: Decodable, Sendable, Hashable {
     }
 }
 
-public enum PrPhase: String, Codable, Sendable, Hashable {
-    case working, publishing, open, merged, abandoned
-}
-
 public struct PrSnapshot: Decodable, Sendable, Identifiable, Hashable {
     public let id: String
     public let sequence: UInt32
@@ -562,104 +496,4 @@ public struct PrMergeRequestSnapshot: Decodable, Sendable, Hashable {
 public struct GithubPrSnapshot: Decodable, Sendable, Hashable {
     public let number: UInt32
     public let url: URL
-}
-
-/// A reading from `lf wave status`, or the reason there is none. Mirrors Rust
-/// `Evidence<T>` (`lf/commands/waves.rs`): "we looked and found nothing" and "we
-/// could not look" are different facts, and a surface that renders them the same
-/// is lying. `truncated` says a cap hid older items.
-public enum WorkEvidence<Item: Decodable & Sendable & Hashable>: Decodable, Sendable, Hashable {
-    case available(items: [Item], truncated: Bool)
-    case unavailable(reason: String)
-
-    enum CodingKeys: String, CodingKey {
-        case state, items, truncated, reason
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let state = try container.decode(String.self, forKey: .state)
-        switch state {
-        case "ok":
-            self = .available(
-                items: try container.decode([Item].self, forKey: .items),
-                truncated: try container.decode(Bool.self, forKey: .truncated)
-            )
-        case "unavailable":
-            self = .unavailable(reason: try container.decode(String.self, forKey: .reason))
-        default:
-            throw DecodingError.dataCorruptedError(
-                forKey: .state,
-                in: container,
-                debugDescription: "unknown evidence state '\(state)'"
-            )
-        }
-    }
-
-    /// What was read. Empty for `unavailable` — callers that render must check
-    /// the case, not this, or they turn a broken source into a quiet zero.
-    public var items: [Item] {
-        if case let .available(items, _) = self { return items }
-        return []
-    }
-
-    public var unavailableReason: String? {
-        if case let .unavailable(reason) = self { return reason }
-        return nil
-    }
-
-    /// Whether more items exist than were read.
-    public var truncated: Bool {
-        if case let .available(_, truncated) = self { return truncated }
-        return false
-    }
-
-    /// The items that pass `isIncluded`; unavailable evidence stays unavailable.
-    public func filter(_ isIncluded: (Item) -> Bool) -> WorkEvidence<Item> {
-        guard case let .available(items, truncated) = self else { return self }
-        return .available(items: items.filter(isIncluded), truncated: truncated)
-    }
-}
-
-/// One value from `lf wave status`, or the reason there is none. Mirrors Rust
-/// `Reading<T>` (`lf/commands/waves.rs`), the single-value `WorkEvidence`.
-public enum WorkReading<Value: Decodable & Sendable & Hashable>: Decodable, Sendable, Hashable {
-    case available(Value)
-    case unavailable(reason: String)
-
-    enum CodingKeys: String, CodingKey {
-        case state, value, reason
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let state = try container.decode(String.self, forKey: .state)
-        switch state {
-        case "ok":
-            self = .available(try container.decode(Value.self, forKey: .value))
-        case "unavailable":
-            self = .unavailable(reason: try container.decode(String.self, forKey: .reason))
-        default:
-            throw DecodingError.dataCorruptedError(
-                forKey: .state,
-                in: container,
-                debugDescription: "unknown reading state '\(state)'"
-            )
-        }
-    }
-
-    public var unavailableReason: String? {
-        if case let .unavailable(reason) = self { return reason }
-        return nil
-    }
-}
-
-extension WorkReading where Value == ProjectPlanningSnapshot? {
-    /// The Wave's Project when it was read and the Wave has one. Callers that
-    /// render must check `unavailableReason` too, or a failed read looks like
-    /// a Wave without a Project.
-    public var present: ProjectPlanningSnapshot? {
-        if case let .available(project) = self { return project }
-        return nil
-    }
 }

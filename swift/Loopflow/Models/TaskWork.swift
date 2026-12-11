@@ -1,54 +1,5 @@
 import Foundation
 
-/// Who started a Process, derived by Rust from its ancestry: the first Session
-/// an agent ran it from, else the person at the root of its chain.
-public enum Starter: Decodable, Sendable, Hashable {
-    /// `nil` when no participant is configured or the chain is missing rows.
-    case person(name: String?)
-    case session(id: String, name: String?, requester: String?)
-    /// A configured default set it (`auto: on`): "wave", "repository" or "personal".
-    case config(layer: String)
-
-    private enum CodingKeys: String, CodingKey { case kind, name, id, requester, layer }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(String.self, forKey: .kind) {
-        case "person": self = .person(name: try container.decode(String?.self, forKey: .name))
-        case "session":
-            self = .session(
-                id: try container.decode(String.self, forKey: .id),
-                name: try container.decode(String?.self, forKey: .name),
-                requester: try container.decode(String?.self, forKey: .requester)
-            )
-        case "config": self = .config(layer: try container.decode(String.self, forKey: .layer))
-        case let kind:
-            throw DecodingError.dataCorruptedError(
-                forKey: .kind, in: container, debugDescription: "unknown starter '\(kind)'"
-            )
-        }
-    }
-
-    /// Reads as `lf task status` prints it.
-    public var label: String {
-        switch self {
-        case .person(let name): name ?? "attribution unresolved"
-        case .session(let id, let name, let requester):
-            (name.map { "Session \"\($0)\"" } ?? "Session \(id)") + (requester.map { " for \($0)" } ?? "")
-        case .config(let layer): "\(layer) config"
-        }
-    }
-}
-
-/// The Task's auto setting: on or off, when, and who set it.
-public struct Auto: Decodable, Sendable, Hashable {
-    public enum State: String, Decodable, Sendable, Hashable { case on, off }
-
-    public let state: State
-    public let at: Int64
-    public let by: Starter
-}
-
 extension Collection where Element == TaskSession {
     /// Task inventory is in creation order. Show newest active Sessions first,
     /// then ended Sessions by their recorded completion.

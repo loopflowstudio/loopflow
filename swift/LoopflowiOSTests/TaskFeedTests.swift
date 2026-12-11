@@ -45,7 +45,7 @@ actor HeldServer: ServerCarrier {
     /// Machine and checkout running `LOO-1`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
          placement: (machine: String, path: String)? = nil, terminalTicket: Bool = false,
-         run: String? = nil) throws {
+         run: String? = nil, attended: Bool = false) throws {
         self.machineID = machineID
         self.terminalTicket = terminalTicket
         var works = [Self.work(Self.repository, parent: nil, title: "fixture", repository: true)]
@@ -62,6 +62,7 @@ actor HeldServer: ServerCarrier {
                 number, status: paused ? "held" : number == 1 ? "running" : "idle",
                 session: number < 3 ? "session_fixture_\(number)" : nil,
                 workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)", sentence: number == 1 ? "review" : "Idle."))
+            if number == 1 { executions[0]["attended"] = attended }
             if number == 1, let run {
                 executions[0]["primary_run"] = ["id": Self.run, "state": run, "current_step_id": NSNull()]
             }

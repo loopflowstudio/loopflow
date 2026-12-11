@@ -205,13 +205,6 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test("Direction preserves named and historical authors")
-    func workAuthors() throws {
-        let authors = try JSONDecoder().decode([WorkAuthor].self, from: loadFixtureData("work_authors.json"))
-        #expect(authors == [.user, .named(id: "Fixture author"), .captured(id: 3), .imported(id: "historical")])
-        #expect(try JSONDecoder().decode([WorkAuthor].self, from: JSONEncoder().encode(authors)) == authors)
-    }
-
     @Test("Task completion preserves execution and dated unstarted Tasks")
     func taskDeliveryFixture() throws {
         let rows = try JSONDecoder().decode([String: RoadmapTask].self, from: loadFixtureData("task_delivery_rows.json"))

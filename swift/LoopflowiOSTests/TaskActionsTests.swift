@@ -20,8 +20,9 @@ final class TaskActionsTests: XCTestCase {
 
     /// Opens `LOO-1`, taps `button` in its menu and answers what the Machine was sent.
     private func sent(by button: String, paused: Bool = false,
-                      run: String? = nil) async throws -> JSONValue {
-        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run)
+                      run: String? = nil, attended: Bool = false) async throws -> JSONValue {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
+                                    attended: attended)
         let root = MobileDeckView(client: server.client(), machineTheme: MachineTheme(), onForget: {},
                                   onChangeAddress: {})
         let feed = try root.inspect().find(TaskListView.self).actualView().feed
@@ -59,5 +60,14 @@ final class TaskActionsTests: XCTestCase {
     func testAnInterruptedRunOffersRun() async throws {
         let operation = try await sent(by: "Run", run: "interrupted")
         XCTAssertEqual(operation["kind"], .string("run.continue"))
+    }
+
+    func testTheMenuAttendsAndStopsAttendingByTheRowsState() async throws {
+        for (button, attended) in [("Attend", false), ("Stop attending", true)] {
+            let operation = try await sent(by: button, attended: attended)
+            XCTAssertEqual(operation["kind"], .string("work.attend"))
+            XCTAssertEqual(operation["work_id"], .string(HeldServer.task(1)))
+            XCTAssertEqual(operation["attended"], .bool(!attended))
+        }
     }
 }

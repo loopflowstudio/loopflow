@@ -1,12 +1,5 @@
 import Foundation
 
-/// Provider-issued opaque conversation identity; encoded as the provider's string.
-public struct AgentSessionId: RawRepresentable, Codable, Sendable, Hashable {
-    public let rawValue: String
-
-    public init(rawValue: String) { self.rawValue = rawValue }
-}
-
 /// One provider OS process Loopflow launched; never an LfProcess identity.
 public struct AgentProcessId: RawRepresentable, Codable, Sendable, Hashable {
     public let rawValue: String
@@ -20,25 +13,6 @@ public struct AgentProcessId: RawRepresentable, Codable, Sendable, Hashable {
     public func encode(to encoder: Encoder) throws {
         var value = encoder.singleValueContainer()
         try value.encode(rawValue)
-    }
-}
-
-public enum SessionState: String, Codable, Sendable, Hashable {
-    /// Metadata has no trustworthy live/closed observation.
-    case unknown
-    case active
-    /// Its agent runs, but no terminal shows it.
-    case detached
-    case closed
-}
-
-public enum SessionAvailability: String, Codable, Sendable, Hashable {
-    case available
-
-    public var label: String {
-        switch self {
-        case .available: "Available"
-        }
     }
 }
 

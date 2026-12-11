@@ -897,33 +897,6 @@ public struct WaveSnapshot: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
-public struct WaveRoadmap: Sendable, Hashable {
-    /// The graph the Wave's Tasks take up by default.
-    public let graph: String?
-    public let wave: WaveSnapshot
-    /// The Wave's one Project; nil when the Wave has made none yet.
-    public let project: WorkReading<ProjectPlanningSnapshot?>
-    /// This Wave's share of the roadmap's Tasks, which the wire sends once.
-    public let tasks: WorkEvidence<RoadmapTask>
-
-    public var workMap: WaveWorkMap {
-        WaveWorkMap(objective: wave.goal, project: project, tasks: tasks)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case wave, project, graph
-    }
-
-    init(from decoder: Decoder, roadmapTasks: WorkEvidence<RoadmapTask>) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        graph = try container.decode(String?.self, forKey: .graph)
-        let wave = try container.decode(WaveSnapshot.self, forKey: .wave)
-        self.wave = wave
-        project = try container.decode(WorkReading<ProjectPlanningSnapshot?>.self, forKey: .project)
-        tasks = roadmapTasks.filter { $0.task.areaId == wave.id }
-    }
-}
-
 public struct DoctorReport: Decodable, Sendable {
     public let checks: [DoctorCheck]
 }

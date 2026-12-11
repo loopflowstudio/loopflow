@@ -1,3 +1,7 @@
+public enum PrPhase: String, Codable, Sendable, Hashable {
+    case working, publishing, open, merged, abandoned
+}
+
 public struct WorkspaceList: Codable, Equatable, Sendable {
     public let workspaces: [Workspace]
 

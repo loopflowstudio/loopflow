@@ -414,7 +414,7 @@ struct TaskWorkspaceView: View {
         TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
     }
 
-    /// Run / Continue / Pause, Auto and Complete.
+    /// Run / Continue / Pause, Auto, Attend and Complete.
     @ViewBuilder
     private func runItems(_ row: MobileTaskRow, pending: Bool) -> some View {
         let issue = issue(row)
@@ -439,6 +439,12 @@ struct TaskWorkspaceView: View {
         }
         .disabled(!row.auto && pending)
         .accessibilityIdentifier("task-auto")
+        Button(row.attended ? "Stop attending" : "Attend") {
+            feed.change(.attend(task: issue, on: !row.attended), issue: issue,
+                        verb: row.attended ? "left unattended" : "attended",
+                        write: .workAttend(work: work, attended: !row.attended, machine: nil))
+        }
+        .accessibilityIdentifier("task-attend")
         Button("Complete Task") { feed.complete(work, issue: issue) }
             .accessibilityIdentifier("task-complete")
         Divider()

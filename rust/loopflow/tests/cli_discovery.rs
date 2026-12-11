@@ -293,7 +293,7 @@ fn run_help_shows_start_and_control_verbs_without_launching() {
     for args in [["run", "--help"], ["help", "run"]] {
         let help = String::from_utf8(success(run(repo.path(), home.path(), &args))).unwrap();
         assert!(help.contains("[WORK] [FLOW]"), "{help}");
-        for verb in ["ls", "show", "pause", "answer"] {
+        for verb in ["ls", "show", "pause"] {
             assert!(
                 help.lines()
                     .any(|line| line.split_whitespace().next() == Some(verb)),
@@ -1752,7 +1752,6 @@ fn public_help_says_work_flow_and_run_and_unique_verbs_stand_alone() {
     for (verb, owner) in [
         ("ready", "ready"),
         ("attend", "work attend"),
-        ("answer", "run answer"),
         ("resume", "session resume"),
         ("restart", "session restart"),
         ("prune", "worktree prune"),

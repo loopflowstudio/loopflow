@@ -156,12 +156,6 @@ impl SqliteStore {
         run_checkpoint_step_in(&conn, run, generation)
     }
 
-    /// `Stale` unless `work`'s checkpoint is addressed to `session` now.
-    pub fn require_addressed(&self, work: &TaskId, session: &LfSessionId) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        require_addressed_in(&conn, work, session)
-    }
-
     /// Save one notice for each waiting checkpoint addressed to `session`.
     /// A notice is once per (step, generation, Session): a checkpoint that
     /// moves to another Session tells that one too. Returns how many were new.
@@ -220,8 +214,8 @@ impl SqliteStore {
             let text = format!(
                 "{identifier} {title:?}, which this conversation conducts, waits at checkpoint \
                  {:?} and is closed, so it is yours to answer. Read it with \
-                 lf work show {identifier}, then answer: lf answer {}@{} continue",
-                checkpoint.question, checkpoint.run_id, checkpoint.generation,
+                 lf work show {identifier}, then answer: lf run {identifier} --generation {}",
+                checkpoint.question, checkpoint.generation,
             );
             super::steers::save_in(
                 &tx,
@@ -236,22 +230,6 @@ impl SqliteStore {
         }
         tx.commit()?;
         Ok(saved)
-    }
-}
-
-fn require_addressed_in(
-    conn: &Connection,
-    work: &TaskId,
-    session: &LfSessionId,
-) -> StoreResult<()> {
-    match addressee_in(conn, work)? {
-        CheckpointParty::Session { session_id } if &session_id == session => Ok(()),
-        CheckpointParty::Session { session_id } => Err(StoreError::Stale(format!(
-            "this checkpoint is addressed to Session {session_id}, not {session}"
-        ))),
-        _ => Err(StoreError::Stale(format!(
-            "this checkpoint is addressed to the person, not Session {session}"
-        ))),
     }
 }
 
@@ -747,9 +725,6 @@ fn answer_in(
                 arrival,
             } => (task, run_id, arrival),
         };
-    if let Some(session) = by {
-        require_addressed_in(tx, &task, session)?;
-    }
     let saved = task_work::task_graph_row(tx, &task)?
         .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
         .ok_or_else(|| stale(&reply.run_step_id))?;
@@ -1368,16 +1343,11 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 0);
-        assert!(matches!(
-            store.require_addressed(&child, &session),
-            Err(StoreError::Stale(_))
-        ));
         set_open(&parent, true);
         let parent_session = CheckpointParty::Session {
             session_id: session.clone(),
         };
         assert_eq!(addressee(), parent_session);
-        store.require_addressed(&child, &session).unwrap();
         assert_eq!(store.save_dormant_checkpoint_notices().unwrap(), 0);
         crate::test_fixture::start_steer_session(&store, &session);
         store
@@ -1408,10 +1378,6 @@ mod tests {
             addressee(),
             CheckpointParty::Person,
             "the person opened the child"
-        );
-        assert!(
-            matches!(store.require_addressed(&child, &session), Err(StoreError::Stale(message)) if message.contains("person")),
-            "a parent's late reply is refused once the person opened the child"
         );
         set_open(&child, false);
         assert_eq!(addressee(), parent_session);

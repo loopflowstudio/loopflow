@@ -94,8 +94,7 @@ $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f4 · the code Flow's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
-If the Run has stopped or has not started yet, `lf run` (or `lf answer` for
-a parked checkpoint) starts the next worker. Whether `lf steer LOO-12` also
+If the Run has stopped or has not started yet, `lf run` starts the next worker. Whether `lf steer LOO-12` also
 starts a stopped Task conversation depends on whether you are attending the Task
 manually:
 
@@ -227,10 +226,7 @@ prints a plain indented `My Work · saved plan` tree (`--json` returns
 a blocked PR landing on one of its live Workspaces. Attended Work appears too.
 Paused Work has `held` status until resumed. Active provider waits appear under
 the Machine that reported them. Open the Task's conversation to read the
-finished step's result, run the compact `lf answer <run-id>@<n> continue`
-command printed by `lf ready`, or run `lf answer <ID>` in an interactive
-terminal (which prints the exact `run_id`, checkpoint question, and `generation`
-and asks `[y/N]` before submitting).
+finished step's result and run the `lf run` command printed by `lf ready`.
 
 `lf work show --json` returns the `work` record, its root-to-leaf `lineage`,
 `brief`, inherited `memory` and `settings` (each with a typed `ConfigValue`:

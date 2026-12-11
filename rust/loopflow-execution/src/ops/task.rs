@@ -780,6 +780,8 @@ pub fn admission_work(
     })
 }
 
+pub use super::run::checkpoint::CONTINUE;
+
 /// `run.answer`: answer the exact waiting step and generation once.
 pub fn reply_checkpoint(
     request: &loopflow_model::contract::CheckpointReplyRequest,

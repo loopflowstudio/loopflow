@@ -2,7 +2,9 @@
 //! there's no receipt and a different Graph takes up a new Run identity.
 use std::path::Path;
 
-use loopflow_storage::sqlite::run_admission::{InitialRun, PreparedRunAdmission, PrimaryRun};
+use loopflow_storage::sqlite::run_admission::{
+    ArrivalAnswer, InitialRun, PreparedRunAdmission, PrimaryRun,
+};
 use loopflow_storage::sqlite::AutoState;
 use loopflow_storage::work::task::Task;
 
@@ -50,6 +52,24 @@ pub(in crate::ops) async fn continue_run(
     let initial =
         super::admission::initial_run(&selection, auto, merges).map_err(task::task_error)?;
     let graph = serde_json::to_string(selection.graph.graph()).map_err(task::task_error)?;
+    // Continuing a parked checkpoint answers it; `--from` jumps instead.
+    let answerer = if arrival.is_some() && opts.from.is_none() {
+        Some((
+            crate::store::machines::local_machine(sqlite)
+                .map_err(task::task_error)?
+                .id,
+            crate::journal::caller_session_id(),
+        ))
+    } else {
+        None
+    };
+    let answer = answerer.as_ref().map(|(from, by)| ArrivalAnswer {
+        value: opts
+            .decision
+            .map_or(super::checkpoint::CONTINUE, |decision| decision.as_str()),
+        from,
+        by: by.as_ref(),
+    });
     let ownership = crate::store::ownership::acquire(
         sqlite,
         sqlite.task_scope(&task.id).map_err(task::task_error)?,
@@ -63,6 +83,7 @@ pub(in crate::ops) async fn continue_run(
                 replace: take_up && expected.is_some(),
                 converted,
                 arrival: arrival.as_ref(),
+                answer,
             },
             ownership: &ownership,
             placement: placement.map(|p| (p.plan.worktree_path.as_path(), p.pr(&task.id))),

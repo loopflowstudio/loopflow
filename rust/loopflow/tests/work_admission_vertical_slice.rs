@@ -512,16 +512,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     read(
         path,
         &home,
-        &[
-            "run",
-            "answer",
-            &step,
-            "--generation",
-            "2",
-            "continue",
-            "--work",
-            work,
-        ],
+        &["run", &step, "--generation", "2", "--work", work],
         None,
     );
     wait_for(|| {

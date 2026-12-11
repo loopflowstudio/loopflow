@@ -72,10 +72,6 @@ pub(in crate::ops) async fn reply(
         CheckpointReading::Answered(answer) => return Ok(answered(answer)),
         CheckpointReading::Waiting { task, arrival, .. } => (task, arrival),
     };
-    // Refused before preparing; the answering transaction asks again.
-    if let Some(session) = by {
-        sqlite.require_addressed(&task, session).map_err(written)?;
-    }
     // A concurrent winner may already be carrying the Run this reply would
     // start, which refuses preparation: its answer is then the reply.
     let (task, selection, next) = match prepare(store, &task, arrival, request, merges) {

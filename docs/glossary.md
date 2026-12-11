@@ -10,7 +10,7 @@ Every term the docs use, in one plain sentence.
 | **Flow** | A YAML definition of Skills, commands, loops, branches, and checkpoints in `.lf/flows/` (or a builtin, or an ephemeral YAML file passed to `lf run --flow`). Repositories that still keep `.lf/graphs/` read from there until migrated. |
 | **Run** | One execution of a Flow on a Workspace, started, inspected, paused, and answered under `lf run`. |
 | **Workspace** | A managed Git worktree and branch tracked by Loopflow: managed locally under `lf worktree` (`lf wt`) and delivered under `lf ws` (`commit`, `sync`, `publish`, `submit`, `land`). |
-| **Checkpoint** | A `- checkpoint` (or `- checkpoint: <name>`) step in a Flow where a Run waits for a reply (`lf answer` / `lf run answer`) from you or from an attended parent Work's live Session on the same Machine. |
+| **Checkpoint** | A `- checkpoint` (or `- checkpoint: <name>`) step in a Flow where a Run waits for `lf run`. The notice goes to you, or to an attended parent Work's live Session on the same Machine. |
 | **Breakpoint** | Compatible alias for `- checkpoint` in a Flow. |
 | **Loopflow** | A Flow that can go back and try again. Exactly: a Flow with at least one backward edge. |
 | **Deciding step** | The final Skill of a `loop:` block, returning `advance`, `iterate`, or `blocked`. |

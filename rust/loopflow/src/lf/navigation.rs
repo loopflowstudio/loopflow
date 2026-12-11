@@ -59,7 +59,7 @@ pub fn resolve_child(
         return Ok(Some(vec![child.get_name().to_owned()]));
     }
     // Run also has a Work positional. Only exact verbs take precedence over
-    // Work names, so `lf run a` does not turn into `lf run answer`. Skill and
+    // Work names, so `lf run s` does not turn into `lf run show`. Skill and
     // Flow owners likewise require the verb before a definition name.
     if matches!(prefix, [owner] if matches!(owner.as_str(), "run" | "skill" | "flow")) {
         return Ok(None);

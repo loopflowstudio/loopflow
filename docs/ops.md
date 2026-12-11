@@ -282,7 +282,7 @@ changes, shells and Sessions from mini through your local server. `lf work show`
 the saved plan and execution on the Machine answering. `lf machine state` and
 `lf ready` read this Machine and every live registered Machine together
 (including mini's Runs, Sessions, and checkpoints), and `lf attend` and
-`lf answer` forward straight to the Machine running the Work.
+`lf run` forward straight to the Machine running the Work.
 Moving a Task (`lf work move LOO-12 --to mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
 (up to 2,000 entries, rejecting symlinks), pending Work steers, `attended`/pause

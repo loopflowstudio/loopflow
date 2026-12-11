@@ -296,21 +296,18 @@ lists checkpoints waiting for you across this Machine and every live registered
 Machine, with a compact copyable answer command and `lf work show` hint:
 
 ```bash
-lf answer <run-id>@<generation> continue                       # compact fence from `lf ready`
-lf run answer <run-id> --generation <generation> continue      # explicit generation flag
-lf answer <ID>                                                 # interactive TTY confirm before submitting
+lf run <ID>                                  # continue whatever stop waits now
+lf run <ID> --generation <n>                 # only the stop you reviewed, as `lf ready` prints it
+lf run <run-id>@<n> --decision iterate       # a loop's next move: advance, iterate or blocked
 ```
 
 Per-Run monotonic `stop_generation` makes `(run_id, generation)` unique across
-multiple checkpoints in one Run. Non-interactive callers must pass
-`<run-id>@<generation>` or `--generation <n>` (omitting the fence off a TTY
-exits `2` and prints the exact fenced command). In an interactive terminal,
-`lf answer <ID>` prints the exact `run_id`, checkpoint question, and
-`generation`, and prompts `[y/N]` before submitting the fenced CAS write.
-Passing `--work <ID>` routes explicitly when needed; primary Runs resolve
-across local and registered Machines automatically. On a primary checkpoint,
-`--reason` is refused with a hint to use `lf steer <ID>` instead of silently
-dropping it.
+multiple checkpoints in one Run. Without a fence, `lf run` continues the
+current stop and records the answer; scripts and buttons that must not act on
+a later stop pass `--generation <n>` or `<run-id>@<n>`. A second fenced reply
+reads the winning answer and advances nothing. A fenced `lf run` routes to the
+Machine running the Work. On a primary checkpoint, `--reason` goes with the
+unfenced form; a fenced one refuses it and names `lf steer <ID>`.
 
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
@@ -329,8 +326,10 @@ reads or answers the stop.
   The checkpoint falls back to you when there is no such Session.
 - Unattending Work (`lf unattend <ID>`) also makes any idle, unviewed Task
   conversation eligible for clean dormant shutdown once its turn settles.
-- Attending a child redirects any waiting checkpoint to you immediately. A late
-  reply from the previously addressed Session receives `conflict`.
+- Attending a child redirects any waiting checkpoint to you immediately.
+
+The addressee decides who is told. It is not a permission: any conversation
+asked to continue a checkpoint may run `lf run`, and the answer records it.
 
 Replies check `(run_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
@@ -414,7 +413,7 @@ and its generation if it is addressed to you:
 
 ```bash
 lf ready --json
-lf answer <run-id>@<generation> continue --json
+lf run <ID> --generation <generation> --json
 # {"kind": "accepted", ...}
 ```
 
@@ -443,7 +442,7 @@ fails, or is explicitly replaced. Admitting a second concurrent primary Run on
 the same Workspace fails with `conflict` naming the active `run_id`. Standalone
 Flows started with `lf flow run <flow>` (or bare `lf <flow>`) run beside any
 primary Run without moving its cursor. When a standalone Run parks, it prints
-`lf answer <run-id>@1 continue`; pass `--reason "…"` to steer its next pass,
+`lf run <run-id>@1`; pass `--reason "…"` to steer its next pass,
 or stop a live standalone attempt with `lf run pause <run-id> --stop` (plain
 `pause` is refused on standalone Runs because there is no Work hold).
 

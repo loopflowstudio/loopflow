@@ -2651,16 +2651,6 @@ async fn operate(
     local_authority: Option<LocalAuthority>,
     hosted: Arc<super::HostedSessions>,
 ) -> Answer {
-    if matches!(
-        operation.write(),
-        Some(Write::RunAnswer {
-            session_id: Some(_),
-            ..
-        })
-    ) && (local_authority.is_none() || !matches!(origin, Origin::Local { .. }))
-    {
-        return Answer::read(Err(Write::checkpoint_session_requires_local()));
-    }
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = idempotency_key
         .as_ref()

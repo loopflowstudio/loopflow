@@ -210,7 +210,11 @@ impl Cli {
             let Some(Commands::Run(args)) = self.command.take() else {
                 unreachable!("matched the Run command");
             };
-            self.command = Some(args.into_command(self.work.as_deref())?);
+            let mut command = args.into_command(self.work.as_deref())?;
+            if let Commands::Task { cmd } = &mut command {
+                cmd.answer_checkpoint(&mut self.work)?;
+            }
+            self.command = Some(command);
         }
         if let Some(Commands::Worktree {
             cmd: WorktreeCommand::Create(place),
@@ -1863,6 +1867,62 @@ impl LinkCommand {
     }
 }
 
+impl TaskCommand {
+    /// `lf run` that names a stop (a Run, a step or `--generation`) answers
+    /// it. A plain Work starts or continues its Run.
+    fn answer_checkpoint(&mut self, work: &mut Option<String>) -> Result<(), clap::Error> {
+        use loopflow_model::id::{RunId, RunStepId};
+        let Self::Run(run) = self else {
+            return Ok(());
+        };
+        let names_stop = run.issue.as_deref().is_some_and(|target| {
+            target.contains('@') || RunId::parse(target).is_ok() || RunStepId::parse(target).is_ok()
+        });
+        if !names_stop && run.generation.is_none() {
+            return Ok(());
+        }
+        let launches = run.graph.is_some()
+            || run.flow.is_some()
+            || run.request_id.is_some()
+            || run.from.is_some()
+            || run.at_arrival.is_some()
+            || run.name.is_some()
+            || run.stack_on.is_some()
+            || run.directive.is_some()
+            || run.pool.is_some()
+            || run.rent.is_some()
+            || run.quote
+            || run.open;
+        if launches {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "continuing a checkpoint takes only --decision, --generation and --reason\n",
+            ));
+        }
+        let (target, work) = match run.issue.take() {
+            Some(target) => (target, work.take()),
+            None => (
+                work.take().ok_or_else(|| {
+                    clap::Error::raw(
+                        clap::error::ErrorKind::MissingRequiredArgument,
+                        "--generation needs the Work or Run it counts\n",
+                    )
+                })?,
+                None,
+            ),
+        };
+        *self = Self::Reply(CheckpointAnswerArgs {
+            target,
+            decision: run.decision,
+            generation: run.generation,
+            work,
+            session: run.session.take(),
+            reason: run.reason.take(),
+        });
+        Ok(())
+    }
+}
+
 #[derive(Args, Debug)]
 pub struct RunArgs {
     #[command(flatten)]
@@ -1898,8 +1958,6 @@ enum RunCommand {
         #[arg(long)]
         stop: bool,
     },
-    /// Answer a Run's checkpoint, or continue a parked standalone Run
-    Answer(CheckpointAnswerArgs),
 }
 
 impl RunArgs {
@@ -1907,7 +1965,6 @@ impl RunArgs {
         let cmd = match self.command {
             None => TaskCommand::Run(self.start),
             Some(RunCommand::Start(args)) => TaskCommand::Run(*args),
-            Some(RunCommand::Answer(args)) => TaskCommand::Reply(args),
             Some(RunCommand::Pause { run_id, stop }) => TaskCommand::PauseRun { run_id, stop },
             Some(RunCommand::Ls {
                 work,
@@ -1934,25 +1991,18 @@ impl RunArgs {
     }
 }
 
-#[derive(Args, Debug)]
+/// One checkpoint answer: `lf run` addressed by Run id, step or generation.
+#[derive(Debug)]
 pub struct CheckpointAnswerArgs {
-    /// A Run (`RUN_ID`, or `RUN_ID@N` to fence one checkpoint), or a Work
-    /// whose waiting checkpoint to answer on a terminal
-    #[arg(value_name = "TARGET")]
     pub target: String,
-    /// `continue`, or a loop decision: advance, iterate, blocked
-    pub value: Option<String>,
-    /// The checkpoint's generation, as `lf ready` prints it
-    #[arg(long, value_name = "N")]
+    /// A loop decision; `None` continues with the step's own proposal.
+    pub decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
     pub generation: Option<u64>,
     /// Route the reply to the Machine running this Work
-    #[arg(long, value_name = "WORK")]
     pub work: Option<String>,
     /// The Session answering; a person answers without one
-    #[arg(long)]
     pub session: Option<loopflow_model::id::LfSessionId>,
     /// Steer a parked standalone Run's next pass
-    #[arg(long)]
     pub reason: Option<String>,
 }
 
@@ -1960,6 +2010,7 @@ pub struct CheckpointAnswerArgs {
 // of their arguments in the same debug stack frame.
 #[derive(Args, Debug)]
 pub struct TaskRunArgs {
+    /// Work to start or continue, or a Run (`RUN_ID`, `RUN_ID@N`) to continue
     #[arg(value_name = "WORK")]
     pub issue: Option<String>,
     /// A named Flow to take up in place of the Work's own
@@ -1980,6 +2031,11 @@ pub struct TaskRunArgs {
     /// Choose the loop's next move at this checkpoint
     #[arg(long, value_enum, conflicts_with = "from")]
     pub decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
+    /// Continue only if the Run still waits at this checkpoint, as `lf ready` prints it
+    #[arg(long, value_name = "N", conflicts_with_all = ["graph", "flow", "request_id", "from", "at_arrival", "name", "stack_on", "directive", "pool", "rent", "quote", "open"])]
+    pub generation: Option<u64>,
+    #[arg(long, hide = true, requires = "generation")]
+    pub session: Option<loopflow_model::id::LfSessionId>,
     #[arg(long)]
     pub name: Option<String>,
     /// Fork from another Work's branch; push if absent or an unpublished parent is ahead
@@ -2167,9 +2223,8 @@ pub enum TaskCommand {
         #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "name", "directive", "design"])]
         recover_from: Option<String>,
     },
-    /// Answer a waiting checkpoint by its exact step and generation, and
-    /// carry the run it advances (`run.answer`)
-    #[command(hide = true)]
+    /// `lf run` naming a stop, built after parsing.
+    #[command(skip)]
     Reply(CheckpointAnswerArgs),
     /// Admit a new primary Run under an immutable request ID
     #[command(hide = true)]
@@ -3675,10 +3730,6 @@ mod tests {
             (vec!["lf", "resume"], vec!["lf", "session", "resume"]),
             (vec!["lf", "restart"], vec!["lf", "session", "restart"]),
             (vec!["lf", "ready"], vec!["lf", "ready"]),
-            (
-                vec!["lf", "answer", "run_1@2", "continue"],
-                vec!["lf", "run", "answer", "run_1@2", "continue"],
-            ),
         ] {
             let bare =
                 navigation::normalize_args(bare.into_iter().map(String::from).collect()).unwrap();

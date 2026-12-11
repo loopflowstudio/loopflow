@@ -80,9 +80,6 @@ macro_rules! writes {
                             return Err(admission_destination_conflict(expected, &here).into());
                         }
                     }
-                    Self::RunAnswer { session_id: Some(_), .. } => {
-                        return Err(Self::checkpoint_session_requires_local().into());
-                    }
                     Self::RunAnswer { work_id: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
@@ -1259,13 +1256,6 @@ macro_rules! directory_of {
 }
 
 impl Write {
-    pub(crate) fn checkpoint_session_requires_local() -> Error {
-        Error::new(
-            ErrorCode::Invalid,
-            "A Session can answer a checkpoint only on the owning Machine's local socket",
-        )
-    }
-
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(
             SteerDeliveryContext::Offline,
@@ -1293,7 +1283,6 @@ impl Write {
             Self::RunAnswer {
                 work_id,
                 machine: Some(expected),
-                session_id,
                 ..
             } => {
                 use super::work_route::{
@@ -1306,9 +1295,6 @@ impl Write {
                 let route = pinned_work_route(work.as_str(), None, expected)?;
                 if is_local_machine(expected)? {
                     return self.execute(None, None, steering, key);
-                }
-                if session_id.is_some() {
-                    return Err(Self::checkpoint_session_requires_local().into());
                 }
                 let (peer, sender) = super::read::peer_of(&route)?;
                 let response = save(&peer, Some(sender), self)?;
@@ -1375,15 +1361,7 @@ impl Write {
             Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
             Self::RunPause { .. } => WriteResult::RunPause(remote.call_with(save)?),
-            Self::RunAnswer {
-                session_id: None, ..
-            } => WriteResult::RunAnswer(remote.call_with(save)?),
-            Self::RunAnswer {
-                session_id: Some(_),
-                ..
-            } => {
-                return Err(Self::checkpoint_session_requires_local().into());
-            }
+            Self::RunAnswer { .. } => WriteResult::RunAnswer(remote.call_with(save)?),
             _ => return self.execute(Some(remote), None, steering, key),
         })
     }
@@ -1884,18 +1862,14 @@ fn carry_checkpoint_reply(
         .transpose()?;
     let args = [
         "run".into(),
-        "answer".into(),
         "--json".into(),
         format!("--generation={}", reply.generation),
     ]
     .into_iter()
+    .chain((reply.value != "continue").then(|| format!("--decision={}", reply.value)))
     .chain(work.map(|work| format!("--work={work}")))
     .chain(session.map(|session| format!("--session={session}")))
-    .chain([
-        "--".into(),
-        reply.run_step_id.to_string(),
-        reply.value.clone(),
-    ])
+    .chain(["--".into(), reply.run_step_id.to_string()])
     .collect::<Vec<_>>();
     // A continuation uses the owner's settings. Only the answer's attribution
     // comes from the sender, even if the carrier inherits a caller's environment.

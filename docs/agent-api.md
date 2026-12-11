@@ -91,7 +91,7 @@ lf run pause RUN_ID --stop                            # stop its running Flow; s
 lf run pause RUN_ID                                   # hold the Run and keep its conversation open
 lf run INF-123                                        # continue from the saved position
 lf ready --json                                       # list checkpoints waiting across Machines
-lf answer RUN_ID@1 continue --json                    # answer a parked checkpoint atomically (non-TTY requires @N or --generation)
+lf run INF-123 --generation 1 --json                  # continue only that checkpoint stop, once
 ```
 
 Running Sessions read steers after a tool call or on their next turn.

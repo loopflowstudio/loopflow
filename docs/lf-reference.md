@@ -17,7 +17,7 @@ delivery), `lf flow` / `lf run`, and `lf session` — alongside `lf skill`,
 `lf usage`, `lf memory`, `lf page`, `lf config`, `lf machine`, `lf repo`,
 `lf desktop`, `lf server`, `lf self`, and unique top-level shortcuts (`lf ready`,
 `lf attend`, `lf unattend`, `lf abandon`, `lf complete`, `lf commit`, `lf sync`,
-`lf publish`, `lf submit`, `lf land`, `lf resume`, `lf restart`, `lf answer`,
+`lf publish`, `lf submit`, `lf land`, `lf resume`, `lf restart`,
 `lf steer`, `lf open`, `lf login`, `lf logout`, `lf doctor`, `lf prune`).
 Every collection noun uses `ls` with `--work <selector>` to filter by Work.
 Internal plumbing commands stay hidden from `lf help` output. See
@@ -68,7 +68,7 @@ lf --machine mini session show session_675c                 # inspect a Session 
 saved Machine; the root flag selects the Machine and the command keeps its own
 flags. SSH agent forwarding is off unless `forward.agent` lists the Machine
 (by label or ID; `lf machine add --forward-agent` records its durable ID).
-Work-addressed commands (such as `lf run`, `lf steer`, `lf answer`,
+Work-addressed commands (such as `lf run`, `lf steer`,
 and `lf open`) still route to their owning Machine automatically without
 `--machine`. `lf work move --to` (with `--machine` as an alias) and
 `lf open --machine` name a destination or Session Machine, not where the
@@ -146,8 +146,8 @@ lf run EXP-12 --flow .lf/scratch/flow.yaml --request-id r1    # admit an ephemer
 lf run ls --work EXP-12 --current                             # list Runs for EXP-12 (`--limit N`, `--after ID`)
 lf run show RUN_ID                                            # inspect one Run, including step session_id, exit_code, and error
 lf run show RUN_ID --json                                     # same Run and step failure fields as JSON
-lf answer RUN_ID@1 continue                                   # answer a parked checkpoint (or `lf run answer RUN_ID --generation 1 continue`)
-lf answer EXP-12                                              # interactive TTY confirm with exact run_id, question, and generation
+lf run EXP-12 --generation 1                                  # continue only the checkpoint stop you reviewed
+lf run RUN_ID@1 --decision iterate                            # choose a loop's next move at that stop
 lf run pause RUN_ID                                           # hold the Run and keep the conversation open
 lf run pause RUN_ID --stop                                    # stop the current Run so another can start
 lf run EXP-12                                                 # continue the primary Run
@@ -186,14 +186,14 @@ $ lf ready
 mini
   API-12 (attended): ship-review is waiting for your answer.
     inspect: lf work show API-12
-    lf answer run_8f2a@1 continue --work API-12
-    lf answer run_8f2a@1 revise --work API-12
+    lf run run_8f2a@1
+    lf run run_8f2a@1 --decision iterate
 ```
 
 `lf ready` lists checkpoints addressed to you and blocked landings across this
 Machine and registered peers, using Machine labels rather than raw IDs, with an
-inspect hint and copy-pasteable `lf answer` commands (adding `--work <label>`
-for remote Machines). Pass `--subscribe --json` to stream updates.
+inspect hint and copy-pasteable `lf run` commands (`<work> --generation <n>`
+here, `<run-id>@<n>` for another Machine). Pass `--subscribe --json` to stream updates.
 
 ```bash
 lf machine ls                                # saved Machines plus local Machine marked `(this machine)`

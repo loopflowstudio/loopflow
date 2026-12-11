@@ -154,8 +154,8 @@ attribution store.
 `lf ready` reads `machines.state` with `status: ["ready"]`. Rust
 derives `WorkExecution.status` from local holds, checkpoints, PR landings, and
 the primary Run. `run.show` (`lf run show`) reads the
-Run's frozen definition and steps. `run.answer` (`lf run answer`)
-answers the exact step and generation. The existing Desktop and iPhone lists
+Run's frozen definition and steps. `run.answer` (a fenced
+`lf run`) answers the exact step and generation. The existing Desktop and iPhone lists
 remain separate compatibility views.
 
 ## Extension rules

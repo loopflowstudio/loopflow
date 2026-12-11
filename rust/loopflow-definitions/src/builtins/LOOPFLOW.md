@@ -58,15 +58,15 @@ of that draft ends the Run and leaves the Work open. A named primary Flow
 still requests Work completion when it reaches the end.
 The Run captures the definition at admission, so there is no need to commit
 the file. Put `- checkpoint` after a step when its result needs review.
-`- checkpoint: approve` names a stop and runs no Skill. To reply, use the exact
-Run and generation from the checkpoint (`lf answer <run-id>@<generation> continue`).
+`- checkpoint: approve` names a stop and runs no Skill. `lf run <ID>` continues it;
+add `--generation <n>` from `lf ready` to continue only the stop you reviewed.
 Put reusable definitions in `.lf/flows/` and read `lf help orchestration --docs` for examples.
 
 **Lifecycle invariants:**
 - Read fresh Work and Machine state before acting. Match the Work ID from `lf work show` to `machine state` on the Machine that runs it. A failed read is unknown, never an empty plan or idle state.
 - **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run show <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
 - **Publishing, merging, and completing are separate facts.** A merged PR does not complete a Task; verify the outcome holds and run `lf work complete <ID>`.
-- **Auto & landing:** `lf work update <ID> --auto on` and `lf -b run` continue past checkpoints (even person-addressed ones `lf run answer` refuses) and may merge. Use only when asked to ship or land, and never after `auto` was turned off.
+- **Auto & landing:** `lf work update <ID> --auto on` and `lf -b run` continue past checkpoints (person-addressed ones too) and may merge. Use only when asked to ship or land, and never after `auto` was turned off.
 - **Stacking & syncing:** `lf sync <other-ID>` builds on another open Task; `lf sync main` undoes it. Never `git merge` a Task branch or run `gh pr edit --base`.
 - **Reporting status:** say plainly where each Task actually stands (paused, running, waiting on a person's review/merge, blocked on a named dependency, or unknown from a failed read) instead of vague labels like `"ready"`.
 

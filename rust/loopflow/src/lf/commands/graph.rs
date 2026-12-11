@@ -491,7 +491,7 @@ pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result
 
 pub(super) const ANSWERED_FROM_ENV: &str = "LF_ANSWERED_FROM";
 
-/// `run.answer` goes through this process so an advanced run has
+/// A fenced `lf run` goes through this process so an advanced run has
 /// its carrier: the winning reply is reported once its Graph registers.
 pub fn reply_checkpoint(
     cli: &Cli,
@@ -508,38 +508,21 @@ pub fn reply_checkpoint(
         )
         .into());
     }
-    let interactive = super::run_target::interactive();
     let super::run_target::Resolved::Checkpoint {
         step,
         generation,
         work: resolved_work,
-        waiting,
-    } = super::run_target::resolve(directory, &args.target, args.generation, interactive)?
+    } = super::run_target::resolve(directory, &args.target, args.generation)?
     else {
         unreachable!("a parked standalone Run continues before dispatch")
-    };
-    let value = match (&args.value, &waiting) {
-        (Some(value), _) if args.generation.is_some() || args.target.contains('@') => value.clone(),
-        (value, Some(checkpoint)) => match super::run_target::confirm(checkpoint, value.clone())? {
-            Some(value) => value,
-            None => {
-                eprintln!("Not answered.");
-                return Ok(());
-            }
-        },
-        (Some(value), None) => value.clone(),
-        (None, None) => {
-            return Err(clap::Error::raw(
-                clap::error::ErrorKind::MissingRequiredArgument,
-                "name the answer: `continue`, or a loop decision\n",
-            )
-            .into())
-        }
     };
     let request = CheckpointReplyRequest {
         run_step_id: step,
         generation,
-        value,
+        value: args
+            .decision
+            .map_or(task::CONTINUE, |decision| decision.as_str())
+            .into(),
     };
     let work = match args.work.as_deref() {
         Some(address) => Some(if let Ok(id) = WorkId::parse(address) {
@@ -1725,7 +1708,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             .sqlite
             .parked_attempt_for_run(&run)?
             .context("a parked attempt is waiting")?;
-        eprintln!("Continue with `lf answer {run}@{stop} continue`.");
+        eprintln!("Continue with `lf run {run}@{stop}`.");
         let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
             eprintln!(

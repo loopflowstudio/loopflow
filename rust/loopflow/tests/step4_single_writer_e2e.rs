@@ -213,21 +213,6 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         error.downcast_ref::<Error>().expect("typed refusal").code
     };
     assert_eq!(refused("continue", generation + 1), ErrorCode::Conflict);
-    // The person may always answer; a Session only what is addressed to it.
-    let error = Connection::open()
-        .unwrap()
-        .request(reply_by(
-            generation,
-            "continue",
-            Some(LfSessionId::from("session-not-addressed".to_owned())),
-        ))
-        .unwrap_err();
-    let error = error.downcast_ref::<Error>().expect("typed refusal");
-    assert_eq!(error.code, ErrorCode::Conflict);
-    assert!(
-        error.message.contains("addressed to the person"),
-        "{error:?}"
-    );
     // `review` closes no loop, so only the step's own proposal answers it.
     assert_eq!(refused("advance", generation), ErrorCode::Invalid);
 
@@ -573,23 +558,12 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
 
     let step = checkpoint.run_step_id.as_str();
     let generation = checkpoint.generation.to_string();
-    assert!(read(path, &home, &["ready"], None).contains(&format!(
-        "lf answer {}@{generation} continue",
-        checkpoint.run_id
-    )));
+    assert!(read(path, &home, &["ready"], None).contains(&format!("--generation {generation}")));
     let answer = || -> CheckpointReplyResult {
         serde_json::from_value(json_cli(
             path,
             &home,
-            &[
-                "run",
-                "answer",
-                step,
-                "--generation",
-                &generation,
-                "continue",
-                "--json",
-            ],
+            &["run", step, "--generation", &generation, "--json"],
         ))
         .unwrap()
     };
@@ -692,20 +666,25 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
                 .into_iter()
                 .find(|stop| stop.addressee == CheckpointParty::Person)
         });
+        let kind = if title == "Named" {
+            read(path, home, &["run", work], None);
+            "already_answered"
+        } else {
+            "accepted"
+        };
         let reply = json_cli(
             path,
             home,
             &[
                 "run",
-                "answer",
                 ready.run_step_id.as_str(),
                 "--generation",
                 &ready.generation.to_string(),
-                "continue",
                 "--json",
             ],
         );
-        assert_eq!(reply["kind"], "accepted");
+        assert_eq!(reply["kind"], kind);
+        assert_eq!(reply["answer"]["answered_value"], "continue");
         let run_id = admitted["run_id"].as_str().unwrap();
         let run = json_cli(path, home, &["run", "show", run_id, "--json"]);
         assert_eq!(run["status"]["state"], "ended");
@@ -959,16 +938,18 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         std::slice::from_ref(&second.0),
         "the opened child's checkpoint is the person's"
     );
-    let late = reply(&second, Some(&session)).unwrap_err();
-    let late = late.downcast_ref::<Error>().expect("typed refusal");
-    assert_eq!(late.code, ErrorCode::Conflict);
-    assert!(late.message.contains("addressed to the person"), "{late:?}");
+    // The address routes the notice; any Session asked to continue may.
     let answered: CheckpointReplyResult =
-        serde_json::from_value(reply(&second, None).unwrap()).unwrap();
+        serde_json::from_value(reply(&second, Some(&session)).unwrap()).unwrap();
     let CheckpointReplyResult::Accepted { answer } = answered else {
-        panic!("the person answers: {answered:?}");
+        panic!("the parent Session answers: {answered:?}");
     };
-    assert_eq!(answer.answered_by, CheckpointParty::Person);
+    assert_eq!(
+        answer.answered_by,
+        CheckpointParty::Session {
+            session_id: session.clone()
+        }
+    );
 }
 
 /// Demo step 3: a Session's resumable input, its one Work, and its provider
@@ -1302,7 +1283,7 @@ exec {lf} server connect
         "{text}"
     );
     assert!(
-        text.contains("lf answer run_") && text.contains("@1 continue"),
+        text.contains("lf run run_") && text.contains("@1"),
         "{text}"
     );
     let cli = json_cli(
@@ -1476,16 +1457,6 @@ exec {lf} server connect
         false
     );
 
-    assert!(refusal(
-        peer_connection
-            .request(change(
-                Some(work_id.clone()),
-                Some(LfSessionId::from("session_fixture"))
-            ))
-            .unwrap_err(),
-        ErrorCode::Invalid,
-    )
-    .contains("local socket"));
     let mut wrong_origin = sender;
     wrong_origin.selection.profile.origin = "invalid".into();
     let mut wrong_peer = Connection::open_on(&peer, wrong_origin, None).unwrap();
@@ -1543,11 +1514,9 @@ exec {lf} server connect
         .current_dir(repo)
         .args([
             "run",
-            "answer",
             next["run_step_id"].as_str().unwrap(),
             "--generation",
             &next["generation"].to_string(),
-            "continue",
             "--work",
             work,
             "--json",

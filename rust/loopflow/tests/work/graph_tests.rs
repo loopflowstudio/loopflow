@@ -781,8 +781,8 @@ fn standalone_review(output: &std::process::Output) -> String {
 
 fn continuation_id(text: &str) -> &str {
     text.lines()
-        .find_map(|line| line.strip_prefix("Continue with `lf answer "))
-        .and_then(|rest| rest.strip_suffix(" continue`."))
+        .find_map(|line| line.strip_prefix("Continue with `lf run "))
+        .and_then(|rest| rest.strip_suffix("`."))
         .unwrap_or_else(|| panic!("No continuation in {text}"))
 }
 
@@ -864,14 +864,14 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let bad_move = run_lf(
         elsewhere.path(),
         home.path(),
-        &["answer", first_id, "iterate"],
+        &["run", first_id, "--decision", "iterate"],
         None,
     );
     assert!(!bad_move.status.success());
     assert!(String::from_utf8_lossy(&bad_move.stderr).contains("no loop decision"));
     write_graph(repo.path(), "conversation", "- cmd: flow show missing\n");
 
-    let args = ["answer", first_id, "continue"];
+    let args = ["run", first_id];
     let winner = std::thread::scope(|scope| {
         let a = scope.spawn(|| run_lf(elsewhere.path(), home.path(), &args, None));
         let b = run_lf(elsewhere.path(), home.path(), &args, None);
@@ -908,7 +908,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let end = run_lf(
         elsewhere.path(),
         home.path(),
-        &["-b", "answer", second_id, "continue"],
+        &["-b", "run", second_id],
         None,
     );
     let end = standalone_review(&end);
@@ -937,8 +937,9 @@ fn standalone_graph_continues_with_the_requested_loop_direction() {
     let second = standalone_review(&run(&[
         "-a",
         "codex",
-        "answer",
+        "run",
         continuation_id(&first),
+        "--decision",
         "iterate",
         "--reason",
         "Compare keyboard use",
@@ -953,7 +954,7 @@ fn standalone_graph_continues_with_the_requested_loop_direction() {
         "{}",
         contexts[1]
     );
-    let completed = standalone_review(&run(&["answer", continuation_id(&second), "continue"]));
+    let completed = standalone_review(&run(&["run", continuation_id(&second)]));
     assert!(!completed.contains("Continue with"), "{completed}");
     assert_eq!(received_contexts(home.path()).len(), 2);
 }
@@ -2660,7 +2661,7 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
         let run = attempt.as_str();
         let detail = support::graph_run(home, run);
         assert_eq!(detail["entry"]["task_id"], task.task.id.as_str());
-        let direct = run_lf(checkout, home, &["answer", fence, "continue"], Some(&path));
+        let direct = run_lf(checkout, home, &["run", fence], Some(&path));
         assert!(
             direct.status.success(),
             "{}",

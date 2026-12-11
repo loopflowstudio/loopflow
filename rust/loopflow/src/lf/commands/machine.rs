@@ -153,16 +153,23 @@ fn print_state(state: MachineState, ready: bool, remote: bool) -> anyhow::Result
                 checkpoint.question
             );
             println!("    inspect: lf work show {}", shell_word(label));
-            let work = if remote {
-                format!(" --work {}", shell_word(label))
-            } else {
-                String::new()
-            };
             for option in &checkpoint.options {
-                println!(
-                    "    lf answer {}@{} {}{work}",
-                    checkpoint.run_id, checkpoint.generation, option.value
-                );
+                // A Run id routes to another Machine without a saved label here.
+                let stop = if remote {
+                    format!("{}@{}", checkpoint.run_id, checkpoint.generation)
+                } else {
+                    format!(
+                        "{} --generation {}",
+                        shell_word(label),
+                        checkpoint.generation
+                    )
+                };
+                let decision = if option.value == "continue" {
+                    String::new()
+                } else {
+                    format!(" --decision {}", option.value)
+                };
+                println!("    lf run {stop}{decision}");
             }
         }
         for landing in work

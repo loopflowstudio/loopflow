@@ -132,7 +132,7 @@ try it, and what the worker recommends doing about anything left out.
 ```bash
 lf page show .lf/scratch/ship-review.html                  # show in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
 lf resume <ID>                                             # open the conversation from any terminal, on whichever harness it ran
-lf answer <run-id>@<n> continue                            # answer a checkpoint listed by `lf ready` (or `lf answer <ID>` interactively)
+lf run <ID>                                                # continue past a checkpoint listed by `lf ready`
 ```
 
 Highlight text and pick choices on the page, then press `⌘↩` to reply.

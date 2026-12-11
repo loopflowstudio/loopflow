@@ -121,11 +121,11 @@ $ lf ready
 Laptop
   LOO-12 (attended): ship-review is waiting for your answer.
     inspect: lf work show LOO-12
-    lf answer run_00000000000000000000000000000012@2 continue
+    lf run LOO-12 --generation 2
 mini
   LOO-15: explore is waiting for your answer.
     inspect: lf work show LOO-15
-    lf answer run_00000000000000000000000000000015@1 continue --work LOO-15
+    lf run run_00000000000000000000000000000015@1
 gpu-box: unreachable (Connection refused)
 
 $ lf ready --json
@@ -168,7 +168,7 @@ $ lf ready --json
   }
 ]
 
-$ lf answer run_00000000000000000000000000000015@1 continue --work LOO-15 --json
+$ lf run run_00000000000000000000000000000015@1 --json
 {
   "kind": "accepted",
   "answer": {
@@ -389,11 +389,9 @@ moves and reports what it recorded, regardless of who submitted the answer.
 }
 ```
 
-`session_id: null` answers as the person. Only a local Unix socket client can
-name an addressed Session. Mobile, browser and forwarded SSH clients get
-`invalid` if they supply a Session. The answer records the party in
+`session_id: null` answers as the person; naming a Session records it. The answer records the party in
 `answered_by` and the Machine that first received the reply in `answered_from`.
-Inside an agent conversation, `lf answer` (`lf run answer`) answers as that Session.
+Inside an agent conversation, `lf run` answers as that Session.
 
 For `session.image.save`, the owning Machine sanitizes the `name` hint, adds
 eight random hex digits, and picks the extension from the image bytes. It

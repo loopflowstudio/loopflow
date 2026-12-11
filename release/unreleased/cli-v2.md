@@ -48,9 +48,12 @@ Update scripts and habits for the core noun grammar:
   current-checkout delivery (`commit`, `sync`, `publish`, `submit`, `land`).
 - **`lf run`:** `lf run show <RUN_ID>` replaces `lf run status`; `lf run ls
   --work <WORK>` uses the universal `--work` filter; `lf run pause <RUN_ID>
-  [--stop]` takes `RUN_ID`; `lf answer <RUN_ID>@<N> <VALUE>` (or `lf run answer
-  <RUN_ID> --generation <N> <VALUE>`) answers checkpoints and parked standalone
-  Runs (`lf run resume`, `lf run standalone`, and `lf run continue` are removed;
+  [--stop]` takes `RUN_ID`; `lf run <WORK>` also continues a
+  waiting checkpoint (`--generation <N>` or `<RUN_ID>@<N>` fences the exact stop,
+  `--decision` picks a loop's move) and a parked standalone Run (`lf run
+  <RUN_ID>`). There is no separate answer command and no terminal prompt, and any
+  conversation may continue a checkpoint, whoever it is addressed to
+  (`lf run resume`, `lf run standalone`, and `lf run continue` are removed;
   run standalone Flows with `lf flow run <flow>` or bare `lf <flow>`).
 - **`lf session`:** `lf resume [TARGET]` (`lf session resume`) replaces
   `lf session attach` and never silently moves Work across Machines.
@@ -68,8 +71,8 @@ Update scripts and habits for the core noun grammar:
   `lf page show <PAGE>` replaces `lf page open <PAGE>`.
 - **`lf ready` and `lf machine`:** `lf ready` is top-level (replacing
   `lf machine ready`), printing Machine labels, an `inspect: lf work show <label>`
-  hint, and copy-pasteable `lf answer <run_id>@<gen> <value>` commands (with
-  `--work <label>` for remote Machines). `lf machine` consolidates to 9 public
+  hint, and copy-pasteable `lf run` commands (`<work>
+  --generation <gen>` here, `<run_id>@<gen>` for another Machine). `lf machine` consolidates to 9 public
   subcommands:
   - `lf machine ls` now includes the local Machine marked `(this machine)`
     (replacing `lf machine self`, and adding the local row to `lf machine ls --json`);

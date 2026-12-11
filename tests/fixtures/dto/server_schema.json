@@ -8065,38 +8065,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task detail <issue>`: one Task and its supporting detail.",
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.detail",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "issue"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/TaskDetail"
-          },
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf --cwd <directory> task pane <issue>`: the Task pane.",
           "properties": {
             "directory": {
@@ -16603,33 +16571,6 @@
       ],
       "type": "object"
     },
-    "TaskChecks": {
-      "description": "Recorded required checks, pinned to the observed PR head. Null means unobserved.",
-      "properties": {
-        "failing_checks": {
-          "items": {
-            "$ref": "#/$defs/CiCheck"
-          },
-          "type": "array"
-        },
-        "head_sha": {
-          "type": "string"
-        },
-        "observed_at": {
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/CiState"
-        }
-      },
-      "required": [
-        "head_sha",
-        "state",
-        "failing_checks",
-        "observed_at"
-      ],
-      "type": "object"
-    },
     "TaskComment": {
       "properties": {
         "author": {
@@ -17063,76 +17004,6 @@
         "worktree",
         "branch",
         "row"
-      ],
-      "type": "object"
-    },
-    "TaskDetail": {
-      "properties": {
-        "checks": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskChecks"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "comments": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskComments"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "current_session": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SessionRecord"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "graph_processes": {
-          "items": {
-            "$ref": "#/$defs/GraphProcessDetail"
-          },
-          "type": "array"
-        },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "section": {
-          "$ref": "#/$defs/TaskSection"
-        },
-        "state": {
-          "$ref": "#/$defs/TaskState"
-        },
-        "task": {
-          "$ref": "#/$defs/TaskSummary"
-        }
-      },
-      "required": [
-        "task",
-        "section",
-        "state",
-        "pr",
-        "checks",
-        "graph_processes",
-        "comments",
-        "current_session"
       ],
       "type": "object"
     },
@@ -23147,50 +23018,6 @@
             "run": "code from implement",
             "run_id": "run_12345678901234567890123456789012",
             "state": "running"
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf task save <issue> <path> --revision <revision> --json`, with\n`content` on stdin.",
-          "properties": {
-            "content": {
-              "type": "string"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.save",
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "revision": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "issue",
-            "path",
-            "revision",
-            "content"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/TaskFileSave"
           },
           "x-subscribable": false
         },

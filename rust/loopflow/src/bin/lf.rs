@@ -1109,12 +1109,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print_answer(
             &loopflow_execution::ops::work::sync_status()?,
         ),
-        TaskCommand::Detail { issue, .. } => {
-            loopflow::lf::commands::screens::print(Read::TaskDetail {
-                directory: repo.to_owned(),
-                issue: issue.clone(),
-            })
-        }
+        TaskCommand::Detail { issue, .. } => loopflow::lf::commands::screens::print_answer(
+            &loopflow::lf::commands::screens::task_detail(repo, issue)?,
+        ),
         TaskCommand::Pane {
             issue, subscribe, ..
         } => loopflow::lf::commands::waves::show_task_pane(issue, *subscribe),

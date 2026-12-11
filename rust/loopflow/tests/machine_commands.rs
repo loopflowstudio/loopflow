@@ -8180,7 +8180,7 @@ fn live_workspace(
 
 #[test]
 fn server_routed_task_workspace() {
-    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::lf::commands::read::Read;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
 
@@ -8333,14 +8333,6 @@ fn server_routed_task_workspace() {
         pane["row"]["task"]["repo"],
         plan.local_path.to_str().unwrap()
     );
-    let detail = client
-        .request(Read::TaskDetail {
-            directory: directory.clone(),
-            issue: task.to_string(),
-        })
-        .unwrap()
-        .result;
-    assert_eq!(detail["task"]["id"], task.as_str());
     let sessions = |task: Option<loopflow_model::id::WorkId>| Read::SessionInventory {
         work_id: task,
         machine: None,
@@ -8385,14 +8377,17 @@ fn server_routed_task_workspace() {
         )
         .unwrap();
     }
-    let detail = client
-        .request(Read::TaskDetail {
+    let pane = client
+        .request(Read::TaskGet {
             directory: other.local_path.clone(),
             issue: "WORK-42".into(),
         })
         .unwrap()
         .result;
-    assert_eq!(detail["task"]["repo"], other.local_path.to_str().unwrap());
+    assert_eq!(
+        pane["row"]["task"]["repo"],
+        other.local_path.to_str().unwrap()
+    );
     // A Reset sent to mini keeps its receipt there; naming the Task reads it.
     peer.execute(
         "INSERT INTO creation_receipts
@@ -8415,22 +8410,34 @@ fn server_routed_task_workspace() {
     let routed = receipt(Some(task.to_string()));
     assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
-    assert_eq!(peer_client(), (connection_id.clone(), requests + 5));
+    assert_eq!(peer_client(), (connection_id.clone(), requests + 4));
 
-    let save = |base: &Value| Write::TaskSave {
-        directory: plan.local_path.clone(),
-        issue: task.to_string(),
-        path: file.into(),
-        revision: base["revision"].as_str().unwrap().into(),
-        content: "edited on mini\n".into(),
+    // `lf task save` here runs on mini, with the draft on its stdin.
+    let save = |base: &Value| {
+        let mut child = fixture
+            .command(&["task", "save", task.as_str(), file, "--revision"])
+            .arg(base["revision"].as_str().unwrap())
+            .arg("--json")
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"edited on mini\n")
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_success(&output);
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    let conflict = client.request(save(&before_move)).unwrap().result;
+    let conflict = save(&before_move);
     assert_eq!(conflict["published"], false);
     assert_eq!(conflict["file"]["content"], "from mini\n");
-    assert_eq!(
-        client.request(save(&original)).unwrap().result["published"],
-        true
-    );
+    assert_eq!(save(&original)["published"], true);
     assert_eq!(
         fs::read_to_string(plan.remote_path.join(file)).unwrap(),
         "edited on mini\n"
@@ -8439,7 +8446,7 @@ fn server_routed_task_workspace() {
         fs::read_to_string(plan.local_path.join(file)).unwrap(),
         "old laptop copy"
     );
-    assert_eq!(peer_client(), (connection_id, requests + 7));
+    assert_eq!(peer_client(), (connection_id, requests + 4));
     let changes = client
         .request(Read::WorkChanges {
             work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
@@ -8818,18 +8825,9 @@ exit 1
     drop(restarted);
     let restarted = served_mini(&fixture);
     fs::remove_file(&offline).unwrap();
-    assert_eq!(
-        client.request(save(&original)).unwrap().result["published"],
-        false
-    );
+    assert_eq!(save(&original)["published"], false);
     fs::write(offline, "").unwrap();
     drop(restarted);
-    let unknown = client
-        .request(save(&original))
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(unknown.code, ErrorCode::OutcomeUnknown);
     let offline = client
         .request(&read_file)
         .unwrap_err()

@@ -2223,9 +2223,6 @@ fn observed_git_changes_reach_subscriptions_and_requests_on_the_same_connection(
 
 #[test]
 fn screen_reads_are_compact_passive_and_match_cli() {
-    use loopflow::lf::commands::read::Read;
-    use loopflow::server::wire::Operation;
-
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
@@ -2278,45 +2275,19 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     )
     .unwrap();
     let _server = Server::start(&directory, home.path());
-    let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
-    let detail = Read::TaskDetail {
-        directory: directory.clone(),
-        issue: "INF-123".into(),
+    let detail = |directory: &Path, issue: &str| {
+        loopflow::lf::commands::screens::task_detail(directory, issue)
+            .map(|detail| serde_json::to_value(detail).unwrap())
     };
     let database = home.path().join("loopflow.db");
     let before = changes(&database);
-    for operation in [&detail] {
-        let served = connection
-            .request(Operation::Read(operation.clone()))
-            .unwrap()
-            .result;
-        let argv = operation.argv().unwrap();
-        let printed: Value = serde_json::from_str(&read(
-            &directory,
-            home.path(),
-            &argv.iter().map(String::as_str).collect::<Vec<_>>(),
-            None,
-        ))
-        .unwrap();
-        let kind = serde_json::to_value(operation).unwrap()["kind"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert_declared_result(&kind, &served);
-        assert_eq!(without_clock(served), without_clock(printed));
-    }
-    let detail = detail.read().unwrap();
-    assert_eq!(detail["task"]["identifier"], "INF-123");
-    let addressed = Read::TaskDetail {
-        directory: "/".into(),
-        issue: registered.task.id.to_string(),
-    }
-    .read()
-    .unwrap();
+    let addressed = detail(Path::new("/"), registered.task.id.as_str()).unwrap();
     assert_eq!(addressed["task"]["id"], registered.task.id.as_str());
-    assert!(detail["pr"].is_object());
-    assert!(detail["checks"].is_null());
-    assert!(detail["current_session"].is_null());
+    let detail_here = detail(&directory, "INF-123").unwrap();
+    assert_eq!(detail_here["task"]["identifier"], "INF-123");
+    assert!(detail_here["pr"].is_object());
+    assert!(detail_here["checks"].is_null());
+    assert!(detail_here["current_session"].is_null());
     let plain = read(
         &directory,
         home.path(),
@@ -2329,11 +2300,7 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     );
     assert!(plain.contains("lf session transcript"), "{plain}");
     assert!(plain.contains("lf session steers"), "{plain}");
-    let missing = Read::TaskDetail {
-        directory,
-        issue: "missing".into(),
-    };
-    let error = missing.read().unwrap_err();
+    let error = detail(&directory, "missing").unwrap_err();
     assert_eq!(
         error
             .downcast_ref::<loopflow_execution::engine::Error>()
@@ -2375,12 +2342,7 @@ fn screen_reads_are_compact_passive_and_match_cli() {
         .unwrap()
         .block_on(registered.store.update_task_pr(&registered.pr))
         .unwrap();
-    let populated = Read::TaskDetail {
-        directory: repo.path().into(),
-        issue: "INF-123".into(),
-    }
-    .read()
-    .unwrap();
+    let populated = detail(repo.path(), "INF-123").unwrap();
     assert_eq!(populated["current_session"]["id"], session.id.as_str());
     assert_eq!(populated["checks"]["head_sha"], "head-with-failure");
     assert_eq!(
@@ -2566,7 +2528,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::WorkShow { .. }
         | Read::WorkList { .. }
         | Read::TaskStatus { .. }
-        | Read::TaskDetail { .. }
 // The step 4 demo compares a served Run with the store it reads.
         | Read::RunShow { .. }// The step 4 demo reads machine.state; Sessions carry live process evidence.
         | Read::MachineStateGet { .. }
@@ -2611,10 +2572,6 @@ fn server_operations_match_their_lf_commands() {
                     work_id: served_task(home.path()),
                 },
                 Read::TaskStatus {
-                    directory: repo.path().to_owned(),
-                    issue: "INF-123".into(),
-                },
-                Read::TaskDetail {
                     directory: repo.path().to_owned(),
                     issue: "INF-123".into(),
                 },
@@ -2804,19 +2761,6 @@ fn server_operations_match_their_lf_commands() {
     }
 
     let directory = repo.path().to_owned();
-    let file_revision = || {
-        let file =
-            loopflow_execution::ops::task::task_file("INF-123", "edit.txt", None, None, false)
-                .unwrap();
-        file.revision.unwrap()
-    };
-    let save = |revision: String| Write::TaskSave {
-        directory: directory.clone(),
-        issue: "INF-123".into(),
-        path: "edit.txt".into(),
-        revision,
-        content: "saved\n".repeat(12_000),
-    };
     let session = session["id"].as_str().unwrap().to_owned();
     // What a write changed, as the app reads it.
     let effect = |issue: &str| {
@@ -2864,7 +2808,6 @@ fn server_operations_match_their_lf_commands() {
         // cover parking at a breakpoint, and comments differ by their saved IDs.
         // The same body ID is compared across adapters in work_admission_vertical_slice.
         | Write::RunAdmit(_)
-        | Write::TaskSave { .. }
         | Write::SteerSend { .. }// Retracting answers from the steer row; sqlite::steers pins it.
         | Write::SteerRetract { .. }// step4_single_writer_e2e answers a migrated checkpoint and races two replies.
         | Write::RunAnswer { .. }// Opening answers from work_local; sqlite::work_local pins it.
@@ -2942,7 +2885,7 @@ fn server_operations_match_their_lf_commands() {
         let again = again();
         let args = spelled(&again);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let printed = read(repo.path(), home.path(), &args, again.input());
+        let printed = read(repo.path(), home.path(), &args, None);
         assert_eq!(effect(), effected, "{argv:?}");
         let printed: Value = serde_json::from_str(&printed)
             .unwrap_or_else(|error| panic!("{argv:?} printed no JSON ({error}): {printed}"));
@@ -2955,10 +2898,6 @@ fn server_operations_match_their_lf_commands() {
     for write in writes {
         compare(write.clone(), &|| write.clone(), &|| effect("INF-123"));
     }
-    // A save names the revision it replaces, which the first save changed.
-    compare(save(file_revision()), &|| save(file_revision()), &|| {
-        effect("INF-123")
-    });
     // A Task steer also makes the server start the Task's quit
     // primary conversation (`session_steers` covers that), so this Task has none.
     rusqlite::Connection::open(&database)
@@ -3478,24 +3417,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             ("/".into(), spelled)
         }
 
-        Write::TaskSave {
-            directory,
-            issue,
-            path: file,
-            revision,
-            ..
-        } => (
-            path(directory),
-            words(&[
-                "task",
-                "save",
-                issue,
-                file,
-                "--revision",
-                revision,
-                "--json",
-            ]),
-        ),
         Write::SteerSend { .. } => unreachable!("names no checkout; compared in place"),
         Write::WorkCreate { .. }
         | Write::WorkComplete { .. }

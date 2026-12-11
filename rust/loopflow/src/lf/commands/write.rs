@@ -123,8 +123,7 @@ macro_rules! writes {
                 if let Self::RunAdmit(request) = &self {
                     super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
                 }
-                if let Self::TaskSave { issue, .. }
-                | Self::SessionResume { task: Some(issue), .. } = &self
+                if let Self::SessionResume { task: Some(issue), .. } = &self
                 {
                     super::work_route::require_peer_task(&sender.repository, issue)?;
                 }
@@ -408,27 +407,6 @@ writes! {
             decision: None,
             reason: None,
         }, environment)?,
-    },
-
-    /// `lf task save <issue> <path> --revision <revision> --json`, with
-    /// `content` on stdin.
-    #[serde(rename = "task.save")]
-    TaskSave {
-        directory: PathBuf,
-        issue: String,
-        path: String,
-        revision: String,
-        content: String,
-    } => loopflow_execution::ops::task::TaskFileSave;
-    {
-        issue,
-        path,
-        revision,
-        content,
-        ..
-    } => {
-        let content = super::mutation::read_task_draft(&mut content.as_bytes())?;
-        loopflow_execution::ops::task::task_save(issue, path, revision, &content)?
     },
 
     /// `lf steer`: save `body` for a Work or a Session, wherever it runs, and
@@ -768,7 +746,6 @@ macro_rules! directory_of {
             | Write::MemoryEdit { directory, .. }
             | Write::MemoryPromote { directory, .. }
             | Write::MemoryRetire { directory, .. }
-            | Write::TaskSave { directory, .. }
             | Write::SessionResume { directory, .. }
             | Write::FlowCustomize { directory, .. }
             | Write::SkillCustomize { directory, .. }
@@ -930,7 +907,6 @@ impl Write {
         };
         let save = |machine: &Machine, sender, change: &Write| save(machine, Some(sender), change);
         Ok(match self {
-            Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
             Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
             Self::WorkAuto { .. } => WriteResult::WorkAuto(remote.call_with(save)?),
@@ -1125,9 +1101,6 @@ impl Write {
                 work_id: Some(work),
                 ..
             } => (remote_task(work.as_str(), None)?, false),
-            Self::TaskSave {
-                issue, directory, ..
-            } => (remote_task(issue, Some(directory))?, false),
             Self::SteerSend {
                 target: SteerTarget::Session { .. },
                 work_id: Some(work),
@@ -1167,10 +1140,7 @@ impl Write {
         } else {
             None
         };
-        let mut write = self.clone();
-        if let Self::TaskSave { issue, .. } = &mut write {
-            *issue = route.task_id.to_string();
-        }
+        let write = self.clone();
         let machine = find_machine(route.machine_id.as_str())?;
         Remote::new(machine, route.repository_id, write, launching, source).map(Some)
     }
@@ -1290,14 +1260,6 @@ impl Write {
             .and_then(crate::lf::Cli::checked)?;
         super::work_route::resolve_navigation(&mut cli, self.directory())?;
         Ok((cli, args))
-    }
-
-    /// What the command reads from stdin.
-    pub fn input(&self) -> Option<&str> {
-        match self {
-            Self::TaskSave { content, .. } => Some(content),
-            _ => None,
-        }
     }
 
     pub(crate) fn directory(&self) -> &Path {

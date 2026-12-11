@@ -245,19 +245,8 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             path,
             revision,
         } => {
-            // Saved on the Machine that runs the Task.
-            let saved = match (super::write::Write::TaskSave {
-                directory: repo.to_owned(),
-                issue: issue.clone(),
-                path: path.clone(),
-                revision: revision.clone(),
-                content: read_task_draft(io.input)?,
-            })
-            .run()?
-            {
-                super::write::WriteResult::TaskSave(saved) => *saved,
-                _ => unreachable!("task.save answers a save"),
-            };
+            let content = read_task_draft(io.input)?;
+            let saved = loopflow_execution::ops::task::task_save(issue, path, revision, &content)?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&saved)?)?;
             } else {

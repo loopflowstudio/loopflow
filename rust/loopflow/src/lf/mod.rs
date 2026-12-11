@@ -468,6 +468,8 @@ impl Cli {
                                 | TaskCommand::Symbols { .. }
                                 | TaskCommand::Files { .. }
                                 | TaskCommand::File { .. }
+                                | TaskCommand::Detail { .. }
+                                | TaskCommand::Save { .. }
                                 | TaskCommand::Pause { .. }
                                 | TaskCommand::Checkout { .. }
                                 | TaskCommand::Auto { .. }

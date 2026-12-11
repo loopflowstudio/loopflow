@@ -579,6 +579,8 @@ fn launch_task(cli: &Cli) -> Option<&str> {
                 | TaskCommand::Grep { issue, .. }
                 | TaskCommand::Symbols { issue, .. }
                 | TaskCommand::Files { issue, .. }
+                | TaskCommand::Detail { issue, .. }
+                | TaskCommand::Save { issue, .. }
                 // Recovery copies are files beside this Machine's checkout.
                 | TaskCommand::File {
                     issue,

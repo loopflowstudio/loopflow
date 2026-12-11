@@ -220,10 +220,6 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
-    /// `lf task detail <issue>`: one Task and its supporting detail.
-    #[serde(rename = "task.detail")]
-    #[schemars(extend("x-result" = generator.subschema_for::<super::screens::TaskDetail>()))]
-    TaskDetail { directory: PathBuf, issue: String },
     /// `lf --cwd <directory> task pane <issue>`: the Task pane.
     #[serde(rename = "task.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::DesktopTaskPane>()))]
@@ -602,10 +598,6 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::TaskDetail { directory, issue } => {
-                at(directory, &["task", "detail", issue, "--json"])
-            }
-
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkShow { work_id } => words(&["work", "show", work_id.as_str(), "--json"]),
             Self::WorkList { .. } | Self::RunList { .. } | Self::SessionInventory { .. } => {
@@ -830,7 +822,7 @@ impl Read {
             Self::SessionInventory { .. } => {
                 super::ssh::localize_remote_sessions(reading, machine, route)?;
             }
-            Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::TaskDetail { .. } => {
+            Self::TaskGet { .. } | Self::TaskStatus { .. } => {
                 // Unbound here, the owner's path is the only one there is.
                 if let Ok(repo) = super::work_route::repository_path(&route.repository_id) {
                     let repo = serde_json::Value::from(repo.display().to_string());
@@ -847,9 +839,6 @@ impl Read {
                     {
                         owner["label"] = label.clone();
                     }
-                }
-                if let Some(session) = reading.pointer_mut("/current_session") {
-                    super::ssh::localize_remote_session(session, machine, Some(route))?;
                 }
             }
             Self::CreationGet { .. } => {
@@ -969,7 +958,6 @@ impl Read {
     pub(crate) fn workspace_task_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::TaskGet { issue, .. }
-            | Self::TaskDetail { issue, .. }
             | Self::HarnessCatalog {
                 work_id: Some(issue),
                 ..
@@ -1192,10 +1180,6 @@ impl Read {
                 };
                 value(&outcome)
             }
-            Self::TaskDetail { directory, issue } => {
-                value(&super::screens::task_detail(directory, issue)?)
-            }
-
             Self::TaskGet { directory, issue } => {
                 value(&super::waves::read_task_pane(directory, issue)?)
             }
@@ -1446,8 +1430,7 @@ impl Read {
     /// sent names on that Machine.
     pub(crate) fn directory_mut(&mut self) -> Option<&mut PathBuf> {
         match self {
-            Self::TaskDetail { directory, .. }
-            | Self::TaskGet { directory, .. }
+            Self::TaskGet { directory, .. }
             | Self::TaskStatus { directory, .. }
             | Self::ConfigShow { directory, .. }
             | Self::SkillShow { directory, .. }
@@ -2098,33 +2081,6 @@ mod tests {
                 selected,
                 json!({ "row": { "task": { "identifier": "LOO-7" } }, "task": null })
             );
-        }
-
-        #[test]
-        fn a_task_detail_opens_its_current_session_with_this_machines_lf_open() {
-            let machine = mini();
-            let route = route_on(&machine);
-            let mut detail = json!({
-                "task": { "id": route.task_id.as_str() },
-                "current_session": {
-                    "id": "session_1",
-                    "task_ids": [route.task_id.as_str()],
-                    "outlook": { "command": "lf resume --work LOO-7" },
-                },
-            });
-            Read::TaskDetail {
-                directory: PathBuf::from("/src/app"),
-                issue: "LOO-7".into(),
-            }
-            .localize_peer_reading(&mut detail, &machine, &route)
-            .unwrap();
-            let local = route.task_id.to_string();
-            assert_eq!(detail["task"]["id"], local.as_str());
-            assert_eq!(
-                detail["current_session"]["outlook"]["command"],
-                format!("lf open --work {}", route.task_id)
-            );
-            assert_eq!(detail["current_session"]["task_ids"][0], local.as_str());
         }
     }
 }

@@ -10583,6 +10583,7 @@
                   "id": "run_00000000000000000000000000000001",
                   "state": "waiting"
                 },
+                "primary_session_id": null,
                 "sentence": "Waiting for review.",
                 "sessions": [
                   {
@@ -25996,6 +25997,17 @@
             }
           ]
         },
+        "primary_session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Work's saved primary conversation. It outlives a stopped\nterminal, so `sessions` need not list it."
+        },
         "sentence": {
           "type": "string"
         },
@@ -26027,6 +26039,7 @@
         "checkpoints",
         "workspaces",
         "sessions",
+        "primary_session_id",
         "sentence"
       ],
       "type": "object"
@@ -27971,6 +27984,7 @@
               "auto": false,
               "checkpoints": [],
               "primary_run": null,
+              "primary_session_id": null,
               "sentence": "Watching here with nothing running.",
               "sessions": [],
               "status": "idle",
@@ -28041,6 +28055,7 @@
               "auto": false,
               "checkpoints": [],
               "primary_run": null,
+              "primary_session_id": null,
               "sentence": "Nothing running.",
               "sessions": [],
               "status": "idle",

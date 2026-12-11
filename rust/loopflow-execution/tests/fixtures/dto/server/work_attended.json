@@ -13,6 +13,7 @@
       "checkpoints": [],
       "workspaces": [],
       "sessions": [],
+      "primary_session_id": null,
       "sentence": "Watching here with nothing running."
     }
   },

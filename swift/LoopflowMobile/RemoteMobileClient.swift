@@ -128,27 +128,31 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         enum CodingKeys: String, CodingKey { case ticket, expiresInMs = "expires_in_ms" }
     }
 
-    /// The Session the Task opens on: its saved primary, read from the Machine
-    /// that runs the Task. Nil before it has one. `machines.state` omits a
-    /// conversation whose terminal stopped, so this still asks `task.detail`.
+    /// The Session the Task opens on, as the Machines report it; nil before it
+    /// has one. An unreachable owner throws, so it never reads as none.
     public func primarySession(task: String) async throws -> String? {
-        try await query.taskDetail(issue: task).currentSession?.id
+        try await primarySession(of: query.workDetail(task).work)
     }
 
-    /// The Session the Machines report running for the Work, its owner's first.
-    private func reportedSession(of work: Work) async throws -> String? {
+    private func primarySession(of work: Work) async throws -> String? {
+        let owner = work.owner?.machineId
+        var placements: [MobileTaskRow.Placement] = []
+        var unread: String?
         let machines = try await connection().read(.machinesState(), deadline: ServerLink.readDeadline)
             .decode([MachineReading<MachineState>].self)
-        let placements = machines.compactMap { machine -> MobileTaskRow.Placement? in
-            let state: MachineState? = switch machine.reading {
-            case .live(let value), .cached(_, let value): value
-            case .unreachable: nil
+        for machine in machines {
+            switch machine.reading {
+            case .live(let state), .cached(_, let state):
+                placements += state.works.filter { $0.workId == work.id }
+                    .map { .init(machine: machine.machine, execution: $0) }
+            case .unreachable(_, let reason):
+                if machine.machine == owner { unread = reason }
             }
-            return state?.works.first { $0.workId == work.id }
-                .map { .init(machine: machine.machine, execution: $0) }
         }
-        return MobileTaskRow(id: work.id, title: work.title, owner: work.owner?.machineId,
-                             placements: placements).primarySession
+        let row = MobileTaskRow(id: work.id, title: work.title, owner: owner, placements: placements)
+        if let session = row.primarySession { return session }
+        if let unread { throw RegistryQueryError(unread) }
+        return nil
     }
 
     /// Open the byte stream without taking its grid. The view can close it
@@ -285,9 +289,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// One Task as `work.show` reads it, with the conversation it has now.
     public func task(id: String) async throws -> MobileTask {
         let detail = try await query.workDetail(id)
-        var session = try await reportedSession(of: detail.work)
-        if session == nil { session = try await primarySession(task: id) }
-        return MobileTask(detail, primarySession: session)
+        return MobileTask(detail, primarySession: try await primarySession(of: detail.work))
     }
 
     private func verifySubmission(_ submission: MobileTaskSubmission) throws {

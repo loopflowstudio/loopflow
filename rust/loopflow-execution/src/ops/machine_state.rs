@@ -269,6 +269,7 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
         checkpoints: facts.checkpoints,
         workspaces,
         sessions,
+        primary_session_id: facts.primary_session,
         sentence,
     })
 }
@@ -427,6 +428,17 @@ mod tests {
             [("wave-primary".into(), SessionState::Closed, None)],
             "closed Task's parked conversation is history"
         );
+        assert_eq!(
+            execution(&store, &work).unwrap().primary_session_id,
+            Some("task-primary".into()),
+            "the saved primary is named after its conversation leaves the rows"
+        );
+        conn.execute(
+            "UPDATE agent_sessions SET completed_at=7 WHERE id='task-primary'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(execution(&store, &work).unwrap().primary_session_id, None);
 
         // Reopening with auto enabled also treats the Task's parked primary as history.
         conn.execute(

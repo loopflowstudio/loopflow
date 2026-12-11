@@ -124,7 +124,7 @@ actor WorkFixtureTransport: WorkTransport {
         ]
         second["works"] = [running, [
             "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
-            "workspaces": [], "sessions": [companionPresence], "sentence": "A Session is attached.",
+            "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
 
         let seedWork = try Self.cast(laptopSeed.works.first) as WorkExecution
@@ -333,7 +333,8 @@ actor WorkFixtureTransport: WorkTransport {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
             "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(),
-            "checkpoints": [], "workspaces": [], "sessions": [], "sentence": "No Run reported.",
+            "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
+            "sentence": "No Run reported.",
         ])
         return rows.count - 1
     }

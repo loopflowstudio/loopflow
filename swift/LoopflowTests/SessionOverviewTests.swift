@@ -23,7 +23,7 @@ struct SessionOverviewTests {
     private func row(_ number: Int, session: String?, machine: String) throws -> MobileTaskRow {
         let sessions = session.map { #"[{"id":"\#($0)","title":"Chat","state":"detached","availability":null}]"# } ?? "[]"
         let workspace = #"{"id":"ws_0000000000000000000000000000000\#(number)","work_id":null,"repository":"repo_one","path":"/checkout","branch":"b","base_commit":"c","stack_parent_work_id":null,"stack_parent_branch":null,"pull_request":null,"landing":null,"ci_incident":null,"primary_run_id":null,"ended_at":null}"#
-        let execution = #"{"work_id":"task_\#(number)","attended":false,"auto":false,"status":"idle","primary_run":null,"checkpoints":[],"workspaces":[\#(workspace)],"sessions":\#(sessions),"sentence":"Idle."}"#
+        let execution = #"{"work_id":"task_\#(number)","attended":false,"auto":false,"status":"idle","primary_run":null,"checkpoints":[],"workspaces":[\#(workspace)],"sessions":\#(sessions),"primary_session_id":null,"sentence":"Idle."}"#
         return MobileTaskRow(id: WorkId("task_\(number)"), title: "Task", placements: [
             .init(machine: machine, execution: try JSONDecoder().decode(WorkExecution.self, from: Data(execution.utf8))),
         ])

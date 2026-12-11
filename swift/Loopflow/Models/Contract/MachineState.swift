@@ -70,6 +70,8 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let checkpoints: [Checkpoint]
     public let workspaces: [Workspace]
     public let sessions: [SessionStatus]
+    /// The saved primary conversation; `sessions` omits it once its terminal stops.
+    public let primarySessionId: String?
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -77,6 +79,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
+        case primarySessionId = "primary_session_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -89,6 +92,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
         workspaces = try fields.decode([Workspace].self, forKey: .workspaces)
         sessions = try fields.decode([SessionStatus].self, forKey: .sessions)
+        primarySessionId = try fields.decode(String?.self, forKey: .primarySessionId)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 
@@ -102,6 +106,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         try fields.encode(checkpoints, forKey: .checkpoints)
         try fields.encode(workspaces, forKey: .workspaces)
         try fields.encode(sessions, forKey: .sessions)
+        try fields.encode(primarySessionId, forKey: .primarySessionId)
         try fields.encode(sentence, forKey: .sentence)
     }
 }

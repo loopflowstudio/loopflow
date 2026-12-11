@@ -152,6 +152,7 @@ $ lf ready --json
             "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
             "workspaces": [],
             "sessions": [],
+            "primary_session_id": null,
             "sentence": "Waiting for your reply at ship-review."
           }
         ],
@@ -289,6 +290,7 @@ owning Machine's revisions so clients can fence against that owner's next
       "checkpoints": [],
       "workspaces": [],
       "sessions": [],
+      "primary_session_id": null,
       "sentence": "Waiting for your reply at explore."
     }
   },
@@ -345,6 +347,10 @@ terminal is refused. For up to five minutes after expiry, the requesting admissi
 can receive `conflict` with `reason: "ticket_expired"` and request a fresh attach.
 An unknown ticket and a ticket issued to another admission both return
 `not_found`.
+
+`WorkExecution.primary_session_id` names the Work's saved primary Session until
+it is completed. `sessions` omits a conversation whose terminal stopped, so a
+client opens this one even when no row lists it.
 
 Rust derives `WorkExecution.status` in order of precedence. A local pause gives
 `held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked

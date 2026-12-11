@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::UnixSeconds;
 use super::{Checkpoint, RunStatus, SessionStatus, Workspace};
 use crate::durable::MachineId;
-use crate::id::WorkId;
+use crate::id::{LfSessionId, WorkId};
 use crate::revisions::Revisions;
 
 /// What `work.auto` answers.
@@ -65,6 +65,10 @@ pub struct WorkExecution {
     pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<Workspace>,
     pub sessions: Vec<SessionStatus>,
+    /// The Work's saved primary conversation. It outlives a stopped
+    /// terminal, so `sessions` need not list it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub primary_session_id: Option<LfSessionId>,
     pub sentence: String,
 }
 

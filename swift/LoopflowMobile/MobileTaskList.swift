@@ -45,8 +45,10 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         placements.sorted { ($0.machine == owner ? 0 : 1) < ($1.machine == owner ? 0 : 1) }
     }
 
-    /// The Session to open: one running now, else the first the Work has.
+    /// The Session to open: the Work's saved primary, else one running now, else
+    /// the first the Work has.
     public var primarySession: String? {
+        if let saved = ordered.compactMap(\.execution.primarySessionId).first { return saved }
         let sessions = ordered.flatMap(\.execution.sessions)
         return (sessions.first { $0.state == .active || $0.state == .detached } ?? sessions.first)?.id
     }

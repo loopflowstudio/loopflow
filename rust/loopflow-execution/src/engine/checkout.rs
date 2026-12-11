@@ -243,7 +243,7 @@ fn outcome_unknown(error: impl Into<anyhow::Error>) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{Checkout, Committed, Sync};
+    use super::{Committed, Sync};
 
     fn result<T: serde::de::DeserializeOwned + serde::Serialize>(raw: &str) -> T {
         let message: serde_json::Value = serde_json::from_str(raw).unwrap();

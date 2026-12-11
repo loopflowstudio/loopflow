@@ -708,33 +708,29 @@ impl Connection {
     /// The next reading of subscription `id`, or `None` once it ended after
     /// its last; an error for it ends the subscription.
     pub fn reading(&mut self, id: &str) -> Result<Option<serde_json::Value>> {
-        loop {
-            let message = self
-                .wait(ErrorCode::Unavailable, None, |message| {
-                    matches!(message,
-                        ServerMessage::Reading { id: of, .. }
-                        | ServerMessage::Ended { id: of } if of == id
-                    ) || answers(message, id)
-                })
-                .map_err(RequestError::into_error)?;
-            match message {
-                ServerMessage::Reading { frame, .. } => return Ok(Some(frame)),
-                ServerMessage::Ended { .. } => return Ok(None),
-                ServerMessage::Error {
-                    code,
-                    message,
-                    data,
-                    ..
-                } => {
-                    return Err(Error {
-                        code,
-                        message,
-                        data,
-                    }
-                    .into());
-                }
-                other => anyhow::bail!("unexpected server message: {other:?}"),
+        let message = self
+            .wait(ErrorCode::Unavailable, None, |message| {
+                matches!(message,
+                    ServerMessage::Reading { id: of, .. }
+                    | ServerMessage::Ended { id: of } if of == id
+                ) || answers(message, id)
+            })
+            .map_err(RequestError::into_error)?;
+        match message {
+            ServerMessage::Reading { frame, .. } => Ok(Some(frame)),
+            ServerMessage::Ended { .. } => Ok(None),
+            ServerMessage::Error {
+                code,
+                message,
+                data,
+                ..
+            } => Err(Error {
+                code,
+                message,
+                data,
             }
+            .into()),
+            other => anyhow::bail!("unexpected server message: {other:?}"),
         }
     }
 

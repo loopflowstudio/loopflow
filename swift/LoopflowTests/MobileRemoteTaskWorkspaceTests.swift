@@ -58,7 +58,7 @@ struct MobileRemoteTaskWorkspaceTests {
 
             // Try again gets as far as the first start, but the connection drops.
             await disconnect.arm()
-            let held = try await client.heldShell(task.id)
+            let held = try await client.shellID(task: task.id)
             world.trackShell(task.id, id: held, on: world.miniID)
             let shellScreen = TerminalScreen(shell)
             await shell.open()
@@ -179,7 +179,7 @@ struct MobileRemoteTaskWorkspaceTests {
             let laptopCheckout = try await world.laptop.json(["task", "checkout", task.id, "--json"], cwd: world.repo,
                                                              as: Checkout.self).worktree
             let size = TerminalGeometry(columns: 80, rows: 24)
-            let laptopShell = try await client.heldShell(task.id)
+            let laptopShell = try await client.shellID(task: task.id)
             world.trackShell(task.id, id: laptopShell, on: world.laptopID)
             // Open an already-running shell so attaching is what turns off auto-start.
             try await client.start(.shell, task: task.id, size: size)
@@ -209,7 +209,7 @@ struct MobileRemoteTaskWorkspaceTests {
 
             // The phone's shell was started on the laptop. Reattaching reaches mini,
             // which never started it: the shell has ended there, and New shell starts one in mini's checkout.
-            let miniShell = try await client.heldShell(task.id)
+            let miniShell = try await client.shellID(task: task.id)
             world.trackShell(task.id, id: miniShell, on: world.miniID)
             await shell.open()
             try #require(shell.state == .ended, "Reopening after a move must offer New shell")
@@ -222,10 +222,9 @@ struct MobileRemoteTaskWorkspaceTests {
 }
 
 private extension RemoteMobileClient {
-    /// The name the owning Machine holds the phone's shell under: its Workspace and the phone's own ID.
-    func heldShell(_ task: String) async throws -> String {
-        let shell = try await shell(task: task)
-        return "\(shell.0.rawValue).\(shell.shellID)"
+    /// The phone's own ID for a Task's shell, as `lf desktop shell --id` takes it.
+    func shellID(task: String) async throws -> String {
+        try await shell(task: task).shellID
     }
 }
 

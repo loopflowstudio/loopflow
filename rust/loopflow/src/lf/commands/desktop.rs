@@ -1,27 +1,52 @@
 //! `lf desktop`: this Machine's repository selection and the private Task shell viewer.
 use anyhow::{Context, Result};
+use loopflow_model::contract::WorkspaceList;
 use std::path::Path;
 
-/// View, start or close a Task shell through this Machine's server, which
-/// runs it wherever the Task runs. Close names the Machine that started it.
+use super::read::Read;
+
+/// View, start or close a Task shell through this Machine's server: a shell of
+/// the Task's Workspace on the Machine that runs it. Close names the Machine
+/// that started it.
 pub fn shell(args: &crate::lf::desktop_inputs::ShellArgs) -> Result<()> {
     use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::machine::{client, wire::ServerOperation};
+    use loopflow_execution::machine::{client, task::remote_task, wire::ServerOperation};
 
+    let work_id = super::work_route::addressed_work(&args.issue)?;
+    let machine = match &args.started_on {
+        Some(machine) => Some(machine.clone()),
+        None => remote_task(work_id.as_str(), None)?.map(|route| route.machine_id),
+    };
     let socket = loopflow_execution::machine::socket_path()?;
     let mut server = client::Connection::open_at(&socket)?;
+    let listed = server.query(Read::WorkspaceList {
+        work_id: Some(work_id.clone()),
+        machine: machine.clone(),
+    })?;
+    let list: WorkspaceList = serde_json::from_value(listed.result)
+        .context("Loopflow server answered workspace.ls without Workspaces")?;
+    let Some(workspace) = list.workspaces.into_iter().next() else {
+        return Err(Error::new(
+            ErrorCode::NotFound,
+            format!("Task {} is not started", args.issue),
+        )
+        .with(serde_json::json!({ "reason": "not_started", "task_id": work_id }))
+        .into());
+    };
+    let workspace_id = workspace.id;
     if args.close {
-        server.request(ServerOperation::TaskShellClose {
-            issue: args.issue.clone(),
+        server.request(ServerOperation::WorkspaceShellClose {
+            workspace_id,
+            machine,
             shell_id: args.id.clone(),
-            machine: args.started_on.clone(),
         })?;
         return Ok(());
     }
     if args.create {
         let (rows, cols) = loopflow_execution::transport::size();
-        server.request(ServerOperation::TaskShellStart {
-            issue: args.issue.clone(),
+        server.request(ServerOperation::WorkspaceShellStart {
+            workspace_id: workspace_id.clone(),
+            machine: machine.clone(),
             shell_id: args.id.clone(),
             rows,
             cols,
@@ -29,13 +54,14 @@ pub fn shell(args: &crate::lf::desktop_inputs::ShellArgs) -> Result<()> {
             command: args.command.clone(),
         })?;
     }
-    let attached = server.query(ServerOperation::TaskShellAttach {
-        issue: args.issue.clone(),
+    let attached = server.query(ServerOperation::WorkspaceShellAttach {
+        workspace_id,
+        machine,
         shell_id: args.id.clone(),
     });
     let issued = match attached {
         Ok(answer) => serde_json::from_value(answer.result)
-            .context("Loopflow server answered task.shell.attach without a ticket")?,
+            .context("Loopflow server answered workspace.shell.attach without a ticket")?,
         Err(error) => {
             // An ended shell here still paints its last screen.
             let ended = error

@@ -273,11 +273,18 @@ read -r answer < /dev/tty
             self.shell_task(TASK);
         }
         let script = format!("exec {}", shlex::try_join(argv.iter().copied()).unwrap());
+        let workspace: String = self
+            .sql()
+            .query_row("SELECT id FROM workspaces WHERE work_id=?1", [TASK], |r| {
+                r.get(0)
+            })
+            .unwrap();
         let started =
             loopflow_execution::machine::client::Connection::open_at(&self.endpoint("machine"))
                 .unwrap()
-                .request(Operation::Server(ServerOperation::TaskShellStart {
-                    issue: TASK.to_owned(),
+                .request(Operation::Server(ServerOperation::WorkspaceShellStart {
+                    workspace_id: loopflow_model::id::WorkspaceId::parse(&workspace).unwrap(),
+                    machine: None,
                     shell_id: uuid::Uuid::new_v4().to_string(),
                     rows: 24,
                     cols: 80,
@@ -2131,7 +2138,7 @@ impl Fixture {
             let terminal: Option<String> = self
                 .sql()
                 .query_row(
-                    "SELECT terminal_id FROM desktop_shells WHERE id=?1",
+                    "SELECT terminal_id FROM desktop_shells WHERE substr(id,instr(id,'.')+1)=?1",
                     [id],
                     |r| r.get(0),
                 )
@@ -2260,7 +2267,10 @@ fn shell_reconnects_and_settles(integrated: bool) {
         fixture.wait_file("lf-path").trim(),
         env!("CARGO_BIN_EXE_lf")
     );
-    assert_eq!(fixture.wait_file("terminal-id").trim(), "desktop-shell");
+    assert!(fixture
+        .wait_file("terminal-id")
+        .trim()
+        .ends_with(".desktop-shell"));
     if integrated {
         assert!(integration.contains("shell-resources"), "{integration}");
     } else {
@@ -2411,7 +2421,7 @@ fn desktop_shell_repeated_lifecycles_leave_no_jobs() {
         let settled: bool = fixture
             .sql()
             .query_row(
-                "SELECT jobs_settled FROM desktop_shells WHERE id=?1",
+                "SELECT jobs_settled FROM desktop_shells WHERE substr(id,instr(id,'.')+1)=?1",
                 [&id],
                 |r| r.get(0),
             )

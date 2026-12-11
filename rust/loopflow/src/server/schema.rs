@@ -237,8 +237,6 @@ pub(super) const REQUESTS: &[&str] = &[
         "../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_open.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_start.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_attach.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/upload.json"),
 ];
 

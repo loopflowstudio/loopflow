@@ -8163,6 +8163,21 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     );
 }
 
+/// The Task's live Workspace in one Machine's store.
+fn live_workspace(
+    machine: &rusqlite::Connection,
+    task: &loopflow_model::durable::TaskId,
+) -> loopflow_model::id::WorkspaceId {
+    let id: String = machine
+        .query_row(
+            "SELECT id FROM workspaces WHERE work_id=?1 AND ended_at IS NULL",
+            [task.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    loopflow_model::id::WorkspaceId::parse(&id).unwrap()
+}
+
 #[test]
 fn server_routed_task_workspace() {
     use loopflow::lf::commands::{read::Read, write::Write};
@@ -8504,15 +8519,18 @@ fn server_routed_task_workspace() {
         // The title edit also moves the pane; its reading may arrive first.
         while available_reading(&mut watches, &pane_id)["answers"] != 17 {}
 
-        // A shell stays on the Machine that started it. Attach follows the
-        // Task; Close names the starting Machine.
-        let moving_shell = || TaskShellAttach {
-            issue: other_task.to_string(),
+        // A shell stays on the Machine that holds its Workspace, wherever the
+        // Task moves.
+        let moving_workspace = live_workspace(&peer, &other_task);
+        let moving_shell = || WorkspaceShellAttach {
+            workspace_id: moving_workspace.clone(),
+            machine: Some(mini.id.clone()),
             shell_id: "moving-shell".into(),
         };
         let moving = client
-            .request(TaskShellStart {
-                issue: other_task.to_string(),
+            .request(WorkspaceShellStart {
+                workspace_id: moving_workspace.clone(),
+                machine: Some(mini.id.clone()),
                 shell_id: "moving-shell".into(),
                 rows: 24,
                 cols: 80,
@@ -8533,18 +8551,12 @@ fn server_routed_task_workspace() {
             workspace_machine(available_reading(&mut watches, &pane_id)),
             laptop.id.as_str()
         );
-        let elsewhere = client
-            .request(moving_shell())
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        assert_eq!(elsewhere.code, ErrorCode::NotFound, "{elsewhere:?}");
-        assert_eq!(elsewhere.data.unwrap()["shell_id"], "moving-shell");
+        client.request(moving_shell()).unwrap();
         client
-            .request(TaskShellClose {
-                issue: other_task.to_string(),
-                shell_id: "moving-shell".into(),
+            .request(WorkspaceShellClose {
+                workspace_id: moving_workspace.clone(),
                 machine: Some(mini.id.clone()),
+                shell_id: "moving-shell".into(),
             })
             .unwrap();
         held_ended(&peer, &moving["terminal_id"]);
@@ -8689,12 +8701,14 @@ exit 1
         .unwrap();
     phone_terminal_shows(viewer, &format!("received hello {expected}"));
 
-    // A Task shell starts in mini's checkout, once, and attaches the same way.
+    // A Workspace shell starts in mini's checkout, once, and attaches the same way.
     use loopflow::server::wire::ServerOperation::{
-        TaskShellAttach, TaskShellClose, TaskShellStart,
+        WorkspaceShellAttach, WorkspaceShellClose, WorkspaceShellStart,
     };
-    let start = TaskShellStart {
-        issue: task.to_string(),
+    let workspace = live_workspace(&peer, &task);
+    let start = WorkspaceShellStart {
+        workspace_id: workspace.clone(),
+        machine: Some(mini.id.clone()),
         shell_id: "laptop-shell".into(),
         rows: 24,
         cols: 400,
@@ -8709,8 +8723,9 @@ exit 1
     };
     let started = client.request(&start).unwrap().result;
     assert_eq!(client.request(&start).unwrap().result, started);
-    let shell_attach = || TaskShellAttach {
-        issue: task.to_string(),
+    let shell_attach = || WorkspaceShellAttach {
+        workspace_id: workspace.clone(),
+        machine: Some(mini.id.clone()),
         shell_id: "laptop-shell".into(),
     };
     let issued = client.request(shell_attach()).unwrap().result;
@@ -8729,10 +8744,10 @@ exit 1
         &expected,
     );
     client
-        .request(TaskShellClose {
-            issue: task.to_string(),
+        .request(WorkspaceShellClose {
+            workspace_id: workspace.clone(),
+            machine: Some(mini.id.clone()),
             shell_id: "laptop-shell".into(),
-            machine: None,
         })
         .unwrap();
     held_ended(&peer, &started["terminal_id"]);

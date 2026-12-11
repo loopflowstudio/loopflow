@@ -2456,8 +2456,13 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     assert_eq!(page["truncated"], true);
     assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
     let _server = Server::start(repo.path(), home.path());
-    let found = server_read(Read::TaskFind {
-        issue: "INF-123".into(),
+    let workspace: String = rusqlite::Connection::open(home.path().join("loopflow.db"))
+        .unwrap()
+        .query_row("SELECT id FROM workspaces", [], |row| row.get(0))
+        .unwrap();
+    let found = server_read(Read::WorkspaceFind {
+        workspace_id: loopflow_model::id::WorkspaceId::parse(&workspace).unwrap(),
+        machine: None,
         query: Some("nstrdr".into()),
         limit: None,
     });

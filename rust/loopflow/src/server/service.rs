@@ -1456,14 +1456,11 @@ pub(super) async fn session<C: Carrier>(
                 Operation::Server(
                     shell @ (ServerOperation::WorkspaceShellStart { .. }
                     | ServerOperation::WorkspaceShellAttach { .. }
-                    | ServerOperation::WorkspaceShellClose { .. }
-                    | ServerOperation::TaskShellStart { .. }
-                    | ServerOperation::TaskShellAttach { .. }
-                    | ServerOperation::TaskShellClose { .. }),
+                    | ServerOperation::WorkspaceShellClose { .. }),
                 ),
                 _,
             ) => {
-                let origin = origin.expect("a Task shell request carries its sender");
+                let origin = origin.expect("a Workspace shell request carries its sender");
                 let (request_id, outgoing, terminals, tickets, admission, uploaded_reservation) = (
                     id.clone(),
                     outgoing.clone(),
@@ -1478,17 +1475,9 @@ pub(super) async fn session<C: Carrier>(
                     else {
                         return;
                     };
-                    let message = if matches!(
-                        shell,
-                        ServerOperation::TaskShellStart { .. }
-                            | ServerOperation::TaskShellAttach { .. }
-                            | ServerOperation::TaskShellClose { .. }
-                    ) {
-                        task_shell(request_id, shell, origin, terminals, &tickets, &admission).await
-                    } else {
+                    let message =
                         workspace_shell(request_id, shell, origin, terminals, &tickets, &admission)
-                            .await
-                    };
+                            .await;
                     let _ = outgoing.deliver(message, reservation).await;
                 });
                 (task, None)
@@ -1685,71 +1674,8 @@ async fn start_session(
     }
 }
 
-/// The Task a shell request names.
-fn shell_issue(shell: &mut ServerOperation) -> &mut String {
-    match shell {
-        ServerOperation::TaskShellStart { issue, .. }
-        | ServerOperation::TaskShellAttach { issue, .. }
-        | ServerOperation::TaskShellClose { issue, .. } => issue,
-        _ => unreachable!("only Task shell requests name a shell"),
-    }
-}
-
-/// A Task shell request, here or on the Machine that runs the Task.
-async fn task_shell(
-    id: String,
-    mut shell: ServerOperation,
-    origin: Origin,
-    terminals: Option<Arc<Registry>>,
-    tickets: &Tickets,
-    admission: &Admission,
-) -> ServerMessage {
-    let issue = shell_issue(&mut shell).clone();
-    let started_on = match &mut shell {
-        ServerOperation::TaskShellClose { machine, .. } => machine.take(),
-        _ => None,
-    };
-    let placing = origin.clone();
-    let placed = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        use loopflow_execution::machine::task::{remote_task, task_on};
-        Ok(match placing {
-            Origin::ResidentPeer => unreachable!("a resident peer does not name a shell"),
-            Origin::Machine(sender) => {
-                crate::lf::commands::work_route::require_peer_task(&sender.repository, &issue)?;
-                (issue, None)
-            }
-            Origin::Local { .. } => {
-                let route = match &started_on {
-                    Some(machine) => task_on(&issue, None, machine)?,
-                    None => remote_task(&issue, None)?,
-                };
-                match route {
-                    Some(route) => {
-                        let peer = crate::lf::commands::read::peer_of(&route)?;
-                        (route.task_id.to_string(), Some(peer))
-                    }
-                    None => (issue, None),
-                }
-            }
-        })
-    })
-    .await
-    .map_err(unavailable)
-    .and_then(|placed| placed.map_err(unavailable));
-    let (task, there) = match placed {
-        Ok(placed) => placed,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    *shell_issue(&mut shell) = task;
-    if let Some((machine, sender)) = there {
-        let sender = Some(sender);
-        return shell_there(id, origin, machine, sender, shell, tickets, admission).await;
-    }
-    shell_here(id, shell, terminals, tickets, admission).await
-}
-
-/// A Workspace shell, on the Machine that holds the Workspace. There it is its
-/// Task's shell, held under both IDs so two Workspaces never share one.
+/// A Workspace shell, on the Machine that holds the Workspace. It starts in its
+/// Task's checkout, held under both IDs so two Workspaces never share one.
 async fn workspace_shell(
     id: String,
     mut shell: ServerOperation,
@@ -1807,37 +1733,7 @@ async fn workspace_shell(
         return shell_there(id, origin, machine, None, shell, tickets, admission).await;
     }
     let issue = task.expect("a shell here resolves its Task");
-    let held = |shell_id| format!("{workspace}.{shell_id}");
-    let shell = match shell {
-        ServerOperation::WorkspaceShellStart {
-            shell_id,
-            rows,
-            cols,
-            bootstrap,
-            command,
-            ..
-        } => ServerOperation::TaskShellStart {
-            issue,
-            shell_id: held(shell_id),
-            rows,
-            cols,
-            bootstrap,
-            command,
-        },
-        ServerOperation::WorkspaceShellAttach { shell_id, .. } => {
-            ServerOperation::TaskShellAttach {
-                issue,
-                shell_id: held(shell_id),
-            }
-        }
-        ServerOperation::WorkspaceShellClose { shell_id, .. } => ServerOperation::TaskShellClose {
-            issue,
-            shell_id: held(shell_id),
-            machine: None,
-        },
-        _ => unreachable!("only Workspace shell requests reach here"),
-    };
-    shell_here(id, shell, terminals, tickets, admission).await
+    shell_here(id, issue, shell, terminals, tickets, admission).await
 }
 
 /// A local client's shell request, answered by the Machine holding the shell.
@@ -1853,23 +1749,18 @@ async fn shell_there(
     let Origin::Local { peers, .. } = origin else {
         unreachable!("only a local client's request is sent on")
     };
-    if matches!(
-        shell,
-        ServerOperation::TaskShellAttach { .. } | ServerOperation::WorkspaceShellAttach { .. }
-    ) {
+    if matches!(shell, ServerOperation::WorkspaceShellAttach { .. }) {
         return attach_there(id, peers, machine, sender, shell, tickets, admission).await;
     }
     // A start repeats by its `shell_id`, so a lost pipe retries once.
-    let repeats = matches!(
-        shell,
-        ServerOperation::TaskShellStart { .. } | ServerOperation::WorkspaceShellStart { .. }
-    );
+    let repeats = matches!(shell, ServerOperation::WorkspaceShellStart { .. });
     answered(id, ask_there(peers, machine, sender, shell, repeats).await)
 }
 
-/// A Task shell this Machine holds.
+/// A Workspace shell this Machine holds, for the Task `issue`.
 async fn shell_here(
     id: String,
+    issue: String,
     shell: ServerOperation,
     terminals: Option<Arc<Registry>>,
     tickets: &Tickets,
@@ -1883,28 +1774,37 @@ async fn shell_here(
     }
     let answer = tokio::task::spawn_blocking(move || -> Result<Shell, Error> {
         use loopflow_execution::desktop::shells::served;
+        let held = |workspace, shell_id| format!("{workspace}.{shell_id}");
         Ok(match shell {
-            ServerOperation::TaskShellStart {
-                issue,
+            ServerOperation::WorkspaceShellStart {
+                workspace_id,
                 shell_id,
                 rows,
                 cols,
                 bootstrap,
                 command,
+                ..
             } => {
                 let terminals = terminals.ok_or_else(no_held_terminals)?;
+                let shell = held(workspace_id, shell_id);
                 Shell::Started(served::start(
-                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command,
+                    &terminals, &issue, &shell, rows, cols, &bootstrap, &command,
                 )?)
             }
-            ServerOperation::TaskShellAttach { shell_id, .. } => {
-                Shell::Running(served::running(&shell_id)?)
-            }
-            ServerOperation::TaskShellClose { shell_id, .. } => {
-                served::close(&shell_id)?;
+            ServerOperation::WorkspaceShellAttach {
+                workspace_id,
+                shell_id,
+                ..
+            } => Shell::Running(served::running(&held(workspace_id, shell_id))?),
+            ServerOperation::WorkspaceShellClose {
+                workspace_id,
+                shell_id,
+                ..
+            } => {
+                served::close(&held(workspace_id, shell_id))?;
                 Shell::Closed
             }
-            _ => unreachable!("only Task shell requests reach here"),
+            _ => unreachable!("only Workspace shell requests reach here"),
         })
     })
     .await
@@ -2849,9 +2749,6 @@ async fn served(
             | ServerOperation::WorkspaceShellStart { .. }
             | ServerOperation::WorkspaceShellAttach { .. }
             | ServerOperation::WorkspaceShellClose { .. }
-            | ServerOperation::TaskShellStart { .. }
-            | ServerOperation::TaskShellAttach { .. }
-            | ServerOperation::TaskShellClose { .. }
             | ServerOperation::RequestUpload { .. },
         ) => {
             unreachable!("the session dispatches terminals and uploads")

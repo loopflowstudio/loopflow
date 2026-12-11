@@ -336,7 +336,8 @@ pub enum ServerOperation {
     },
     /// Start a shell in a Workspace on the Machine that holds it and answer
     /// `{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that
-    /// answers the same terminal and starts nothing.
+    /// answers the same terminal and starts nothing. `command` runs first
+    /// after login startup; `bootstrap` is Desktop's Ghostty startup JSON.
     #[serde(rename = "workspace.shell.start")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
     WorkspaceShellStart {
@@ -351,7 +352,8 @@ pub enum ServerOperation {
         command: Vec<String>,
     },
     /// A ticket for a Workspace shell's running terminal, like
-    /// `session.attach`. It never starts one.
+    /// `session.attach`. It never starts one: an ended or unknown shell is
+    /// `not_found`.
     #[serde(rename = "workspace.shell.attach")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
     WorkspaceShellAttach {
@@ -368,39 +370,6 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         shell_id: String,
-    },
-    /// Start a Task shell in the checkout of the Machine that runs the Task
-    /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
-    /// answers the same terminal and starts nothing. `command` runs first
-    /// after login startup; `bootstrap` is Desktop's Ghostty startup JSON.
-    /// A Task with no checkout is `not_found {reason: "not_started"}`.
-    #[serde(rename = "task.shell.start")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    TaskShellStart {
-        issue: String,
-        shell_id: String,
-        rows: u16,
-        cols: u16,
-        #[serde(deserialize_with = "Option::deserialize")]
-        bootstrap: Option<String>,
-        command: Vec<String>,
-    },
-    /// A ticket for a Task shell's running terminal, like `session.attach`.
-    /// It never starts one: an ended or unknown shell is `not_found`. A shell
-    /// is named only on the Machine that started it.
-    #[serde(rename = "task.shell.attach")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
-    TaskShellAttach { issue: String, shell_id: String },
-    /// Close a Task shell and end its terminal; answers `{}`.
-    #[serde(rename = "task.shell.close")]
-    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
-    TaskShellClose {
-        issue: String,
-        shell_id: String,
-        /// The Machine that started the shell, which keeps it after the
-        /// Task moves; null closes it where the Task runs.
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Mobile access readiness; same-user local socket only.
     #[serde(rename = "server.mobile.status")]
@@ -757,7 +726,7 @@ pub struct SessionBoundaryAnswer {
     pub waiting: bool,
 }
 
-/// The terminal opened by `session.open` or `task.shell.start`.
+/// The terminal opened by `session.open` or `workspace.shell.start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionStarted {

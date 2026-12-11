@@ -12299,7 +12299,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Start a shell in a Workspace on the Machine that holds it and answer\n`{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that\nanswers the same terminal and starts nothing.",
+          "description": "Start a shell in a Workspace on the Machine that holds it and answer\n`{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that\nanswers the same terminal and starts nothing. `command` runs first\nafter login startup; `bootstrap` is Desktop's Ghostty startup JSON.",
           "examples": [
             {
               "bootstrap": null,
@@ -12378,7 +12378,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A ticket for a Workspace shell's running terminal, like\n`session.attach`. It never starts one.",
+          "description": "A ticket for a Workspace shell's running terminal, like\n`session.attach`. It never starts one: an ended or unknown shell is\n`not_found`.",
           "examples": [
             {
               "kind": "workspace.shell.attach",
@@ -12460,157 +12460,6 @@
           ],
           "type": "object",
           "x-audience": "public",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "body",
-          "x-result": {
-            "additionalProperties": false,
-            "type": "object"
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
-          "description": "Start a Task shell in the checkout of the Machine that runs the Task\nand answer `{terminal_id}`. `shell_id` names it there: repeating it\nanswers the same terminal and starts nothing. `command` runs first\nafter login startup; `bootstrap` is Desktop's Ghostty startup JSON.\nA Task with no checkout is `not_found {reason: \"not_started\"}`.",
-          "examples": [
-            {
-              "bootstrap": null,
-              "cols": 60,
-              "command": [],
-              "issue": "task_00000000000000000000000000000001",
-              "kind": "task.shell.start",
-              "rows": 40,
-              "shell_id": "mobile-task_00000000000000000000000000000001"
-            }
-          ],
-          "properties": {
-            "bootstrap": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "cols": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "command": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.shell.start",
-              "type": "string"
-            },
-            "rows": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "shell_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "issue",
-            "shell_id",
-            "rows",
-            "cols",
-            "bootstrap",
-            "command"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/SessionStarted"
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
-          "description": "A ticket for a Task shell's running terminal, like `session.attach`.\nIt never starts one: an ended or unknown shell is `not_found`. A shell\nis named only on the Machine that started it.",
-          "examples": [
-            {
-              "issue": "task_00000000000000000000000000000001",
-              "kind": "task.shell.attach",
-              "shell_id": "mobile-task_00000000000000000000000000000001"
-            }
-          ],
-          "properties": {
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.shell.attach",
-              "type": "string"
-            },
-            "shell_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "issue",
-            "shell_id"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/SessionAttached"
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
-          "description": "Close a Task shell and end its terminal; answers `{}`.",
-          "properties": {
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.shell.close",
-              "type": "string"
-            },
-            "machine": {
-              "description": "The Machine that started the shell, which keeps it after the\nTask moves; null closes it where the Task runs.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "shell_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "issue",
-            "shell_id",
-            "machine"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
           "x-callers": [
             "client"
           ],
@@ -14857,7 +14706,7 @@
     },
     "SessionStarted": {
       "additionalProperties": false,
-      "description": "The terminal opened by `session.open` or `task.shell.start`.",
+      "description": "The terminal opened by `session.open` or `workspace.shell.start`.",
       "properties": {
         "terminal_id": {
           "$ref": "#/$defs/TerminalId"

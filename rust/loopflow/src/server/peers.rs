@@ -83,9 +83,8 @@ impl PeerPool {
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
         let read_time = match operation {
-            ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
-                Some(READ_TIME)
-            }
+            ServerOperation::SessionAttach { .. }
+            | ServerOperation::WorkspaceShellAttach { .. } => Some(READ_TIME),
             _ => None,
         };
         self.request(
@@ -625,10 +624,10 @@ while IFS= read -r ignored; do :; done"#,
         let bin = tempfile::tempdir().unwrap();
         let machine = machine();
         let _path = peer_script(bin.path(), Some(&machine.id), "IFS= read -r close");
-        let close = ServerOperation::TaskShellClose {
-            issue: "task_fixture".into(),
-            shell_id: "fixture-shell".into(),
+        let close = ServerOperation::WorkspaceShellClose {
+            workspace_id: loopflow_model::id::WorkspaceId::new(),
             machine: None,
+            shell_id: "fixture-shell".into(),
         };
         let error = PeerPool::default()
             .operate(

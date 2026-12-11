@@ -575,7 +575,7 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         directory: Option<PathBuf>,
         #[serde(deserialize_with = "Option::deserialize")]
-        wave: Option<String>,
+        work_id: Option<WorkId>,
     },
     /// `lf config get <key> <destination flags> --json`: one file's declaration.
     #[serde(rename = "config.get")]
@@ -1008,10 +1008,13 @@ impl Read {
             Self::ConfigCatalog {} => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
                 directory,
-                wave,
+                work_id,
                 target,
             } => {
-                let mut argv = optional("--work", wave.as_ref());
+                let mut argv = Vec::new();
+                if let Some(work_id) = work_id {
+                    argv.extend(words(&["--work", work_id.as_str()]));
+                }
                 argv.extend(directory.as_ref().map_or_else(
                     || words(&["config", "scope", "--global", "--json"]),
                     |dir| at(dir, &["config", "scope", "--json"]),
@@ -1916,12 +1919,12 @@ impl Read {
             )?),
             Self::ConfigScope {
                 directory,
-                wave,
+                work_id,
                 target,
             } => value(&loopflow_execution::engine::config::scope(
                 directory.as_deref(),
                 None,
-                wave.as_deref(),
+                work_id.as_ref().map(WorkId::as_str),
                 target,
             )?),
             Self::ConfigCatalog {} => value(&loopflow_execution::engine::config::catalog()),
@@ -2245,9 +2248,15 @@ impl Read {
         let subscription = match self {
             Self::ConfigScope {
                 directory,
-                wave,
+                work_id,
                 target,
-            } => super::setting::subscribe_scope(directory, wave, None, target, transport),
+            } => super::setting::subscribe_scope(
+                directory,
+                None,
+                work_id.map(|id| id.to_string()),
+                target,
+                transport,
+            ),
             Self::DesktopViewList { directory } => {
                 super::desktop::subscribe_plans(None, directory, transport)
             }

@@ -69,7 +69,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case waveList
     case machineSelf
     case desktopPortfolio
-    case configScope(directory: String?, wave: String?, target: ConfigurationTarget)
+    case configScope(directory: String?, workId: WorkId?, target: ConfigurationTarget)
+    case configShow(directory: String, skill: String?, flow: String?, step: String?)
     case configSettings(directory: String, wave: String?, skill: String?, graph: String?, step: String?)
     case flowLs(directory: String)
     case desktopViewGet(directory: String, expression: String?)
@@ -161,8 +162,12 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["desktop", "view", "list", "--all", "--json"] + (expression.map { ["--expression", $0] } ?? [])
         case .desktopPortfolio:
             return ["desktop", "portfolio", "--json"]
-        case .configScope(let directory, let wave, let target):
-            return argument("--work", wave) + ["config", "scope", "--json"] + target.arguments
+        case .configShow(_, let skill, let flow, let step):
+            var argv = ["config", "show", "--json"] + argument("--skill", skill)
+            argv += argument("--flow", flow)
+            return argv + argument("--step", step)
+        case .configScope(let directory, let workId, let target):
+            return argument("--work", workId?.rawValue) + ["config", "scope", "--json"] + target.arguments
                 + (directory == nil ? ["--global"] : [])
         case .configSettings(_, let wave, let skill, let graph, let step):
             var argv = argument("--work", wave) + ["config", "settings", "--json"]
@@ -299,7 +304,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .viewSelect(let expression):
             TaggedFields("view.select", ["expression": expression])
         case .desktopPortfolio: TaggedFields("desktop.portfolio")
-        case .configScope(let directory, let wave, let target): TaggedFields("config.scope", ["directory": directory, "wave": wave, "target": target])
+        case .configScope(let directory, let workId, let target):
+            TaggedFields("config.scope", ["directory": directory, "work_id": workId, "target": target])
+        case .configShow(let directory, let skill, let flow, let step):
+            TaggedFields("config.show", ["directory": directory, "skill": skill, "flow": flow, "step": step])
         case .configSettings(let directory, let wave, let skill, let graph, let step):
             TaggedFields("config.settings", ["directory": directory, "wave": wave, "skill": skill, "flow": graph, "step": step])
         case .flowLs(let directory): TaggedFields("flow.ls", ["directory": directory])

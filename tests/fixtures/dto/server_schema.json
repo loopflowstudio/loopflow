@@ -11535,6 +11535,16 @@
         {
           "additionalProperties": false,
           "description": "Effective settings and editable declarations for Global, a checkout or a Wave.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "config.scope",
+              "target": {
+                "kind": "general"
+              },
+              "work_id": null
+            }
+          ],
           "properties": {
             "directory": {
               "type": [
@@ -11549,10 +11559,14 @@
             "target": {
               "$ref": "#/$defs/ScopeTarget"
             },
-            "wave": {
-              "type": [
-                "string",
-                "null"
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -11560,10 +11574,10 @@
             "kind",
             "target",
             "directory",
-            "wave"
+            "work_id"
           ],
           "type": "object",
-          "x-audience": "legacy",
+          "x-audience": "public",
           "x-callers": [
             "client"
           ],
@@ -30399,6 +30413,20 @@
         {
           "additionalProperties": false,
           "description": "Preview a checked edit against the current configuration file.",
+          "examples": [
+            {
+              "change": {
+                "kind": "set",
+                "value": "value"
+              },
+              "destination": {
+                "kind": "personal_global"
+              },
+              "expected": [],
+              "key": "key",
+              "kind": "config.preview"
+            }
+          ],
           "properties": {
             "change": {
               "$ref": "#/$defs/Change"
@@ -30428,7 +30456,7 @@
             "change"
           ],
           "type": "object",
-          "x-audience": "legacy",
+          "x-audience": "public",
           "x-callers": [
             "client"
           ],
@@ -30442,6 +30470,19 @@
         {
           "additionalProperties": false,
           "description": "Preview, confirm or undo a move to the next broader configuration file.",
+          "examples": [
+            {
+              "action": {
+                "kind": "dismiss"
+              },
+              "destination": {
+                "kind": "personal_global"
+              },
+              "key": "key",
+              "kind": "config.promote",
+              "work_id": null
+            }
+          ],
           "properties": {
             "action": {
               "$ref": "#/$defs/Action"
@@ -30456,10 +30497,14 @@
               "const": "config.promote",
               "type": "string"
             },
-            "wave": {
-              "type": [
-                "string",
-                "null"
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -30467,11 +30512,11 @@
             "kind",
             "destination",
             "key",
-            "wave",
+            "work_id",
             "action"
           ],
           "type": "object",
-          "x-audience": "legacy",
+          "x-audience": "public",
           "x-callers": [
             "client"
           ],

@@ -3107,10 +3107,10 @@ fn telemetry(change: &crate::lf::commands::write::Write) -> anyhow::Result<serde
         Write::ConfigPromote {
             destination,
             key,
-            wave,
+            work_id,
             ..
         } => Some(
-            serde_json::json!({"kind": "config.promote", "destination": destination, "key": key, "wave": wave}),
+            serde_json::json!({"kind": "config.promote", "destination": destination, "key": key, "work_id": work_id}),
         ),
         _ => None,
     };
@@ -3812,8 +3812,8 @@ mod tests {
                 "destination": request["destination"],
                 "key": request["key"],
             });
-            if let Some(wave) = request.get("wave") {
-                expected["wave"] = wave.clone();
+            if let Some(work_id) = request.get("work_id") {
+                expected["work_id"] = work_id.clone();
             }
             assert_eq!(super::telemetry(&change).unwrap(), expected);
         }

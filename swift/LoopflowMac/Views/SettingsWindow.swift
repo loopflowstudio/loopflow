@@ -60,11 +60,10 @@ struct SettingsWindow: View {
     @Binding var navigation: SettingsNavigation
     let appearance: AppearanceStore
     let checkout: String?
-    let portfolio: PortfolioService
     @State var mobile = MobileSetup()
     @State var personal = ScopedSettingsModel()
     @State var project = ScopedSettingsModel()
-    @State private var waves: [Wave] = []
+    @State private var projects = SettingsProjects()
     @State private var notices = NoticeCenter()
     @Environment(\.undoManager) private var undoManager
 
@@ -117,8 +116,8 @@ struct SettingsWindow: View {
                 switch navigation.pane {
                 case .general, .agents, .machines, .project:
                     ScopedSettings(model: model(for: navigation.pane), pane: navigation.pane,
-                        checkouts: Array(Set(portfolio.repos.map(\.path) + [checkout, project.work.checkout].compactMap { $0 })).sorted(),
-                        waves: waves, notices: notices, highlightedKey: scrollTarget)
+                        checkouts: Array(Set(projects.checkouts + [checkout, project.work.checkout].compactMap { $0 })).sorted(),
+                        projects: projects, notices: notices, highlightedKey: scrollTarget)
                 case .appearance: ThemeChooser(appearance: appearance, notices: notices, highlightedKey: scrollTarget)
                 case .shortcuts: KeyboardShortcutsView(highlightedKey: scrollTarget)
                 case .mobile: MobileSettings(setup: mobile, highlightedKey: scrollTarget)
@@ -133,15 +132,17 @@ struct SettingsWindow: View {
             .overlay(alignment: .bottom) { NoticeView(center: notices) }
         }
         .task(id: personal.observation) { await personal.observe() }
-        .onChange(of: checkout ?? portfolio.repos.first?.path, initial: true) { _, path in
+        .onChange(of: checkout ?? projects.checkouts.first, initial: true) { _, path in
             if project.work.checkout == nil { project.select(checkout: path) }
         }
         .task(id: project.observation) {
             if project.work.checkout != nil { await project.observe() }
         }
         .task { await mobile.observe() }
-        .task { await portfolio.refresh() }
-        .task { waves = (try? await RegistryQueryLocal.shared.allWaves()) ?? [] }
+        .task {
+            // An unreachable server already shows on the settings reading.
+            projects = (try? await SettingsProjects.load(location: project.location)) ?? projects
+        }
         .frame(minWidth: 760, minHeight: 560)
         .environment(\.palette, appearance.effectiveTheme.palette)
         .environment(\.theme, appearance.effectiveTheme)

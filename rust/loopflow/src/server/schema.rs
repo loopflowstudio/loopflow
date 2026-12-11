@@ -129,6 +129,9 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_catalog.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_scope.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_preview.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_promote.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_tracker.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_resolve.json"),
@@ -965,8 +968,9 @@ mod tests {
     #[test]
     fn current_operations_name_each_id_one_way() {
         // A path or a Wave name still stands for the Work these name.
-        const NOT_YET_BY_ID: [(&str, &str); 19] = [
+        const NOT_YET_BY_ID: [(&str, &str); 20] = [
             // A definition is a file in a checkout.
+            ("config.scope", "directory"),
             ("config.show", "directory"),
             ("flow.customize", "directory"),
             ("flow.ls", "directory"),

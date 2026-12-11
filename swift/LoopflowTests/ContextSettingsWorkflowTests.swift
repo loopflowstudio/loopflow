@@ -92,7 +92,7 @@ struct ContextSettingsWorkflowTests {
             let privateFile = try #require(model.file)
             #expect(throws: RegistryQueryError.self) { try privateFile.prepareForOpening() }
             #expect(!fm.fileExists(atPath: privateFile.path))
-            let view = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], waves: [], notices: notices)
+            let view = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], projects: SettingsProjects(), notices: notices)
             _ = try view.inspect().find(viewWithId: "context.docs").find(text: "README.md (from Shared repository settings)")
             let inherited = try view.inspect().find(viewWithId: "context.diff")
             _ = try inherited.find(text: "In effect")
@@ -114,7 +114,7 @@ struct ContextSettingsWorkflowTests {
             var navigation = SettingsNavigation(search: " Diff ")
             let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                         appearance: AppearanceStore(paths: .temporary(), systemDark: false),
-                                        checkout: repo.path, portfolio: PortfolioService(), personal: personal, project: model)
+                                        checkout: repo.path, personal: personal, project: model)
             func diffResult() throws -> InspectableView<ViewType.ClassifiedView> {
                 try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView().find(viewWithId: "context.diff")
             }
@@ -307,7 +307,7 @@ struct ContextSettingsWorkflowTests {
             try await set("diff_hidden", "[generated/**]", .personalRepository)
             let hidden = try #require(try await scope().settings["diff_hidden"])
             #expect(DiffReviewState.hidden(from: hidden)?.contains(.init(pattern: "generated/**", source: nil)) == true)
-            let graph = ServedRead.configSettings(directory: repo.path, wave: nil, skill: nil, graph: "review", step: nil)
+            let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
             #expect(steps.compactMap { $0.choice?.target } == [.step(graph: "review", step: "work"),
                                                               .step(graph: "review", step: "position:/1")])
@@ -328,7 +328,7 @@ struct ContextSettingsWorkflowTests {
             _ = await model.promote(.confirm(review), for: source, notices: notices, manager: nil)
             #expect(try await cliValue("default_agent", ["--shared"]) == .string("codex"))
             #expect(try await cliValue("default_agent") == .null)
-            model.select(checkout: repo.path, wave: waveID)
+            model.select(checkout: repo.path, wave: WorkId(waveID))
             try #require(notices.current?.action).perform()
             let deadline = ContinuousClock.now + .seconds(10)
             while try await cliValue("default_agent") == .null {

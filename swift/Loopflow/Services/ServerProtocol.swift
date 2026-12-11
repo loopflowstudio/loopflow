@@ -348,7 +348,7 @@ public enum ConfigOperation: Encodable, Sendable {
     case configSet(destination: JSONValue, key: String, value: String)
     case configPreview(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
     case configEdit(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
-    case configPromote(destination: JSONValue, key: String, wave: String?, action: MoveAction)
+    case configPromote(destination: JSONValue, key: String, work: WorkId?, action: MoveAction)
     case configUnset(destination: JSONValue, key: String)
     /// The serving Machine's `theme:`: set to `value` (YAML), or read when nil.
     case configTheme(value: String?)
@@ -366,8 +366,8 @@ public enum ConfigOperation: Encodable, Sendable {
             TaggedFields("config.preview", ["destination": destination, "key": key, "expected": expected, "change": change])
         case .configEdit(let destination, let key, let expected, let change):
             TaggedFields("config.edit", ["destination": destination, "key": key, "expected": expected, "change": change])
-        case .configPromote(let destination, let key, let wave, let action):
-            TaggedFields("config.promote", ["destination": destination, "key": key, "wave": wave, "action": action])
+        case .configPromote(let destination, let key, let work, let action):
+            TaggedFields("config.promote", ["destination": destination, "key": key, "work_id": work, "action": action])
         case .configUnset(let destination, let key):
             TaggedFields("config.unset", ["destination": destination, "key": key])
         case .configTheme(let value):

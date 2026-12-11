@@ -14,7 +14,7 @@ struct SettingsWorkflowTests {
         var navigation = SettingsNavigation()
         let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
-                                    appearance: appearance, checkout: nil, portfolio: PortfolioService())
+                                    appearance: appearance, checkout: nil)
         let split = try window.inspect().find(ViewType.NavigationSplitView.self)
         let sidebar = try split.sidebarView()
         #expect(try sidebar.findAll(ViewType.Label.self).map { try $0.title().find(ViewType.Text.self).string() } ==
@@ -46,7 +46,7 @@ struct SettingsWorkflowTests {
         var navigation = SettingsNavigation()
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
-                                    checkout: nil, portfolio: PortfolioService())
+                                    checkout: nil)
         let matches: [(String, SettingsMatch)] = [
             ("automatically", .autosave), ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
             ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
@@ -115,30 +115,6 @@ struct SettingsWorkflowTests {
         }
     }
 
-    @Test func legacyWaveSettingsDoNotOfferASharedFileEdit() async throws {
-        try await withThemeServer { location, paths in
-            let repo = paths.config.deletingLastPathComponent().appending(path: "project").resolvingSymlinksInPath()
-            let wave = repo.appending(path: ".lf/wave/scan")
-            try FileManager.default.createDirectory(at: wave, withIntermediateDirectories: true)
-            let goal = wave.appending(path: "GOAL.md")
-            let yaml = wave.appending(path: "config.yaml")
-            let original = "---\nid: 6155f18a-1b7f-418c-9af3-8d6fa5ce4989\nagent: codex\n---\nKeep scanning.\n"
-            try Data(original.utf8).write(to: goal)
-            let model = ScopedSettingsModel(location: location)
-            model.select(checkout: repo.path, wave: "scan")
-            async let _: Void = model.observe()
-            try await waitFor { model.file != nil }
-            let mine = try #require(model.file)
-            #expect(mine.owner == .personalWave)
-            #expect(throws: RegistryQueryError.self) { try mine.prepareForOpening() }
-
-            model.destination = .sharedWave
-            #expect(model.file == nil)
-            #expect(!FileManager.default.fileExists(atPath: yaml.path))
-            #expect(try String(contentsOf: goal, encoding: .utf8) == original)
-        }
-    }
-
     @Test func resettingASavedPickerChoiceRevealsItsSourceAndUndoRestoresIt() async throws {
         try await withThemeServer { location, paths in
             let repo = paths.config.deletingLastPathComponent().appending(path: "project")
@@ -148,7 +124,7 @@ struct SettingsWorkflowTests {
             let model = ScopedSettingsModel(location: location)
             model.select(checkout: repo.path)
             let notices = NoticeCenter()
-            let pane = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], waves: [], notices: notices)
+            let pane = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], projects: SettingsProjects(), notices: notices)
             func row() throws -> InspectableView<ViewType.ClassifiedView> {
                 try pane.inspect().find(viewWithId: "merge_method")
             }
@@ -239,8 +215,7 @@ struct SettingsWorkflowTests {
             let personal = ScopedSettingsModel(location: location)
             var navigation = SettingsNavigation()
             let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
-                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: repo.path,
-                portfolio: PortfolioService(), personal: personal, project: model)
+                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: repo.path, personal: personal, project: model)
             func pane(_ pane: SettingsPane) throws -> ScopedSettings {
                 navigation.open(pane)
                 return try window.inspect().find(ScopedSettings.self).actualView()
@@ -363,7 +338,7 @@ struct SettingsWorkflowTests {
             model.select(checkout: paths.config.deletingLastPathComponent().path)
             let notices = NoticeCenter()
             func pane(_ key: String?) -> ScopedSettings {
-                ScopedSettings(model: model, pane: .project, checkouts: [], waves: [], notices: notices, highlightedKey: key)
+                ScopedSettings(model: model, pane: .project, checkouts: [], projects: SettingsProjects(), notices: notices, highlightedKey: key)
             }
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 240),
                                   styleMask: [.titled], backing: .buffered, defer: false)
@@ -422,7 +397,7 @@ struct SettingsWorkflowTests {
         let location = server.location()
         let checks = MachineConnectionChecks()
         do {
-            let scope = try await ServerClient.read(.configScope(directory: nil, wave: nil, target: .general), location: location)
+            let scope = try await ServerClient.read(.configScope(directory: nil, workId: nil, target: .general), location: location)
                 .decode(ConfigurationScope.self)
             let declaration = try #require(scope.files.first?.slots["machines"]?.declared)
             let pane = MachineConnections(location: location, declaration: declaration, connections: checks)

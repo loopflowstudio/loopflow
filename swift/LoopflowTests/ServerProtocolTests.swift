@@ -573,6 +573,9 @@ struct ServerProtocolTests {
             ("config_unset", .config(.configUnset(destination: personal, key: "key"))),
             ("config_edit", .config(.configEdit(destination: personal, key: "key", expected: [], change: .set("value")))),
             ("config_theme", .config(.configTheme(value: nil))),
+            ("config_scope", .read(.configScope(directory: directory, workId: nil, target: .general))),
+            ("config_preview", .config(.configPreview(destination: personal, key: "key", expected: [], change: .set("value")))),
+            ("config_promote", .config(.configPromote(destination: personal, key: "key", work: nil, action: .dismiss))),
             ("creation_get", .read(.creationGet(requestID: "creation-1", task: nil, machine: nil))),
             ("machine_doctor", .read(.machineDoctor)),
             ("machine_ls", .read(.machineLs)),
@@ -583,6 +586,8 @@ struct ServerProtocolTests {
             ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false, work: nil, machine: nil))),
             ("session_rename", .command(.sessionRename(id: session, name: "name", work: nil, machine: nil))),
         ]
+        #expect(try encoded(.request(id: "config-show-1", operation: .read(
+            .configShow(directory: "/repo", skill: nil, flow: "code", step: nil)), idempotencyKey: nil)) == value("config_show"))
         for (name, operation) in operations {
             let request = ServerClientMessage.request(id: name, operation: operation, idempotencyKey: nil)
             #expect(try encoded(request) == value(name), "\(name)")

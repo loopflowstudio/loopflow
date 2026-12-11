@@ -163,7 +163,7 @@ struct SettingsSearchRow: View {
         if declaration.owner != .personalGlobal, let checkout = scope.work.checkout {
             parts.append(URL(fileURLWithPath: checkout).lastPathComponent)
         }
-        if declaration.owner?.isWave == true, let wave = scope.work.wave { parts.append(wave) }
+        if declaration.owner?.isWave == true, let wave = scope.work.wave { parts.append(wave.rawValue) }
         if declaration.slot.key != declaration.catalogKey { parts.append(declaration.slot.key) }
         return parts.joined(separator: " · ")
     }

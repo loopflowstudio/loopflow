@@ -1211,10 +1211,15 @@ writes! {
         destination: loopflow_execution::config::files::Destination,
         key: String,
         #[serde(deserialize_with = "Option::deserialize")]
-        wave: Option<String>,
+        work_id: Option<WorkId>,
         action: loopflow_execution::engine::config::promotion::Action,
     } => loopflow_execution::engine::config::promotion::Outcome;
-    { destination, key, wave, action } => loopflow_execution::engine::config::promotion::run(destination,key,wave.as_deref(),action)?,
+    { destination, key, work_id, action } => loopflow_execution::engine::config::promotion::run(
+        destination,
+        key,
+        work_id.as_ref().map(WorkId::as_str),
+        action,
+    )?,
 
     /// The Machine's `theme:` choice: set to `value`, or read when null.
     /// Desktop owns its Apply/Cancel transaction and the phone reads it; no

@@ -28,7 +28,7 @@ struct MobilePairingTests {
         }
         let window = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .mobile)),
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
-                                    checkout: nil, portfolio: PortfolioService(), mobile: setup)
+                                    checkout: nil, mobile: setup)
         await setup.refresh()
         _ = try window.inspect().find(viewWithAccessibilityIdentifier: "mobile-ready")
         _ = try window.inspect().find(viewWithAccessibilityLabel: "Machine address QR code")

@@ -789,6 +789,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     connection
         .request(Write::SteerRetract {
             steer_id: repository_steer.id.clone(),
+            work_id: None,
             machine: None,
         })
         .unwrap();
@@ -855,7 +856,7 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
     repo.create_file("source.txt", "before\n");
     repo.stage_all();
     repo.commit("Snapshot base");
-    support::register_task_without_pr(home.path(), &cwd, "main", &repo.head_sha());
+    let registered = support::register_task_without_pr(home.path(), &cwd, "main", &repo.head_sha());
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let session = store.test_session(
         "session_checkout_diffs",
@@ -875,7 +876,7 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
         .unwrap();
     let request = Read::SessionTurnDiffs {
         session_id: session.id,
-        work_id: Some("INF-123".into()),
+        work_id: Some(loopflow_model::id::WorkId::parse(registered.task.id.as_str()).unwrap()),
         machine: None,
     };
     let diffs: Vec<SessionTurnDiff> =
@@ -1044,7 +1045,7 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         ErrorCode::NotFound
     );
     let transcript = Read::SessionTranscript {
-        session_id: session.to_string(),
+        session_id: session.clone(),
         work_id: None,
         before: None,
         machine: None,
@@ -1538,6 +1539,8 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
     )
     .unwrap();
     drop(store);
+    let work_id =
+        loopflow_execution::engine::config::select_checkout_work(&directory, "release").unwrap();
 
     for wave in [wave.to_string(), "release".into()] {
         let settings = Read::ConfigSettings {
@@ -1550,7 +1553,7 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
         let scope = Read::ConfigScope {
             target: ScopeTarget::General,
             directory: Some(directory.clone()),
-            wave: Some(wave),
+            work_id: Some(work_id.clone()),
         };
         for query in [settings, scope] {
             let argv = query.argv().unwrap();
@@ -1750,7 +1753,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         .subscribe(Read::ConfigScope {
             target: loopflow_execution::engine::config::ScopeTarget::General,
             directory: None,
-            wave: None,
+            work_id: None,
         })
         .unwrap();
     let frame = connection.reading(&id).unwrap().unwrap();
@@ -1933,6 +1936,8 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
     let before = processes(&home.path().join("loopflow.db"));
     let bound = server_write(Write::SessionBind {
         session_id: session["id"].as_str().unwrap().into(),
+        work_id: None,
+        machine: None,
         task: task["id"].as_str().unwrap().into(),
         preview: false,
     });
@@ -2858,6 +2863,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
         | Read::WorkLinkResolve { .. }
+        | Read::WorkChanges { .. }
         | Read::WorkDiff { .. }
         | Read::WorkLinkList { .. }
         | Read::RunList { .. }
@@ -2951,7 +2957,7 @@ fn server_operations_match_their_lf_commands() {
                 Read::ConfigScope {
                     target: loopflow_execution::engine::config::ScopeTarget::General,
                     directory: Some(repo.path().to_owned()),
-                    wave: None,
+                    work_id: None,
                 },
                 Read::ConfigCatalog {},
                 Read::ConfigGet {
@@ -3257,6 +3263,7 @@ fn server_operations_match_their_lf_commands() {
         | Write::TaskUpdate { .. }
         | Write::TaskClaim { .. }
         | Write::TaskUnassign { .. }
+        | Write::WorkAuto { .. }
         | Write::TaskAutoOff { .. }
         | Write::TaskMove { .. }
         // Each shares its task twin's function; protocol_v2_gateway_runs_work_by_id runs them.
@@ -3348,11 +3355,15 @@ fn server_operations_match_their_lf_commands() {
                     wave: None,
                 },
                 Write::SessionRename {
-                    session_id: session.clone(),
+                    session_id: loopflow_model::id::LfSessionId::from(session.as_str()),
+                    work_id: None,
+                    machine: None,
                     name: "Served name".into(),
                 },
                 Write::SessionBind {
-                    session_id: session.clone(),
+                    session_id: loopflow_model::id::LfSessionId::from(session.as_str()),
+                    work_id: None,
+                    machine: None,
                     task: "INF-123".into(),
                     preview: false,
                 },
@@ -3682,7 +3693,9 @@ fn server_operations_match_their_lf_commands() {
     compare(customize.clone(), &recustomize, &customized);
     // A bind preview names the Task a bind would assign and assigns nothing.
     let bind_preview = Write::SessionBind {
-        session_id: session.clone(),
+        session_id: loopflow_model::id::LfSessionId::from(session.as_str()),
+        work_id: None,
+        machine: None,
         task: "INF-123".into(),
         preview: true,
     };
@@ -3707,7 +3720,9 @@ fn server_operations_match_their_lf_commands() {
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::ErrorCode;
     let failure = Write::SessionRename {
-        session_id: session.clone(),
+        session_id: loopflow_model::id::LfSessionId::from(session.as_str()),
+        work_id: None,
+        machine: None,
         name: " ".into(),
     };
     let refused = loopflow_execution::machine::client::Connection::open()
@@ -3746,7 +3761,9 @@ fn server_operations_match_their_lf_commands() {
             .into_iter()
             .map(|(id, name)| {
                 let change = Write::SessionRename {
-                    session_id: id.clone(),
+                    session_id: loopflow_model::id::LfSessionId::from(id.as_str()),
+                    work_id: None,
+                    machine: None,
                     name: name.into(),
                 };
                 threads.spawn(move || {
@@ -3834,7 +3851,9 @@ fn server_operations_match_their_lf_commands() {
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
     connection
         .send(Operation::Write(Write::SessionRename {
-            session_id: other.clone(),
+            session_id: loopflow_model::id::LfSessionId::from(other.as_str()),
+            work_id: None,
+            machine: None,
             name: "After disconnect".into(),
         }))
         .unwrap();
@@ -4263,6 +4282,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WorkLinkAdd { .. }
         | Write::WorkLinkRm { .. }
         | Write::WorkLinkSync { .. }
+        | Write::WorkAuto { .. }
         | Write::RunPause { .. }
         | Write::WorkspaceCommit { .. }
         | Write::WorkspaceSync { .. }
@@ -4272,9 +4292,10 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         Write::SessionRename {
             session_id: id,
             name,
+            ..
         } => (
             "/".into(),
-            words(&["session", "rename", "--json", "--", id, name]),
+            words(&["session", "rename", "--json", "--", id.as_str(), name]),
         ),
         Write::SessionStatus {
             session_id: id,
@@ -4306,12 +4327,13 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             session_id: id,
             task,
             preview,
+            ..
         } => {
             let mut spelled = words(&["session", "bind", "--json", "--task", task]);
             if *preview {
                 spelled.push("--dry-run".into());
             }
-            spelled.extend(words(&["--", id]));
+            spelled.extend(words(&["--", id.as_str()]));
             ("/".into(), spelled)
         }
         Write::SessionResume {

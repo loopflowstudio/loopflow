@@ -256,7 +256,7 @@ struct LoopflowApp: App {
 
         Settings {
             SettingsWindow(navigation: $settings, appearance: appearance,
-                           checkout: launchRepoURL?.path ?? loadLoopflowState()?.selectedRepoPath, portfolio: portfolioService)
+                           checkout: launchRepoURL?.path ?? loadLoopflowState()?.selectedRepoPath)
         }
         .defaultSize(width: 960, height: 620)
         Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView() }

@@ -2034,6 +2034,7 @@ pub struct TaskRunArgs {
     /// Continue only if the Run still waits at this checkpoint, as `lf ready` prints it
     #[arg(long, value_name = "N", conflicts_with_all = ["graph", "flow", "request_id", "from", "at_arrival", "name", "stack_on", "directive", "pool", "rent", "quote", "open"])]
     pub generation: Option<u64>,
+    /// Set by the server when it carries a Session's `run.answer`
     #[arg(long, hide = true, requires = "generation")]
     pub session: Option<loopflow_model::id::LfSessionId>,
     #[arg(long)]
@@ -3881,6 +3882,16 @@ mod tests {
                 Cli::try_parse_from(["lf", "task", removed, "INF-123"]).is_err(),
                 "{removed} must not remain as a compatibility command"
             );
+        }
+    }
+
+    /// The server carries a `run.answer` as `lf run --decision=<value>`.
+    #[test]
+    fn every_loop_decision_a_reply_carries_parses() {
+        for decision in ["advance", "iterate", "blocked"] {
+            let decision = format!("--decision={decision}");
+            Cli::try_parse_from(["lf", "run", "--generation=1", &decision, "--", "step_1"])
+                .expect("carried decision");
         }
     }
 

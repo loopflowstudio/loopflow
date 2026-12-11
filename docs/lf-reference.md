@@ -187,7 +187,6 @@ mini
   API-12 (attended): ship-review is waiting for your answer.
     inspect: lf work show API-12
     lf run run_8f2a@1
-    lf run run_8f2a@1 --decision iterate
 ```
 
 `lf ready` lists checkpoints addressed to you and blocked landings across this

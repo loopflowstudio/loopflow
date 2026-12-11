@@ -15,7 +15,6 @@ pub enum GraphDecision {
     Advance,
     #[serde(alias = "repeat", alias = "continue")]
     Iterate,
-    #[value(skip)]
     Blocked,
 }
 

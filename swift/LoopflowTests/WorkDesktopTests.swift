@@ -491,7 +491,7 @@ struct WorkDesktopTests {
             defer { try? FileManager.default.removeItem(at: directory) }
             let transcripts = SessionTranscriptRegistry(directory: directory)
             let deck = WorkSessionDeckStore(transcripts: transcripts)
-            _ = deck.workspace(for: .work(work), title: "Review", sessions: [address])
+            _ = deck.panes(for: .work(work), sessions: [address])
             let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
             let transcript = await transcripts.open(key, query: deck.query)
             var readings = await store.observeSession(address).makeAsyncIterator()
@@ -530,11 +530,11 @@ struct WorkDesktopTests {
             let deck = WorkSessionDeckStore()
             let page = WorkPage(store: store, selection: selection, deck: deck)
 
-            #expect(deck.existingWorkspace(for: selection) == nil)
+            #expect(deck.existingPanes(for: selection) == nil)
             #expect(deck.presentation(for: address, reading: nil, in: store.projection)?.transcript == nil)
             #expect(throws: (any Error).self) { try page.inspect().find(WorkInputLineView.self) }
 
-            let workspace = try #require(deck.workspace(for: selection, title: "Review", sessions: sessions))
+            let workspace = try #require(deck.panes(for: selection, sessions: sessions))
             #expect(throws: (any Error).self) { try page.inspect().find(WorkInputLineView.self) }
             workspace.setCollapsed(paneId: workspace.multiplexer.focusedPaneId, collapsed: true)
             _ = try page.inspect().find(WorkInputLineView.self)
@@ -573,7 +573,7 @@ struct WorkDesktopTests {
             defer { status.close() }
             let prompt = ProgramStatusReport(state: .blocked, id: nil, kind: .question, progress: nil,
                                              app: nil, title: nil, msg: "Approve this command?")
-            _ = deck.workspace(for: selection, title: "Review", sessions: [address])
+            _ = deck.panes(for: selection, sessions: [address])
             deck.trackProgramStatus(status, for: address)
             #expect(work != reply)
             status.receive(.report(prompt), incarnation: status.incarnation)
@@ -595,7 +595,7 @@ struct WorkDesktopTests {
             }
             #expect(store.projection.attention[work] == nil)
             store.show(.page(.work(reply)))
-            try await awaitWorkChange { deck.existingWorkspace(for: .work(reply)) != nil }
+            try await awaitWorkChange { deck.existingPanes(for: .work(reply)) != nil }
             store.step(.back)
             #expect(store.restoringVisit.focus == .terminal(address))
             try await eventually("history returns to Chat", timeout: .seconds(5)) {

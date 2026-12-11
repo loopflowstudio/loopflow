@@ -82,7 +82,7 @@ struct NativePanePresentationTests {
                 SidebarColumn(navigation: navigation, availableWidth: geometry.size.width) {
                     HostedView(view: sidebar)
                 }
-                WorkspacePaneLayout(workspace: workspace, isFocused: true, show: { _ in }) { pane, _ in
+                WorkspacePaneLayout(panes: workspace.panes, isFocused: true, show: { _ in }) { pane, _ in
                     if pane.kind == .browser {
                         HostedView(view: browserView)
                     } else {

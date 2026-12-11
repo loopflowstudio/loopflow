@@ -213,17 +213,11 @@ final class SessionsWorkspace {
         presentation.content = .terminals
     }
 
-    let performanceOwner = UUID()
+    var performanceOwner: UUID { panes.performanceOwner }
     var measurementRepository: String?
 
-    func toggleFocus(_ paneId: String) {
-        Perf.begin(Perf.retainedWorkspaceAction, multiplexer.zoomedPaneId == nil ? "focus" : "restore", id: "workspace", owner: performanceOwner)
-        multiplexer.toggleZoom(paneId)
-    }
-    func setCollapsed(paneId: String, collapsed: Bool) {
-        Perf.begin(Perf.retainedWorkspaceAction, collapsed ? "collapse" : "expand", id: "workspace", owner: performanceOwner)
-        multiplexer.setCollapsed(paneId: paneId, collapsed: collapsed)
-    }
+    func toggleFocus(_ paneId: String) { panes.toggleFocus(paneId) }
+    func setCollapsed(paneId: String, collapsed: Bool) { panes.setCollapsed(paneId: paneId, collapsed: collapsed) }
 
     enum Key: Hashable {
         case legacy(WorkWorkspaceKey)
@@ -457,7 +451,9 @@ final class SessionsWorkspace {
         }
     }
 
-    let multiplexer: MultiplexerStore
+    let panes: WorkPanes
+    var multiplexer: MultiplexerStore { panes.multiplexer }
+    var surfaces: GhosttySurfacePool { panes.surfaces }
     /// One flag per pane strip, read only by that strip's Close control, so a
     /// crossing never re-renders another pane. Lookup itself is unobserved.
     @ObservationIgnored private var stripHovers: [String: HoverFlag] = [:]
@@ -575,7 +571,6 @@ final class SessionsWorkspace {
         guard let retained = taskFiles else { return }
         retained.relocate(machine: place.machine, label: place.label, cwd: place.cwd)
     }
-    let surfaces: GhosttySurfacePool
     let pages = BrowserPages()
     private var surfaceClosed: AnyCancellable?
 
@@ -607,8 +602,8 @@ final class SessionsWorkspace {
         self.title = title
         self.location = location
         self.localMachineId = localMachineId
-        self.surfaces = surfaces
-        multiplexer = layout.map(MultiplexerStore.init(layout:)) ?? MultiplexerStore(taskId: key.taskId)
+        panes = WorkPanes(multiplexer: layout.map(MultiplexerStore.init(layout:)) ?? MultiplexerStore(taskId: key.taskId),
+                          surfaces: surfaces)
         // The workspace outlives SessionsView, including while a shell exits
         // on the Work screen or while another repository is selected.
         surfaceClosed = NotificationCenter.default.publisher(for: .ghosttySurfaceClosed)

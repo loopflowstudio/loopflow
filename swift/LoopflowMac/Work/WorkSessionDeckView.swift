@@ -16,7 +16,7 @@ final class WorkSessionDeckStore {
     let query: RegistryQuery
     let transcripts: SessionTranscriptRegistry
     private var terminalModes: Set<Address> = []
-    private var workspaces: [WorkPageSelection: SessionsWorkspace] = [:]
+    private var retained: [WorkPageSelection: WorkPanes] = [:]
     private var sessionAddresses: Set<Address> = []
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: WorkTerminalAttachment] = [:]
@@ -66,16 +66,15 @@ final class WorkSessionDeckStore {
         }
     }
 
-    func existingWorkspace(for selection: WorkPageSelection) -> SessionsWorkspace? { workspaces[selection] }
+    func existingPanes(for selection: WorkPageSelection) -> WorkPanes? { retained[selection] }
 
-    func workspace(for selection: WorkPageSelection, title: String, sessions: [WorkTreeProjection.SessionAddress]) -> SessionsWorkspace? {
-        let panes = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
-        guard let first = panes.first else { return nil }
-        let workspace = workspaces[selection] ?? SessionsWorkspace(key: .work(selection), title: title,
-            location: nil, localMachineId: nil, surfaces: surfaces, layout: .leaf(first))
-        workspaces[selection] = workspace
-        workspace.multiplexer.reconcileSessionPanes(panes)
-        return workspace
+    func panes(for selection: WorkPageSelection, sessions: [WorkTreeProjection.SessionAddress]) -> WorkPanes? {
+        let states = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
+        guard let first = states.first else { return nil }
+        let panes = retained[selection] ?? WorkPanes(multiplexer: MultiplexerStore(layout: .leaf(first)), surfaces: surfaces)
+        retained[selection] = panes
+        panes.multiplexer.reconcileSessionPanes(states)
+        return panes
     }
 
     func attachment(for address: WorkTreeProjection.SessionAddress, from store: WorkStore) async throws -> WorkTerminalAttachment? {
@@ -151,7 +150,7 @@ struct WorkPage: View {
     @State private var stageFocus: WorkStageFocus = .session
     @State private var dropHost = UUID()
 
-    private var workspace: SessionsWorkspace? { deck.existingWorkspace(for: selection) }
+    private var workspace: WorkPanes? { deck.existingPanes(for: selection) }
 
     var body: some View {
         let candidates = store.projection.chatSessions(for: selection)
@@ -254,7 +253,7 @@ struct WorkPage: View {
             errors = errors.filter { current.contains($0.key) }
         }
         .onChange(of: sessions, initial: true) { _, current in
-            _ = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
+            _ = deck.panes(for: selection, sessions: current)
             restoreTerminalFocus(in: pendingPane)
         }
         .onChange(of: visibleTerminals, initial: true) { _, current in
@@ -330,7 +329,7 @@ struct WorkPageLayoutPicker: View {
 }
 
 private extension WorkPage {
-    func sessionDeck(_ workspace: SessionsWorkspace, panes: [WorkSessionPresentation], checkpoint: WorkTreeProjection.Report<Checkpoint>?,
+    func sessionDeck(_ workspace: WorkPanes, panes: [WorkSessionPresentation], checkpoint: WorkTreeProjection.Report<Checkpoint>?,
                      checkpointPane: Address?, dropPane: Address?, composerFocus: Address?) -> some View {
         let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
         return VStack(spacing: 0) {
@@ -345,7 +344,7 @@ private extension WorkPage {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, Spacing.sm)
             }
-            WorkspacePaneLayout(workspace: workspace, isFocused: stageFocus != .detail, inset: 0,
+            WorkspacePaneLayout(panes: workspace, isFocused: stageFocus != .detail, inset: 0,
                 show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
                     if let presentation = byPane[pane.id] {
                         let address = presentation.address
@@ -363,7 +362,7 @@ private extension WorkPage {
         }
     }
 
-    func focus(_ address: Address, terminal: Bool, in workspace: SessionsWorkspace) {
+    func focus(_ address: Address, terminal: Bool, in workspace: WorkPanes) {
         workspace.multiplexer.setFocusedPane(address.paneId)
         if terminal { workspace.surfaces.focus(address.terminal) }
         store.noteFocus(.terminal(address), on: .page(selection))
@@ -377,7 +376,7 @@ enum WorkStageFocus { case session, composer, detail }
 private struct WorkSessionPane: View {
     let store: WorkStore
     let deck: WorkSessionDeckStore
-    let workspace: SessionsWorkspace
+    let workspace: WorkPanes
     let presentation: WorkSessionPresentation
     let checkpoint: WorkTreeProjection.Report<Checkpoint>?
     let work: WorkId?

@@ -95,7 +95,7 @@ final class WorkStore {
     /// Waits for queued preference writes; relaunch assertions read the file afterward.
     func flushPreferences() async { await preferencesSave?.value }
 
-    convenience init(transport: any WorkTransport, directory: URL = WorkCache.homeDirectory,
+    convenience init(transport: any WorkTransport, directory: URL = DesktopPaths.homeDirectory,
                      localMachineId: String? = nil,
                      attentionNotifications: AttentionNotificationService? = nil) {
         self.init(transport: transport, directory: directory, snapshot: DesktopSnapshotCache.load(from: directory),

@@ -64,16 +64,7 @@ final class WorkCache: @unchecked Sendable {
 
     /// The cache of the Machine this process's `lf` reads resolve to. Every window
     /// shares it, so one window's save never drops another's repository.
-    static let home = WorkCache(directory: homeDirectory)
-
-    /// The Machine this process is on: `LF_HOME`, else `~/.lf`.
-    static var machineHome: URL {
-        ProcessInfo.processInfo.environment["LF_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".lf", isDirectory: true)
-    }
-
-    /// Where Desktop keeps what it saves inside the Machine.
-    static var homeDirectory: URL { machineHome.appendingPathComponent("desktop-cache", isDirectory: true) }
+    static let home = WorkCache(directory: DesktopPaths.homeDirectory)
 
     /// The saved workspace, or `nil` when absent, corrupt or from another version.
     /// An unusable file is removed so the next save starts clean.

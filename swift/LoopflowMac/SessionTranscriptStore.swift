@@ -38,7 +38,7 @@ extension SessionTranscriptKey {
 @Observable
 final class SessionTranscriptRegistry {
     static let shared: SessionTranscriptRegistry = {
-        let registry = SessionTranscriptRegistry(directory: WorkCache.homeDirectory)
+        let registry = SessionTranscriptRegistry(directory: DesktopPaths.homeDirectory)
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak registry] _ in
             MainActor.assumeIsolated { registry?.states.values.forEach { $0.flush() } }

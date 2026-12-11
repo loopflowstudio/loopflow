@@ -188,7 +188,7 @@ enum LocalWaveAgentLauncher {
         let interaction = InteractionTrace.current
         var receipts: URL?
         if let interaction, let executable = args.first, executable.hasSuffix("/lf") || executable == "lf" {
-            let directory = WorkCache.homeDirectory.appendingPathComponent("timings/interaction-cli")
+            let directory = DesktopPaths.homeDirectory.appendingPathComponent("timings/interaction-cli")
                 .appendingPathComponent(interaction.id.uuidString).appendingPathComponent(UUID().uuidString)
             if (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil {
                 receipts = directory

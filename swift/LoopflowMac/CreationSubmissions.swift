@@ -6,7 +6,7 @@ import Loopflow
 
 extension CreationSubmissions {
     static let shared = CreationSubmissions(
-        directory: WorkCache.homeDirectory.appendingPathComponent("submissions"),
+        directory: DesktopPaths.homeDirectory.appendingPathComponent("submissions"),
         machine: { try await localMachine() },
         lookup: { try await ServerClient.read(.creationGet(requestID: $0, task: $1)) },
         send: { try await ServerClient.submittedCreation($0) })

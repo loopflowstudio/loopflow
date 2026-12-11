@@ -10,7 +10,7 @@ import Loopflow
 struct PaneLayoutStore: Sendable {
     let directory: URL
 
-    static let home = PaneLayoutStore(directory: WorkCache.homeDirectory.appendingPathComponent("pane-layouts", isDirectory: true))
+    static let home = PaneLayoutStore(directory: DesktopPaths.homeDirectory.appendingPathComponent("pane-layouts", isDirectory: true))
 
     func url(machineId: String, work: WorkWorkspaceKey) -> URL {
         directory.appendingPathComponent(Self.component(machineId), isDirectory: true)

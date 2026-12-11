@@ -15,7 +15,7 @@ struct RepositoryWorkspace: Codable, Hashable, Sendable {
     let machine: String?
 
     /// The Machine this process is on.
-    static let thisMachine = WorkCache.machineHome.standardizedFileURL.path
+    static let thisMachine = DesktopPaths.machineHome.standardizedFileURL.path
 
     init(id: String, path: String, machine: String = thisMachine) {
         self.id = id

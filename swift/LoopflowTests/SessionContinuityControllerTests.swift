@@ -103,12 +103,15 @@ struct SessionContinuityControllerTests {
         #expect(later.model.readingHandoff?.lastReadKey == key)
         #expect(later.model.continuityScrollTarget == nil)
         opening.model.followContinuity(to: .handoffRule(key))
-        try machine.restart() // Same handoff with a new continuity frame.
+        machine.disconnect()
+        try await until { !mac.controller.isAvailable && !opening.controller.isAvailable && !later.controller.isAvailable }
+        try machine.restart()
+        try await until { mac.controller.isAvailable && opening.controller.isAvailable && later.controller.isAvailable }
         #expect(opening.model.continuityScrollTarget == nil)
 
         try await mac.controller.handoffReading(at: key)
         try await until { later.model.continuityScrollTarget == .handoffRule(key) }
-        #expect(opening.model.continuityScrollTarget == .handoffRule(key))
+        try await until { opening.model.continuityScrollTarget == .handoffRule(key) }
     }
 
     @Test func aLostClaimReplyRecoversOnceFromTheNewHolderReading() async throws {

@@ -120,14 +120,26 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
                 .or(cli.task.as_deref())
                 .context("No Task selected")?;
             // A Task another Machine runs is set there.
-            let super::write::WriteResult::TaskAutoOff(off) = super::write::Write::TaskAutoOff {
-                directory: directory.to_path_buf(),
-                issue: issue.to_owned(),
+            let work_id = super::work_route::addressed_work(issue)?;
+            let task = loopflow_model::id::TaskId::parse(work_id.as_str())?;
+            let identifier = loopflow_execution::machine::task::read_registry()?
+                .context("Work registry is absent")?
+                .task(&task)?
+                .with_context(|| format!("Work {work_id} was not found"))?
+                .identifier;
+            let super::write::WriteResult::WorkAuto(change) = super::write::Write::WorkAuto {
+                work_id,
+                auto: false,
                 reason: reason.clone(),
+                machine: None,
             }
             .run()?
             else {
-                unreachable!("task.auto.off answers with what it turned off")
+                unreachable!("work.auto answers with what it changed")
+            };
+            let off = loopflow_execution::engine::task::AutoOff {
+                issue: identifier,
+                was_on: change.was_on,
             };
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&off)?)?;

@@ -263,6 +263,7 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
     Ok(WorkExecution {
         work_id: WorkId::parse(facts.work.as_str())?,
         attended: facts.open,
+        auto: facts.auto,
         status,
         primary_run: primary_run.map(|(status, _)| status),
         checkpoints: facts.checkpoints,

@@ -5,6 +5,8 @@
     "kind": "performance.write",
     "change": {
       "kind": "session.rename",
+      "work_id": null,
+      "machine": null,
       "session_id": "session_5e55105e000040008000000000000001",
       "name": "Focused work"
     }

@@ -123,7 +123,7 @@ actor WorkFixtureTransport: WorkTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "attended": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
+            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "sentence": "A Session is attached.",
         ]]
 
@@ -332,7 +332,7 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "attended": false, "status": "idle", "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(),
             "checkpoints": [], "workspaces": [], "sessions": [], "sentence": "No Run reported.",
         ])
         return rows.count - 1

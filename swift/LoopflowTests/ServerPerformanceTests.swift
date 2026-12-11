@@ -36,7 +36,7 @@ struct ServerPerformanceTests {
             #expect(reading.text.contains("Performance fixture"))
             results["read_ms", default: []].append(start.elapsedMs)
             start = .now
-            _ = try await ServerClient.write(.sessionRename(id: session, name: "Measured Session"), location: location)
+            _ = try await ServerClient.write(.sessionRename(id: session, name: "Measured Session", work: nil, machine: nil), location: location)
             results["write_ms", default: []].append(start.elapsedMs)
             start = .now
             let subscription = ServerClient.subscribe(.allPlans, location: location)

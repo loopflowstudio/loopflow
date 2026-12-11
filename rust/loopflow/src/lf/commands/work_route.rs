@@ -116,6 +116,25 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
     Ok(store.saved_local_machine()?.id == *id)
 }
 
+/// The Work a Task selector names, for an operation addressed by its ID.
+pub(crate) fn addressed_work(selector: &str) -> Result<loopflow_model::id::WorkId> {
+    use loopflow_model::id::WorkId;
+    if let Ok(work) = WorkId::parse(selector) {
+        return Ok(work);
+    }
+    let missing = || {
+        loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            format!("Work {selector} was not found"),
+        )
+    };
+    let store = read_registry()?.ok_or_else(missing)?;
+    let task = store
+        .resolve_task_id(selector, None)?
+        .ok_or_else(missing)?;
+    Ok(WorkId::parse(task.as_str())?)
+}
+
 /// The route to `work`: on `machine` when named, else wherever it runs.
 /// `None` is here.
 pub(crate) fn route_to(

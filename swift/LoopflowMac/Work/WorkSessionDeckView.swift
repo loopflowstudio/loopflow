@@ -605,7 +605,7 @@ private struct WorkSessionPane: View {
     }
 
     private func forkTurn(afterOID: String) async throws -> TurnFork {
-        try await deck.query.forkTurn(session: address.id, afterOID: afterOID)
+        try await deck.query.forkTurn(session: address.id, task: work?.rawValue, machine: nil, afterOID: afterOID)
     }
 
     private var checkout: Workspace? {

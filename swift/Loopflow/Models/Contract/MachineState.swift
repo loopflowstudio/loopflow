@@ -64,6 +64,7 @@ public enum DiskCondition: String, Codable, Equatable, Sendable {
 public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let attended: Bool
+    public let auto: Bool
     public let status: WorkExecutionStatus
     public let primaryRun: RunStatus?
     public let checkpoints: [Checkpoint]
@@ -72,7 +73,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case workspaces, sessions, sentence, attended, status
+        case workspaces, sessions, sentence, attended, auto, status
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
@@ -82,6 +83,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         workId = try fields.decode(WorkId.self, forKey: .workId)
         attended = try fields.decode(Bool.self, forKey: .attended)
+        auto = try fields.decode(Bool.self, forKey: .auto)
         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
@@ -94,6 +96,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(workId, forKey: .workId)
         try fields.encode(attended, forKey: .attended)
+        try fields.encode(auto, forKey: .auto)
         try fields.encode(status, forKey: .status)
         try fields.encode(primaryRun, forKey: .primaryRun)
         try fields.encode(checkpoints, forKey: .checkpoints)

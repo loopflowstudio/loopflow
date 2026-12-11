@@ -256,8 +256,12 @@ fn follow_running_terminal(
     let socket = loopflow_execution::machine::socket_path().ok()?;
     let mut client = Connection::open_at(&socket).ok()?;
     let task = target.task.as_ref().map(|task| task.id.as_str());
+    let work = task
+        .map(loopflow_model::id::WorkId::parse)
+        .transpose()
+        .ok()?;
     let machine = target.url.machine.as_ref();
-    let issued = client.session_ticket(session, None, task, machine).ok()?;
+    let issued = client.session_ticket(session, None, work.as_ref(), machine).ok()?;
     if issued.terminal_id == *ended {
         return None;
     }
@@ -277,6 +281,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
     let socket = loopflow_execution::machine::socket_path()?;
     let mut client = Connection::open_at(&socket)?;
     let task = target.task.as_ref().map(|task| task.id.as_str());
+    let work = task.map(loopflow_model::id::WorkId::parse).transpose()?;
     let machine = target.url.machine.as_ref();
     let agent = loopflow_execution::config::agent_override();
     let (session, provider) = match task {
@@ -299,14 +304,14 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
                     request: uuid::Uuid::new_v4().to_string(),
                     rows,
                     cols,
-                    work_id: task.map(str::to_owned),
+                    work_id: work.clone(),
                     machine: machine.cloned(),
                     settings: loopflow_execution::config::settings::invocation_yaml()?,
                     placement: None,
                 })?
                 .result,
         )?;
-        client.session_ticket(&session, Some(started.terminal_id), task, machine)
+        client.session_ticket(&session, Some(started.terminal_id), work.as_ref(), machine)
     };
     // A running terminal on the Session's own harness (or one that has not
     // bound a provider yet) is attached as it is.
@@ -319,7 +324,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
     let (issued, started) = if switching {
         (open(&mut client)?, true)
     } else {
-        match client.session_ticket(&session, None, task, machine) {
+        match client.session_ticket(&session, None, work.as_ref(), machine) {
             Err(error)
                 if error.downcast_ref::<Error>().is_some_and(|e| {
                     e.code == ErrorCode::NotFound

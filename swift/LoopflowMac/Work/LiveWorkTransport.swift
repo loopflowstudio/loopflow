@@ -141,15 +141,15 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction {
-        try await write(.steerRetract(steer: id, machine: machine), requestID: requestID).decode()
+        try await write(.steerRetract(steer: id, task: nil, machine: machine), requestID: requestID).decode()
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await read(.runShow(id, machine: machine))
+        try await read(.runShow(id, task: nil, machine: machine))
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
-        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionShow(session: id, machine: machine))
+        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionShow(session: id, task: nil, machine: machine))
         return Self.stream { continuation in
             for try await reading in updates {
                 if let session = reading.current { continuation.yield(session) }
@@ -163,7 +163,7 @@ actor LiveWorkTransport: WorkTransport {
 
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
         try await requireLocal(machine, action: "Binding the Session")
-        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false),
+        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false, work: nil, machine: machine),
                             requestID: UUID().uuidString)
     }
 

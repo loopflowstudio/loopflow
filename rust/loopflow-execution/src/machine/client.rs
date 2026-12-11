@@ -234,13 +234,13 @@ impl Connection {
         &mut self,
         session: &LfSessionId,
         terminal_id: Option<loopflow_model::id::TerminalId>,
-        task: Option<&str>,
+        work: Option<&loopflow_model::id::WorkId>,
         machine: Option<&loopflow_model::durable::MachineId>,
     ) -> Result<SessionAttached> {
         let answer = self.query(ServerOperation::SessionAttach {
             session_id: session.clone(),
             terminal_id,
-            work_id: task.map(str::to_owned),
+            work_id: work.cloned(),
             machine: machine.cloned(),
         })?;
         serde_json::from_value(answer.result)

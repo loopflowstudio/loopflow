@@ -96,7 +96,7 @@ struct ServerProtocolTests {
         let id = "live-tail-1"
         let read = ServedRead.sessionLiveTail(
             session: "session_00000000000000000000000000000001",
-            task: "LOO-12",
+            task: "task_00000000000000000000000000000001",
             machine: "home_00000000000000000000000000000001"
         )
         let request = try value("session_live_tail")
@@ -118,7 +118,7 @@ struct ServerProtocolTests {
     @Test func sessionTurnDiffRequestsAndAnswersMatchTheWire() throws {
         let read = ServedRead.sessionTurnDiffs(
             session: "session_00000000000000000000000000000001",
-            task: "LOO-12",
+            task: "task_00000000000000000000000000000001",
             machine: "home_00000000000000000000000000000001"
         )
         #expect(try encoded(.request(id: "turn-diffs-1", operation: .read(read), idempotencyKey: nil))
@@ -139,7 +139,7 @@ struct ServerProtocolTests {
     @Test func sessionTurnForkRequestAndAnswerMatchTheWire() throws {
         let write = ServedWrite.sessionTurnFork(
             session: "session_00000000000000000000000000000001",
-            afterOID: "9876543210987654321098765432109876543210")
+            afterOID: "9876543210987654321098765432109876543210", task: nil, machine: nil)
         #expect(write.argv == nil)
         #expect(try encoded(.request(id: "turn-fork-1", operation: .command(write), idempotencyKey: nil))
             == value("session_turn_fork"))
@@ -272,7 +272,7 @@ struct ServerProtocolTests {
         #expect(try arms("Write", tag: "kind", of: described)["steer.send"] == ["target", "body", "delivery", "work_id", "machine"])
         #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer_id", "work_id", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
-        let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
+        let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "task_00000000000000000000000000000001")
         #expect(read.argv == nil)
         #expect(try encoded(.request(id: "steer-get-1", operation: .read(read), idempotencyKey: nil))
                 == value("steer_get"))
@@ -433,7 +433,7 @@ struct ServerProtocolTests {
     }
 
     @Test func measuredWritesShareTheRustReceiptContract() throws {
-        #expect(try encoded(.request(id: "measured-write", operation: .measuredWrite(.sessionRename(id: "session_5e55105e000040008000000000000001", name: "Focused work")), idempotencyKey: nil)) == value("performance_write"))
+        #expect(try encoded(.request(id: "measured-write", operation: .measuredWrite(.sessionRename(id: "session_5e55105e000040008000000000000001", name: "Focused work", work: nil, machine: nil)), idempotencyKey: nil)) == value("performance_write"))
     }
 
     @Test func readinessProbesWithoutHello() throws {
@@ -564,8 +564,8 @@ struct ServerProtocolTests {
             ("repo_tracker", .read(.repoTracker(directory: directory))),
             ("work_link_resolve", .read(.workLinkResolve(directory: directory, url: "url"))),
             ("workspace_ls", .read(.workspaceLs)),
-            ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false))),
-            ("session_rename", .command(.sessionRename(id: session, name: "name"))),
+            ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false, work: nil, machine: nil))),
+            ("session_rename", .command(.sessionRename(id: session, name: "name", work: nil, machine: nil))),
         ]
         for (name, operation) in operations {
             let request = ServerClientMessage.request(id: name, operation: operation, idempotencyKey: nil)
@@ -775,11 +775,11 @@ struct ServerProtocolTests {
         let samples: [(String, String, ServerOperation)] = [
             ("machines_state_request", "machines-state-1", .read(.machinesState())),
             ("work_ls", "work-tree-1", .read(.workLs(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
-            ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001")))),
+            ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001"), task: nil))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
-            ("session_show", "session-get-1", .read(.sessionShow(session: "session_5e55105e000040008000000000000001"))),
+            ("session_show", "session-get-1", .read(.sessionShow(session: "session_5e55105e000040008000000000000001", task: nil))),
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
-            ("steer_retract", "retract-1", .command(.steerRetract(steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
+            ("steer_retract", "retract-1", .command(.steerRetract(steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f", task: nil))),
             ("run_answer", "reply-1", .command(.runAnswer(work: work, reply: reply, machine: machine))),
             ("checkpoint_get", "checkpoint-get-1", .read(.checkpointGet(runStepId: reply.runStepId, generation: reply.generation, work: work, machine: machine))),
         ]
@@ -792,7 +792,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workLs(), .workspaceLs, .syncStatus, .sessionShow(session: "session_fixture"),
+        for read in [ServedRead.workLs(), .workspaceLs, .syncStatus, .sessionShow(session: "session_fixture", task: nil),
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), idempotencyKey: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

@@ -84,6 +84,7 @@ macro_rules! writes {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
                     Self::WorkAttend { work_id: work, .. }
+                    | Self::WorkAuto { work_id: work, .. }
                     | Self::WorkComplete { work_id: work, .. }
                     | Self::WorkReopen { work_id: work }
                     | Self::WorkAbandon { work_id: work }
@@ -92,6 +93,10 @@ macro_rules! writes {
                     | Self::WorkUnassign { work_id: work }
                     | Self::WorkMove { work_id: work, .. }
                     | Self::RunPause { work_id: work, .. }
+                    | Self::SteerRetract { work_id: Some(work), .. }
+                    | Self::SessionRename { work_id: Some(work), .. }
+                    | Self::SessionBind { work_id: Some(work), .. }
+                    | Self::SessionTurnFork { work_id: Some(work), .. }
                     | Self::RunAnswer { work_id: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
@@ -113,7 +118,11 @@ macro_rules! writes {
                     super::work_route::pinned_work_route(work.as_str(), None, expected)?;
                 }
                 if let Self::WorkAttend { machine: Some(expected), .. }
-                | Self::RunPause { machine: Some(expected), .. } = &self
+                | Self::WorkAuto { machine: Some(expected), .. }
+                | Self::RunPause { machine: Some(expected), .. }
+                | Self::SessionRename { machine: Some(expected), .. }
+                | Self::SessionBind { machine: Some(expected), .. }
+                | Self::SessionTurnFork { machine: Some(expected), .. } = &self
                 {
                     super::work_route::require_local_machine(expected)?;
                 }
@@ -468,6 +477,20 @@ writes! {
         loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key)
     })?,
 
+    /// `lf work auto on|off`: turn the Task's auto setting on or off on the
+    /// Machine that runs it, or on `machine`. Turning it on starts its Run.
+    #[serde(rename = "work.auto")]
+    WorkAuto {
+        work_id: WorkId,
+        auto: bool,
+        /// Why auto was turned off, saved as a comment on the Task.
+        #[serde(deserialize_with = "Option::deserialize")]
+        reason: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => loopflow_model::contract::WorkAutoChange;
+    { work_id, auto, reason, .. } => super::work::set_auto(work_id, *auto, reason.as_deref(), environment)?,
+
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
     /// detached: the Graph process it started, or where the Task now waits.
     /// `approve` is `-b`: every step headless to `end`; it writes no auto.
@@ -587,6 +610,8 @@ writes! {
     SteerRetract {
         steer_id: loopflow_model::id::SteerId,
         #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => loopflow_storage::steer::SteerRetraction;
     { steer_id, .. } => loopflow_execution::runtime::block_on(async {
@@ -604,17 +629,25 @@ writes! {
     #[serde(rename = "session.turn_fork")]
     SessionTurnFork {
         session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
         after_oid: String,
     } => loopflow_execution::ops::turn_fork::TurnFork;
-    { session_id, after_oid } => loopflow_execution::ops::turn_fork::turn_fork(session_id, after_oid)?,
+    { session_id, after_oid, .. } => loopflow_execution::ops::turn_fork::turn_fork(session_id, after_oid)?,
 
     /// `lf session rename --json -- <id> <name>`.
     #[serde(rename = "session.rename")]
     SessionRename {
-        session_id: String,
+        session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
         name: String,
     } => loopflow_execution::ops::session::SessionRecord;
-    { session_id, name } => super::session::renamed(session_id, name)?,
+    { session_id, name, .. } => super::session::renamed(session_id.as_str(), name)?,
 
     /// `lf session observe-status --json <id> --terminal <terminal> --stream
     /// <stream> --sequence <n> [--agent-process <id>]`, `records` on stdin: one
@@ -644,14 +677,18 @@ writes! {
     /// `--dry-run`: the Task a bind would assign, assigning nothing.
     #[serde(rename = "session.bind")]
     SessionBind {
-        session_id: String,
+        session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
         /// The Task selector a person typed; a preview resolves it.
         task: String,
         preview: bool,
     } => super::session::SessionBinding;
     {
-        session_id, task, preview
-    } => super::session::bound(session_id, task, *preview)?,
+        session_id, task, preview, ..
+    } => super::session::bound(session_id.as_str(), task, *preview)?,
 
     /// `lf [--agent <agent>] session resume [<id>] [--task <task>] [--wave <wave>]
     /// --prepare --json`, with `--repo <directory>` when it names none of them:
@@ -1330,6 +1367,15 @@ impl Write {
             }
             | Self::SteerRetract {
                 machine: Some(id), ..
+            }
+            | Self::SessionRename {
+                machine: Some(id), ..
+            }
+            | Self::SessionBind {
+                machine: Some(id), ..
+            }
+            | Self::SessionTurnFork {
+                machine: Some(id), ..
             } => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
                     return self.execute(None, None, steering, key);
@@ -1344,6 +1390,15 @@ impl Write {
                     }
                     Self::WorkspaceFileSave { .. } => {
                         WriteResult::WorkspaceFileSave(serde_json::from_value(answer)?)
+                    }
+                    Self::SessionRename { .. } => {
+                        WriteResult::SessionRename(serde_json::from_value(answer)?)
+                    }
+                    Self::SessionBind { .. } => {
+                        WriteResult::SessionBind(serde_json::from_value(answer)?)
+                    }
+                    Self::SessionTurnFork { .. } => {
+                        WriteResult::SessionTurnFork(serde_json::from_value(answer)?)
                     }
                     _ => WriteResult::SteerRetract(serde_json::from_value(answer)?),
                 });
@@ -1377,8 +1432,13 @@ impl Write {
             Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
             Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
+            Self::WorkAuto { .. } => WriteResult::WorkAuto(remote.call_with(save)?),
             Self::RunPause { .. } => WriteResult::RunPause(remote.call_with(save)?),
             Self::RunAnswer { .. } => WriteResult::RunAnswer(remote.call_with(save)?),
+            Self::SteerRetract { .. } => WriteResult::SteerRetract(remote.call_with(save)?),
+            Self::SessionRename { .. } => WriteResult::SessionRename(remote.call_with(save)?),
+            Self::SessionBind { .. } => WriteResult::SessionBind(remote.call_with(save)?),
+            Self::SessionTurnFork { .. } => WriteResult::SessionTurnFork(remote.call_with(save)?),
             _ => return self.execute(Some(remote), None, steering, key),
         })
     }
@@ -1495,7 +1555,10 @@ impl Write {
             Self::SteerRetract { .. }
             | Self::WorkspaceCommit { .. }
             | Self::WorkspaceSync { .. }
-            | Self::WorkspaceFileSave { .. } => self.execute(None, None, steering, None),
+            | Self::WorkspaceFileSave { .. }
+            | Self::SessionRename { .. }
+            | Self::SessionBind { .. }
+            | Self::SessionTurnFork { .. } => self.execute(None, None, steering, None),
             _ => unreachable!("only resident writes are dispatched here"),
         }
     }
@@ -1516,7 +1579,10 @@ impl Write {
         | Self::WorkspaceSync { machine, .. }
         | Self::WorkspaceFileSave { machine, .. }
         | Self::SteerRetract { machine, .. }
-        | Self::SteerSend { machine, .. } = &mut write
+        | Self::SteerSend { machine, .. }
+        | Self::SessionRename { machine, .. }
+        | Self::SessionBind { machine, .. }
+        | Self::SessionTurnFork { machine, .. } = &mut write
         {
             *machine = None;
         }
@@ -1545,6 +1611,15 @@ impl Write {
                 super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
                 false,
             ),
+            Self::WorkAuto {
+                work_id,
+                auto,
+                machine,
+                ..
+            } => (
+                super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
+                *auto,
+            ),
             Self::RunAnswer {
                 work_id: Some(work),
                 ..
@@ -1554,6 +1629,22 @@ impl Write {
             } => (remote_task(issue, Some(directory))?, false),
             Self::SteerSend {
                 target: SteerTarget::Session { .. },
+                work_id: Some(work),
+                ..
+            }
+            | Self::SteerRetract {
+                work_id: Some(work),
+                ..
+            }
+            | Self::SessionRename {
+                work_id: Some(work),
+                ..
+            }
+            | Self::SessionBind {
+                work_id: Some(work),
+                ..
+            }
+            | Self::SessionTurnFork {
                 work_id: Some(work),
                 ..
             } => (remote_task(work.as_str(), None)?, false),
@@ -1569,7 +1660,10 @@ impl Write {
         let Some(route) = route else {
             return Ok(None);
         };
-        let source = if matches!(self, Self::TaskAutoOn { .. }) {
+        let source = if matches!(
+            self,
+            Self::TaskAutoOn { .. } | Self::WorkAuto { auto: true, .. }
+        ) {
             loopflow_execution::runtime::block_on(
                 loopflow_execution::machine::task::resolve_task_source(Some(
                     route.task_id.as_str(),

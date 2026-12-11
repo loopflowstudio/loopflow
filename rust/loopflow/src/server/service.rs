@@ -944,6 +944,10 @@ pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Resu
         crate::lf::commands::work_route::require_peer_task(repository, issue)
             .map_err(unavailable)?;
     }
+    if let Some(work) = read.addressed_work() {
+        crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
+            .map_err(unavailable)?;
+    }
     if let Some((work, machine)) = read.checkout_work() {
         crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
             .map_err(unavailable)?;
@@ -2060,7 +2064,7 @@ async fn restart_session(
 async fn terminal_machine(
     local: bool,
     session: &loopflow_model::id::LfSessionId,
-    task: Option<String>,
+    work: Option<loopflow_model::id::WorkId>,
     machine: Option<loopflow_model::durable::MachineId>,
 ) -> Result<Option<loopflow_model::durable::Machine>, Error> {
     if !local {
@@ -2068,7 +2072,11 @@ async fn terminal_machine(
     }
     let session = session.clone();
     tokio::task::spawn_blocking(move || {
-        crate::lf::commands::work_route::terminal_machine(&session, task.as_deref(), machine)
+        crate::lf::commands::work_route::terminal_machine(
+            &session,
+            work.as_ref().map(loopflow_model::id::WorkId::as_str),
+            machine,
+        )
     })
     .await
     .map_err(unavailable)?
@@ -2871,6 +2879,10 @@ async fn served(
                 confirm_restart,
                 creation_id: String::new(),
             };
+            let work = work
+                .map(|work| loopflow_model::id::WorkId::parse(&work))
+                .transpose()
+                .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
             restart_session(restart, work, machine, origin, hosted, reservation).await
         }
         Operation::Server(ServerOperation::SessionRestart {
@@ -2889,8 +2901,7 @@ async fn served(
                 confirm_restart,
                 creation_id,
             };
-            let work = work_id.map(|work| work.to_string());
-            restart_session(restart, work, machine, origin, hosted, reservation).await
+            restart_session(restart, work_id, machine, origin, hosted, reservation).await
         }
         Operation::Server(ServerOperation::SessionImageSave {
             session_id: session,
@@ -2952,11 +2963,35 @@ async fn served(
         }
         Operation::Server(ServerOperation::SessionSteers {
             session_id: session,
+            work_id,
             after,
             limit,
             ..
         }) => {
             with_machine_store(reservation, move |store| {
+                if let Some(work) = &work_id {
+                    use crate::lf::commands::{read::peer_of, work_route};
+                    use loopflow_execution::machine::task::remote_task;
+                    match &origin {
+                        Origin::Local { peers, .. } if !explicitly_local => {
+                            if let Some(route) = remote_task(work.as_str(), None)? {
+                                let (machine, sender) = peer_of(&route)?;
+                                let forwarded = ServerOperation::SessionSteers {
+                                    session_id: session,
+                                    work_id: Some(work.clone()),
+                                    after,
+                                    limit,
+                                    machine: None,
+                                };
+                                return Ok(peers.query(&machine, sender, &forwarded)?.result);
+                            }
+                        }
+                        Origin::Machine(sender) => {
+                            work_route::require_peer_task(&sender.repository, work.as_str())?;
+                        }
+                        _ => {}
+                    }
+                }
                 let context = hosted.steering();
                 Ok(serde_json::to_value(
                     context.page(store, &session, after, limit)?,
@@ -3202,18 +3237,17 @@ fn continuity_operation(
     } = &mut operation
     {
         if let Origin::Machine(sender) = &origin {
-            if let Some(work) = work.as_deref() {
-                work_route::require_peer_task(&sender.repository, work)?;
+            if let Some(work) = work.as_ref() {
+                work_route::require_peer_task(&sender.repository, work.as_str())?;
             }
         }
         let route = work
-            .as_deref()
-            .map(|work| work_route::pinned_work_route(work, None, expected))
+            .as_ref()
+            .map(|work| work_route::pinned_work_route(work.as_str(), None, expected))
             .transpose()?;
         if let Origin::Local { peers, .. } = &origin {
             let peer = match route {
                 Some(route) if !work_route::is_local_machine(expected)? => {
-                    *work = Some(route.task_id.to_string());
                     let (machine, sender) = peer_of(&route)?;
                     Some((machine, Some(sender)))
                 }
@@ -3239,7 +3273,7 @@ fn continuity_operation(
         (explicitly_local, origin, task.take())
     {
         use loopflow_execution::machine::task::remote_task;
-        if let Some(route) = remote_task(&task, None)? {
+        if let Some(route) = remote_task(task.as_str(), None)? {
             let (machine, sender) = peer_of(&route)?;
             return Ok(peers
                 .operate(&machine, Some(sender), &operation, false, &mut |_| {})?

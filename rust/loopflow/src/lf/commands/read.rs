@@ -129,10 +129,10 @@ pub enum Read {
     #[serde(rename = "session.transcript")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionTranscriptPage>()))]
     SessionTranscript {
-        session_id: String,
+        session_id: LfSessionId,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         before: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -142,10 +142,10 @@ pub enum Read {
     #[serde(rename = "session.transcript.chunk")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::TranscriptItemChunk>()))]
     SessionTranscriptChunk {
-        session_id: String,
+        session_id: LfSessionId,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         more: String,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
@@ -156,7 +156,7 @@ pub enum Read {
     SessionTurnDiffs {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -174,7 +174,7 @@ pub enum Read {
     SessionContinuity {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -184,7 +184,7 @@ pub enum Read {
     SessionLiveTail {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -193,6 +193,8 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Session>>()))]
     SessionShow {
         session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -203,7 +205,7 @@ pub enum Read {
         steer_id: SteerId,
         /// The Work whose Machine holds the delivery.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -321,6 +323,18 @@ pub enum Read {
         head: Option<String>,
     },
     /// `lf work diff <work> [path] --base <base>`, read where the Work runs.
+    /// `lf work diff <work> --files --base <base> --json`: what the Work's
+    /// checkout changed, without the patches.
+    #[serde(rename = "work.changes")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskChangesSnapshot>()))]
+    WorkChanges {
+        work_id: WorkId,
+        base: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        head: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
     #[serde(rename = "work.diff")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDiffSnapshot>()))]
     WorkDiff {
@@ -493,6 +507,8 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
     RunShow {
         run_id: loopflow_model::id::RunId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -799,7 +815,7 @@ impl Read {
                 ..
             } => {
                 let mut argv = optional("--work", task.as_ref());
-                argv.extend(words(&["session", "transcript", id, "--json"]));
+                argv.extend(words(&["session", "transcript", id.as_str(), "--json"]));
                 argv.extend(optional("--before", before.as_ref()));
                 argv
             }
@@ -813,7 +829,7 @@ impl Read {
                 argv.extend(words(&[
                     "session",
                     "transcript",
-                    id,
+                    id.as_str(),
                     "--json",
                     "--more",
                     more,
@@ -874,6 +890,24 @@ impl Read {
             }
             Self::TaskChanges { issue, base, head } => {
                 let mut argv = words(&["work", "diff", issue, "--files", "--base", base, "--json"]);
+                argv.extend(optional("--head", head.as_ref()));
+                argv
+            }
+            Self::WorkChanges {
+                work_id,
+                base,
+                head,
+                ..
+            } => {
+                let mut argv = words(&[
+                    "work",
+                    "diff",
+                    work_id.as_str(),
+                    "--files",
+                    "--base",
+                    base,
+                    "--json",
+                ]);
                 argv.extend(optional("--head", head.as_ref()));
                 argv
             }
@@ -1409,6 +1443,11 @@ impl Read {
                     machine: None,
                     ..
                 }
+                | Self::SessionShow {
+                    work_id: Some(_),
+                    machine: None,
+                    ..
+                }
                 | Self::SessionTranscript {
                     work_id: Some(_),
                     before: None,
@@ -1416,6 +1455,22 @@ impl Read {
                     ..
                 }
         )
+    }
+
+    /// The Work a Session, Run or Steer read names. Without a named Machine
+    /// the read follows that Work's Run.
+    pub(crate) fn addressed_work(&self) -> Option<&WorkId> {
+        match self {
+            Self::SessionTranscript { work_id, .. }
+            | Self::SessionTranscriptChunk { work_id, .. }
+            | Self::SessionTurnDiffs { work_id, .. }
+            | Self::SessionContinuity { work_id, .. }
+            | Self::SessionLiveTail { work_id, .. }
+            | Self::SessionShow { work_id, .. }
+            | Self::SteerGet { work_id, .. }
+            | Self::RunShow { work_id, .. } => work_id.as_ref(),
+            _ => None,
+        }
     }
 
     pub(crate) fn workspace_task_mut(&mut self) -> Option<&mut String> {
@@ -1426,31 +1481,7 @@ impl Read {
             | Self::SessionList {
                 task: Some(issue), ..
             }
-            | Self::SteerGet {
-                work_id: Some(issue),
-                ..
-            }
-            | Self::SessionContinuity {
-                work_id: Some(issue),
-                ..
-            }
-            | Self::SessionTurnDiffs {
-                work_id: Some(issue),
-                ..
-            }
             | Self::HarnessCatalog {
-                work_id: Some(issue),
-                ..
-            }
-            | Self::SessionLiveTail {
-                work_id: Some(issue),
-                ..
-            }
-            | Self::SessionTranscript {
-                work_id: Some(issue),
-                ..
-            }
-            | Self::SessionTranscriptChunk {
                 work_id: Some(issue),
                 ..
             }
@@ -1483,6 +1514,9 @@ impl Read {
             | Self::WorkDiff {
                 work_id, machine, ..
             }
+            | Self::WorkChanges {
+                work_id, machine, ..
+            }
             | Self::RunList {
                 work_id: Some(work_id),
                 machine,
@@ -1503,6 +1537,9 @@ impl Read {
         use loopflow_execution::machine::task;
         if let Some((work, machine)) = self.checkout_work() {
             return super::work_route::route_to(work.as_str(), machine);
+        }
+        if let Some(work) = self.addressed_work() {
+            return task::remote_task(work.as_str(), None);
         }
         let status = matches!(self, Self::TaskStatus { .. });
         let directory = self.directory_mut().cloned();
@@ -1562,12 +1599,15 @@ impl Read {
                 session_id: id,
                 before,
                 ..
-            } => value(&super::session_transcript::page(id, before.as_deref())?),
+            } => value(&super::session_transcript::page(
+                id.as_str(),
+                before.as_deref(),
+            )?),
             Self::SessionTranscriptChunk {
                 session_id: id,
                 more,
                 ..
-            } => value(&super::session_transcript::chunk(id, more)?),
+            } => value(&super::session_transcript::chunk(id.as_str(), more)?),
             Self::SessionTurnDiffs {
                 session_id: session,
                 ..
@@ -1730,6 +1770,12 @@ impl Read {
             Self::TaskChanges { issue, base, head } => {
                 value(&task_changes(issue, base, head.as_deref())?)
             }
+            Self::WorkChanges {
+                work_id,
+                base,
+                head,
+                ..
+            } => value(&task_changes(work_id.as_str(), base, head.as_deref())?),
             Self::TaskDiff {
                 issue,
                 path,
@@ -2120,6 +2166,7 @@ impl Read {
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
             | Self::WorkDiff { .. }
+            | Self::WorkChanges { .. }
             | Self::WorkLinkList { .. }
             | Self::SessionLiveTail { .. }
             | Self::SessionShow { .. }
@@ -2254,7 +2301,7 @@ impl Read {
                 session_id: id,
                 before: None,
                 ..
-            } => super::session_transcript::subscribe(id, transport),
+            } => super::session_transcript::subscribe(id.into(), transport),
             Self::SessionTranscript { .. } | Self::SessionTranscriptChunk { .. } => {
                 return Err(invalid(
                     "Only the live Session transcript tail supports subscriptions",

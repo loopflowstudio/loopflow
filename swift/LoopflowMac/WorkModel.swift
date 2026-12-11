@@ -3069,7 +3069,7 @@ final class WorkModel {
         navigation.renaming = nil
         let shown = sessions.value?.first { $0.id == draft.sessionId }?.title ?? draft.sessionId
         pendingChanges.make(.renameSession(session: draft.sessionId, title: draft.text), subject: shown, verb: "renamed",
-                            write: .sessionRename(id: draft.sessionId, name: draft.text),
+                            write: .sessionRename(id: draft.sessionId, name: draft.text, work: nil, machine: nil),
                             notices: navigation.notices, show: nil) { [weak self] in
             // A read started before the rename must not restore the old name.
             self?.supersedeSessions()

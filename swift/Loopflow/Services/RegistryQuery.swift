@@ -37,7 +37,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workProof(work: String)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
-    case sessionShow(session: String, machine: String? = nil)
+    case sessionShow(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
     case creationGet(requestID: String, task: String?, machine: String? = nil)
     case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
@@ -48,7 +48,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workLs(root: WorkId? = nil, depth: UInt32? = nil, includeEnded: Bool = false)
     case machinesState(status: [WorkExecutionStatus]? = nil)
     case workspaceLs
-    case runShow(RunId, machine: String? = nil)
+    case runShow(RunId, task: String?, machine: String? = nil)
     case syncStatus
     case usageReport(work: WorkId?, from: String, before: String)
     case configExplain(destination: JSONValue, key: String)
@@ -123,7 +123,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
         case .workspaceLs: return ["worktree", "ls", "--json"]
-        case .runShow(let id, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "show", id.rawValue, "--json"]
+        case .runShow(let id, _, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "show", id.rawValue, "--json"]
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
         case .taskChanges(let issue, let base, let head):
@@ -236,8 +236,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.continuity", ["session_id": session, "work_id": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
             TaggedFields("session.live_tail", ["session_id": session, "work_id": task, "machine": machine])
-        case .sessionShow(let session, let machine):
-            TaggedFields("session.show", ["session_id": session, "machine": machine])
+        case .sessionShow(let session, let task, let machine):
+            TaggedFields("session.show", ["session_id": session, "work_id": task, "machine": machine])
         case .steerGet(let steer, let task, let machine):
             TaggedFields("steer.get", ["steer_id": steer, "work_id": task, "machine": machine])
         case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["creation_id": requestID, "work_id": task, "machine": machine])
@@ -257,7 +257,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .machinesState(let status): TaggedFields("machines.state", ["status": status])
         case .workspaceLs:
             TaggedFields("workspace.ls", ["work_id": nil as String?, "machine": nil as String?])
-        case .runShow(let id, let machine): TaggedFields("run.show", ["run_id": id, "machine": machine])
+        case .runShow(let id, let task, let machine): TaggedFields("run.show", ["run_id": id, "work_id": task, "machine": machine])
         case .syncStatus: TaggedFields("sync.status")
         case .usageReport(let work, let from, let before):
             TaggedFields("usage.report", ["work_id": work, "from": from, "before": before])
@@ -357,7 +357,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case runAnswer(work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
-    case steerRetract(steer: String, machine: String? = nil)
+    case steerRetract(steer: String, task: String?, machine: String? = nil)
     case workspaceSync(workspace: String)
     /// Start the Task run. Batch accepts breakpoint defaults for this run.
     case taskRun(directory: String, issue: String, graph: String?, from: String?, agent: String?, approve: Bool, atArrival: String?, decision: String?, reason: String?)
@@ -368,7 +368,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskInterrupt(directory: String, issue: String)
     case taskMove(directory: String, issue: String, wave: String?, machine: String?)
     case taskSave(directory: String, issue: String, path: String, revision: String, content: String)
-    case sessionRename(id: String, name: String)
+    case sessionRename(id: String, name: String, work: String?, machine: String?)
     /// `work` is a Session target's Work, so the server finds where it runs.
     case steerSend(target: SteerTarget, body: String, delivery: SteerDeliveryMode, work: String?, machine: String? = nil)
     /// One Program Status reading from the terminal showing a Session. `stream`
@@ -376,9 +376,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case sessionStatus(id: String, terminal: String, agentProcess: String?, stream: String,
                        sequence: Int, records: ProgramStatusRecords)
     /// With `preview`, the Task a bind would assign, assigning nothing.
-    case sessionBind(id: String, task: String, preview: Bool)
+    case sessionBind(id: String, task: String, preview: Bool, work: String?, machine: String?)
     /// Fork the turn ending at capture `afterOID` into a child Work whose checkout holds that turn's tree.
-    case sessionTurnFork(session: String, afterOID: String)
+    case sessionTurnFork(session: String, afterOID: String, task: String?, machine: String?)
     /// Start the Session's provider process as its own `lf` process, assigning nothing.
     /// The repository's conversation when it names no Session, Task or Wave.
     case sessionResume(directory: String, id: String?, task: String?, wave: String?, agent: String?)
@@ -483,7 +483,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return ["work", "update", issue, "--parent", wave ?? "none", "--json"]
         case .taskSave(_, let issue, let path, let revision, _):
             return ["task", "save", issue, path, "--revision", revision, "--json"]
-        case .sessionRename(let id, let name): return ["session", "rename", "--json", "--", id, name]
+        case .sessionRename(let id, let name, _, _): return ["session", "rename", "--json", "--", id, name]
         case .sessionStatus(let id, let terminal, let agentProcess, let stream, let sequence, _):
             return ["session", "observe-status", "--json", id, "--terminal", terminal, "--stream", stream,
                     "--sequence", String(sequence)] + argument("--agent-process", agentProcess)
@@ -615,16 +615,16 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskSave(let directory, let issue, let path, let revision, let content):
             TaggedFields("task.save", ["directory": directory, "issue": issue, "path": path,
                                        "revision": revision, "content": content])
-        case .sessionRename(let id, let name):
-            TaggedFields("session.rename", ["session_id": id, "name": name])
+        case .sessionRename(let id, let name, let work, let machine):
+            TaggedFields("session.rename", ["session_id": id, "work_id": work, "machine": machine, "name": name])
         case .sessionStatus(let id, let terminal, let agentProcess, let stream, let sequence, let records):
             TaggedFields("session.status", ["session_id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,
                                             "records": records])
-        case .sessionBind(let id, let task, let preview):
-            TaggedFields("session.bind", ["session_id": id, "task": task, "preview": preview])
-        case .sessionTurnFork(let session, let afterOID):
-            TaggedFields("session.turn_fork", ["session_id": session, "after_oid": afterOID])
+        case .sessionBind(let id, let task, let preview, let work, let machine):
+            TaggedFields("session.bind", ["session_id": id, "work_id": work, "machine": machine, "task": task, "preview": preview])
+        case .sessionTurnFork(let session, let afterOID, let task, let machine):
+            TaggedFields("session.turn_fork", ["session_id": session, "work_id": task, "machine": machine, "after_oid": afterOID])
         case .sessionResume(let directory, let id, let task, let wave, let agent):
             TaggedFields("session.resume", ["directory": directory, "id": id, "task": task, "wave": wave,
                                             "agent": agent])
@@ -1279,7 +1279,7 @@ public struct RegistryQuery: Sendable {
         id: String,
         name: String
     ) async throws -> SessionRecord {
-        let stdout = try await write(.sessionRename(id: id, name: name))
+        let stdout = try await write(.sessionRename(id: id, name: name, work: nil, machine: nil))
         return try Self.decode(SessionRecord.self, from: stdout)
     }
 
@@ -1305,15 +1305,16 @@ public struct RegistryQuery: Sendable {
     }
 
     public func previewSessionBinding(id: String, task: String) async throws -> SessionBindingPreview {
-        try Self.decode(SessionBindingPreview.self, from: await write(.sessionBind(id: id, task: task, preview: true)))
+        try Self.decode(SessionBindingPreview.self, from: await write(.sessionBind(id: id, task: task, preview: true, work: nil, machine: nil)))
     }
 
-    public func forkTurn(session: String, afterOID: String) async throws -> TurnFork {
-        try Self.decode(TurnFork.self, from: await write(.sessionTurnFork(session: session, afterOID: afterOID)))
+    public func forkTurn(session: String, task: String?, machine: String?, afterOID: String) async throws -> TurnFork {
+        try Self.decode(TurnFork.self, from: await write(
+            .sessionTurnFork(session: session, afterOID: afterOID, task: task, machine: machine)))
     }
 
     public func bindSession(id: String, taskId: String) async throws -> SessionRecord {
-        let stdout = try await write(.sessionBind(id: id, task: taskId, preview: false))
+        let stdout = try await write(.sessionBind(id: id, task: taskId, preview: false, work: nil, machine: nil))
         return try Self.decode(SessionRecord.self, from: stdout)
     }
 

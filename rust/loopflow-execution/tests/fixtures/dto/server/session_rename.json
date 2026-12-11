@@ -1,1 +1,1 @@
-{"type":"request","id":"session_rename","operation":{"kind":"session.rename","name":"name","session_id":"session_00000000000040008000000000000000"},"idempotency_key":null}
+{"type":"request","id":"session_rename","operation":{"kind":"session.rename","work_id":null,"machine":null,"name":"name","session_id":"session_00000000000040008000000000000000"},"idempotency_key":null}

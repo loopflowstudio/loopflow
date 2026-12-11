@@ -1302,7 +1302,7 @@ struct SessionPaneView: View {
                 shellUnavailable: chatShellUnavailable(checkout, task: task),
                 modelSwitcher: switcher,
                 checkpointReply: checkpointReply,
-                forkTurn: { afterOID in try await sessions.query.forkTurn(session: key.sessionId, afterOID: afterOID) }
+                forkTurn: { afterOID in try await sessions.query.forkTurn(session: key.sessionId, task: key.task, machine: key.machineId, afterOID: afterOID) }
             ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes, checkpoint: checkpoint,
                 checkpointShortcuts: isFocused)

@@ -275,7 +275,7 @@ pub enum ServerOperation {
         terminal_id: Option<loopflow_model::id::TerminalId>,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -292,7 +292,7 @@ pub enum ServerOperation {
         cols: u16,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -340,7 +340,7 @@ pub enum ServerOperation {
     SessionImageSave {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         name: String,
@@ -450,7 +450,7 @@ pub enum ServerOperation {
     SessionDraftSet {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         seat: ContinuitySeat,
         text: DraftText,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -462,7 +462,7 @@ pub enum ServerOperation {
     SessionDraftClaim {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         seat: ContinuitySeat,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -474,7 +474,7 @@ pub enum ServerOperation {
     SessionReadingHandoff {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<loopflow_model::id::WorkId>,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -498,6 +498,8 @@ pub enum ServerOperation {
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]
     SessionSteers {
         session_id: loopflow_model::id::LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<loopflow_model::id::WorkId>,
         after: i64,
         limit: usize,
         #[serde(deserialize_with = "Option::deserialize")]

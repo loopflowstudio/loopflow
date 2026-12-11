@@ -728,6 +728,37 @@ pub(crate) fn change_project_link(
     })
 }
 
+/// `work.auto` on the Machine that runs the Task.
+pub(super) fn set_auto(
+    work: &WorkId,
+    auto: bool,
+    reason: Option<&str>,
+    environment: &[(String, String)],
+) -> Result<loopflow_model::contract::WorkAutoChange> {
+    use loopflow_execution::engine::task;
+    use loopflow_storage::sqlite::AutoState;
+
+    let store = block_on(super::session::open_shared_store())?;
+    let id = loopflow_model::id::TaskId::parse(work.as_str())?;
+    let was_on = store
+        .sqlite
+        .task_auto(&id)?
+        .is_some_and(|mark| mark.state == AutoState::On);
+    if auto {
+        let missing = || format!("Work {work} was not found");
+        let saved = store.sqlite.task(&id)?.with_context(missing)?;
+        let repo = loopflow_execution::ops::task::repository_for_task(&store, &saved)?;
+        task::auto_on(&repo, work.as_str(), environment)?;
+    } else {
+        task::auto_off(work.as_str(), reason)?;
+    }
+    Ok(loopflow_model::contract::WorkAutoChange {
+        machine_id: store.sqlite.saved_local_machine()?.id,
+        was_on,
+        execution: loopflow_execution::ops::machine_state::execution(&store.sqlite, work)?,
+    })
+}
+
 pub(crate) fn set_attended(
     directory: &Path,
     address: &str,

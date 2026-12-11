@@ -250,7 +250,7 @@ struct ServerClientTests {
         let value = try await InteractionTrace.$current.withValue(interaction) {
             switch operation {
             case "write":
-                try await ServerClient.write(.sessionRename(id: "session_fixture", name: "Focused"), location: peer.location)
+                try await ServerClient.write(.sessionRename(id: "session_fixture", name: "Focused", work: nil, machine: nil), location: peer.location)
             case "creation":
                 try await Self.submission(peer: peer)
             default:

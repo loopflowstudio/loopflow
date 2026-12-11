@@ -383,9 +383,7 @@ private extension View {
     /// In a UI-test run, once the surface has settled, render the key window to
     /// a PNG at `LOOPFLOW_UI_TEST_SNAPSHOT_PATH` and exit. `SnapshotService`
     /// renders the view (`cacheDisplay`) rather than the screen, so this needs
-    /// no Screen Recording or Automation permission — it is the run-here leg of
-    /// the state-distinctness proof (`scripts/prove_wave_surface_states.sh`),
-    /// complementing the permissioned XCUITest.
+    /// no Screen Recording or Automation permission, unlike the XCUITest.
     @ViewBuilder
     func uiTestSnapshot() -> some View {
         if AppTestMode.current() != nil,

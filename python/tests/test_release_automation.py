@@ -418,16 +418,14 @@ def test_loopflow_ui_gate_keeps_mac_test_runners_signed():
     ci = (ROOT / ".github/workflows/macos.yml").read_text()
     ci_build = (ROOT / "scripts/build_xcode_ci.py").read_text()
     test_script = (ROOT / "scripts/test.py").read_text()
-    screenshot_script = (ROOT / "scripts/generate_screenshots.py").read_text()
 
-    for text in (ci, ci_build, test_script, screenshot_script):
+    for text in (ci, ci_build, test_script):
         assert "CODE_SIGNING_ALLOWED=NO" not in text
         assert "CODE_SIGNING_REQUIRED=NO" not in text
 
     assert "uv run python scripts/build_xcode_ci.py" in ci
     assert '"CODE_SIGN_IDENTITY=-"' in ci_build
     assert '"CODE_SIGN_IDENTITY=-"' in test_script
-    assert '"CODE_SIGN_IDENTITY=-"' in screenshot_script
     assert "-disableAutomaticPackageResolution" in ci_build
 
 

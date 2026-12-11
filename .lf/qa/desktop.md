@@ -8,7 +8,7 @@ uv run python scripts/loopflow-dev.py screenshots
 
 The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
 
-Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build. Wave-surface fixtures use `uv run python scripts/generate_screenshots.py`.
+Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build.
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 

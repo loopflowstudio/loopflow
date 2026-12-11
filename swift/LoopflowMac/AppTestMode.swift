@@ -42,7 +42,6 @@ enum CaptureTarget {
 
 enum AppTestMode: String {
     case emptyWorkspaces = "empty-workspaces"
-    case mockWaves = "mock-waves"
     /// Renders through the REAL `lf` registry — the same read path production
     /// uses — while keeping the snapshot/width test knobs armed. Every other
     /// mode bypasses the registry with fixture data; `live` is the honest
@@ -72,22 +71,15 @@ enum AppTestMode: String {
     }
 
     /// A fixed window width for a screenshot/UI-test run, from
-    /// `LOOPFLOW_UI_TEST_WIDTH`. It pins the window so the narrow and wide legs
-    /// of the "every Wave stays selectable without horizontal clipping" proof
-    /// are deterministic — never the host's incidental default size.
+    /// `LOOPFLOW_UI_TEST_WIDTH`, never the host's incidental default size.
     static var windowWidth: CGFloat? {
         guard let raw = ProcessInfo.processInfo.environment["LOOPFLOW_UI_TEST_WIDTH"],
               let value = Double(raw), value > 0 else { return nil }
         return CGFloat(value)
     }
 
-    /// The width a view pins itself to when no snapshot path is set — the
-    /// narrow and wide legs of `WaveSurfaceStateTests` launch the app with
-    /// only `LOOPFLOW_UI_TEST_WIDTH`, and without this pin they both render
-    /// at the default window size and prove nothing. Capture runs
-    /// (`LOOPFLOW_UI_TEST_SNAPSHOT_PATH` set) size the real window at
-    /// snapshot time instead, height included, so the view-level pin stays
-    /// out of their way.
+    /// The width a view pins itself to when no snapshot path is set. Capture
+    /// runs (`LOOPFLOW_UI_TEST_SNAPSHOT_PATH`) size the real window instead.
     static var viewPinnedWidth: CGFloat? {
         guard ProcessInfo.processInfo.environment["LOOPFLOW_UI_TEST_SNAPSHOT_PATH"] == nil
         else { return nil }
@@ -104,21 +96,12 @@ enum AppTestMode: String {
     }
 
     /// Seconds the surface settles before the snapshot fires, from
-    /// `LOOPFLOW_UI_TEST_DELAY`. The fixture legs render fast; the `live` leg
-    /// waits for live Desktop subscriptions, so a real-data capture gives it more
-    /// room. Defaults to 2.5s — the value the fixture distinctness proof tuned.
+    /// `LOOPFLOW_UI_TEST_DELAY` (default 2.5s). A `live` capture waits for
+    /// Desktop subscriptions and wants more.
     static var snapshotDelay: TimeInterval {
         guard let raw = ProcessInfo.processInfo.environment["LOOPFLOW_UI_TEST_DELAY"],
               let value = Double(raw), value > 0 else { return 2.5 }
         return value
-    }
-
-    /// A Wave name to auto-select once the list resolves, from
-    /// `LOOPFLOW_UI_TEST_SELECT_BRANCH`. The `mock-waves` fixture reads it to
-    /// target a legacy Wave list state.
-    static var selectBranch: String? {
-        let env = ProcessInfo.processInfo.environment["LOOPFLOW_UI_TEST_SELECT_BRANCH"]
-        return (env?.isEmpty == false ? env : nil)
     }
 
     /// The surface a capture run targets. Older Wave-surface proofs do not set

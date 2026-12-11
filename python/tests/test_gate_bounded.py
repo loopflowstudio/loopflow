@@ -904,7 +904,6 @@ def test_desktop_changes_select_headless_checks_without_host_automation(path: st
     assert "ui-host" not in selected
     commands = selected["swift"].commands
     assert any(command.argv[0] == "scripts/test_desktop.sh" for command in commands)
-    assert not any("scripts/prove_wave_surface_states.sh" in command.argv for command in commands)
     # The slower Xcode compile remains explicit, but must recognize these inputs.
     assert next(s for s in gate.SUITES if s.name == "loopflow").match([path])
 

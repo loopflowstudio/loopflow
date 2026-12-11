@@ -8202,33 +8202,42 @@ fn server_routed_task_workspace() {
     let server_on_mini = served_mini(&fixture);
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
-    let read_file = Read::TaskFile {
-        issue: task.to_string(),
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    // A client lists the Work's Workspaces where it runs, then reads on the holder.
+    let workspaces = |client: &mut Connection| {
+        let list = client
+            .request(Read::WorkspaceList {
+                work_id: Some(work_id.clone()),
+                machine: None,
+            })
+            .unwrap()
+            .result;
+        serde_json::from_value::<loopflow_model::contract::WorkspaceList>(list)
+            .unwrap()
+            .workspaces
+    };
+    let file_of = |workspace_id, machine| Read::WorkspaceFile {
+        workspace_id,
+        machine,
         path: file.into(),
         at: None,
         max_bytes: None,
     };
-    let before_move = client.request(&read_file).unwrap().result;
+    let held = workspaces(&mut client).remove(0).id;
+    let before_move = client.request(file_of(held, None)).unwrap().result;
     assert_eq!(before_move["content"], "old laptop copy");
     loopflow_execution::store::ownership::begin_task_move(&plan.local, &task, &mini.id).unwrap();
-    let absent = client
-        .request(&read_file)
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(absent.code, ErrorCode::NotFound);
-    assert_eq!(
-        absent.data.as_ref().unwrap(),
-        &serde_json::json!({"reason":"not_started","task_id":task})
-    );
+    assert!(workspaces(&mut client).is_empty());
 
     checkout(&peer, task.as_str(), &plan.remote_path);
     fs::write(plan.remote_path.join(file), "from mini\n").unwrap();
     git(&plan.remote_path, &["add", file]);
     git(&plan.remote_path, &["commit", "-qm", "File on mini"]);
+    let held = workspaces(&mut client).remove(0).id;
     let tree = client
-        .request(Read::TaskFiles {
-            issue: task.to_string(),
+        .request(Read::WorkspaceFiles {
+            workspace_id: held.clone(),
+            machine: Some(mini.id.clone()),
             path: String::new(),
             cursor: None,
             show_ignored: false,
@@ -8240,6 +8249,7 @@ fn server_routed_task_workspace() {
         .unwrap()
         .iter()
         .any(|entry| entry["path"] == file));
+    let read_file = file_of(held, Some(mini.id.clone()));
     let original = client.request(&read_file).unwrap().result;
     assert_eq!(original["content"], "from mini\n");
     support::record_graph(

@@ -466,6 +466,8 @@ impl Cli {
                                 | TaskCommand::Find { .. }
                                 | TaskCommand::Grep { .. }
                                 | TaskCommand::Symbols { .. }
+                                | TaskCommand::Files { .. }
+                                | TaskCommand::File { .. }
                                 | TaskCommand::Pause { .. }
                                 | TaskCommand::Checkout { .. }
                                 | TaskCommand::Auto { .. }

@@ -222,7 +222,7 @@ public struct TaskScratchFile: Decodable, Sendable, Equatable {
     }
 }
 
-/// One `task.files.watch` reading: the Machine running the Task, its checkout
+/// One `workspace.files.watch` reading: the Machine running the Task, its checkout
 /// there, an opaque revision for working-tree/Git changes, and stamped
 /// scratch files tracked independently of the diff.
 public struct TaskFilesRevision: Decodable, Sendable, Equatable {

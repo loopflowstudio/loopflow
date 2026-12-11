@@ -2570,15 +2570,11 @@ fn server_operations_match_their_lf_commands() {
         | Read::WorkList { .. }
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
-        | Read::TaskFile { .. }
-        | Read::TaskFind { .. }
-        | Read::TaskGrep { .. }
-        | Read::TaskSymbols { .. }
-        | Read::TaskFiles { .. }// The step 4 demo compares a served Run with the store it reads.
+// The step 4 demo compares a served Run with the store it reads.
         | Read::RunShow { .. }// The step 4 demo reads machine.state; Sessions carry live process evidence.
         | Read::MachineStateGet { .. }
         | Read::MachinesState { .. }
-        | Read::WorkspaceList { .. }// Each is a `task.*` read once its Workspace resolves.
+        | Read::WorkspaceList { .. }// The two-Machine Workspace test reads these over the wire.
         | Read::WorkspaceFile { .. }
         | Read::WorkspaceFiles { .. }
         | Read::WorkspaceFind { .. }
@@ -2636,40 +2632,6 @@ fn server_operations_match_their_lf_commands() {
                 task_diff(None, None),
                 task_diff(Some("edit.txt"), None),
                 task_diff(Some("edit.txt"), Some("draft\n")),
-                Read::TaskFile {
-                    issue: "INF-123".into(),
-                    path: "edit.txt".into(),
-                    at: None,
-                    max_bytes: None,
-                },
-                Read::TaskFile {
-                    issue: "INF-123".into(),
-                    path: "edit.txt".into(),
-                    at: Some("parent".into()),
-                    max_bytes: Some(2),
-                },
-                Read::TaskSymbols {
-                    issue: "INF-123".into(),
-                    name: "edit".into(),
-                    path: Some("edit.txt".into()),
-                },
-                Read::TaskGrep {
-                    issue: "INF-123".into(),
-                    query: "edit".into(),
-                    whole_word: true,
-                },
-                Read::TaskFind {
-                    issue: "INF-123".into(),
-                    query: Some("edt".into()),
-                    limit: None,
-                },
-                Read::TaskFiles {
-                    issue: "INF-123".into(),
-                    path: String::new(),
-                    cursor: None,
-                    show_ignored: false,
-                },
-
                 Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
 
                 Read::ConfigScope {
@@ -2846,15 +2808,10 @@ fn server_operations_match_their_lf_commands() {
 
     let directory = repo.path().to_owned();
     let file_revision = || {
-        let file = Read::TaskFile {
-            issue: "INF-123".into(),
-            path: "edit.txt".into(),
-            at: None,
-            max_bytes: None,
-        }
-        .read()
-        .unwrap();
-        file["revision"].as_str().unwrap().to_owned()
+        let file =
+            loopflow_execution::ops::task::task_file("INF-123", "edit.txt", None, None, false)
+                .unwrap();
+        file.revision.unwrap()
     };
     let save = |revision: String| Write::TaskSave {
         directory: directory.clone(),

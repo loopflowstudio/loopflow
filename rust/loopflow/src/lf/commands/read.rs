@@ -298,56 +298,6 @@ pub enum Read {
     #[serde(rename = "work.link.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::sqlite::work_tree::WorkLink>>()))]
     WorkLinkList { work_id: WorkId },
-    /// `lf task file <issue> <path> [--at <rev>]`: one file of a Task's
-    /// checkout, or its version at a commit.
-    #[serde(rename = "task.file")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileSnapshot>()))]
-    TaskFile {
-        issue: String,
-        path: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        at: Option<String>,
-        /// Return metadata only when the file exceeds this many bytes.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        max_bytes: Option<usize>,
-    },
-    /// Find declarations of a name in the Task checkout.
-    #[serde(rename = "task.files.symbols")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskSymbols>()))]
-    TaskSymbols {
-        issue: String,
-        name: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        path: Option<String>,
-    },
-    /// Search the Task checkout for literal text.
-    #[serde(rename = "task.files.grep")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskGrepResults>()))]
-    TaskGrep {
-        issue: String,
-        query: String,
-        whole_word: bool,
-    },
-    /// `lf task find <issue> [query]`: matching paths across the Task checkout.
-    #[serde(rename = "task.files.find")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileInventory>()))]
-    TaskFind {
-        issue: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        query: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        limit: Option<usize>,
-    },
-    /// `lf task files <issue> <path> [--cursor <cursor>] [--show-ignored]`:
-    /// one page of a Task checkout directory's immediate entries.
-    #[serde(rename = "task.files")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDirectory>()))]
-    TaskFiles {
-        issue: String,
-        path: String,
-        cursor: Option<String>,
-        show_ignored: bool,
-    },
     /// This Machine's Works, Workspaces and Sessions.
     #[serde(rename = "machine.state")]
     #[schemars(extend("x-result" = generator.subschema_for::<MachineState>()))]
@@ -602,6 +552,11 @@ pub enum Read {
     },
 }
 
+/// The Task whose checkout a Workspace file read names.
+fn task_of(id: &WorkspaceId) -> anyhow::Result<String> {
+    Ok(loopflow_execution::ops::workspace::task_of(id)?.to_string())
+}
+
 impl Read {
     pub(crate) fn reading_clock(&self) -> ReadingClock {
         match self {
@@ -709,62 +664,6 @@ impl Read {
                 draft,
                 ..
             } => diff_argv(work_id.as_str(), path, base, head, draft),
-            Self::TaskFile {
-                issue,
-                path,
-                at,
-                max_bytes,
-            } => {
-                let mut argv = words(&["task", "file", issue, path, "--json"]);
-                argv.extend(optional("--at", at.as_ref()));
-                argv.extend(optional("--max-bytes", *max_bytes));
-                argv
-            }
-            Self::TaskSymbols { issue, name, path } => {
-                let mut argv = words(&["task", "symbols", issue, "--json"]);
-                argv.extend(optional("--path", path.as_ref()));
-                argv.extend(words(&["--", name]));
-                argv
-            }
-            Self::TaskGrep {
-                issue,
-                query,
-                whole_word,
-            } => {
-                let mut argv = words(&["task", "grep", issue, "--json"]);
-                if *whole_word {
-                    argv.push("--whole-word".into());
-                }
-                argv.extend(["--".into(), query.clone()]);
-                argv
-            }
-            Self::TaskFind {
-                issue,
-                query,
-                limit,
-            } => {
-                let mut argv = words(&["task", "find", issue, "--json"]);
-                if let Some(limit) = limit {
-                    argv.extend(["--limit".into(), limit.to_string()]);
-                }
-                if let Some(query) = query {
-                    argv.extend(["--".into(), query.clone()]);
-                }
-                argv
-            }
-            Self::TaskFiles {
-                issue,
-                path,
-                cursor,
-                show_ignored,
-            } => {
-                let mut argv = words(&["task", "files", issue, path, "--json"]);
-                argv.extend(optional("--cursor", cursor.as_ref()));
-                if *show_ignored {
-                    argv.push("--show-ignored".into());
-                }
-                argv
-            }
             // No command streams it; this is the read each revision repeats.
             Self::MachinesState { status }
                 if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
@@ -1041,69 +940,6 @@ impl Read {
         }
     }
 
-    /// A `workspace.*` file read as its `task.*` twin reads it.
-    fn task_read(&self) -> anyhow::Result<Read> {
-        let issue =
-            |id| loopflow_execution::ops::workspace::task_of(id).map(|task| task.to_string());
-        Ok(match self.clone() {
-            Self::WorkspaceFile {
-                workspace_id,
-                path,
-                at,
-                max_bytes,
-                ..
-            } => Self::TaskFile {
-                issue: issue(&workspace_id)?,
-                path,
-                at,
-                max_bytes,
-            },
-            Self::WorkspaceFiles {
-                workspace_id,
-                path,
-                cursor,
-                show_ignored,
-                ..
-            } => Self::TaskFiles {
-                issue: issue(&workspace_id)?,
-                path,
-                cursor,
-                show_ignored,
-            },
-            Self::WorkspaceFind {
-                workspace_id,
-                query,
-                limit,
-                ..
-            } => Self::TaskFind {
-                issue: issue(&workspace_id)?,
-                query,
-                limit,
-            },
-            Self::WorkspaceGrep {
-                workspace_id,
-                query,
-                whole_word,
-                ..
-            } => Self::TaskGrep {
-                issue: issue(&workspace_id)?,
-                query,
-                whole_word,
-            },
-            Self::WorkspaceSymbols {
-                workspace_id,
-                name,
-                path,
-                ..
-            } => Self::TaskSymbols {
-                issue: issue(&workspace_id)?,
-                name,
-                path,
-            },
-            _ => unreachable!("only a Workspace file read has a Task twin"),
-        })
-    }
-
     pub(crate) fn follows_task(&self) -> bool {
         matches!(
             self,
@@ -1169,11 +1005,6 @@ impl Read {
                 work_id: Some(issue),
                 ..
             }
-            | Self::TaskFile { issue, .. }
-            | Self::TaskFiles { issue, .. }
-            | Self::TaskFind { issue, .. }
-            | Self::TaskGrep { issue, .. }
-            | Self::TaskSymbols { issue, .. }
             | Self::TaskStatus { issue, .. } => Some(issue),
             _ => None,
         }
@@ -1427,32 +1258,6 @@ impl Read {
                 head,
                 ..
             } => value(&task_changes(work_id.as_str(), base, head.as_deref())?),
-            Self::TaskFile {
-                issue,
-                path,
-                at,
-                max_bytes,
-            } => value(&task_file(issue, path, at.as_deref(), *max_bytes, false)?),
-            Self::TaskFind {
-                issue,
-                query,
-                limit,
-            } => value(&task_find(issue, query.as_deref(), *limit)?),
-            Self::TaskGrep {
-                issue,
-                query,
-                whole_word,
-            } => value(&task_grep(issue, query, *whole_word, cancelled)?),
-            Self::TaskSymbols { issue, name, path } => {
-                value(&task_symbols(issue, name, path.as_deref(), cancelled)?)
-            }
-            Self::TaskFiles {
-                issue,
-                path,
-                cursor,
-                show_ignored,
-            } => value(&task_files(issue, path, cursor.as_deref(), *show_ignored)?),
-
             Self::MachineStateGet { status } => {
                 let mut state = machine_state::machine()?;
                 if let Some(status) = status {
@@ -1471,11 +1276,63 @@ impl Read {
                 }
                 value(&list)
             }
-            Self::WorkspaceFile { .. }
-            | Self::WorkspaceFiles { .. }
-            | Self::WorkspaceFind { .. }
-            | Self::WorkspaceGrep { .. }
-            | Self::WorkspaceSymbols { .. } => self.task_read()?.read_here_until(hosted, cancelled),
+            Self::WorkspaceFile {
+                workspace_id,
+                path,
+                at,
+                max_bytes,
+                ..
+            } => value(&task_file(
+                &task_of(workspace_id)?,
+                path,
+                at.as_deref(),
+                *max_bytes,
+                false,
+            )?),
+            Self::WorkspaceFind {
+                workspace_id,
+                query,
+                limit,
+                ..
+            } => value(&task_find(
+                &task_of(workspace_id)?,
+                query.as_deref(),
+                *limit,
+            )?),
+            Self::WorkspaceGrep {
+                workspace_id,
+                query,
+                whole_word,
+                ..
+            } => value(&task_grep(
+                &task_of(workspace_id)?,
+                query,
+                *whole_word,
+                cancelled,
+            )?),
+            Self::WorkspaceSymbols {
+                workspace_id,
+                name,
+                path,
+                ..
+            } => value(&task_symbols(
+                &task_of(workspace_id)?,
+                name,
+                path.as_deref(),
+                cancelled,
+            )?),
+            Self::WorkspaceFiles {
+                workspace_id,
+                path,
+                cursor,
+                show_ignored,
+                ..
+            } => value(&task_files(
+                &task_of(workspace_id)?,
+                path,
+                cursor.as_deref(),
+                *show_ignored,
+            )?),
             Self::WorkspaceFilesWatch { .. } => {
                 Err(invalid("workspace.files.watch requires a subscription").into())
             }
@@ -1674,11 +1531,6 @@ impl Read {
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::CheckpointGet { .. }
-            | Self::TaskFile { .. }
-            | Self::TaskFind { .. }
-            | Self::TaskGrep { .. }
-            | Self::TaskSymbols { .. }
-            | Self::TaskFiles { .. }
             | Self::RunShow { .. }
             | Self::RunList { .. }
             | Self::SessionInventory { .. }
@@ -2129,20 +1981,6 @@ mod tests {
         let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
         assert_eq!(
             read(
-                r#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#
-            ),
-            [
-                "task",
-                "file",
-                "FIX-1",
-                ".lf/scratch/explore.html",
-                "--json",
-                "--max-bytes",
-                "262144"
-            ]
-        );
-        assert_eq!(
-            read(
                 r#"{"kind":"session.list","directory":"/r","headless":true,"after":null,"limit":null,"task":null}"#
             ),
             [
@@ -2155,12 +1993,6 @@ mod tests {
                 "--limit",
                 "0"
             ]
-        );
-        assert_eq!(
-            read(
-                r#"{"kind":"task.diff","issue":"FIX-1","path":null,"base":"parent","draft":null}"#
-            ),
-            ["work", "diff", "FIX-1", "--base", "parent", "--json"]
         );
         assert_eq!(
             read(

@@ -577,7 +577,14 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             cmd:
                 TaskCommand::Find { issue, .. }
                 | TaskCommand::Grep { issue, .. }
-                | TaskCommand::Symbols { issue, .. },
+                | TaskCommand::Symbols { issue, .. }
+                | TaskCommand::Files { issue, .. }
+                // Recovery copies are files beside this Machine's checkout.
+                | TaskCommand::File {
+                    issue,
+                    recoveries: false,
+                    ..
+                },
         }) => Some(issue),
         Some(Commands::Steer {
             target: Some(target),

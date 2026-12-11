@@ -1262,13 +1262,12 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             cursor,
             show_ignored,
         } => {
-            let snapshot: loopflow_execution::ops::task::TaskDirectory =
-                task_read(Read::TaskFiles {
-                    issue: issue.clone(),
-                    path: directory.clone(),
-                    cursor: cursor.clone(),
-                    show_ignored: *show_ignored,
-                })?;
+            let snapshot = loopflow_execution::ops::task::task_files(
+                issue,
+                directory,
+                cursor.as_deref(),
+                *show_ignored,
+            )?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&snapshot)?);
             } else {
@@ -1288,17 +1287,13 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             max_bytes,
             recoveries,
         } => {
-            // Recovery copies are files beside this Machine's checkout.
-            let snapshot: loopflow_execution::ops::task::TaskFileSnapshot = if *recoveries {
-                loopflow_execution::ops::task::task_file(issue, path, at.as_deref(), None, true)?
-            } else {
-                task_read(Read::TaskFile {
-                    issue: issue.clone(),
-                    path: path.clone(),
-                    at: at.clone(),
-                    max_bytes: *max_bytes,
-                })?
-            };
+            let snapshot = loopflow_execution::ops::task::task_file(
+                issue,
+                path,
+                at.as_deref(),
+                max_bytes.filter(|_| !*recoveries),
+                *recoveries,
+            )?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&snapshot)?);
             } else if snapshot.state != loopflow_execution::ops::task::TaskFileState::Text {
@@ -1466,6 +1461,7 @@ fn reads_task_checkout(cli: &Cli) -> bool {
                 | TaskCommand::Find { .. }
                 | TaskCommand::Grep { .. }
                 | TaskCommand::Symbols { .. }
+                | TaskCommand::Files { .. }
                 | TaskCommand::File {
                     recoveries: false,
                     ..

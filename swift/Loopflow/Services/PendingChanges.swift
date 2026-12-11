@@ -285,7 +285,7 @@ public final class PendingChanges {
     }
 
     /// The changes a reading at `readAt` does not show yet.
-    private func patches(at readAt: Revisions?) -> [Change] {
+    public func uncovered(at readAt: Revisions?) -> [Change] {
         changes.filter { change in
             guard let answer = change.answer, let readAt else { return true }
             return !readAt.covers(answer)
@@ -294,7 +294,7 @@ public final class PendingChanges {
 
     /// The entry's pending mutation and whether to hide it while retirement is confirmed.
     public func memoryChange(id: String, readAt: Revisions?) -> Bool? {
-        for change in patches(at: readAt).reversed() {
+        for change in uncovered(at: readAt).reversed() {
             if case .memory(let entry, let retiring) = change.command, entry == id { return retiring }
         }
         return nil
@@ -317,7 +317,7 @@ public final class PendingChanges {
     /// The repository's Working members in drop order until this reading covers the write.
     public func workingOrder(_ plan: WorkViewPlan?, machine: String?, readAt: Revisions?) -> WorkViewPlan? {
         guard var plan, !changes.isEmpty else { return plan }
-        for change in patches(at: readAt) {
+        for change in uncovered(at: readAt) {
             guard case .reorder(let origin, let member, let target, let side?) = change.command,
                   origin == machine, member.repository == plan.repository else { continue }
             let members = plan.resolution.members
@@ -328,18 +328,11 @@ public final class PendingChanges {
         return plan
     }
 
-    /// One reading's Task rows with this Machine's changes made.
-    public func apply(to contents: [WorkViewPlan.Content], readAt: Revisions?, wave: String? = nil) -> [WorkViewPlan.Content] {
-        var contents = contents
-        _ = patch(&contents, readAt: readAt, wave: wave, identifier: \.identifier)
-        return contents
-    }
-
     /// Patches `contents` in place; answers the rows it removed.
     private func patch(_ contents: inout [WorkViewPlan.Content], readAt: Revisions?, wave: String?,
                        identifier: (WorkViewPlan.Content) -> String?) -> Set<WorkWorkspaceKey> {
         var gone = Set<WorkWorkspaceKey>()
-        for change in patches(at: readAt) {
+        for change in uncovered(at: readAt) {
             guard let task = change.command.task else { continue }
             let matches = Set(contents.filter { $0.work.kind == .task && ($0.work.id == task || identifier($0) == task) }.map(\.work))
             guard !matches.isEmpty else { continue }
@@ -384,7 +377,7 @@ public final class PendingChanges {
     /// moved into it comes from `inventory`.
     public func apply(to tasks: [RoadmapTask], readAt: Revisions?, wave: String? = nil,
                       inventory: [RoadmapTask] = []) -> [RoadmapTask] {
-        let shown = patches(at: readAt)
+        let shown = uncovered(at: readAt)
         guard !shown.isEmpty else { return tasks }
         var tasks = tasks
         for change in shown {
@@ -439,7 +432,7 @@ public final class PendingChanges {
 
     /// `sessions` with pending renames made.
     public func apply(to sessions: [SessionRecord], readAt: Revisions?) -> [SessionRecord] {
-        let renames = patches(at: readAt).compactMap { change -> (String, String)? in
+        let renames = uncovered(at: readAt).compactMap { change -> (String, String)? in
             guard case .renameSession(let session, let title) = change.command else { return nil }
             return (session, title)
         }

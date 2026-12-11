@@ -1,74 +1,61 @@
 import Foundation
 import Loopflow
 
-/// One repository's Tasks in a reading, in the Machine's order.
-public struct RepositoryTasks: Equatable, Sendable {
-    /// The repository's durable ID, as `WorkWorkspaceKey.repository` carries it.
-    public let repository: String
-    /// Its path on the Machine, which is how Waves name their repository.
-    public let path: String
-    public let tasks: [WorkViewPlan.Content]
-
-    public init(repository: String, path: String, tasks: [WorkViewPlan.Content]) {
-        self.repository = repository
-        self.path = path
-        self.tasks = tasks
-    }
-
-    public var name: String { URL(fileURLWithPath: path).lastPathComponent }
-}
-
-/// The Tasks a Work reading shows, in the Machine's order.
-func mobileTasks(_ plan: WorkViewPlan) throws -> [WorkViewPlan.Content] {
-    guard plan.resolution.unavailable.isEmpty else {
-        throw RegistryQueryError(plan.resolution.unavailable.joined(separator: "; "))
-    }
-    let contents = Dictionary(plan.contents.map { ($0.work, $0) }, uniquingKeysWith: { first, _ in first })
-    return try plan.projection.visible.filter { $0.work.kind == .task }.map { member in
-        guard let task = contents[member.work] else {
-            throw RegistryQueryError("The Machine returned an incomplete Task reading")
-        }
-        return task
-    }
-}
-
-/// Whole replacement readings may coalesce. Checkpoint acknowledgements are
-/// handled before coalescing, so refresh never waits on a discarded frame. A
-/// lost connection resumes the same reading on the next one. Each good reading's
-/// wire bytes are saved under `subscription`.
+/// The phone's Task list: `work.ls` joined to `machines.state`. Whole replacement
+/// readings may coalesce. Checkpoint acknowledgements are handled before
+/// coalescing, so refresh never waits on a discarded frame. A lost connection
+/// resumes the same reading on the next one. Each good frame's wire bytes are
+/// saved for the next launch.
 @MainActor
 public final class RemoteTaskObservation {
-    public let readings: AsyncThrowingStream<Reading<[RepositoryTasks]>, any Error>
-    private let continuation: AsyncThrowingStream<Reading<[RepositoryTasks]>, any Error>.Continuation
+    enum Part: String, CaseIterable, Sendable {
+        case works, machines
+
+        var read: ServedRead {
+            switch self {
+            case .works: .workLs(includeEnded: true)
+            case .machines: .machinesState()
+            }
+        }
+    }
+
+    private enum Content: Sendable {
+        case works(WorkList)
+        case machines([MachineReading<MachineState>])
+        case unavailable(String)
+    }
+
+    public let readings: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>
+    private let continuation: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>.Continuation
     private let saved: SavedReadings
-    private let subscription: String
-    private let watch: ServerWatch<RawJSON>
-    private var reader: Task<Void, Never>?
+    private let machine: String
+    private var watches: [Part: ServerWatch<RawJSON>] = [:]
+    private var readers: [Task<Void, Never>] = []
+    private var latest: [Part: Content] = [:]
+    private var answered: [Part: UInt64] = [:]
     private var nextCheckpoint: UInt64 = 0
     private var refreshing: (id: UInt64, continuation: CheckedContinuation<Void, any Error>)?
     private var closed = false
 
-    init(query: ServedRead, saved: SavedReadings, subscription: String,
-         connect: @escaping @Sendable () async throws -> ServerLink) {
+    init(saved: SavedReadings, machine: String, observe: (ServedRead) -> ServerWatch<RawJSON>) {
         self.saved = saved
-        self.subscription = subscription
-        watch = ServerLink.subscribe(query, connect: connect) { update -> RawJSON? in
-            guard case .reading(let frame) = update else { return nil }
-            return frame
-        }
+        self.machine = machine
         (readings, continuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingNewest(1))
-        reader = Task { [weak self, watch] in
-            do {
-                for try await frame in watch.updates {
-                    guard let self, !self.closed else { return }
-                    // A reading is tens to hundreds of kilobytes; decoding it here would
-                    // stall a scroll for each one.
-                    let reading = try await Task.detached { try Self.decode(frame: frame) }.value
-                    guard !self.closed else { return }
-                    self.receive(reading, wire: frame.bytes)
-                }
-                throw RegistryQueryError("Task updates ended. Refresh to reconnect.")
-            } catch { self?.close(error: error) }
+        for part in Part.allCases {
+            let watch = observe(part.read)
+            watches[part] = watch
+            readers.append(Task { [weak self] in
+                do {
+                    for try await frame in watch.updates {
+                        // A reading is tens to hundreds of kilobytes; decoding it here
+                        // would stall a scroll for each one.
+                        let decoded = try await Task.detached { try Self.decode(part, frame: frame) }.value
+                        guard let self, !self.closed else { return }
+                        self.receive(part, decoded.content, answers: decoded.answers, wire: frame.bytes)
+                    }
+                    throw RegistryQueryError("Task updates ended. Refresh to reconnect.")
+                } catch { self?.close(error: error) }
+            })
         }
     }
 
@@ -85,7 +72,7 @@ public final class RemoteTaskObservation {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 refreshing = (checkpoint, continuation)
-                watch.checkpoint(checkpoint)
+                for watch in watches.values { watch.checkpoint(checkpoint) }
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.close() }
@@ -97,56 +84,67 @@ public final class RemoteTaskObservation {
     private func close(error: any Error) {
         guard !closed else { return }
         closed = true
-        watch.cancel()
-        reader?.cancel()
+        for watch in watches.values { watch.cancel() }
+        for reader in readers { reader.cancel() }
         continuation.finish(throwing: error)
         refreshing?.continuation.resume(throwing: error)
         refreshing = nil
     }
 
-    private func receive(_ frame: (answers: UInt64?, reading: Reading<[RepositoryTasks]>), wire: Data) {
-        if frame.reading.failure == nil { saved.save(wire, subscription) }
-        continuation.yield(frame.reading)
-        if let refreshing, let answers = frame.answers, answers >= refreshing.id {
+    private func receive(_ part: Part, _ content: Content, answers: UInt64?, wire: Data) {
+        latest[part] = content
+        if case .unavailable = content {} else { saved.save(wire, part.rawValue) }
+        if let answers { answered[part] = answers }
+        if let reading = Self.join(latest, machine: machine) { continuation.yield(reading) }
+        if let refreshing, Part.allCases.allSatisfy({ (answered[$0] ?? 0) >= refreshing.id }) {
             self.refreshing = nil
             refreshing.continuation.resume()
         }
     }
 
-    public nonisolated static func decode(frame: RawJSON) throws -> (answers: UInt64?, reading: Reading<[RepositoryTasks]>) {
-        struct Frame: Decodable {
-            let answers: UInt64?
-            let unavailable: String?
-            let body: [WorkViewPlan]?
-            let readAt: Revisions?
+    /// The readings the last connection saved, joined as live ones are.
+    public nonisolated static func restore(_ saved: SavedReadings, machine: String) -> Reading<MobileTaskTree>? {
+        var latest: [Part: Content] = [:]
+        for part in Part.allCases {
+            guard let wire = saved.load(part.rawValue),
+                  let content = try? decode(part, frame: RawJSON(wire)).content else { return nil }
+            latest[part] = content
+        }
+        return join(latest, machine: machine)
+    }
 
-            enum CodingKeys: String, CodingKey { case answers, unavailable, body, readAt = "read_at" }
+    private nonisolated static func decode(_ part: Part, frame: RawJSON) throws -> (answers: UInt64?, content: Content) {
+        func read<Body: Decodable>(_: Body.Type, _ content: (Body) -> Content) throws -> (UInt64?, Content) {
+            let frame = try frame.decode(SubscriptionFrame<Body>.self)
+            let answers = frame.answers.map(UInt64.init)
+            if let reason = frame.unavailable { return (answers, .unavailable(reason)) }
+            guard let body = frame.body else { throw RegistryQueryError("Task reading is missing its contents") }
+            return (answers, content(body))
+        }
+        return switch part {
+        case .works: try read(WorkList.self, Content.works)
+        case .machines: try read([MachineReading<MachineState>].self, Content.machines)
+        }
+    }
 
-            init(from decoder: any Decoder) throws {
-                let box = try decoder.container(keyedBy: CodingKeys.self)
-                answers = try box.decode(UInt64?.self, forKey: .answers)
-                unavailable = try box.decode(String?.self, forKey: .unavailable)
-                body = try box.decode([WorkViewPlan]?.self, forKey: .body)
-                readAt = try box.decode(Revisions?.self, forKey: .readAt)
+    /// Nil until both subscriptions have answered. The reading is as old as the
+    /// older of the Work tree and the paired Machine's own state.
+    private nonisolated static func join(_ latest: [Part: Content], machine: String) -> Reading<MobileTaskTree>? {
+        for part in Part.allCases {
+            if case .unavailable(let reason) = latest[part] {
+                return .unavailable(lastGood: nil, reason: reason)
             }
         }
-        let reading = try frame.decode(Frame.self)
-        if let reason = reading.unavailable {
-            return (reading.answers, .unavailable(lastGood: nil, reason: reason, readAt: reading.readAt))
-        }
-        guard let plans = reading.body else { throw RegistryQueryError("Task reading is missing its contents") }
-        // One repository that cannot answer leaves the others listed; the reading
-        // fails only when none could.
-        var failure: RegistryQueryError?
-        let repositories = plans.map { plan in
-            do { return RepositoryTasks(repository: plan.repository, path: plan.repositoryPath, tasks: try mobileTasks(plan)) } catch {
-                failure = failure ?? (error as? RegistryQueryError) ?? RegistryQueryError(error.localizedDescription)
-                return RepositoryTasks(repository: plan.repository, path: plan.repositoryPath, tasks: [])
+        guard case .works(let list) = latest[.works], case .machines(let machines) = latest[.machines] else { return nil }
+        var readAt = list.revisions
+        let paired = StructuredIdentity.prefixed(machine, "home_")
+        for reading in machines where StructuredIdentity.prefixed(reading.machine, "home_") == paired {
+            if case .live(let state) = reading.reading {
+                for (domain, revision) in state.readAt.domains {
+                    readAt.domains[domain] = min(readAt.domains[domain] ?? revision, revision)
+                }
             }
         }
-        if let failure, repositories.allSatisfy(\.tasks.isEmpty), plans.allSatisfy({ !$0.resolution.unavailable.isEmpty }) {
-            return (reading.answers, .unavailable(lastGood: nil, reason: failure.message, readAt: reading.readAt))
-        }
-        return (reading.answers, .available(repositories, readAt: reading.readAt))
+        return .available(MobileTaskTree(works: list.works, machines: machines), readAt: readAt)
     }
 }

@@ -106,7 +106,7 @@ struct MobileDeckView: View {
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await machineTheme.refresh(client) }
         }
-        .task(id: [feed.filter.rawValue, feed.wave ?? "", String(scenePhase == .active)]) {
+        .task(id: scenePhase == .active) {
             if scenePhase == .active { await feed.start() } else { feed.stop() }
         }
         .task(id: followsReady ? connectionRetry : nil) {
@@ -225,7 +225,7 @@ struct MobileDeckView: View {
 
     private var overviewCards: [SessionOverviewCard] {
         SessionOverviewCard.cards(in: feed.shownRepositories(in: repository.wrappedValue),
-                                  pairedMachine: client.savedMachine.machineID, labels: feed.machineLabels ?? [:])
+                                  pairedMachine: client.savedMachine.machineID, labels: feed.machineLabels)
     }
 
     private var connectionLine: MobileConnectionLine? {

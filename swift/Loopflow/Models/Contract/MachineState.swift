@@ -65,7 +65,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let attended: Bool
     public let auto: Bool
-    public let status: WorkExecutionStatus
+    public var status: WorkExecutionStatus
     public let primaryRun: RunStatus?
     public let checkpoints: [Checkpoint]
     public let workspaces: [Workspace]

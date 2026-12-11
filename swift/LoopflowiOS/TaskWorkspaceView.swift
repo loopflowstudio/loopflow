@@ -403,13 +403,7 @@ struct TaskWorkspaceView: View {
             }
             Divider()
         }
-        Menu("Move to Wave") {
-            Button("No Wave") { move(row, to: nil) }.disabled(row.task.areaId == nil)
-            ForEach(feed.waves.filter { $0.repo == row.task.repo }) { wave in
-                Button(wave.displayName) { move(row, to: wave.id) }.disabled(wave.id == row.task.areaId)
-            }
-        }
-        if let wave = row.task.areaId {
+        if let wave = feed.wave(of: work) {
             Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
         }
         Button("Copy Task ID") { UIPasteboard.general.string = row.task.identifier }
@@ -465,12 +459,6 @@ struct TaskWorkspaceView: View {
         if self.session != session.id { terminal.close() }
         selectedSession = session.id == primarySession ? nil : session.id
         showPanel(.chat)
-    }
-
-    private func move(_ row: RoadmapTask, to wave: String?) {
-        let issue = row.task.identifier
-        feed.change(.move(task: issue, wave: wave), issue: issue, verb: "moved",
-                    write: .taskMove(directory: row.task.repo, issue: issue, wave: wave, machine: nil))
     }
 
     private var workspace: WorkspaceIdentity? { lastRow?.reference.workspace?.identity ?? task.workspace }

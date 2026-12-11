@@ -8,10 +8,10 @@ public struct SessionOverviewCard: Equatable, Identifiable {
         case none
     }
 
-    public let row: WorkViewPlan.Content
+    public let row: MobileTaskRow
     public let sessionID: String
     public let machine: String?
-    public var id: WorkWorkspaceKey { row.work }
+    public var id: WorkId { row.id }
     public static func cards(in repositories: [RepositoryTasks], pairedMachine: String, labels: [String: String]) -> [Self] {
         let pairedMachine = StructuredIdentity.prefixed(pairedMachine, "home_")
         return repositories.flatMap { entry in
@@ -19,11 +19,11 @@ public struct SessionOverviewCard: Equatable, Identifiable {
         }
     }
 
-    private init?(row: WorkViewPlan.Content, pairedMachine: String, labels: [String: String]) {
+    private init?(row: MobileTaskRow, pairedMachine: String, labels: [String: String]) {
         guard let sessionID = row.primarySession else { return nil }
         self.row = row
         self.sessionID = sessionID
-        if let id = row.location?.machineID,
+        if let id = row.location?.machineId,
            StructuredIdentity.prefixed(id, "home_") != pairedMachine {
             machine = labels[id] ?? id
         } else {

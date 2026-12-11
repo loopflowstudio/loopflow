@@ -72,11 +72,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         RegistryQuery.served(readDeadline: ServerLink.readDeadline) { [self] in try await connection() }
     }
 
-    /// Every repository's Tasks matching `expression`, kept current.
-    public func observeTasks(expression: String, saved: SavedReadings, subscription: String) -> RemoteTaskObservation {
-        RemoteTaskObservation(query: .viewSelect(expression: expression), saved: saved, subscription: subscription) { [self] in
-            try await connection()
-        }
+    /// Every repository's Tasks, kept current.
+    public func observeTasks(saved: SavedReadings) -> RemoteTaskObservation {
+        RemoteTaskObservation(saved: saved, machine: savedMachine.machineID) { observe($0) }
     }
 
     /// One Task as `lf task show` reads it, kept current: each update is a whole reading as sent.
@@ -119,11 +117,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
     }
 
-    /// The Machine's Waves that are still in use.
-    public func waves() async throws -> [Wave] {
-        try await query.allWaves().filter { $0.status != .abandoned }
-    }
-
     /// The Machine's `theme:` text; nil when it names none.
     public func themeChoice() async throws -> String? {
         try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
@@ -136,9 +129,26 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// The Session the Task opens on: its saved primary, read from the Machine
-    /// that runs the Task. Nil before it has one.
+    /// that runs the Task. Nil before it has one. `machines.state` omits a
+    /// conversation whose terminal stopped, so this still asks `task.detail`.
     public func primarySession(task: String) async throws -> String? {
         try await query.taskDetail(issue: task).currentSession?.id
+    }
+
+    /// The Session the Machines report running for the Work, its owner's first.
+    private func reportedSession(of work: Work) async throws -> String? {
+        let machines = try await connection().read(.machinesState(), deadline: ServerLink.readDeadline)
+            .decode([MachineReading<MachineState>].self)
+        let placements = machines.compactMap { machine -> MobileTaskRow.Placement? in
+            let state: MachineState? = switch machine.reading {
+            case .live(let value), .cached(_, let value): value
+            case .unreachable: nil
+            }
+            return state?.works.first { $0.workId == work.id }
+                .map { .init(machine: machine.machine, execution: $0) }
+        }
+        return MobileTaskRow(id: work.id, title: work.title, owner: work.owner?.machineId,
+                             placements: placements).primarySession
     }
 
     /// Open the byte stream without taking its grid. The view can close it
@@ -274,7 +284,10 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// One Task as `work.show` reads it, with the conversation it has now.
     public func task(id: String) async throws -> MobileTask {
-        MobileTask(try await query.workDetail(id), primarySession: try await primarySession(task: id))
+        let detail = try await query.workDetail(id)
+        var session = try await reportedSession(of: detail.work)
+        if session == nil { session = try await primarySession(task: id) }
+        return MobileTask(detail, primarySession: session)
     }
 
     private func verifySubmission(_ submission: MobileTaskSubmission) throws {

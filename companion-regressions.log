@@ -1,0 +1,111 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/10] Compiling Loopflow DiffPatch.swift
+[6/12] Emitting module Loopflow
+[7/12] Compiling Loopflow ChatTurnDiffCard.swift
+[8/12] Compiling Loopflow SessionChatView.swift
+[9/16] Compiling LoopflowMac WorkChangesReading.swift
+[10/16] Emitting module LoopflowMac
+[11/16] Compiling LoopflowMac WorkCheckoutBrowserView.swift
+[12/18] Compiling LoopflowMac WorkCompanion.swift
+[13/18] Compiling LoopflowMac WorkDetailView.swift
+[13/18] Write Objects.LinkFileList
+[14/18] Linking LoopflowMac
+[15/18] Applying LoopflowMac
+[17/22] Compiling LoopflowTests WorkCompanionTests.swift
+[18/22] Compiling LoopflowTests ChatTurnDiffTests.swift
+[19/22] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[20/22] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[20/22] Write Objects.LinkFileList
+[21/22] Linking LoopflowSwiftPackageTests
+Build complete! (21.01s)
+Test Suite 'Selected tests' started at 2026-12-11 16:10:21.833.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-11 16:10:21.834.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-11 16:10:21.834.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 16:10:21.834.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChatTurnDiffTests started.
+◇ Suite WorkCompanionTests started.
+◇ Test findsRenamedAndDeletedPathsWhenGitQuotesTheirUTF8() started.
+◇ Test forkOutcomeOpensTheAnsweredURL() started.
+◇ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() started.
+◇ Test recordedRetryHidesOnlyThePromptUntilOpened() started.
+◇ Test dropsPendingReadsWhenChangingCheckoutAndClosesAPageBackToItsPriorView() started.
+◇ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+◇ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() started.
+◇ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() started.
+◇ Test case passing 1 argument workingFile → true to patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+◇ Test case passing 1 argument workingFile → false to patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+✔ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) with 2 test cases passed after 0.006 seconds.
+✔ Test findsRenamedAndDeletedPathsWhenGitQuotesTheirUTF8() passed after 0.395 seconds.
+✔ Test forkOutcomeOpensTheAnsweredURL() passed after 0.397 seconds.
+✔ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() passed after 0.397 seconds.
+✔ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() passed after 0.397 seconds.
+✔ Test recordedRetryHidesOnlyThePromptUntilOpened() passed after 0.397 seconds.
+✔ Suite ChatTurnDiffTests passed after 0.397 seconds.
+✔ Test dropsPendingReadsWhenChangingCheckoutAndClosesAPageBackToItsPriorView() passed after 0.397 seconds.
+✔ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() passed after 0.398 seconds.
+✔ Suite WorkCompanionTests passed after 0.398 seconds.
+✔ Test run with 8 tests in 2 suites passed after 0.398 seconds.

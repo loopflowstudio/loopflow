@@ -1,0 +1,70 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[1/7] Write swift-version--58304C5D6DBC2206.txt
+[3/9] Emitting module LoopflowMac
+[4/9] Compiling LoopflowMac WorkCheckoutBrowserView.swift
+[4/9] Write Objects.LinkFileList
+[5/9] Linking LoopflowMac
+[6/9] Applying LoopflowMac
+[8/10] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[8/10] Write Objects.LinkFileList
+[9/10] Linking LoopflowSwiftPackageTests
+Build complete! (5.62s)
+Test Suite 'Selected tests' started at 2026-12-11 16:12:05.846.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-11 16:12:05.846.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-11 16:12:05.846.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 16:12:05.847.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "chat", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.chat, viewports: [(name: "compact", width: 390, height: 844)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.work, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "checkout-files", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.files, viewports: [(name: "sheet", width: 920, height: 620)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.checkpoint, viewports: [(name: "narrow", width: 520, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.checkpoint, viewports: [(name: "compact", width: 390, height: 844)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "checkout-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.changes, viewports: [(name: "sheet", width: 920, height: 620)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.pageCard, viewports: [(name: "narrow", width: 520, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.pageCard, viewports: [(name: "compact", width: 390, height: 844)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.pinnedDiff, viewports: [(name: "compact", width: 390, height: 844)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.provenance, viewports: [(name: "narrow", width: 520, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.pinnedDiff, viewports: [(name: "narrow", width: 520, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1110fb5cc).Scene.provenance, viewports: [(name: "compact", width: 390, height: 844)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+✔ Test writesDetailedTwoTimesPNGInEachTheme(surface:) with 12 test cases passed after 6.405 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 6.405 seconds.
+✔ Test run with 1 test in 1 suite passed after 6.405 seconds.

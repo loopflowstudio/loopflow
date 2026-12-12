@@ -1,6 +1,6 @@
 # Work-window views: Files & Diffs, Review Pages, Run inspection
 
-Status: planned for **Increment 1 (Companion pane)** on the `desktop` flow;
+Status: building **Increment 1 (Companion pane)** on the `desktop` flow;
 plan-stage concept review applied (`.lf/scratch/concept-review.html`).
 Settled direction: **Hybrid B + A** — one companion pane beside the conversation
 (`Page | Changes | Files` + one closable review-page segment), with shells & multi-pane
@@ -237,23 +237,8 @@ Delete in the same change — do not maintain:
 
 ## Passes (Increment 1, riskiest first)
 
-1. **`ReviewFileView` extraction + `WorkCompanion` / `WorkChangesReading` model & tests**
-   - Extract `ChatTurnDiffFile` from `ChatTurnDiffCard.swift` into `public struct ReviewFileView`
-     in `swift/Loopflow/Views/ReviewFileView.swift` (multiplatform-clean, `showsHeader: Bool = true`);
-     keep `ChatTurnDiffCard` unchanged visually.
-   - Add `WorkCheckout` (replacing `WorkCheckoutFiles` at every use) and
-     `WorkTreeProjection.checkout(for:)`; point `WorkSessionPane.chatActions` at it
-     and delete `checkoutFiles(_:)`.
-   - Add `WorkChangeRange`, `WorkCompanionView`, `WorkChangesReading` (calling
-     `work.changes` + lazy per-file `work.diff` parsed off main actor), and
-     `WorkCompanion` in `swift/LoopflowMac/Work/WorkCompanion.swift`. Teach
-     `ReviewFileView` and `ReviewSelection.numbered(in:)` the working-file source.
-   - Slim `WorkCheckoutBrowser` to Files-only with `follow(_ checkout:)` and
-     request-identity stale dropping.
-   - Add `WorkCompanionTests` (checkout resolution per selection kind and its
-     independence from pane focus, checkout switch drops stale replies, branch &
-     turn diff reads, branch-diff note sent as `(working file)` with anchor text,
-     review page close returns to the previous view, `.page.html` filtering) and update `WorkCheckoutBrowserTests`.
+1. **Done in `e9833949c`.** Shared checkout routing, branch and turn readings, and `ReviewFileView` run through the existing sheet and Chat. Focused tests cover stale replies, independent patch retry, working-file anchors, and Git-quoted paths. Live branch and commit-range CLI reads confirmed the response shape.
+
 2. **`WorkCompanionPane` (Page + Changes), Chat turn-diff handoff, width rule, and note round-trip**
    - Retain `[WorkPageSelection: WorkCompanion]` in `WorkSessionDeckStore`; move
      `layout` and `splitRatio` from `WorkPage` `@State` into it.
@@ -261,30 +246,37 @@ Delete in the same change — do not maintain:
      `WorkMemoryButton`, layout menu, `extendsDiffSelection` environment) and
      `WorkChangesView` (wide ≥ 560 pt file rail + stream; narrow < 560 pt
      `N files ▾` menu in 24 pt range row; turn range banner with **Whole branch**).
-   - Strip `WorkDetailView`'s header, checkout sheet, and Workspace facet
-     Files/Changes buttons; move the crumb trail into `WorkDetailView`'s body
-     above the serif title.
+     Reuse the per-file request and retry from `WorkChangesReading.swift`.
+     A per-file request still consults repository-wide rename and untracked Git
+     facts before the path-limited patch, so fetch patches only when their file
+     sections are approached.
+   - Move the crumb trail into `WorkDetailView`'s body above the serif title
+     and remove its header and Changes button. The existing checkout sheet is
+     the Pass 1 integration point. Remove the Files button and sheet when
+     `WorkFilesView` becomes reachable from the companion.
    - Wire `WorkPage` to resolve `WorkCheckout`, widen `splitRatio` to ≥ 420 pt
      (clamped by 240 pt conversation minimum) on non-Page open without moving
      focus from the composer, pass `sentLineNotes` into Changes, and add
      `SessionChatActions.openChanges` → **Open in Changes** on `ChatTurnDiffCard`.
-   - Update `WorkDesktopTests` for `WorkCompanionPane` header buttons + moved
-     crumbs, and extend `ChatTurnDiffTests` for branch/turn note steer delivery.
+   - Update `WorkDesktopTests` for `WorkCompanionPane` header buttons, moved
+     crumbs, and checkout identity across focus changes. Extend the existing
+     note steer tests to exercise the companion and Chat together.
 3. **In-app Review Pages & `Review pages` menu; delete `WorkReviewPageSheet`**
    - Add `WorkReviewPageView` in `WorkCompanionPane` with `.id(ReviewPageIdentity)`
      bridge isolation, `ReviewPageBridge.stamp` check, remote `localDirectoryOverride`,
      deep-link handoff, and HTML/scroll-offset caching on `WorkCompanion` (adding
      `initialOffset` + `onScrollOffsetChange` to `TaskHTMLView`).
    - Populate `availablePages` via `workspace.files.find(query: nil, limit: 0)`
-     (filtered to `.html`, excluding `.page.html`); wire the header
-     `Review pages` menu and the one closable page segment.
+     (filtered to `.html`, excluding `.page.html`); test that filter and wire
+     the header `Review pages` menu and the one closable page segment.
    - Route `SessionChatActions.openPage` to `companion.show(.reviewPage(path:))`
      + width rule (keeping composer focused); delete `WorkReviewPageSheet` and
      `.sheet(item: $reviewPage)`.
 4. **`WorkFilesView` in the companion pane + offscreen visual verification**
-   - Reshape `WorkCheckoutBrowserView` into `WorkFilesView` (remove sheet frame,
-     header, Close/Refresh, `dismiss`, `patchLines`, `tint`); use `GeometryReader`
+   - Reshape `WorkCheckoutBrowserView` into `WorkFilesView`. Remove the
+     Workspace facet Files button and the checkout sheet. Use `GeometryReader`
      at 560 pt for side-by-side vs drilled layout with a 24 pt back row.
+     Offer **Whole file** from Changes through the same reader.
    - Replace sheet scenes in `OffscreenSnapshotHarnessTests` with `WorkWindowView`
      companion scenes (Page, Changes branch + turn, Files wide + drilled, Review
      Page) at `840×720` and `1440×900`.
@@ -353,13 +345,7 @@ Updated before implementation:
   (**Open full page** in the companion pane, **Open in Changes** on turn-diff
   cards).
 
-**Open question exposed by writing docs:**
-
-- **Reloading stale Changes, Files, and Review pages in Increment 1:** the old
-  checkout sheet's **Refresh** button is removed, `WorkCompanion` retains its
-  readings and `pageHTML` cache across turns and Work switches, and live
-  `workspace.files.watch` refresh waits for Increment 3. After an agent edits
-  files or runs `lf page build` to create or rebuild a review page, how should
-  someone see the new state in Increment 1—an inline **Refresh** control in the
-  24 pt range/path row (plus re-reading on `Review pages` menu open / rebuilt
-  page), automatic refresh when a new turn diff lands, or both?
+For stale readings, expose **Refresh** in the Changes range row and Files path
+row. Re-read the HTML when a page is opened explicitly, and discover newly built
+pages when the **Review pages** menu is opened. Keep the last viewed location
+when refreshing. See `questions.md` for the decision.

@@ -1,0 +1,99 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/9] Compiling LoopflowMac WorkCheckoutBrowserView.swift
+[5/10] Emitting module LoopflowMac
+[6/10] Compiling LoopflowMac WorkDetailView.swift
+[6/10] Write Objects.LinkFileList
+[7/11] Linking LoopflowMac
+[8/11] Applying LoopflowMac
+[10/15] Compiling LoopflowTests WorkCheckoutBrowserTests.swift
+[11/15] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[12/15] Compiling LoopflowTests WorkCompanionTests.swift
+[13/15] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[13/15] Write Objects.LinkFileList
+[14/15] Linking LoopflowSwiftPackageTests
+Build complete! (17.76s)
+Test Suite 'Selected tests' started at 2026-12-11 16:11:33.847.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-11 16:11:33.848.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-11 16:11:33.848.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 16:11:33.848.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Suite WorkCheckoutBrowserTests started.
+◇ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() started.
+◇ Test dropsPendingReadsWhenChangingCheckoutAndClosesAPageBackToItsPriorView() started.
+◇ Test dropsALateReadWhenReturningToTheSamePath() started.
+◇ Test browsesPagedFoldersAndReadsSourceFromTheReportedMachine() started.
+◇ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() started.
+◇ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() started.
+✔ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() passed after 0.004 seconds.
+✔ Test dropsPendingReadsWhenChangingCheckoutAndClosesAPageBackToItsPriorView() passed after 0.004 seconds.
+✔ Test dropsALateReadWhenReturningToTheSamePath() passed after 0.004 seconds.
+✔ Test browsesPagedFoldersAndReadsSourceFromTheReportedMachine() passed after 0.004 seconds.
+✔ Suite WorkCheckoutBrowserTests passed after 0.004 seconds.
+✔ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() passed after 0.005 seconds.
+✔ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() passed after 0.005 seconds.
+✔ Suite WorkCompanionTests passed after 0.005 seconds.
+✔ Test run with 6 tests in 2 suites passed after 0.005 seconds.

@@ -70,3 +70,12 @@ uses unless someone says otherwise.
   unstarted Works, or unbound Workspaces), the companion header omits the view
   switch and `Review pages` menu while still keeping the crumb trail in the Page body
   for uniform vertical rhythm.
+
+- Changes and Files will keep a quiet **Refresh** control in their content rows.
+  An explicit page open will read the current HTML, and opening **Review pages**
+  will refresh discovery. Turn-driven refresh can wait for live watch support.
+- The existing Workspace file RPCs validate a Workspace ID, then resolve the
+  Work's local checkout. The diff RPCs take Work and Machine directly. The
+  normal placement path binds the Work to its repository and SQLite permits one
+  live Workspace per Work and repository on a Machine. Exact addressing across
+  multiple local repositories would require server support.

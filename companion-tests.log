@@ -1,0 +1,2252 @@
+Building for debugging...
+[0/20] /Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/.build/arm64-apple-macosx/debug/LoopflowSwiftPackageTests.derived/runner.swift
+[1/20] Write sources
+[1/20] Write LoopflowMac-entitlement.plist
+[1/20] Copying libghostty.a
+[1/20] Write sources
+[9/20] Copying ThirdPartyNotices
+[9/20] Copying Fonts
+[11/20] Copying Themes
+[12/20] Copying GhosttyResources
+[13/20] Copying Sparkle.framework
+[14/20] Write swift-version--58304C5D6DBC2206.txt
+[16/247] Emitting module Loopflow
+[17/262] Compiling Loopflow SessionTurnDiff.swift
+[18/262] Compiling Loopflow SystemContract.swift
+[19/262] Compiling Loopflow TaskCommentAuthor.swift
+[20/262] Compiling Loopflow UsageContract.swift
+[21/262] Compiling Loopflow WorkContract.swift
+[22/262] Compiling Loopflow WorkProof.swift
+[23/262] Compiling Loopflow WorkspaceContract.swift
+[24/262] Compiling Loopflow DesktopInspection.swift
+[25/262] Compiling Loopflow DiffPatch.swift
+[26/262] Compiling Loopflow Graph.swift
+[27/262] Compiling Loopflow MachineReport.swift
+[28/262] Compiling Loopflow PathNormalization.swift
+[29/262] Compiling Loopflow ProgramStatus.swift
+[30/262] Compiling Loopflow RepositoryPlan.swift
+[31/262] Compiling Loopflow ReviewComments.swift
+[32/262] Compiling Loopflow ReviewPage.swift
+[33/262] Compiling Loopflow ReviewPageBridge.swift
+[34/262] Compiling Loopflow SessionRecord.swift
+[35/262] Compiling Loopflow TaskList.swift
+[36/262] Compiling Loopflow TaskWork.swift
+[37/262] Compiling Loopflow TaskWorkspace.swift
+[38/262] Compiling Loopflow TrackerSync.swift
+[39/262] Compiling Loopflow TurnFork.swift
+[40/262] Compiling Loopflow WaveWorkMap.swift
+[41/262] Compiling Loopflow WorkLink.swift
+[42/262] Compiling Loopflow WorkMemory.swift
+[43/262] Compiling Loopflow WorkSelection.swift
+[44/262] Compiling Loopflow WorkStatus.swift
+[45/262] Compiling Loopflow WorkspaceIdentity.swift
+[46/262] Compiling Loopflow CreationJournal.swift
+[47/262] Compiling Loopflow CreationLookup.swift
+[48/262] Compiling Loopflow Interaction.swift
+[49/262] Compiling Loopflow ThemeDefinition.swift
+[50/262] Compiling Loopflow ThemeFile.swift
+[51/262] Compiling Loopflow WorkTone.swift
+[52/262] Compiling Loopflow AppearanceMode.swift
+[53/262] Compiling Loopflow ConfigurationEdit.swift
+[54/262] Compiling Loopflow ContractCoding.swift
+[55/262] Compiling Loopflow ContractIdentities.swift
+[56/262] Compiling Loopflow ContractTime.swift
+[57/262] Compiling Loopflow HarnessModelsContract.swift
+[58/262] Compiling Loopflow MachineState.swift
+[59/262] Compiling Loopflow RunContract.swift
+[60/262] Compiling Loopflow SessionContinuityContract.swift
+[61/262] Compiling Loopflow SessionContract.swift
+[62/262] Compiling Loopflow SessionImageContract.swift
+[63/262] Compiling Loopflow SessionLiveTailContract.swift
+[64/262] Compiling Loopflow SessionTranscriptContract.swift
+[65/262] Compiling Loopflow AppBootstrap.swift
+[66/262] Compiling Loopflow BrandColors.swift
+[67/262] Compiling Loopflow Controls.swift
+[68/262] Compiling Loopflow DesignSystem.swift
+[69/262] Compiling Loopflow GhostHint.swift
+[70/262] Compiling Loopflow GhostHintMac.swift
+[71/262] Compiling Loopflow GhosttyThemeMapping.swift
+[72/262] Compiling Loopflow GhosttyThemeOverlay.swift
+[73/262] Compiling Loopflow HoverEnvelope.swift
+[74/262] Compiling Loopflow LoopflowButtonStyle.swift
+[75/262] Compiling Loopflow MacHapticsMac.swift
+[76/262] Compiling Loopflow StateView.swift
+[77/262] Compiling Loopflow StatusMark.swift
+[78/262] Compiling Loopflow TaskRow.swift
+[79/262] Compiling Loopflow TaskWorkflowControls.swift
+[80/262] Compiling Loopflow ThemeChoice.swift
+[81/262] Compiling Loopflow ServerProtocol.swift
+[82/262] Compiling Loopflow UninheritedPipe.swift
+[83/262] Compiling Loopflow WorkTransport.swift
+[84/262] Compiling Loopflow ChatCatchUpDigest.swift
+[85/262] Compiling Loopflow ChatCheckpointCard.swift
+[86/262] Compiling Loopflow ChatComposerInputIOS.swift
+[87/262] Compiling Loopflow ChatComposerInputMac.swift
+[88/262] Compiling Loopflow ChatComposerMarkdown.swift
+[89/262] Compiling Loopflow ChatComposerView.swift
+[90/262] Compiling Loopflow ChatDraft.swift
+[91/262] Compiling Loopflow ChatFindState.swift
+[92/262] Compiling Loopflow ChatImagePayload.swift
+[93/262] Compiling Loopflow ChatLiveTailRow.swift
+[94/262] Compiling Loopflow ChatPageCard.swift
+[95/262] Compiling Loopflow ChatReadingControls.swift
+[96/262] Compiling Loopflow ChatSelectionCiteMac.swift
+[97/262] Compiling Loopflow ChatTimelineProjection.swift
+[98/262] Compiling Loopflow ChatTimelineRowViews.swift
+[99/262] Compiling Loopflow ChatTimestampFormatter.swift
+[100/262] Compiling Loopflow ChatToolPresentation.swift
+[101/262] Compiling Loopflow ChatTranscript.swift
+[102/262] Compiling Loopflow ChatTranscriptTailCache.swift
+[103/262] Compiling Loopflow ChatTurnDiffCard.swift
+[104/262] Compiling Loopflow ChatTurnHover.swift
+[105/262] Compiling Loopflow ChatTurnHoverRegionMac.swift
+[106/262] Compiling Loopflow HardwareKeyboardEnvironment.swift
+[107/262] Compiling Loopflow HarnessCatalogStore.swift
+[108/262] Compiling Loopflow HarnessModelSwitcherView.swift
+[109/262] Compiling Loopflow SessionChatModel.swift
+[112/262] Compiling Loopflow JSONValue.swift
+[113/262] Compiling Loopflow LineSubscription.swift
+[114/262] Compiling Loopflow MachineAddress.swift
+[115/262] Compiling Loopflow MobileCheckpointReply.swift
+[116/262] Compiling Loopflow Notice.swift
+[117/262] Compiling Loopflow NoticePresentation.swift
+[118/262] Compiling Loopflow OwnerProtocol.swift
+[119/262] Compiling Loopflow PendingChanges.swift
+[120/262] Compiling Loopflow PerfClock.swift
+[121/262] Compiling Loopflow RawJSON.swift
+[122/262] Compiling Loopflow Reading.swift
+[123/262] Compiling Loopflow RegistryQuery.swift
+[124/262] Compiling Loopflow ReplySend.swift
+[125/262] Compiling Loopflow ScreenFrames.swift
+[126/262] Compiling Loopflow ServerLink.swift
+[127/262] Compiling Loopflow ServerMessageOrder.swift
+[128/262] Compiling Loopflow ChatReadingInteraction.swift
+[161/278] Emitting module ViewInspector
+[191/278] Compiling Loopflow SessionChatView.swift
+[192/278] Compiling Loopflow SessionContinuityController.swift
+[193/278] Compiling Loopflow SessionLiveTailController.swift
+[194/278] Compiling Loopflow SessionTranscriptWindow.swift
+[195/278] Compiling Loopflow SharedFindPasteboardMac.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:302:56: warning: no 'async' operations occur within 'await' expression
+300 |                 pending[id] = continuation
+301 |                 Task {
+302 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+303 |                 }
+304 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:414:71: warning: no 'async' operations occur within 'await' expression
+412 |             let ended: any Error
+413 |             do {
+414 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:417:13: warning: no 'async' operations occur within 'await' expression
+415 |                 ended = RegistryQueryError(Self.disconnected)
+416 |             } catch { ended = error }
+417 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+418 |         }
+419 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/Loopflow/Services/ServerLink.swift:446:25: warning: no 'async' operations occur within 'await' expression
+444 |                         return message
+445 |                     }
+446 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+447 |                 } catch { settle(id, throwing: error) }
+448 |             }
+[243/278] Compiling ViewInspector TextField.swift
+[244/278] Compiling ViewInspector TimelineView.swift
+[245/278] Compiling ViewInspector Toggle.swift
+[246/278] Compiling ViewInspector Toolbar.swift
+[247/278] Compiling ViewInspector TouchBar.swift
+[248/278] Compiling ViewInspector TreeView.swift
+[249/278] Compiling ViewInspector TupleView.swift
+[250/278] Compiling ViewInspector UnaryViewAdaptor.swift
+[251/278] Compiling ViewInspector VSplitView.swift
+[252/278] Compiling ViewInspector VStack.swift
+[253/278] Compiling ViewInspector VideoPlayer.swift
+[254/278] Compiling ViewInspector ViewThatFits.swift
+[255/278] Compiling ViewInspector ZStack.swift
+[256/278] Compiling ViewInspector ViewHosting.swift
+[257/278] Compiling ViewInspector ViewSearch.swift
+[258/278] Compiling ViewInspector ViewSearchIndex.swift
+[274/366] Compiling LoopflowMac ChatShellRunner.swift
+[275/366] Compiling LoopflowMac AppearanceStore.swift
+[276/366] Compiling LoopflowMac LoopflowState.swift
+[277/366] Compiling LoopflowMac ProgramStatusCallback.swift
+[278/366] Emitting module LoopflowMobile
+[279/366] Compiling LoopflowMac EmptyState.swift
+[280/366] Compiling LoopflowMac GhosttyThemeConfiguration.swift
+[281/366] Compiling LoopflowMac AppTestMode.swift
+[282/366] Compiling LoopflowMac AppUpdater.swift
+[283/366] Compiling LoopflowMac ProgramStatusObservation.swift
+[284/366] Compiling LoopflowMac TerminalHyperlink.swift
+[285/366] Compiling LoopflowMac TerminalSearchBar.swift
+[286/366] Compiling LoopflowMac DesktopShortcutStore.swift
+[287/366] Compiling LoopflowMac LoopflowApp.swift
+[288/366] Compiling LoopflowMac NativeTextPalette.swift
+[289/366] Compiling LoopflowMac ThemeLibrary.swift
+[290/368] Compiling LoopflowMobile TaskFilesTree.swift
+[291/368] Compiling LoopflowMobile TerminalLink.swift
+[292/368] Emitting module LoopflowMac
+[299/378] Compiling LoopflowMac LaunchJournal.swift
+[300/378] Compiling LoopflowMac Perf.swift
+[301/378] Compiling LoopflowMac ProcessEnvironment.swift
+[302/378] Compiling LoopflowMac RegistryQueryLocal.swift
+[314/378] Compiling LoopflowMac MacLocalWaveAgentLauncher.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[315/378] Compiling LoopflowMac OpenSourceLicenses.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[316/378] Compiling LoopflowMac ConfigurationScope.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[317/378] Compiling LoopflowMac DesktopLog.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[318/378] Compiling LoopflowMac DesktopPaths.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[319/378] Compiling LoopflowMac DesktopVitals.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[320/378] Compiling LoopflowMac ExitSignals.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[321/378] Compiling LoopflowMac GhosttyKeyEvent.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[322/378] Compiling LoopflowMac GhosttyManager.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[323/378] Compiling LoopflowMac GhosttyTerminalView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:260:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+258 |             // and refuses every surface. Its timer renderer works without that link.
+259 |             var displayLink: CVDisplayLink?
+260 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+262 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[324/378] Compiling LoopflowMac TelemetryDashboardView.swift
+[325/378] Compiling LoopflowMac ThemeChooser.swift
+[326/378] Compiling LoopflowMac ThemeEditor.swift
+[327/378] Compiling LoopflowMac WorkMemoryView.swift
+[328/378] Compiling LoopflowMac AttentionNotificationService.swift
+[329/378] Compiling LoopflowMac DesktopPreferencesStore.swift
+[330/378] Compiling LoopflowMac DesktopSnapshotCache.swift
+[331/378] Compiling LoopflowMac LiveWorkTransport.swift
+[332/378] Compiling LoopflowMac MultiplexerStore.swift
+[333/378] Compiling LoopflowMac WorkActions.swift
+[334/378] Compiling LoopflowMac SessionTranscriptStore.swift
+[335/378] Compiling LoopflowMac KeyboardShortcutsView.swift
+[336/378] Compiling LoopflowMac MachineConnections.swift
+[337/378] Compiling LoopflowMac MobileSettings.swift
+[338/378] Compiling LoopflowMac ScopedSettingRow.swift
+[339/378] Compiling LoopflowMac ScopedSettings.swift
+[340/378] Compiling LoopflowMac SettingsSearch.swift
+[341/378] Compiling LoopflowMac SettingsTargetPicker.swift
+[342/378] Compiling LoopflowMac SettingsWindow.swift
+[343/378] Compiling LoopflowMac TaskHTMLView.swift
+[344/378] Compiling LoopflowMac ResponseVisibility.swift
+[345/378] Compiling LoopflowMac ScopedSettingsModel.swift
+[346/378] Compiling LoopflowMac ServerClient.swift
+[347/378] Compiling LoopflowMac ServerConnection.swift
+[348/378] Compiling LoopflowMac SettingsProjects.swift
+[349/378] Compiling LoopflowMac SettingsUndo.swift
+[350/378] Compiling LoopflowMac SnapshotService.swift
+[351/378] Compiling LoopflowMac WaveOrigin.swift
+[352/378] Compiling LoopflowMac SessionChatCompletions.swift
+[353/378] Compiling LoopflowMac SessionChatStateStore.swift
+[354/378] Compiling LoopflowMac WorkChangesReading.swift
+[355/378] Compiling LoopflowMac WorkCheckoutBrowser.swift
+[356/378] Compiling LoopflowMac WorkCheckoutBrowserView.swift
+[357/378] Compiling LoopflowMac WorkCommandSlipView.swift
+[358/378] Compiling LoopflowMac WorkCompanion.swift
+[359/378] Compiling LoopflowMac WorkDetailView.swift
+[360/378] Compiling LoopflowMac WorkDrop.swift
+[361/378] Compiling LoopflowMac WorkInputLineView.swift
+[362/378] Compiling LoopflowMac WorkOutlinerView.swift
+[363/378] Compiling LoopflowMac WorkPanes.swift
+[364/378] Compiling LoopflowMac WorkRoutingMatrixView.swift
+[365/378] Compiling LoopflowMac WorkSessionDeckView.swift
+[366/378] Compiling LoopflowMac WorkSidebarView.swift
+[367/378] Compiling LoopflowMac WorkStore.swift
+[368/378] Compiling LoopflowMac WorkTopBarView.swift
+[369/378] Compiling LoopflowMac WorkTreeProjection.swift
+[370/378] Compiling LoopflowMac WorkVisitLog.swift
+[371/378] Compiling LoopflowMac WorkWindowView.swift
+[372/378] Compiling LoopflowMac WorkspaceActionsView.swift
+[373/378] Compiling LoopflowMac resource_bundle_accessor.swift
+[373/378] Write Objects.LinkFileList
+[374/378] Linking LoopflowMac
+[375/378] Applying LoopflowMac
+[377/462] Compiling LoopflowTests ChatTurnDiffTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[378/462] Compiling LoopflowTests ConfigurationSettingsTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[379/462] Compiling LoopflowTests ContextSettingsWorkflowTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[380/462] Compiling LoopflowTests ContractFixtureTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[381/462] Compiling LoopflowTests DTOFixtureTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[382/462] Compiling LoopflowTests DesignDisciplineTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[383/462] Compiling LoopflowTests DesktopLogTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[384/462] Compiling LoopflowTests DesktopTerminalFixtures.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[385/462] Compiling LoopflowTests DisplayTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[386/462] Compiling LoopflowTests EmptyStateTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[387/462] Compiling LoopflowTests Fixtures.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[388/462] Compiling LoopflowTests FrameTiming.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/ContextSettingsWorkflowTests.swift:77:17: warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 75 | 
+ 76 |             try await set("diff_hidden", "[generated/**]", .personalRepository)
+ 77 |             let hidden = try #require(try await scope().settings["diff_hidden"])
+    |                 `- warning: initialization of immutable value 'hidden' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 78 |             let graph = ServedRead.configShow(directory: repo.path, skill: nil, flow: "review", step: nil)
+ 79 |             let steps = try await ServerClient.read(graph, location: model.location).decode([SettingsTargetPicker.Step].self)
+[389/473] Compiling LoopflowTests AppAppearanceTests.swift
+[390/473] Compiling LoopflowTests AppBootstrapResourceTests.swift
+[391/473] Compiling LoopflowTests AppUpdatesTests.swift
+[392/473] Compiling LoopflowTests BuiltLf.swift
+[393/473] Compiling LoopflowTests ChatCatchUpDigestTests.swift
+[394/473] Compiling LoopflowTests ChatCheckpointTests.swift
+[395/473] Compiling LoopflowTests ChatControlFeedbackTests.swift
+[396/473] Compiling LoopflowTests ChatCraftTests.swift
+[397/473] Compiling LoopflowTests ChatPageCardTests.swift
+[398/473] Compiling LoopflowTests ChatShellRunnerTests.swift
+[399/473] Compiling LoopflowTests ChatTimestampFormatterTests.swift
+[400/473] Compiling LoopflowTests ChatToolPresentationTests.swift
+[401/473] Compiling LoopflowTests PaneResizeTests.swift
+[402/473] Compiling LoopflowTests PendingChangesTests.swift
+[403/473] Compiling LoopflowTests ProgramStatusTests.swift
+[404/473] Compiling LoopflowTests ProofOfWorkTests.swift
+[405/473] Compiling LoopflowTests RawJSONTests.swift
+[406/473] Compiling LoopflowTests RegistryQueryTests.swift
+[407/473] Compiling LoopflowTests ResponseVisibilityTests.swift
+[408/473] Compiling LoopflowTests ServerClientTests.swift
+[409/473] Compiling LoopflowTests ServerConnectionTests.swift
+[410/473] Compiling LoopflowTests ServerMessageOrderTests.swift
+[411/473] Compiling LoopflowTests ServerPerformanceTests.swift
+[412/473] Compiling LoopflowTests ServerProtocolTests.swift
+[413/473] Compiling LoopflowTests GhosttyModifierInputTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[414/473] Compiling LoopflowTests GhosttyTerminalInputTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[415/473] Compiling LoopflowTests HardwareKeyboardTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[416/473] Compiling LoopflowTests HarnessModelSwitcherTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[417/473] Compiling LoopflowTests InteractionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[418/473] Compiling LoopflowTests KeyboardShortcutsTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[419/473] Compiling LoopflowTests LaunchJournalTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[420/473] Compiling LoopflowTests LiveWorkTransportTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[421/473] Compiling LoopflowTests LocalServerFixture.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[422/473] Compiling LoopflowTests LocalWaveAgentLauncherTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[423/473] Compiling LoopflowTests LoopflowStateTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[424/473] Compiling LoopflowTests MarkdownReferenceTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[425/473] Compiling LoopflowTests WorkAdmissionVerticalSliceTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[426/473] Compiling LoopflowTests WorkAttentionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[427/473] Compiling LoopflowTests WorkCLIFixture.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[428/473] Compiling LoopflowTests WorkCheckoutBrowserTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[429/473] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[430/473] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[431/473] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[432/473] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[433/473] Compiling LoopflowTests WorkFixtureTransport.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[434/473] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[435/473] Compiling LoopflowTests WorkStoreTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopNavigationTests.swift:553:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+550 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+551 |             let provider = NSItemProvider()
+552 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+553 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+554 |                 return nil
+555 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:85:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 83 |             }
+ 84 | 
+ 85 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 86 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 87 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:581:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |             status.receive(.report(prompt), incarnation: status.incarnation)
+580 | 
+581 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+582 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+583 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:326:27: warning: expression of type 'Bool' is unused [#no-usage]
+324 | 
+325 |             let opening = try #require(store.attend(closed.workId))
+326 |             await opening.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+327 |             #expect(store.isAttended(closed.workId))
+328 |             #expect(store.attend(closed.workId) == nil)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkStoreTests.swift:332:27: warning: expression of type 'Bool' is unused [#no-usage]
+330 | 
+331 |             let closing = try #require(store.unattend(closed.workId))
+332 |             await closing.value
+    |                           `- warning: expression of type 'Bool' is unused [#no-usage]
+333 |             #expect(!store.isAttended(closed.workId))
+334 |             #expect(store.unattend(closed.workId) == nil)
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[436/473] Compiling LoopflowTests MobileConnectionLineTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[437/473] Compiling LoopflowTests MobileControlConnectionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[438/473] Compiling LoopflowTests MobilePairingTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[439/473] Compiling LoopflowTests MobilePanelDeckTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[440/473] Compiling LoopflowTests MobileReadyLiveTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[441/473] Compiling LoopflowTests MobileReadyTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[442/473] Compiling LoopflowTests MobileRemoteTaskWorkspaceTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[443/473] Compiling LoopflowTests MobileSheetStackTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[444/473] Compiling LoopflowTests MultiplexerStoreTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[445/473] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[446/473] Compiling LoopflowTests OpenSourceLicensesTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[447/473] Compiling LoopflowTests OwnerStreamTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:28: warning: no 'async' operations occur within 'await' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:131:24: warning: no calls to throwing functions occur within 'try' expression
+129 |                          surfaces: [Surface] = Surface.all) async throws {
+130 |         bootstrapLoopflowApp()
+131 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+132 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+133 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:243:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+241 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+242 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+243 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+244 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+245 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[448/473] Compiling LoopflowTests TaskWorkspaceFixture.swift
+[449/473] Compiling LoopflowTests TerminalColorTests.swift
+[450/473] Compiling LoopflowTests TerminalFeedbackTests.swift
+[451/473] Compiling LoopflowTests TerminalHyperlinkTests.swift
+[452/473] Compiling LoopflowTests TerminalPolishTests.swift
+[453/473] Compiling LoopflowTests TestHostTerminator.swift
+[454/473] Compiling LoopflowTests ThemeTests.swift
+[455/473] Compiling LoopflowTests ThemeWorkflowTests.swift
+[456/473] Compiling LoopflowTests TwoMachines.swift
+[457/473] Compiling LoopflowTests UninheritedPipeTests.swift
+[458/473] Compiling LoopflowTests WaveOriginTests.swift
+[459/473] Compiling LoopflowTests SessionActionFixtures.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[460/473] Compiling LoopflowTests SessionChatModelTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[461/473] Compiling LoopflowTests SessionChatViewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[462/473] Compiling LoopflowTests SessionConnectionProofTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[463/473] Compiling LoopflowTests SessionContinuityControllerTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[464/473] Compiling LoopflowTests SessionModifierInputTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[465/473] Compiling LoopflowTests SessionOverviewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[466/473] Compiling LoopflowTests SessionTranscriptStoreTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[467/473] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[468/473] Compiling LoopflowTests SessionTranscriptWindowTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[469/473] Compiling LoopflowTests SettingsWorkflowTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[470/473] Compiling LoopflowTests TaskRowStatusFixtures.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/SessionChatViewTests.swift:1286:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1285 |         _ = NSApplication.shared
+1286 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1287 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1288 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[471/473] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[472/475] Compiling LoopflowSwiftPackageTests runner.swift
+[473/475] Emitting module LoopflowSwiftPackageTests
+[473/475] Write Objects.LinkFileList
+[474/475] Linking LoopflowSwiftPackageTests
+Build complete! (55.29s)
+Test Suite 'Selected tests' started at 2026-12-11 16:09:17.483.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-11 16:09:17.483.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-11 16:09:17.483.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 16:09:17.483.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Suite ChatTurnDiffTests started.
+◇ Suite WorkCheckoutBrowserTests started.
+◇ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() started.
+◇ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+◇ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() started.
+◇ Test recordedRetryHidesOnlyThePromptUntilOpened() started.
+◇ Test forkOutcomeOpensTheAnsweredURL() started.
+◇ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() started.
+◇ Test dropsPendingReadsWhenChangingCheckoutAndClosesAPageBackToItsPriorView() started.
+◇ Test browsesPagedFoldersAndReadsSourceFromTheReportedMachine() started.
+◇ Test dropsALateReadWhenReturningToTheSamePath() started.
+◇ Test case passing 1 argument workingFile → true to patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+◇ Test case passing 1 argument workingFile → false to patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+✔ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) with 2 test cases passed after 0.010 seconds.
+✔ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() passed after 0.399 seconds.
+✔ Test forkOutcomeOpensTheAnsweredURL() passed after 0.400 seconds.
+✔ Test recordedRetryHidesOnlyThePromptUntilOpened() passed after 0.400 seconds.
+✔ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() passed after 0.400 seconds.
+✔ Suite ChatTurnDiffTests passed after 0.400 seconds.
+✔ Test dropsALateReadWhenReturningToTheSamePath() passed after 0.401 seconds.
+✔ Test browsesPagedFoldersAndReadsSourceFromTheReportedMachine() passed after 0.401 seconds.
+✔ Test dropsPendingReadsWhenChangingCheckoutAndClosesAPageBackToItsPriorView() passed after 0.401 seconds.
+✔ Suite WorkCheckoutBrowserTests passed after 0.401 seconds.
+✔ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() passed after 0.401 seconds.
+✔ Suite WorkCompanionTests passed after 0.401 seconds.
+✔ Test run with 9 tests in 3 suites passed after 0.401 seconds.

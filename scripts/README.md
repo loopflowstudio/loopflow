@@ -9,7 +9,7 @@ Prefer runnable scripts over command lists in prose.
 | `scripts/test.py` | Branch-scoped test planner and runner (`--list`, `--reuse-passing --rust-filter`) |
 | `scripts/check_architecture.py` | Verifies `docs/dev/reference.md` map (main + `history.db`), leaving/contract ratchets, `ops/` seams, and `--behavioral` guards |
 | `scripts/check_repo_rules.py` | Static repository lints (DTOs, empty `__init__.py`, workflows, Swift, CSS, boundaries) |
-| `scripts/check_migrations.py` | Migration immutability, ordering, and staged removal checks |
+| `scripts/check_migrations.py` | Migration immutability, ordering, staged removal, and live capture-lookup continuity checks |
 | `scripts/schema_page.py` | Generates and checks `rust/loopflow-storage/SCHEMA.md` |
 | `scripts/new_migration.py` | Creates or prints this branch's migration file |
 | `scripts/due_removals.py` | Lists leaving schema members due for contract drop (`install` uses LaunchAgent for Keychain) |

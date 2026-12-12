@@ -32,17 +32,19 @@ struct WorkDesktopNavigationTests {
         run["state"] = "failed"
         execution["primary_run"] = run
         execution["sentence"] = "Implement exited with status 1."
-        execution["status"] = "idle"
+        execution["status"] = "stopped"
+        execution["failed"] = true
         var interrupted = execution
         run["state"] = "interrupted"
         interrupted["primary_run"] = run
+        interrupted["failed"] = false
         interrupted["work_id"] = works[5].id.rawValue
         interrupted["sentence"] = "Implement was interrupted."
         body["works"] = [execution, interrupted]
         remote = try decode(body)
         machines[studio]?.state = remote
 
-        // This Ready machine report contains a blocked landing and an incident.
+        // The blocked landing takes precedence over the incident on this Machine.
         var local = try loadFixture("contract_machine_state.json")
         var rows = try #require(local["works"] as? [[String: Any]])
         rows[0]["checkpoints"] = []
@@ -53,11 +55,12 @@ struct WorkDesktopNavigationTests {
 
         let projection = WorkTreeProjection(works: works, machines: machines)
         #expect(projection.attention[reply.workId]?.map(\.value) == [
-            .reply(sentence: "Required checks did not pass."), .stopped(sentence: "Failing checks · contract fixtures"),
+            .reply(sentence: "Required checks did not pass."),
         ])
         #expect(projection.attention[failed.workId]?.first?.value == .stopped(sentence: "Implement exited with status 1."))
-        #expect(projection.attention[works[5].id]?.first?.value == .stopped(sentence: "Implement was interrupted."))
-        let expected: Set<WorkId> = [reply.workId, failed.workId, works[5].id]
+        #expect(projection.status(for: works[5].id)?.status == .stopped)
+        #expect(projection.attention[works[5].id] == nil)
+        let expected: Set<WorkId> = [reply.workId, failed.workId]
         let waiting = WorkSidebarFilter(run: .waiting)
         let expanded = projection.sidebarTree(attended: [], filter: waiting, collapsed: [], active: failed.workId)
         #expect(Set(expanded.filter { $0.attention != nil }.map(\.id)) == expected)
@@ -68,11 +71,11 @@ struct WorkDesktopNavigationTests {
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
         #expect(group.hidesActive)
-        #expect(group.attention?.value == .stopped(sentence: "Failing checks · contract fixtures"))
+        #expect(group.attention?.value == .stopped(sentence: "Implement exited with status 1."))
 
         let stopped = WorkSidebarFilter(run: .stopped, machine: studio)
         let filtered = projection.sidebarTree(attended: [], filter: stopped, collapsed: [], active: nil)
-        #expect(filtered.filter { $0.attention != nil }.map(\.id) == [failed.workId, works[5].id])
+        #expect(filtered.filter { $0.attention != nil }.map(\.id) == [failed.workId])
 
         machines[studio]?.stateReach = .unreachable(lastSeenAt: remote.observedAt, reason: "offline")
         let cached = WorkTreeProjection(works: works, machines: machines)
@@ -94,7 +97,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "running"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "running"
+        executions[0]["status"] = "working"
         executions[0]["sessions"] = []
         executions[0]["workspaces"] = []
         body["works"] = executions
@@ -123,7 +126,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "interrupted"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "held"
+        executions[0]["status"] = "stopped"
         executions[0]["sentence"] = "Held here."
         body["works"] = executions
         let state: MachineState = try decode(body)
@@ -142,20 +145,17 @@ struct WorkDesktopNavigationTests {
         #expect(row.attention == nil)
     }
 
-    @Test("A checkpoint a parent's Session answers is neither Waiting nor Working")
+    @Test("A checkpoint a parent's Session answers is Working")
     func parentAnsweredCheckpointAsksNothing() async throws {
-        let (projection, work) = try await laptopProjection(status: "waiting", run: "waiting", keepingIncident: false)
+        let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
         #expect(projection.attention[work] == nil)
-        #expect(projection.workingOrder.isEmpty)
-        for run in [WorkSidebarFilter.Run.waiting, .running] {
-            #expect(projection.sidebarTree(attended: [work], filter: .init(run: run), collapsed: [], active: nil).isEmpty)
-        }
+        #expect(projection.workingOrder == [work])
+        #expect(projection.sidebarTree(attended: [work], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
     }
 
-    @Test("A running Run that also waits on you is Waiting only", arguments: ["running", "ready"])
-    func runningWorkThatAsksIsNotWorking(status: String) async throws {
-        let (projection, work) = try await laptopProjection(status: status, run: "running",
-                                                            keepingIncident: status == "running")
+    @Test("A running Run with a blocked landing is Waiting")
+    func runningWorkThatAsksIsNotWorking() async throws {
+        let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
         #expect(projection.attention[work] != nil)
         #expect(projection.workingOrder.isEmpty)
         #expect(projection.sidebarTree(attended: [], filter: .init(run: .waiting), collapsed: [], active: nil)
@@ -165,7 +165,7 @@ struct WorkDesktopNavigationTests {
 
     /// One live Laptop execution with the given Work and Run states.
     private func laptopProjection(status: String, run state: String,
-                                  keepingIncident: Bool) async throws -> (WorkTreeProjection, WorkId) {
+                                  keepingIncident: Bool = false) async throws -> (WorkTreeProjection, WorkId) {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
         let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
@@ -385,7 +385,8 @@ struct WorkDesktopNavigationTests {
             var executions = try #require(remote["works"] as? [[String: Any]])
             var failed = executions[0]
             failed["work_id"] = stopped.rawValue
-            failed["status"] = "idle"
+            failed["status"] = "stopped"
+            failed["failed"] = true
             failed["sessions"] = []
             var run = try #require(failed["primary_run"] as? [String: Any])
             run["state"] = "failed"

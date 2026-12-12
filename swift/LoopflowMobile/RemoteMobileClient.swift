@@ -85,7 +85,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     func observeReady() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {
-        ServerLink.watchReadings(.machinesState(status: [.ready]), as: [MachineReading<MachineState>].self,
+        ServerLink.watchReadings(.machinesState(status: [.waiting]), as: [MachineReading<MachineState>].self,
                                  retry: .persistent()) { [self] in try await connection() }
     }
 

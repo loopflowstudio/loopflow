@@ -59,7 +59,7 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> an
 
 /// `lf ready`: checkpoints and blocked landings waiting on a person.
 pub fn ready(subscribe: bool, json: bool) -> anyhow::Result<()> {
-    execution(Some(vec![WorkExecutionStatus::Ready]), json, subscribe)
+    execution(Some(vec![WorkExecutionStatus::Waiting]), json, subscribe)
 }
 
 fn execution(

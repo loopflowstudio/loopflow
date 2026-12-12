@@ -2535,7 +2535,7 @@ fn server_operations_match_their_lf_commands() {
                 task_diff(None, None),
                 task_diff(Some("edit.txt"), None),
                 task_diff(Some("edit.txt"), Some("draft\n")),
-                Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
+                Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Waiting]) },
 
                 Read::ConfigCatalog {},
                 Read::ConfigGet {

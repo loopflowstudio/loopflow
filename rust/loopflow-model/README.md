@@ -38,7 +38,7 @@ for active rate-limit waits in force on that Machine, and required-nullable
 with `warning` or `unknown` when disk space is low or the opt-in cleaner needs
 attention, or `null` when healthy). Each `WorkExecution`
 carries `attended` and one canonical Rust-derived `status: WorkExecutionStatus`
-(`held`, `ready`, `running`, `waiting`, `idle` in order of precedence). `ready`
+(`waiting`, `working`, `stopped`, `idle`) and a separate `failed` bit. `waiting`
 covers unanswered checkpoints addressed to a person and blocked PR landings
 on the Work's live Workspaces. `WorkAttendance` wraps `{ machine_id, execution }`
 for `work.attend` responses so clients can fence optimistic updates against the

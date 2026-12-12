@@ -41,6 +41,8 @@ struct WorkAttentionTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "failed"
         executions[0]["primary_run"] = run
+        executions[0]["status"] = "stopped"
+        executions[0]["failed"] = true
         executions[0]["sentence"] = "Implement exited with status 1."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
@@ -49,7 +51,8 @@ struct WorkAttentionTests {
 
         run["state"] = "interrupted"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "held"
+        executions[0]["status"] = "stopped"
+        executions[0]["failed"] = false
         executions[0]["sentence"] = "Held here."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
@@ -87,7 +90,8 @@ struct WorkAttentionTests {
             var run = try #require(executions[0]["primary_run"] as? [String: Any])
             run["state"] = "failed"
             executions[0]["primary_run"] = run
-            executions[0]["status"] = "idle"
+            executions[0]["status"] = "stopped"
+            executions[0]["failed"] = true
             executions[0]["sentence"] = "Implement exited with status 1."
             remote["works"] = executions
             func state(_ body: [String: Any]) throws -> MachineState {

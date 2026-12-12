@@ -217,14 +217,14 @@ struct WorkTreeProjection: Sendable {
                 }
                 if work.attended { attendedOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
-                if work.status == .ready {
+                if work.status == .waiting {
                     ready[work.workId, default: []].append(report)
                     if countsForAttention {
                         attention[work.workId, default: []].append(report.withValue(.reply(sentence: work.sentence)))
                     }
                 }
-                if countsForAttention && work.status != .held {
-                    if work.primaryRun?.state == .failed || work.primaryRun?.state == .interrupted {
+                if countsForAttention && work.failed {
+                    if work.primaryRun?.state == .failed {
                         attention[work.workId, default: []].append(report.withValue(.stopped(sentence: work.sentence)))
                     }
                     for incident in work.workspaces.filter({ $0.endedAt == nil }).compactMap(\.ciIncident) {
@@ -254,10 +254,13 @@ struct WorkTreeProjection: Sendable {
         attentionOrder = entries(.all).compactMap { entry in
             attention[entry.id]?.map(\.value.rank).min().map { (entry.id, $0) }
         }.sorted { $0.1 < $1.1 }.map(\.0)
-        workingOrder = entries(.all).map(\.id).filter { id in
-            attention[id] == nil && self.works[id]?.ended == nil
-                && (states[id] ?? []).contains { $0.cachedAt == nil && ($0.value.status == .running || $0.value.primaryRun?.state == .running) }
-        }
+        workingOrder = entries(.all).map(\.id).filter { status(for: $0)?.status == .working }
+    }
+
+    func status(for id: WorkId) -> WorkExecution? {
+        guard works[id].map({ $0.ended == nil }) == true else { return nil }
+        return states[id]?.lazy.filter { $0.cachedAt == nil }.map(\.value)
+            .max { $0.statusPriority < $1.statusPriority }
     }
 
     func work(_ id: WorkId) -> Work? { works[id] }

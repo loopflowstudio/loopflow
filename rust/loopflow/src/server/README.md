@@ -40,8 +40,8 @@ request's `work_id` and `machine`:
 
 Read and write forwarding follow this column; the server's terminal and
 continuity operations still place themselves. A request from another Machine is
-never sent on. `lf server describe --json` publishes exact-match revision 32
-(`x-revision: 32`, `x-min-revision: 32`), emits `x-effect`, `x-subscribable`,
+never sent on. `lf server describe --json` publishes exact-match revision 33
+(`x-revision: 33`, `x-min-revision: 33`), emits `x-effect`, `x-subscribable`,
 `x-callers`, `x-audience`, `x-replay` and `x-runs` from those rows,
 and verifies strict `additionalProperties: false` schema/decoder parity.
 
@@ -150,7 +150,7 @@ field.
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`).
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
   `unbound_sessions`, and passes `provider_limits` and `disk` through.
-  `lf ready` passes `status: ["ready"]`.
+  `lf ready` passes `status: ["waiting"]`.
 - Each peer is asked only single-Machine unfiltered
   `machine.state(status: null)`, and `machines.state` from a peer connection is
   refused with `invalid`. Peer connections verify `Welcome.machine.id` against

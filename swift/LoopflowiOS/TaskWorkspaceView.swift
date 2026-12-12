@@ -430,7 +430,7 @@ struct TaskWorkspaceView: View {
             Button("Pause") { pause(row, stop: false) }.disabled(pending)
                 .accessibilityIdentifier("task-workflow-primary")
         } else {
-            Button(row.state == .held ? "Continue" : "Run") { run(row, from: nil) }.disabled(pending)
+            Button(row.state == .stopped ? "Continue" : "Run") { run(row, from: nil) }.disabled(pending)
                 .accessibilityIdentifier("task-workflow-primary")
         }
         Button(row.auto ? "Turn Auto off" : "Turn Auto on") {

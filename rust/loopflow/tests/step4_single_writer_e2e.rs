@@ -374,7 +374,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     assert!(!closed.attended);
     let opened = open(true);
     assert!(opened.attended);
-    assert_eq!(opened.status, WorkExecutionStatus::Ready);
+    assert_eq!(opened.status, WorkExecutionStatus::Waiting);
     assert_eq!(open(true), opened);
     let shown = state();
     assert!(shown.attended, "machine.state shows the Work open");
@@ -477,6 +477,10 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
             json_cli(path, &home, &["ready", "--json"])[0]["reading"]["value"].take(),
         )
         .unwrap();
+        assert!(ready
+            .works
+            .iter()
+            .all(|work| work.status == WorkExecutionStatus::Waiting && !work.failed));
         ready
             .works
             .into_iter()
@@ -945,7 +949,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     open(&child, true);
     let opened: MachineState = serde_json::from_value(next(&ready_feed)).unwrap();
     assert!(
-        matches!(&opened.works[..], [work] if work.attended && work.status == WorkExecutionStatus::Ready
+        matches!(&opened.works[..], [work] if work.attended && work.status == WorkExecutionStatus::Waiting
             && work.checkpoints.iter().any(|checkpoint| checkpoint.run_step_id == second.0)),
         "the filtered feed delivers the watched child's checkpoint: {opened:?}"
     );
@@ -1453,7 +1457,7 @@ exec {lf} server connect
     let answer = viewer.request(&open).unwrap();
     let opened = answer.result;
     assert_eq!(opened["execution"]["attended"], true);
-    assert_eq!(opened["execution"]["status"], "ready");
+    assert_eq!(opened["execution"]["status"], "waiting");
     assert_eq!(viewer.request(&open).unwrap().result, opened);
     let seen = one(&mut peer_connection, machine_state());
     assert_eq!(seen["works"][0]["attended"], true);
@@ -1608,13 +1612,13 @@ fn machine_state() -> Read {
 
 fn ready_state() -> Read {
     Read::MachineStateGet {
-        status: Some(vec![WorkExecutionStatus::Ready]),
+        status: Some(vec![WorkExecutionStatus::Waiting]),
     }
 }
 
 fn machines_ready() -> Read {
     Read::MachinesState {
-        status: Some(vec![WorkExecutionStatus::Ready]),
+        status: Some(vec![WorkExecutionStatus::Waiting]),
     }
 }
 

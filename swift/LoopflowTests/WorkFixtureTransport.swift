@@ -114,7 +114,7 @@ actor WorkFixtureTransport: WorkTransport {
             "state": "running",
             "current_step_id": "step_work_fixture",
         ]
-        running["status"] = "running"
+        running["status"] = "working"
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
@@ -127,7 +127,8 @@ actor WorkFixtureTransport: WorkTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
+            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "failed": false,
+            "primary_run": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
 
@@ -329,11 +330,7 @@ actor WorkFixtureTransport: WorkTransport {
         let index = Self.executionIndex(for: work, in: &rows)
         let attached: [[String: Any]] = try Self.cast(rows[index][collection])
         rows[index][collection] = attached + [bound]
-        if collection == "workspaces",
-           rows[index]["status"] as? String != "held",
-           (bound["landing"] as? [String: Any])?["state"] as? String == "blocked" {
-            rows[index]["status"] = "ready"
-        }
+        try Self.refreshExecutionStatus(&rows[index])
         object["works"] = rows
         let updated: MachineState = try Self.decode(object)
         publish(updated, on: machine)
@@ -342,7 +339,7 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "failed": false, "primary_run": NSNull(),
             "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
             "sentence": "No Run reported.",
         ])
@@ -484,16 +481,10 @@ extension WorkFixtureTransport {
         var rows: [[String: Any]] = try Self.cast(fields["works"])
         rows[index]["primary_run"] = runFields["status"]
         rows[index]["sentence"] = runFields["sentence"]
-        if row.status != .held {
-            let hasOtherCheckpoint = row.checkpoints.contains {
-                $0.stopId != checkpoint.stopId && $0.answer == nil && $0.addressee == .person
-            }
-            let hasBlockedLanding = row.workspaces.contains { $0.landing?.state == .blocked }
-            rows[index]["status"] = hasOtherCheckpoint || hasBlockedLanding ? "ready" : "idle"
-        }
         rows[index]["checkpoints"] = try row.checkpoints.map {
             $0.stopId == checkpoint.stopId ? stop : try Self.fields($0)
         }
+        try Self.refreshExecutionStatus(&rows[index])
         fields["works"] = rows
         fields["observed_at"] = answer.answeredAt.rawValue
         let updatedState: MachineState = try Self.decode(fields)
@@ -783,30 +774,39 @@ extension WorkFixtureTransport {
             var workspaces = row.workspaces.filter { $0.id != id }
             if let workspace, workspace.workId == row.workId { workspaces.append(workspace) }
             fields["workspaces"] = try workspaces.map(Self.fields)
-            fields["status"] = Self.statusAfterWorkspaceChange(row, workspaces: workspaces).rawValue
+            try Self.refreshExecutionStatus(&fields)
             return fields
         }
         if let workspace, let work = workspace.workId, !state.works.contains(where: { $0.workId == work }) {
             let index = Self.executionIndex(for: work, in: &rows)
             rows[index]["workspaces"] = [try Self.fields(workspace)]
-            if workspace.landing?.state == .blocked { rows[index]["status"] = "ready" }
+            try Self.refreshExecutionStatus(&rows[index])
         }
         fields["works"] = rows
         fields["observed_at"] = Int64(Date().timeIntervalSince1970)
         return try Self.decode(fields)
     }
 
-    private static func statusAfterWorkspaceChange(_ row: WorkExecution, workspaces: [Workspace]) -> WorkExecutionStatus {
-        guard row.status != .held else { return .held }
-        if workspaces.contains(where: { $0.landing?.state == .blocked }) { return .ready }
-        guard row.workspaces.contains(where: { $0.landing?.state == .blocked }),
-              !row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person }) else {
-            return row.status
+    private static func refreshExecutionStatus(_ fields: inout [String: Any]) throws {
+        let row: WorkExecution = try decode(fields)
+        let workspaces = row.workspaces.filter { $0.endedAt == nil }
+        let status: WorkExecutionStatus
+        let failed: Bool
+        if row.status == .stopped, row.sentence == "Held here." {
+            (status, failed) = (.stopped, false)
+        } else if row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person })
+                    || workspaces.contains(where: { $0.landing?.state == .blocked }) {
+            (status, failed) = (.waiting, false)
+        } else if row.primaryRun?.state == .running || row.primaryRun?.state == .waiting {
+            (status, failed) = (.working, false)
+        } else if row.primaryRun?.state == .failed || workspaces.contains(where: { $0.ciIncident != nil }) {
+            (status, failed) = (.stopped, true)
+        } else if row.primaryRun?.state == .interrupted {
+            (status, failed) = (.stopped, false)
+        } else {
+            (status, failed) = (.idle, false)
         }
-        switch row.primaryRun?.state {
-        case .running: return .running
-        case .waiting: return .waiting
-        default: return .idle
-        }
+        fields["status"] = status.rawValue
+        fields["failed"] = failed
     }
 }

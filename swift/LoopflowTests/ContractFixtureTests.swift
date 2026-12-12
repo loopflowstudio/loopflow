@@ -155,7 +155,7 @@ struct ContractFixtureTests {
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
         let overlay = try check(MachineState.self, "machine_state", openObjects: ["/read_at"])
         let work = try #require(overlay.works.first)
-        #expect(work.status == .ready && !work.attended)
+        #expect(work.status == .waiting && !work.attended && !work.failed)
         #expect(work.primaryRun?.state == .waiting)
         #expect(work.checkpoints.first?.runStepId == work.primaryRun?.currentStepId)
         #expect(work.workspaces.first?.workId == work.workId)

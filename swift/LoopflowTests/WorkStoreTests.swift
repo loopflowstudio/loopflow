@@ -116,7 +116,7 @@ struct WorkStoreTests {
             #expect(store.isLive(laptop))
             #expect(store.machines[studio]?.stateReach == .unreachable(
                 lastSeenAt: studioState.observedAt, reason: "Fixture Machine is offline."))
-            #expect(store.projection.states[runningWork]?.first?.value.status == .running)
+            #expect(store.projection.states[runningWork]?.first?.value.status == .working)
             #expect(store.projection.providerLimits.count == 2)
             let disconnectedReach = store.projection.steerReach(for: root)
             #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])

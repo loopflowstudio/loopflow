@@ -418,7 +418,7 @@ struct ServerProtocolTests {
         #expect(machine["label"] == .string("studio"))
     }
 
-    @Test(arguments: ["status", "welcome"], [26])
+    @Test(arguments: ["status", "welcome"], [32])
     func rejectsEarlierGreetings(_ name: String, revision: Int) throws {
         var greeting = try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any])
         greeting["revision"] = revision

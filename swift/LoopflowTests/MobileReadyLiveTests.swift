@@ -33,7 +33,7 @@ extension MobileReadyTests {
                 .workAttend(work: work, attended: true, machine: nil),
                 requestID: UUID().uuidString, location: location
             ).result.decode(WorkAttendance.self).execution
-            #expect(open.attended && open.status != .ready)
+            #expect(open.attended && open.status != .waiting)
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await feed.follow(client) }
                 defer { group.cancelAll() }
@@ -45,7 +45,7 @@ extension MobileReadyTests {
                 ])
                 try await awaitWorkChange {
                     feed.titles[work] == "Phone review"
-                        && feed.reports[machine]?.state?.works.contains { $0.workId == work && $0.status == .ready } == true
+                        && feed.reports[machine]?.state?.works.contains { $0.workId == work && $0.status == .waiting } == true
                 }
                 let stop = try #require(feed.reports[machine]?.state?.works.first(where: { $0.workId == work })?.checkpoints.first)
                 let target = try #require(feed.readyTarget(for: work))

@@ -89,8 +89,8 @@ struct SettingsWindow: View {
                 }
                 .padding(.horizontal, Spacing.md)
                 .padding(.vertical, Spacing.sm)
-                .background(.quaternary, in: Capsule())
-                .overlay { Capsule().strokeBorder(.separator) }
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(.separator) }
                 .padding(Spacing.sm)
                 if navigation.isSearching {
                     searchResults(matches)

@@ -87,7 +87,7 @@ struct TelemetryDashboardView: View {
                     }
                     .padding(.horizontal, Spacing.sm)
                     .padding(.vertical, Spacing.xs)
-                    .background(palette.surfaceMuted, in: Capsule())
+                    .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                     .help(check.detail)
                 }
                 Spacer()

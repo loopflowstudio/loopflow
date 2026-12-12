@@ -123,7 +123,7 @@ struct MobileDeckView: View {
         }
     }
 
-    /// Tasks · Chat · Checkout: the resting panel wears a 2 pt spine on the Desk's edge.
+    /// Tasks · Chat · Checkout: the resting panel carries a 2 pt line under its name.
     private var panelTabs: some View {
         HStack(spacing: 0) {
             ForEach([(MobilePanelDeck.Panel.list, "Tasks"), (.chat, "Chat"), (.checkout, "Checkout")], id: \.1) { panel, name in

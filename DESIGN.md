@@ -69,10 +69,9 @@ In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
 - **Shape scale (`CornerRadius`):** `row: 2`, `control: 3`, `container: 4` (including notices and callouts), `pane: 6` (interior pane seams and iOS 18 fallback; outer pane corners use macOS 26 / iOS 26 system concentric styling against `containerCornerInsets`), `floating: 8` (`Sheet`, `Popover`, `PaletteShell`). Never `Capsule()` in chrome.
 - **Marks (`Mark`):** `hairline: 1`, `spine: 2`, `keycapBase: 2`, `dot: 6` (one status dot size across Desktop and Mobile).
-- **Spines have two meanings:**
-  - **Leading `2 pt`:** selected row (`selectionEdge`, softened in an unfocused pane) or a status condition (semantic tone).
-  - **Bottom `2 pt`:** active mode inside `SegmentedSwitch` / mode bars.
-  - **`FilterChip` carries no spine:** filter-on uses fill and border ring so filters never look identical to mode switches.
+- **No leading-edge stripes.** Selection is a rounded `selectionFill` plus crisp ink (as in Finder, Things, Linear, Zed); status is carried by tone ink or a dot. A vertical bar on the left edge of a row, card, callout, checkpoint, quote or turn is forbidden, whatever it is called. `DesignDisciplineTests` rejects them.
+- **Bottom `2 pt` line:** the only remaining `spine`, marking the active mode in `SegmentedSwitch` / mode bars. `FilterChip` carries none: filter-on uses fill and border ring.
+- **No decorative chips.** Tables, cards and sidebars carry hierarchy with typography, alignment and whitespace. `Chip` is for a signal that a person must read (tone + label), never ornament.
 
 ## Colour, contrast & bundled themes
 
@@ -144,7 +143,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Buttons (`LoopflowButtonStyle`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
 - **Switches, menus & inputs (`SegmentedSwitch`, `DropdownMenu`, `InputField`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); borderless input wells with `1 pt` border and focus ring (never `.roundedBorder`).
-- **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and `2 pt` leading spine; quiet section headings.
+- **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
 
 ## Motion, haptics & copy
 
@@ -170,6 +169,53 @@ For a Swift UI change, use `.lf/flows/desktop.yaml` or `.lf/flows/mobile.yaml` (
 - **Surfaces and themes.** Name the reused `LoopflowDesign` primitives. Keep panes on a single stage level, reserve green for ready-to-merge and completed states, and keep healthy, idle, and Working index rows neutral across all 24 bundled themes.
 - **Visual verification.** Render real screenshots (`uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots` for Desktop and shared views, plus Simulator captures for iPhone screens) and inspect every affected PNG directly across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` before publishing. Never publish a Swift UI PR without inspecting rendered screenshots.
 
+## Core Don'ts (anti-slop law)
+
+Every rule below holds on Desktop and Mobile. `DesignDisciplineTests` enforces the mechanical ones; the rest are checked against rendered screenshots.
+
+### Side-Stripes & Accent Bars
+- **Never** place vertical accent bars or leading/trailing stripes (`border-left: 2px+`, `Mark.spine` leading bars, side-tab stripes) on sidebar rows, cards, callouts, checkpoints, or list items. Renaming a left-border stripe a "spine" does not stop it from reading as an AI dashboard template.
+- **Instead:** Selection uses clean subtle background fill (`selectionFill`) + crisp ink (Finder, Things 3, Linear, Zed). Hierarchy comes from indentation, alignment, and typography.
+
+### Eyebrow Pills, Sticker Badges & Chip Clutter
+- **Never** float rounded eyebrow pill badges above headings (`"New"`, `"Beta"`, `"Recommended"`, `"AI-Powered"`), `Capsule()` shapes in chrome, or colored status pills/chips stamped across table rows, roadmaps, or sidebars.
+- **Instead:** Use plain typography, column alignment, and whitespace. Only genuine interactive triggers (e.g., an active filter toggle or degraded-Machine health trigger) earn control framing.
+
+### Borders Around Every Block & Nested Cards
+- **Never** nest cards inside cards or draw 1px outline boxes around every section, metric, and inner item.
+- **Instead:** One framed stage per pane; group inner content using whitespace, typographic scale, grid alignment, and at most a single structural hairline beneath a header or column title (Tufte pixel-ink ratio).
+
+### Meaningless Status Dots & Decorative Icons
+- **Never** sprinkle status dots, pulsing green "live" indicators, glowing halos, emoji bullets, or decorative icon circles next to ordinary text or healthy/idle rows.
+- **Instead:** Healthy is silent. Only states requiring human action or reporting real failure carry a single quiet mark paired with words. Never animate pulsing dots (except the single executing step in a Run, stopped under Reduce Motion).
+
+### Typography Slop
+- **Never** put tracked ALL-CAPS micro-labels/kickers above headings (only acronyms use caps).
+- **Never** color or italicize a single random word inside a headline for fake "editorial" emphasis.
+- **Never** use monospace for UI labels, tags, captions, buttons, or counts (mono is strictly for terminal-pasteable machine bytes; UI counts use sans `.monospacedDigit()`).
+- **Never** use default generic stacks (`Inter`, stock system styles), sub-11pt Desktop / sub-12px Web fine print, oversized serif headlines on empty/error states, or orphan single-word stub lines.
+
+### Layout & Structural Clichés
+- **Never** default to identical 3-or-4-column icon + bold title + 2-line description feature card grids, hero-metric KPI card blocks, centered-everything heroes, cookie-cutter 3-tier pricing boxes, or cards flush against scroll edges with zero inset.
+- **Never** float unframed strips (`WorkFreshnessStrip`) on bare desk above framed panes.
+- **Instead:** Match macrostructure to the job (ledgers, tables, reading columns, honest asymmetric panes).
+
+### Visual Effects & Surface Clichés
+- **Never** use frosted glass / glassmorphism (`backdrop-filter: blur`, decorative vibrancy over reading surfaces), purple-to-blue gradients, gradient text (`background-clip: text`), neon glows, dark-mode background gridlines, hard offset shadows, border + wide ambient shadow on one surface, or extreme bubble radii (`Capsule()` / `44px+`).
+
+### Motion With Nothing to Say
+- **Never** add scroll-triggered fade/slide/unblur appear animations on content blocks, bouncing buttons, perpetual pulsing, or animated layout geometry.
+- **Instead:** Keyboard-initiated actions are instant (`0ms`); pointer micro-interactions live in `100–160ms` ease-out (transform/opacity only); Reduce Motion zeroes all animations.
+
+### Copy, Content & Data Slop
+- **Never** invent filler metrics (`10× faster`, `99.9% uptime`, `+128%`), fake testimonials, placeholder initials/avatars, clip-art geometric vector illustrations, or redundant explanatory subheadings under every micro-section.
+- **Never** write empty marketing fluff (`supercharge`, `world-class`, `enterprise-grade`, `next-generation`), forced contrast slogans (`"Not X. Y."`), clunky noun-stuffed titles, spelled-out digits in UI chrome (`"three"` instead of `3`), or em-dash cadence (max 1 per screen in chrome).
+- **Instead:** Real screenshots, real terminals, real data, concrete verbs.
+
+### The Floor (Never Ships)
+- **Never** ship raw values outside `DESIGN.md` / `LoopflowDesign` tokens (hex colors, font sizes, spacing, radii).
+- **Never** ship readable text below 4.5:1 contrast, missing keyboard focus rings, broken narrow/mobile viewports, or Swift UI PRs without directly inspecting rendered screenshots across Dark, Light, and Terracotta.
+
 ## What we avoid
 
 - Hardcoded OS title-bar heights (`28`), traffic-light offsets (`76`), or corner radii (`12`) instead of measured `WindowMetrics`.
@@ -178,7 +224,7 @@ For a Swift UI change, use `.lf/flows/desktop.yaml` or `.lf/flows/mobile.yaml` (
 - Small tracked uppercase labels/kickers (only acronyms use caps).
 - Monospace for prose, titles, links, captions, UI counts, or buttons.
 - Serif on `All Work`, `StateView`, empty states, errors, or product prompts.
-- Colored leading-edge stripes on rows without status, or tinted Working dots in the Work index.
+- Leading-edge stripes of any kind, decorative chips and pills, or tinted Working dots in the Work index.
 - Hand-built HTML/SVG drawings of the product or "coming soon" over a drawing.
 - Duplicate components doing the same job across platforms.
 - Perpetual animations/pulsing dots (only the running Graph node animates, and stops under Reduce Motion).

@@ -262,12 +262,11 @@ public struct InputField: View {
     }
 }
 
-/// Unified sidebar list row with a 2 pt leading spine and whisper selection fill.
+/// Unified sidebar list row: selection is a rounded fill and crisp ink, never an edge bar.
 public struct SidebarRow<Leading: View, Trailing: View>: View {
     let title: String
     let subtitle: String?
     let selected: Bool
-    let spineColor: Color?
     let indent: CGFloat
     let action: () -> Void
     @ViewBuilder let leading: () -> Leading
@@ -280,7 +279,6 @@ public struct SidebarRow<Leading: View, Trailing: View>: View {
         title: String,
         subtitle: String? = nil,
         selected: Bool = false,
-        spineColor: Color? = nil,
         indent: CGFloat = 0,
         action: @escaping () -> Void,
         @ViewBuilder leading: @escaping () -> Leading = { EmptyView() },
@@ -289,7 +287,6 @@ public struct SidebarRow<Leading: View, Trailing: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.selected = selected
-        self.spineColor = spineColor
         self.indent = indent
         self.action = action
         self.leading = leading
@@ -321,13 +318,6 @@ public struct SidebarRow<Leading: View, Trailing: View>: View {
             .frame(minHeight: density.rowHeight)
             .padding(.vertical, subtitle == nil ? 0 : Spacing.xs)
             .background(selected ? palette.selectionFill : (hovering ? palette.hoverFill : .clear))
-            .overlay(alignment: .leading) {
-                if selected || spineColor != nil {
-                    Rectangle()
-                        .fill(spineColor ?? palette.selectionEdge)
-                        .frame(width: Mark.spine)
-                }
-            }
             .clipShape(shape)
             .contentShape(shape)
         }

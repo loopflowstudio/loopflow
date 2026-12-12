@@ -128,7 +128,6 @@ public struct MarkdownBlocks: View, Equatable {
                 Text(styled(block.text))
                     .foregroundStyle(palette.textSecondary)
                     .padding(.leading, Spacing.sm)
-                    .overlay(alignment: .leading) { Rectangle().fill(palette.border).frame(width: Spacing.xxs) }
             case .code:
                 MarkdownCodeWell(text: block.text, style: style)
             case .rule:

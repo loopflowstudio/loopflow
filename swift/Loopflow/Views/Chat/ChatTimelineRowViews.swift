@@ -227,7 +227,6 @@ struct ChatTimelineRowView: View {
                             .onDisappear { workItemVisibility(item.key, false) }
                     }
                 }
-                .overlay(alignment: .leading) { trace(palette.border, width: Mark.hairline) }
             }
         }
     }
@@ -249,9 +248,6 @@ struct ChatTimelineRowView: View {
             .padding(.vertical, density.requestPadV)
             .background {
                 if from == .person { shape.fill(palette.requestTint) }
-            }
-            .overlay(alignment: .leading) {
-                if from == .person { trace(palette.text, width: Mark.spine) }
             }
             .clipShape(shape)
             .overlay(alignment: .topTrailing) {
@@ -284,7 +280,6 @@ struct ChatTimelineRowView: View {
                 if expanded {
                     prose(body, key: item.key, style: .secondary)
                         .padding(.horizontal, density.textInset)
-                        .overlay(alignment: .leading) { trace(palette.border, width: Mark.hairline) }
                 }
             }
             .foregroundStyle(palette.textSecondary)
@@ -351,13 +346,7 @@ struct ChatTimelineRowView: View {
                 }
                 .foregroundStyle(palette.textSecondary)
                 .padding(.horizontal, density.textInset)
-                .overlay(alignment: .leading) {
-                    if !failed { trace(palette.border, width: Mark.hairline) }
-                }
             }
-        }
-        .overlay(alignment: .leading) {
-            if failed { trace(palette.failure, width: Mark.spine) }
         }
         .padding(.bottom, failed && hasDetails ? density.turnGap : 0)
     }
@@ -462,11 +451,6 @@ struct ChatTimelineRowView: View {
                     .buttonStyle(LoopflowButtonStyle())
             }
         }
-    }
-    private func trace(_ color: Color, width: CGFloat) -> some View {
-        Rectangle().fill(color).frame(width: width)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 

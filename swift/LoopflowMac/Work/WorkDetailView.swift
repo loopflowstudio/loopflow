@@ -222,11 +222,7 @@ struct WorkDetailView: View {
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                 }
-                .padding(.leading, Spacing.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(palette.warning).frame(width: Mark.spine)
-                }
             }
         }
     }

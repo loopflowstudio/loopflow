@@ -45,6 +45,17 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    @Test("No view draws a leading-edge stripe")
+    func noLeadingEdgeStripes() throws {
+        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
+            (#"alignment:\s*\.leading\)\s*\{?\s*Rectangle\(\)"#, "a bar on a leading edge", false),
+            (#"\bCapsule\(\)"#, "a Capsule in chrome", false),
+            (#"width:\s*Mark\.spine"#, "a vertical bar (`width: Mark.spine`)", false),
+            (#"\.frame\(width:\s*Mark\.hairline\)"#, "a vertical hairline bar", false),
+        ])
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
     @Test("Shared and app views set every font from the ramp")
     func everyFontComesFromTheRamp() throws {
         let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [

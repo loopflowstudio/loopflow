@@ -236,13 +236,6 @@ private struct WorkSidebarRow: View {
             if selected || marked || dropTargeted || entry.hidesActive { palette.selectionFill }
             else { HoverRevealed(flag: hover) { palette.hoverFill } }
         }
-        .overlay(alignment: .leading) {
-            if selected || marked || dropTargeted || entry.hidesActive {
-                Rectangle().fill(palette.selectionEdge.opacity(selected || marked || dropTargeted ? 1 : 0.45))
-                    .frame(width: Mark.spine)
-                    .accessibilityHidden(true)
-            }
-        }
         .clipShape(shape)
         .contentShape(shape)
         .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in

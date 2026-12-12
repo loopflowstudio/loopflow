@@ -172,9 +172,6 @@ struct MRUSwitcherHUD: View {
                                 .padding(.horizontal, Spacing.sm)
                                 .frame(maxWidth: .infinity, minHeight: HitTarget.comfortable, alignment: .leading)
                                 .background(highlighted ? palette.selectionFill : .clear)
-                                .overlay(alignment: .leading) {
-                                    if highlighted { Rectangle().fill(palette.selectionEdge).frame(width: Mark.spine) }
-                                }
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

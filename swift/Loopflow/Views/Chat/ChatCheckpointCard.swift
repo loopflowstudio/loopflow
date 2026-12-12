@@ -48,7 +48,6 @@ struct ChatCheckpointCard: View {
         }
         .padding(.horizontal, density.textInset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
         .accessibilityIdentifier("chat-checkpoint")
     }
 

@@ -7,6 +7,7 @@ struct WorkChangesView: View {
     let sent: [(ReviewComment, Date)]
     let canNote: Bool
     let showBranch: () -> Void
+    let openFile: (String) -> Void
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -104,6 +105,11 @@ struct WorkChangesView: View {
                                 .help(file.path)
                                 .accessibilityAddTraits(.isHeader)
                             counts(file)
+                            Spacer(minLength: 0)
+                            Button("Whole file") { openFile(file.path) }
+                                .buttonStyle(LoopflowButtonStyle(.quiet))
+                                .fixedSize()
+                                .help("Read the file from the working checkout")
                         }
                         if let oldPath = file.oldPath {
                             Text("Renamed from \(oldPath)")

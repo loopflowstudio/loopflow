@@ -18,6 +18,8 @@ final class WorkCheckoutBrowser {
     private(set) var content: Reading<TaskFileSnapshot> = .loading
     private(set) var pageCursor: String?
     private(set) var pageError: String?
+    @ObservationIgnored private(set) var directoryOffset: Double = 0
+    @ObservationIgnored private(set) var fileOffset: CGPoint = .zero
     private var directoryRevision = 0
     private var fileRevision = 0
 
@@ -38,7 +40,8 @@ final class WorkCheckoutBrowser {
         guard self.checkout != checkout else { return }
         self.checkout = checkout
         directory = ""
-        select(file: nil)
+        directoryOffset = 0
+        closeFile()
         reload()
     }
 
@@ -46,7 +49,7 @@ final class WorkCheckoutBrowser {
         if entry.kind == .directory {
             browse(entry.path)
         } else {
-            select(file: entry.path)
+            openFile(entry.path)
         }
     }
 
@@ -57,24 +60,49 @@ final class WorkCheckoutBrowser {
     private func browse(_ path: String) {
         guard directory != path else { return }
         directory = path
-        select(file: nil)
-        reload()
+        directoryOffset = 0
+        closeFile()
+        reloadDirectory()
     }
 
-    func select(file: String?) {
-        guard self.file != file else { return }
-        self.file = file
-        fileRevision += 1
-        content = .loading
+    func openFile(_ path: String) {
+        browse((path as NSString).deletingLastPathComponent)
+        guard file != path else { return }
+        file = path
+        fileOffset = .zero
+        reloadFile()
+    }
+
+    func closeFile() {
+        guard file != nil else { return }
+        file = nil
+        fileOffset = .zero
+        reloadFile()
     }
 
     func reload() {
+        reloadDirectory()
+        reloadFile()
+    }
+
+    func reloadDirectory() {
         directoryRevision += 1
-        fileRevision += 1
         listing = .loading
-        content = .loading
         pageCursor = nil
         pageError = nil
+    }
+
+    func reloadFile() {
+        fileRevision += 1
+        content = .loading
+    }
+
+    func noteDirectoryScroll(_ offset: Double, for request: Request) {
+        if request == listingRequest { directoryOffset = offset }
+    }
+
+    func noteFileScroll(_ offset: CGPoint, for request: Request) {
+        if request == previewRequest { fileOffset = offset }
     }
 
     func requestMore(_ cursor: String) {

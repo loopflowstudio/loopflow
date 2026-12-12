@@ -22,7 +22,7 @@ struct OffscreenSnapshotHarnessTests {
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
-        case files = "LoopflowMac.WorkCheckoutBrowserView · Files"
+        case files = "LoopflowMac.WorkWindowView · Files"
         case changes = "LoopflowMac.WorkWindowView · Branch changes"
         case turnChanges = "LoopflowMac.WorkWindowView · Turn changes"
         case reviewPage = "LoopflowMac.WorkWindowView · Full review page"
@@ -51,7 +51,7 @@ struct OffscreenSnapshotHarnessTests {
         static let workArea = Surface(group: "desktop", name: "work-area", scene: .workArea,
                                        viewports: [("wide", 1440, 900)])
         static let checkout = [
-            Surface(group: "desktop", name: "checkout-files", scene: .files, viewports: [("sheet", 920, 620)]),
+            Surface(group: "desktop", name: "files", scene: .files, viewports: work.viewports),
             Surface(group: "desktop", name: "branch-changes", scene: .changes, viewports: work.viewports),
             Surface(group: "desktop", name: "turn-changes", scene: .turnChanges, viewports: work.viewports),
             Surface(group: "desktop", name: "review-page", scene: .reviewPage, viewports: work.viewports),
@@ -149,7 +149,8 @@ struct OffscreenSnapshotHarnessTests {
         let workStore: WorkStore?
         let workAreaStore: WorkStore?
         if surfaces.contains(where: {
-            $0.scene == .work || $0.scene == .workArea || $0.scene.range != nil || $0.scene == .reviewPage
+            $0.scene == .work || $0.scene == .workArea || $0.scene == .files
+                || $0.scene.range != nil || $0.scene == .reviewPage
         }) {
             let fixture = try WorkFixtureTransport()
             let snapshot = await fixture.snapshot()
@@ -198,7 +199,9 @@ struct OffscreenSnapshotHarnessTests {
                     let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
                     if surface.scene == .files {
-                        bitmap = try render(await Fixtures.files(), size: size, theme: theme, density: density)
+                        let store = try #require(workStore)
+                        try await Fixtures.prepareFiles(in: store, deck: deck, windowWidth: size.width)
+                        bitmap = try render(WorkWindowView(store: store, deck: deck), size: size, theme: theme, density: density)
                     } else if let range = surface.scene.range {
                         let store = try #require(workStore)
                         try await Fixtures.prepareChanges(range, in: store, deck: deck, windowWidth: size.width)
@@ -343,14 +346,18 @@ struct OffscreenSnapshotHarnessTests {
             "Checking the waiting reason on the Task row…",
         ]
 
-        static func files() async throws -> WorkCheckoutBrowserView {
-            let browser = CheckoutBrowserFixture.companion(.files).files
-            browser.open(TaskFileEntry(path: "Sources", kind: .directory))
+        static func prepareFiles(in store: WorkStore, deck: WorkSessionDeckStore, windowWidth: CGFloat) async throws {
+            let selection = try #require(store.canvas.selection)
+            let checkout = try #require(store.projection.checkout(for: selection))
+            let companion = deck.companion(for: selection)
+            companion.follow(checkout)
+            companion.splitRatio = windowWidth >= 1440 ? 0.46 : 0.62
+            companion.open(.files, splitWidth: windowWidth - 220)
+            let browser = companion.files
+            browser.openFile(CheckoutBrowserFixture.path)
             await browser.readDirectory(try #require(browser.listingRequest))
-            browser.select(file: CheckoutBrowserFixture.path)
             await browser.readFile(try #require(browser.previewRequest))
             _ = try #require(browser.content.current)
-            return WorkCheckoutBrowserView(browser: browser, branch: "fix-transport", machineLabel: "Studio")
         }
 
         static func prepareChanges(_ range: WorkChangeRange, in store: WorkStore, deck: WorkSessionDeckStore,

@@ -53,18 +53,51 @@ struct WorkCheckoutBrowserTests {
             }
         }
         let browser = CheckoutBrowserFixture.companion(.files, query: query).files
-        browser.select(file: CheckoutBrowserFixture.path)
+        browser.openFile(CheckoutBrowserFixture.path)
         let oldRequest = try #require(browser.previewRequest)
         let oldRead = Task { await browser.readFile(oldRequest) }
         defer { oldRead.cancel(); signal.finish(); release.finish() }
         for await _ in started { break }
 
-        browser.select(file: "README.md")
-        browser.select(file: CheckoutBrowserFixture.path)
+        browser.openFile("README.md")
+        browser.openFile(CheckoutBrowserFixture.path)
         release.yield(())
         await oldRead.value
         #expect(browser.previewRequest != oldRequest)
         #expect(browser.content.isLoading)
+    }
+
+    @Test func openingASourcePathKeepsTheParentAndRestoresBothScrollPositions() throws {
+        let fixture = CheckoutBrowserFixture.self
+        let companion = fixture.companion(.changes(.branch))
+        let browser = companion.files
+        browser.openFile(fixture.path)
+        companion.show(.files)
+        #expect(browser.directory == "Sources")
+        #expect(browser.file == fixture.path)
+        let directory = try #require(browser.listingRequest)
+        let file = try #require(browser.previewRequest)
+        let offset = CGPoint(x: 70, y: 150)
+        browser.noteDirectoryScroll(200, for: directory)
+        browser.noteFileScroll(offset, for: file)
+
+        companion.show(.changes(.branch))
+        companion.show(.files)
+        browser.reload()
+        browser.noteDirectoryScroll(0, for: directory)
+        browser.noteFileScroll(.zero, for: file)
+        #expect(browser.directoryOffset == 200)
+        #expect(browser.fileOffset == offset)
+        #expect(browser.previewRequest?.path == fixture.path)
+
+        browser.closeFile()
+        #expect(browser.directory == "Sources")
+        #expect(browser.file == nil)
+        #expect(browser.directoryOffset == 200)
+        companion.follow(nil)
+        #expect(companion.view == .page)
+        #expect(browser.directoryOffset == 0)
+        #expect(browser.fileOffset == .zero)
     }
 }
 

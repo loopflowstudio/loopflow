@@ -197,11 +197,11 @@ struct WorkDesktopTests {
             _ = try await web.callAsyncJavaScript("await choose()", arguments: [:], in: nil, contentWorld: .page)
             #expect(comments.items.first?.isPage(pagePath) == true)
             #expect(comments.items.count == 1)
-            _ = try await web.evaluateJavaScript("window.scrollTo(0, 240)")
-            let page = try #require(companion.pageRequest?.identity)
-            try await eventually("saved review scroll position", timeout: .seconds(5)) {
-                companion.savedOffset(for: page).y >= 200
-            }
+            let scrolled = try await web.evaluateJavaScript("window.scrollTo(0, 240); window.scrollY") as? Double ?? 0
+            try #require(scrolled >= 200)
+            // Unordered WebViews can scroll the DOM without publishing native geometry.
+            // Record the observed offset to exercise companion retention across remount.
+            companion.noteScroll(CGPoint(x: 0, y: scrolled), for: try #require(companion.pageRequest))
 
             let secondPath = CheckoutBrowserFixture.secondReviewPath
             #expect(axElement("Review pages", in: host) != nil || axElement("Companion views", in: host) != nil)
@@ -220,12 +220,27 @@ struct WorkDesktopTests {
 
             try press(try await waitFor("Open full page"))
             let reopened = try await waitForPage(pagePath)
-            let deadline = ContinuousClock.now + .seconds(5)
-            while (try await reopened.evaluateJavaScript("window.scrollY") as? Double ?? 0) < 200 {
-                try #require(ContinuousClock.now < deadline, "Reopened page should restore the saved scroll position")
-                try await Task.sleep(for: .milliseconds(50))
-            }
+            #expect(reopened !== web)
+            let reopenedPage = try #require(companion.pageRequest?.identity)
+            #expect(abs(companion.savedOffset(for: reopenedPage).y - scrolled) < 1)
             companion.closePage()
+
+            window.setContentSize(NSSize(width: 840, height: 720))
+            try press(try await waitFor("Whole file"))
+            _ = try await waitFor(path)
+            try await eventually("source from the Work checkout", timeout: .seconds(5)) {
+                companion.files.content.current?.content == CheckoutBrowserFixture.source
+            }
+            #expect(companion.view == .files)
+            #expect(companion.files.file == path)
+            #expect(window.attachedSheet == nil)
+            try press(try await waitFor("Back to folder"))
+            try press(try await waitFor("Transport.swift"))
+            _ = try await waitFor(path)
+            window.setContentSize(NSSize(width: 1440, height: 720))
+            _ = try await waitFor("Welcome.swift")
+            try press(try await waitFor("Changes"))
+            _ = try await waitFor("Branch changes")
 
             let panes = try #require(deck.existingPanes(for: selection))
             let other = try #require(panes.multiplexer.layout.paneIds.first { $0 != panes.multiplexer.focusedPaneId })

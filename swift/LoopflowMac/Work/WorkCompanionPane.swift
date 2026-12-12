@@ -30,18 +30,24 @@ struct WorkCompanionPane: View {
             if case .changes(let range) = companion.view, let checkout = companion.checkout {
                 WorkChangesView(changes: companion.changes, comments: deck.reviewComments(for: checkout.work),
                     sent: deck.transcripts.sentLineNotes(for: checkout.work),
-                    canNote: canNote, showBranch: { open(.changes(.branch)) })
+                    canNote: canNote, showBranch: { open(.changes(.branch)) }, openFile: { path in
+                        open(.files)
+                        companion.files.openFile(path)
+                    })
                     .id(checkout)
                     .id(range)
                     .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
                     .environment(\.stateTitleUsesSerif, false)
+            } else if companion.view == .files, let checkout = companion.checkout {
+                WorkFilesView(browser: companion.files)
+                    .id(checkout)
             } else if let request = companion.pageRequest {
                 reviewPage(request)
                     .id(request.identity)
                     .environment(\.stateTitleUsesSerif, false)
             } else {
                 WorkDetailView(store: store, selection: selection, didFocus: didFocus,
-                               query: deck.query, memoryRevision: memoryRevision)
+                               memoryRevision: memoryRevision)
             }
         }
     }
@@ -154,7 +160,7 @@ struct WorkCompanionPane: View {
     }
 
     private var baseItems: [SegmentedSwitch<WorkCompanionView>.Item] {
-        [.init(.page, "Page"), .init(.changes(companion.changes.range), "Changes")]
+        [.init(.page, "Page"), .init(.changes(companion.changes.range), "Changes"), .init(.files, "Files")]
     }
 }
 

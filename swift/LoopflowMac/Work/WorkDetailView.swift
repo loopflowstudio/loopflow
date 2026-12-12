@@ -6,21 +6,12 @@ struct WorkDetailView: View {
     let selection: WorkPageSelection
     /// Keyboard focus landed in the page, so the Stage follows it here.
     var didFocus: () -> Void = {}
-    var query: RegistryQuery = RegistryQueryLocal.shared
     var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @State private var detail: WorkDetail?
     @State private var detailError: String?
     @State private var showBind = false
-    @State private var checkoutSheet: CheckoutSheet?
-
-    private struct CheckoutSheet: Identifiable {
-        let id: WorkCheckout
-        let branch: String
-        let machineLabel: String
-        let browser: WorkCheckoutBrowser
-    }
 
     private var work: Work? {
         if case .work(let id) = selection { return store.projection.work(id) }
@@ -111,16 +102,6 @@ struct WorkDetailView: View {
         }
         .sheet(isPresented: $showBind) {
             WorkBindSheet(store: store, selection: selection)
-        }
-        .sheet(item: $checkoutSheet) { sheet in
-            let selection = WorkPageSelection.workspace(machineId: sheet.id.machine, id: sheet.id.workspace)
-            WorkCheckoutBrowserView(browser: sheet.browser, branch: sheet.branch, machineLabel: sheet.machineLabel)
-                .onChange(of: store.projection.checkout(for: selection), initial: true) { _, checkout in
-                    if checkout != sheet.id {
-                        sheet.browser.follow(nil)
-                        checkoutSheet = nil
-                    }
-                }
         }
     }
 
@@ -237,13 +218,6 @@ struct WorkDetailView: View {
         }
     }
 
-    private func showFiles(in checkout: WorkCheckout, report: WorkTreeProjection.Report<Workspace>) {
-        let browser = WorkCheckoutBrowser(query: query)
-        browser.follow(checkout)
-        checkoutSheet = CheckoutSheet(id: checkout, branch: report.value.branch, machineLabel: report.label,
-                                      browser: browser)
-    }
-
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
         return WorkFacet("Workspace") {
@@ -262,11 +236,6 @@ struct WorkDetailView: View {
                 Text(workspace.branch).contentStrongFont()
             }
             Text(workspace.path).codeFont().textSelection(.enabled)
-            let workspaceSelection = WorkPageSelection.workspace(machineId: report.machine, id: workspace.id)
-            if let checkout = store.projection.checkout(for: workspaceSelection) {
-                Button("Files") { showFiles(in: checkout, report: report) }
-                    .buttonStyle(LoopflowButtonStyle(.neutral))
-            }
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
                 let title = pr.number.map { "PR #\($0)" } ?? "Pull request"

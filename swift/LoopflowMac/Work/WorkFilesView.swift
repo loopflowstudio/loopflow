@@ -1,11 +1,8 @@
 import Loopflow
 import SwiftUI
 
-struct WorkCheckoutBrowserView: View {
+struct WorkFilesView: View {
     let browser: WorkCheckoutBrowser
-    let branch: String
-    let machineLabel: String
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
 
@@ -13,82 +10,54 @@ struct WorkCheckoutBrowserView: View {
         let listing = browser.listingRequest
         let preview = browser.previewRequest
         let cursor = browser.pageCursor
-        VStack(spacing: 0) {
-            header
-            Divider()
-            HStack(spacing: 0) {
+        GeometryReader { geometry in
+            if geometry.size.width >= 560 {
+                HStack(spacing: 0) {
+                    list
+                        .frame(width: 176)
+                        .background(palette.desk)
+                    Divider()
+                    reader(drilled: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else if preview != nil {
+                reader(drilled: true)
+            } else {
                 list
-                    .frame(width: 260)
-                    .background(palette.desk)
-                Divider()
-                reader
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 740, idealWidth: 920, minHeight: 460, idealHeight: 630)
-        .background(palette.stage)
         .environment(\.stateTitleUsesSerif, false)
-        .task(id: listing) {
-            if let listing { await browser.readDirectory(listing) }
-        }
+        .task(id: listing) { if let listing { await browser.readDirectory(listing) } }
         .task(id: preview) { if let preview { await browser.readFile(preview) } }
         .task(id: cursor) { if let cursor, let listing { await browser.readMore(cursor, for: listing) } }
     }
 
-    private var header: some View {
-        HStack(spacing: Spacing.sm) {
-            SectionHeading(branch, detail: machineLabel)
-                .lineLimit(1)
-            Button("Refresh", systemImage: "arrow.clockwise") { browser.reload() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(LoopflowButtonStyle(.quiet))
-                .help("Refresh checkout")
-            Button("Close") { dismiss() }
-                .buttonStyle(LoopflowButtonStyle(.quiet))
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(.horizontal, Spacing.lg)
-        .frame(height: density.stripHeight)
-    }
-
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Spacing.xs) {
+            pathRow(browser.directory.isEmpty ? "." : browser.directory) {
                 if !browser.directory.isEmpty {
-                    Button("Parent folder", systemImage: "arrow.up") { browser.up() }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .help("Parent folder")
+                    iconButton("Parent folder", image: "arrow.up", action: browser.up)
                 }
-                let directory = browser.directory.isEmpty ? "." : browser.directory
-                Text(verbatim: directory)
-                    .font(Typography.metaMono)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(directory)
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, Spacing.sm)
-            .frame(minHeight: density.rowHeight)
-
-            if let page = browser.listing.current {
+            Divider()
+            if let page = browser.listing.current, let request = browser.listingRequest {
                 if page.entries.isEmpty && page.nextCursor == nil {
                     StateView("This folder is empty")
                 } else {
-                    directoryRows(page)
+                    directoryRows(page, request: request)
                 }
             } else if let message = browser.listing.failure {
                 StateView("Files unavailable", sentence: message) {
-                    Button("Retry") { browser.reload() }.buttonStyle(LoopflowButtonStyle(.quiet))
+                    Button("Retry", action: browser.reloadDirectory).buttonStyle(LoopflowButtonStyle(.quiet))
                 }
             } else {
                 loading
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func directoryRows(_ page: TaskDirectory) -> some View {
+    private func directoryRows(_ page: TaskDirectory, request: WorkCheckoutBrowser.Request) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(page.entries) { entry in
@@ -112,29 +81,55 @@ struct WorkCheckoutBrowserView: View {
             }
             .padding(.horizontal, Spacing.xs)
         }
-        .id(browser.directory)
+        .modifier(WorkScrollOffset(offset: browser.directoryOffset) { offset in
+            browser.noteDirectoryScroll(offset, for: request)
+        })
+        .id(request.path)
     }
 
-    @ViewBuilder private var reader: some View {
-        if let path = browser.file {
+    @ViewBuilder private func reader(drilled: Bool) -> some View {
+        if let request = browser.previewRequest {
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: path)
-                    .font(Typography.metaMono)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(path)
-                    .padding(.horizontal, Spacing.lg)
-                    .frame(minHeight: density.rowHeight)
+                pathRow(request.path, refresh: drilled) {
+                    if drilled {
+                        iconButton("Back to folder", image: "chevron.left", action: browser.closeFile)
+                    }
+                }
                 Divider()
-                fileContent
+                fileContent(for: request)
             }
-            .id(path)
+            .id(request.path)
         } else {
             StateView("Select a file")
         }
     }
 
-    @ViewBuilder private var fileContent: some View {
+    private func pathRow(_ path: String, refresh: Bool = true, @ViewBuilder leading: () -> some View) -> some View {
+        HStack(spacing: Spacing.xs) {
+            leading()
+            Text(verbatim: path)
+                .font(Typography.metaMono)
+                .foregroundStyle(palette.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(path)
+            Spacer(minLength: 0)
+            if refresh {
+                iconButton("Refresh files", image: "arrow.clockwise", action: browser.reload)
+            }
+        }
+        .padding(.horizontal, Spacing.sm)
+        .frame(height: density.rowHeight)
+    }
+
+    private func iconButton(_ title: String, image: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: image, action: action)
+            .labelStyle(.iconOnly)
+            .buttonStyle(LoopflowButtonStyle(.quiet))
+            .help(title)
+    }
+
+    @ViewBuilder private func fileContent(for request: WorkCheckoutBrowser.Request) -> some View {
         if let file = browser.content.current {
             if let source = file.content {
                 if source.isEmpty {
@@ -148,13 +143,16 @@ struct WorkCheckoutBrowserView: View {
                             .padding(Spacing.lg)
                     }
                     .defaultScrollAnchor(.topLeading, for: .alignment)
+                    .modifier(WorkScrollOffset(point: browser.fileOffset) { offset in
+                        browser.noteFileScroll(offset, for: request)
+                    })
                 }
             } else {
                 StateView(file.state.title)
             }
         } else if let message = browser.content.failure {
-            StateView("Preview unavailable", sentence: message) {
-                Button("Retry") { browser.reload() }.buttonStyle(LoopflowButtonStyle(.quiet))
+            StateView("File unavailable", sentence: message) {
+                Button("Retry", action: browser.reloadFile).buttonStyle(LoopflowButtonStyle(.quiet))
             }
         } else {
             loading

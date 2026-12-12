@@ -253,10 +253,12 @@ the strip once every Machine is live and healthy.
     **Whole branch** to widen back). Panes at least 560 pt wide show a file list
     rail beside the diff stream; narrower panes fold the list into an **N
     files** menu. Binary files, renames, 1 MiB truncation caps, and per-file
-    errors appear inline with **Retry**.
+    errors appear inline with **Retry**. Choose **Whole file** to read the path
+    as it exists in the working checkout.
   - **Files** browses directories and reads files on the Work’s checkout Machine
-    (read-only), side by side at 560 pt or wider and drilled with a back row
-    when narrower.
+    (read-only), side by side at 560 pt or wider. In a narrower pane,
+    **Back to folder** returns from the reader to the directory list. Use
+    **Refresh files** to reread the current location.
   - **Review pages** opens any built `.lf/scratch/*.html` page offline in the
     companion pane—either from a Chat card’s **Open full page** or from the
     header menu—without covering the composer. The active page appears as one

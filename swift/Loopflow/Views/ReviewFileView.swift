@@ -36,20 +36,19 @@ public struct ReviewFileView: View {
                     .foregroundStyle(palette.text)
                     .accessibilityAddTraits(.isHeader)
             }
-            if file.blocks.isEmpty { Text(file.status == .binary ? "Binary file" : "No text hunks") }
+            if file.rows.isEmpty { Text(file.status == .binary ? "Binary file" : "No text hunks") }
             VStack(alignment: .leading, spacing: 0) {
-                let rows = file.turnDiffRows
-                ForEach(rows.prefix(rowLimit)) { row in
-                    switch row.content {
+                ForEach(file.rows.prefix(rowLimit)) { row in
+                    switch row {
                     case .hunk(let header):
                         Text(verbatim: header)
                             .font(Typography.mono)
                             .padding(.vertical, Spacing.xxs)
-                    case .line(let line, let segments):
-                        diffLine(line, segments: segments)
+                    case .line(let line):
+                        diffLine(line)
                     }
                 }
-                if rows.count > rowLimit {
+                if file.rows.count > rowLimit {
                     Button("Show more lines") { rowLimit += 200 }.buttonStyle(LoopflowButtonStyle())
                 }
             }
@@ -83,7 +82,7 @@ public struct ReviewFileView: View {
         }
     }
 
-    @ViewBuilder private func diffLine(_ line: ReviewLine, segments: [ReviewSegment]?) -> some View {
+    @ViewBuilder private func diffLine(_ line: ReviewLine) -> some View {
         let side: ReviewSelection.Side = line.kind == .removed ? .old : .new
         let number = side == .old ? line.old : line.new
         let path = side == .old ? file.oldPath ?? file.path : file.path
@@ -94,7 +93,7 @@ public struct ReviewFileView: View {
         let ranges = ([selection].compactMap { $0 } + pending.compactMap(\.original)
                       + sent.compactMap { $0.0.original }).filter(matches)
         let selected = number.map { n in ranges.contains { ($0.first...$0.last).contains(n) } } ?? false
-        let row = lineLabel(line, segments: segments, selected: selected)
+        let row = lineLabel(line, selected: selected)
 
         if canNote, let comments, let number {
             Button {
@@ -134,7 +133,7 @@ public struct ReviewFileView: View {
         }
     }
 
-    private func lineLabel(_ line: ReviewLine, segments: [ReviewSegment]?, selected: Bool) -> some View {
+    private func lineLabel(_ line: ReviewLine, selected: Bool) -> some View {
         let tone: ThemeTone? = switch line.kind {
         case .added: palette.successTone
         case .removed: palette.failureTone
@@ -145,7 +144,7 @@ public struct ReviewFileView: View {
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.kind == .added ? "+" : line.kind == .removed ? "−" : " ")
                 .accessibilityHidden(true)
-            Text(colored(line, segments: segments, tone: tone))
+            Text(colored(line, tone: tone))
                 .foregroundStyle(palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -157,9 +156,9 @@ public struct ReviewFileView: View {
         .contentShape(Rectangle())
     }
 
-    private func colored(_ line: ReviewLine, segments: [ReviewSegment]?, tone: ThemeTone?) -> AttributedString {
-        if let cut = line.cut { return AttributedString(cut.shown + " …") }
-        guard let segments, let tone else { return AttributedString(line.text.isEmpty ? " " : line.text) }
+    private func colored(_ line: ReviewLine, tone: ThemeTone?) -> AttributedString {
+        if let prefix = line.displayPrefix { return AttributedString(prefix + " …") }
+        guard let segments = line.segments, let tone else { return AttributedString(line.text.isEmpty ? " " : line.text) }
         var text = AttributedString()
         for segment in segments {
             var part = AttributedString(segment.text)
@@ -170,32 +169,5 @@ public struct ReviewFileView: View {
             text.append(part)
         }
         return text
-    }
-}
-
-extension ReviewFile {
-    struct TurnDiffRow: Identifiable {
-        enum Content {
-            case hunk(String)
-            case line(ReviewLine, [ReviewSegment]?)
-        }
-        let id: String
-        let content: Content
-    }
-
-    var turnDiffRows: [TurnDiffRow] {
-        func row(_ line: ReviewLine, _ segments: [ReviewSegment]? = nil) -> TurnDiffRow {
-            TurnDiffRow(id: line.id(in: path), content: .line(line, segments))
-        }
-        return blocks.flatMap { block in
-            switch block {
-            case .hunk(let header): [TurnDiffRow(id: block.id(in: path), content: .hunk(header))]
-            case .context(let line): [row(line)]
-            case .moved(let move): move.lines.map { row($0) }
-            case .change(let change):
-                change.pairs.compactMap { pair in pair.removed.map { row($0, pair.removedSegments) } }
-                    + change.pairs.compactMap { pair in pair.added.map { row($0, pair.addedSegments) } }
-            }
-        }
     }
 }

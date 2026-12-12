@@ -97,9 +97,8 @@ On the page:
   queue only on success (even when a headless Graph worker built the page,
   `steer.send` reaches the Task's active work or primary interactive Session).
   In Desktop, the browser dock stays hidden so Desktop's comments strip and
-  conversation input remain the single queue; drafts survive switching companion
-  views (**Page**, **Changes**, **Files**) and clear when sent. Side-by-side
-  HTML diffs in **Diff** stay read-only.
+  conversation input share one queue. Drafts survive switching companion views
+  and clear when sent.
 - **Direct action buttons.** A button wired to a Loopflow operation (for
   example, **File Task now**) is separate from the reply queue. Clicking it
   shows the operation kind and fields inline in the browser or in a native
@@ -447,11 +446,9 @@ pointer or scrolling dismisses the hint immediately.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
-  beside **Open full page** (opening the offline page in the companion pane
-  beside Chat in the primary Desktop window, in an offline review sheet on
-  iPhone, or in **Files** in a repository window). Picking an option adds the
-  same pending note to your next message and syncs selection state with the full
-  page.
+  beside **Open full page**, which opens the offline page in the Desktop
+  companion pane or a sheet on iPhone. Picking an option queues it for your next
+  message and updates the selection on the full page.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N

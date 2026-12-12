@@ -172,18 +172,12 @@ struct WorkPage: View {
         }
         let sessions = panes.map(\.address)
         let multiplexer = workspace?.multiplexer
-        let visibleTerminals = Set(panes.compactMap { pane -> Address? in
-            guard layout != .page, pane.showsTerminal else { return nil }
-            guard let multiplexer else { return pane.address }
-            return multiplexer.isVisible(pane.address.paneId)
-                ? pane.address : nil
-        })
+        let visible = panes.filter { pane in
+            layout != .page && (multiplexer?.isVisible(pane.address.paneId) ?? true)
+        }
+        let visibleTerminals = Set(visible.filter(\.showsTerminal).map(\.address))
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
-        let editable = panes.filter { pane in
-            guard layout != .page, pane.ownsChatComposer else { return false }
-            guard let multiplexer else { return true }
-            return multiplexer.isVisible(pane.address.paneId)
-        }.map(\.address)
+        let editable = visible.filter(\.ownsChatComposer).map(\.address)
         let composer = store.composer(for: selection)
         let preferredChat = editable.first { $0 == focused } ?? editable.first
         let dropPane = composer.pendingDrop.flatMap { drop in
@@ -206,12 +200,11 @@ struct WorkPage: View {
                     .padding(.horizontal, Spacing.xxl)
             }
             let detailFocused = sessions.isEmpty || layout == .page || stageFocus == .detail
-            let interactive = panes.contains { pane in
-                guard layout != .page, !pane.isEndedHeadless else { return false }
-                guard let multiplexer else { return true }
-                return multiplexer.isVisible(pane.address.paneId)
-            }
-            let showsInputBar = !interactive || composer.receipt != nil
+            let showsInputBar = visible.allSatisfy(\.isEndedHeadless) || composer.receipt != nil
+            let inputBar = WorkInputLineView(store: store, selection: selection,
+                workspaceSession: focused.flatMap { address in
+                    store.projection.liveSession(at: address).map { (address, $0.title) }
+                })
             let detail = WorkCompanionPane(store: store, selection: selection, companion: companion, deck: deck,
                 hasSessions: !sessions.isEmpty, focused: detailFocused,
                 didFocus: { stageFocus = .detail },
@@ -219,12 +212,7 @@ struct WorkPage: View {
             if sessions.isEmpty || layout == .page {
                 VStack(alignment: .leading, spacing: 0) {
                     detail
-                    if showsInputBar {
-                        WorkInputLineView(store: store, selection: selection,
-                            workspaceSession: focused.flatMap { address in
-                                store.projection.liveSession(at: address).map { (address, $0.title) }
-                            })
-                    }
+                    if showsInputBar { inputBar }
                 }
                 .paneStage(focused: true)
                 .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
@@ -241,12 +229,7 @@ struct WorkPage: View {
                         deckView.environment(\.stateTitleUsesSerif, layout == .session && stateTitleUsesSerif)
                     } second: { stagedDetail }
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { splitWidth = $0 }
-                    if showsInputBar {
-                        WorkInputLineView(store: store, selection: selection,
-                            workspaceSession: focused.flatMap { address in
-                                store.projection.liveSession(at: address).map { (address, $0.title) }
-                            })
-                    }
+                    if showsInputBar { inputBar }
                 }
             }
         }

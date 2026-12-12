@@ -146,7 +146,7 @@ struct WorkChangesView: View {
             }
             if patch.binary {
                 Text("Binary file")
-            } else if let file = patch.file, !file.blocks.isEmpty {
+            } else if let file = patch.file, !file.rows.isEmpty {
                 ReviewFileView(file: file, before: patch.before, after: patch.after,
                                comments: comments, sent: sent, canNote: canNote, showsHeader: false)
             } else if !patch.truncated {

@@ -27,10 +27,12 @@ struct OffscreenSnapshotHarnessTests {
         case turnChanges = "LoopflowMac.WorkWindowView · Turn changes"
         case reviewPage = "LoopflowMac.WorkWindowView · Full review page"
 
-        var range: WorkChangeRange? {
+        var companionView: WorkCompanionView? {
             switch self {
-            case .changes: .branch
-            case .turnChanges: .turn(before: "abc", after: "def")
+            case .files: .files
+            case .changes: .changes(.branch)
+            case .turnChanges: .changes(.turn(before: "abc", after: "def"))
+            case .reviewPage: .reviewPage(path: CheckoutBrowserFixture.reviewPath)
             default: nil
             }
         }
@@ -100,15 +102,23 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test(arguments: [Surface.mobileChat, Surface.work] + Surface.checkout + Surface.cards)
-    private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
+    @Test func writesDetailedTwoTimesPNGInEachTheme() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let themes = try resolveThemes(Self.defaultThemes)
-        try await capture(in: directory, themes: themes, density: .compact, surfaces: [surface])
+        let surfaces = [Surface.mobileChat, .work] + Surface.checkout + Surface.cards
+        try await capture(in: directory, themes: themes, density: .compact, surfaces: surfaces)
         let manifest = try Data(contentsOf: directory.appendingPathComponent("manifest.json"))
         let snapshots = try JSONDecoder().decode([Snapshot].self, from: manifest)
+        for surface in surfaces {
+            try checkSnapshots(snapshots.filter { $0.surface == surface.id }, for: surface,
+                               themes: themes, in: directory)
+        }
+    }
+
+    private func checkSnapshots(_ snapshots: [Snapshot], for surface: Surface, themes: [ThemeDefinition],
+                                in directory: URL) throws {
         #expect(snapshots.allSatisfy { $0.density == InterfaceDensity.compact.rawValue })
         let expected = surface.viewports.flatMap { viewport in themes.map { (viewport, $0.name) } }
         #expect(snapshots.map(\.theme) == expected.map(\.1))
@@ -149,8 +159,7 @@ struct OffscreenSnapshotHarnessTests {
         let workStore: WorkStore?
         let workAreaStore: WorkStore?
         if surfaces.contains(where: {
-            $0.scene == .work || $0.scene == .workArea || $0.scene == .files
-                || $0.scene.range != nil || $0.scene == .reviewPage
+            $0.scene == .work || $0.scene == .workArea || $0.scene.companionView != nil
         }) {
             let fixture = try WorkFixtureTransport()
             let snapshot = await fixture.snapshot()
@@ -198,23 +207,15 @@ struct OffscreenSnapshotHarnessTests {
                     let file = "\(surface.id)-\(viewport.name)-\(name).png"
                     let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
-                    if surface.scene == .files {
+                    if let view = surface.scene.companionView {
                         let store = try #require(workStore)
-                        try await Fixtures.prepareFiles(in: store, deck: deck, windowWidth: size.width)
-                        bitmap = try render(WorkWindowView(store: store, deck: deck), size: size, theme: theme, density: density)
-                    } else if let range = surface.scene.range {
-                        let store = try #require(workStore)
-                        try await Fixtures.prepareChanges(range, in: store, deck: deck, windowWidth: size.width)
-                        bitmap = try render(WorkWindowView(store: store, deck: deck), size: size, theme: theme, density: density)
-                    } else if surface.scene == .reviewPage {
-                        let store = try #require(workStore)
-                        let selection = try #require(store.canvas.selection)
-                        let companion = deck.companion(for: selection)
-                        companion.follow(try #require(store.projection.checkout(for: selection)))
-                        companion.splitRatio = size.width >= 1440 ? 0.46 : 0.62
-                        companion.open(.reviewPage(path: CheckoutBrowserFixture.reviewPath), splitWidth: size.width - 220)
-                        bitmap = try await renderReviewPage(WorkWindowView(store: store, deck: deck),
-                                                            size: size, theme: theme, density: density)
+                        try await Fixtures.prepare(view, in: store, deck: deck, windowWidth: size.width)
+                        let window = WorkWindowView(store: store, deck: deck)
+                        if case .reviewPage = view {
+                            bitmap = try await renderReviewPage(window, size: size, theme: theme, density: density)
+                        } else {
+                            bitmap = try render(window, size: size, theme: theme, density: density)
+                        }
                     } else if let card = try Fixtures.card(for: surface.scene, desktop: surface.group == "desktop") {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
                     } else {
@@ -346,43 +347,40 @@ struct OffscreenSnapshotHarnessTests {
             "Checking the waiting reason on the Task row…",
         ]
 
-        static func prepareFiles(in store: WorkStore, deck: WorkSessionDeckStore, windowWidth: CGFloat) async throws {
+        static func prepare(_ view: WorkCompanionView, in store: WorkStore, deck: WorkSessionDeckStore,
+                            windowWidth: CGFloat) async throws {
             let selection = try #require(store.canvas.selection)
             let checkout = try #require(store.projection.checkout(for: selection))
             let companion = deck.companion(for: selection)
             companion.follow(checkout)
             companion.splitRatio = windowWidth >= 1440 ? 0.46 : 0.62
-            companion.open(.files, splitWidth: windowWidth - 220)
-            let browser = companion.files
-            browser.openFile(CheckoutBrowserFixture.path)
-            await browser.readDirectory(try #require(browser.listingRequest))
-            await browser.readFile(try #require(browser.previewRequest))
-            _ = try #require(browser.content.current)
-        }
-
-        static func prepareChanges(_ range: WorkChangeRange, in store: WorkStore, deck: WorkSessionDeckStore,
-                                   windowWidth: CGFloat) async throws {
-            let selection = try #require(store.canvas.selection)
-            let checkout = try #require(store.projection.checkout(for: selection))
-            let companion = deck.companion(for: selection)
-            companion.follow(checkout)
-            companion.splitRatio = windowWidth >= 1440 ? 0.46 : 0.62
-            companion.open(.changes(range), splitWidth: windowWidth - 220)
-            let changes = companion.changes
-            let request = try #require(changes.request)
-            await changes.readChanges(request)
-            for file in try #require(changes.listing.current) {
-                await changes.readPatch(file.path, for: request)
-            }
-            let comments = deck.reviewComments(for: checkout.work)
-            comments.items.removeAll()
-            if range == .branch {
-                let path = CheckoutBrowserFixture.path
-                let file = try #require(changes.patches[path]?.current?.file)
-                comments.select(path: path, source: .file(draft: false), line: 4, extend: false)
-                comments.select(path: path, source: .file(draft: false), line: 5, extend: true)
-                comments.draft = "Keep the handshake with the reconnect."
-                comments.add(anchor: try #require(comments.selection).excerpt(in: file))
+            companion.open(view, splitWidth: windowWidth - 220)
+            switch view {
+            case .files:
+                let browser = companion.files
+                browser.openFile(CheckoutBrowserFixture.path)
+                await browser.readDirectory(try #require(browser.listingRequest))
+                await browser.readFile(try #require(browser.previewRequest))
+                _ = try #require(browser.content.current)
+            case .changes(let range):
+                let changes = companion.changes
+                let request = try #require(changes.request)
+                await changes.readChanges(request)
+                for file in try #require(changes.listing.current) {
+                    await changes.readPatch(file.path, for: request)
+                }
+                let comments = deck.reviewComments(for: checkout.work)
+                comments.items.removeAll()
+                if range == .branch {
+                    let path = CheckoutBrowserFixture.path
+                    let file = try #require(changes.patches[path]?.current?.file)
+                    comments.select(path: path, source: .file(draft: false), line: 4, extend: false)
+                    comments.select(path: path, source: .file(draft: false), line: 5, extend: true)
+                    comments.draft = "Keep the handshake with the reconnect."
+                    comments.add(anchor: try #require(comments.selection).excerpt(in: file))
+                }
+            case .page, .reviewPage:
+                break
             }
         }
 

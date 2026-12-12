@@ -76,15 +76,15 @@ struct ChatTurnDiffTests {
          scope.isEmpty
 
         """).files.first)
-        let rows = file.turnDiffRows
+        let rows = file.rows
         #expect(rows.count == 4)
-        guard case .line(let line, let segments) = rows[2].content else {
+        guard case .line(let line) = rows[2] else {
             Issue.record("Missing added line")
             return
         }
         #expect(line.new == 7)
-        #expect(segments?.filter(\.changed).map(\.text) == ["new"])
-        #expect(segments?.map(\.text).joined() == line.text)
+        #expect(line.segments?.filter(\.changed).map(\.text) == ["new"])
+        #expect(line.segments?.map(\.text).joined() == line.text)
 
         let comments = ReviewComments()
         let source = ReviewSelection.Source.comparison(side: .new, before: "base", after: workingFile ? nil : "head")

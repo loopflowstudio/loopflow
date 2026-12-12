@@ -62,11 +62,12 @@ public struct LoopflowPalette: Sendable {
     public var titlebarBackground: Color { definition.titlebar.color }
     public var desk: Color { definition.desk.color }
     public var stage: Color { definition.stage.color }
+    public var stageUnfocused: Color { definition.stageUnfocused.color }
+    public var paneFocusedBorder: Color { definition.stage == definition.desk ? borderActive : stageEdge }
     public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }
     public var commandBarBase: Color { text.opacity(PaletteDefinition.wellOpacity) }
     public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }
     public var codeWell: Color { commandBarBase }
-    public var registerTick: Color { text.opacity(0.34) }
     public var background: Color { definition.background.color }
     public var surface: Color { definition.surface.color }
     public var surfaceMuted: Color { definition.surfaceMuted.color }
@@ -124,6 +125,7 @@ public extension EnvironmentValues {
 
 extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
+    public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085
 
@@ -137,7 +139,7 @@ extension PaletteDefinition {
     }
 
     public var readabilityErrors: [String] {
-        let surfaces = [desk, stage, background, surface, surfaceMuted, surfaceElement]
+        let surfaces = [desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement]
         let tones = [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone]
         var errors: [String] = []
         func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {
@@ -152,7 +154,7 @@ extension PaletteDefinition {
                 check("text", ink, on: base)
             }
         }
-        for base in [desk, stage] {
+        for base in [desk, stage, stageUnfocused] {
             check("link text", linkInk, on: base)
             let selected = base.mixed(with: selectionFill.rgb, amount: opacity)
             check("selected text", text, on: selected)

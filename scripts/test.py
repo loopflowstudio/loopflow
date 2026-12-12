@@ -736,6 +736,7 @@ SUITES: list[Suite] = [
         match=lambda c: (
             _touches(
                 c,
+                "swift/LoopflowDesign/",
                 "swift/LoopflowMac/",
                 "swift/LoopflowUITests/",
             )

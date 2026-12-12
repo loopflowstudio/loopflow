@@ -2,6 +2,8 @@ import SwiftUI
 import CoreText
 
 public enum Spacing {
+    public static let paneInset: CGFloat = 6
+    public static let gutter: CGFloat = 6
     public static let xxs: CGFloat = 2
     public static let xs: CGFloat = 4
     public static let sm: CGFloat = 8
@@ -13,6 +15,7 @@ public enum Spacing {
 }
 
 public enum HitTarget {
+    static let paneControl: CGFloat = 20
     public static let minimum: CGFloat = 24
     public static let comfortable: CGFloat = 32
     public static let touch: CGFloat = 44
@@ -48,14 +51,13 @@ public enum Mark {
     public static let spine: CGFloat = 2
     /// The bottom edge of a keycap.
     public static let keycapBase: CGFloat = 2
-    public static let tick = CGSize(width: 2, height: 8)
 }
 
 public enum InterfaceDensity: String, CaseIterable, Sendable {
     case compact, comfortable
 
     public static let columnMax: CGFloat = 720
-    static let composerWritingHeight: CGFloat = 40
+    public static let composerWritingHeight: CGFloat = 40
     public var title: String { rawValue.capitalized }
     public var stripHeight: CGFloat { self == .compact ? 32 : 38 }
     public var columnInset: CGFloat { self == .compact ? Spacing.lg : Spacing.xl }
@@ -163,7 +165,7 @@ public enum Typography {
     /// The Mac text step in points for AppKit fields.
     public static let textSize: CGFloat = 13
     /// The iPhone body step before Dynamic Type scaling in UIKit fields.
-    static let iPhoneTextSize: CGFloat = 17
+    public static let iPhoneTextSize: CGFloat = 17
     /// Ghostty's `font-size` default; the person's configuration replaces it on the Mac.
     #if os(iOS)
     public static let terminalSize: CGFloat = 12
@@ -203,7 +205,6 @@ public struct TypographyScale: Equatable, Sendable {
     public var paneTitle: Font {
         rampFont(Typography.sansStrongFace, mac: paneTitleSize, iPhone: 17, .headline)
     }
-    public var paneTitleTracking: CGFloat { -0.01 * paneTitleSize }
     public var content: Font {
         rampFont(Typography.sansFace, mac: CGFloat(contentSize), iPhone: Typography.iPhoneTextSize, .body)
     }
@@ -238,16 +239,7 @@ private struct ScaledDesktopFont: ViewModifier {
     func body(content: Content) -> some View { content.font(scale[keyPath: key]) }
 }
 
-private struct ScaledPaneTitle: ViewModifier {
-    @Environment(\.typographyScale) private var scale
-
-    func body(content: Content) -> some View {
-        content.font(scale.paneTitle).tracking(scale.paneTitleTracking)
-    }
-}
-
 public extension View {
-    func scaledPaneTitle() -> some View { modifier(ScaledPaneTitle()) }
     func persistedTypographyScale() -> some View { modifier(PersistedTypographyScale()) }
     func contentFont() -> some View { modifier(ScaledDesktopFont(key: \.content)) }
     func contentStrongFont() -> some View { modifier(ScaledDesktopFont(key: \.contentStrong)) }

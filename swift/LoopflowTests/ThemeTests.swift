@@ -1,4 +1,5 @@
 #if os(macOS)
+@testable import LoopflowDesign
 import AppKit
 import Foundation
 import Testing

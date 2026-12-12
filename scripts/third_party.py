@@ -24,7 +24,7 @@ TARGETS = (
 )
 GHOSTTY_SCOPE = "GhosttyKit"
 RESOURCE_DIRS = (
-    "swift/Loopflow/Fonts",
+    "swift/LoopflowDesign/Fonts",
     "swift/LoopflowMac/GhosttyResources",
     "swift/GhosttyKitPatches",
     "third_party",

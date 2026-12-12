@@ -704,6 +704,7 @@ def test_changed_gate_always_runs_architecture_check():
         "swift/LoopflowiOS/MobileClient.swift",
         "swift/LoopflowMobile/RemoteMobileClient.swift",
         "swift/Loopflow/Services/ServerProtocol.swift",
+        "swift/LoopflowDesign/Tokens/BrandColors.swift",
         "tests/fixtures/dto/server/welcome.json",
     ],
 )

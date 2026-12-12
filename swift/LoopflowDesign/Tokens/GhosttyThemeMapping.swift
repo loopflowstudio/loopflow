@@ -59,11 +59,13 @@ public enum GhosttyThemeMapping {
         let surfaces = [background, surface(0.025), surface(0.045), surface(0.07)]
         let stage = dark ? background : surfaces[1]
         let desk = Self.desk(for: stage)
-        let grounds = surfaces + [desk]
+        let stageUnfocused = stage.mixed(with: desk, amount: 0.5)
+        let stageGrounds = [desk, stage, stageUnfocused]
+        let grounds = surfaces + [desk, stageUnfocused]
         let foreground = quiet(terminal.foreground, retaining: 0.15)
-        let text = foreground.readable(on: grounds + [desk, stage].map { $0.mixed(with: textEnd, amount: opacity) },
+        let text = foreground.readable(on: grounds + stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) },
                                        dark: lightInk)
-        let selected = [desk, stage].map { $0.mixed(with: text, amount: opacity) }
+        let selected = stageGrounds.map { $0.mixed(with: text, amount: opacity) }
         let insets = [PaletteDefinition.wellOpacity, PaletteDefinition.requestOpacity].map {
             stage.mixed(with: text, amount: $0)
         }

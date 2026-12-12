@@ -26,6 +26,8 @@ Streaming logs (long-running commands):
 from __future__ import annotations
 
 import argparse
+import html
+import json
 import os
 import plistlib
 import shutil
@@ -596,8 +598,70 @@ def cmd_bundle_control_tools(output: Path) -> int:
 # --- Screenshots ---
 
 
-def cmd_screenshots(output: Path, themes: str | None = None, skip_build: bool = False) -> int:
+def _catalog_index(staging: Path, pngs: list[Path]) -> Path:
+    entries = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
+    if sorted(entry["file"] for entry in entries) != [path.name for path in pngs]:
+        raise ValueError("Catalog manifest does not match captured PNGs")
+
+    groups: dict[str, dict[str, list[str]]] = {}
+    for entry in entries:
+        cards = groups.setdefault(entry["group"], {}).setdefault(entry["surface"], [])
+        file = html.escape(entry["file"], quote=True)
+        theme = (
+            entry["theme"] if entry["surface"] != "theme-contact-sheet" else "All bundled themes"
+        )
+        label = html.escape(f"{theme} · {entry['density'].capitalize()}")
+        viewport = f"{entry['width'] // 2}×{entry['height'] // 2}"
+        cards.append(
+            f'<figure><a href="{file}"><img src="{file}" alt="{label}" loading="lazy"></a>'
+            f"<figcaption>{label} · {viewport}</figcaption></figure>"
+        )
+
+    sections = []
+    for group, surfaces in groups.items():
+        rows = [
+            f"<h3>{html.escape(surface.replace('-', ' ').capitalize())}</h3>"
+            f'<div class="captures">{"".join(cards)}</div>'
+            for surface, cards in surfaces.items()
+        ]
+        sections.append(f"<section><h2>{html.escape(group)}</h2>{''.join(rows)}</section>")
+
+    index = staging / "index.html"
+    index.write_text(
+        """<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loopflow Design Catalog</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 2rem auto; max-width: 100rem; padding: 0 1rem; }
+  section { margin-block: 2.5rem; }
+  .captures { display: grid; gap: 1rem;
+              grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
+  figure { margin: 0; }
+  img { display: block; width: 100%; }
+  figcaption { margin-block-start: .4rem; }
+</style>
+<h1>Loopflow Design Catalog</h1>
+"""
+        + "\n".join(sections),
+        encoding="utf-8",
+    )
+    return index
+
+
+def cmd_screenshots(
+    output: Path | None = None,
+    themes: str | None = None,
+    skip_build: bool = False,
+    catalog: bool = False,
+) -> int:
     """Capture the Swift fixture views without opening an app or connecting to a Machine."""
+    if output is None:
+        output = REPO_ROOT / ".lf/scratch/screenshots"
+        if catalog:
+            output /= "catalog"
     env = {name: value for name, value in os.environ.items() if not name.startswith("LF_")}
     env.pop("LOOPFLOW_SNAPSHOT_THEMES", None)
     if themes is not None:
@@ -625,7 +689,9 @@ def cmd_screenshots(output: Path, themes: str | None = None, skip_build: bool = 
         "--package-path",
         str(SWIFT_DIR),
         "--filter",
-        "OffscreenSnapshotHarnessTests/captureRequestedSnapshots",
+        "DesignCatalogSnapshotTests/captureRequestedCatalog"
+        if catalog
+        else "OffscreenSnapshotHarnessTests/captureRequestedSnapshots",
     ]
     if not already_headless:
         capture = [
@@ -650,6 +716,12 @@ def cmd_screenshots(output: Path, themes: str | None = None, skip_build: bool = 
         if not pngs or any(not path.is_file() or path.stat().st_size == 0 for path in files):
             print("Screenshot capture did not produce PNGs and a manifest.", file=sys.stderr)
             return 1
+        if catalog:
+            try:
+                files.append(_catalog_index(staging, pngs))
+            except (KeyError, TypeError, ValueError) as error:
+                print(f"Invalid screenshot catalog manifest: {error}", file=sys.stderr)
+                return 1
         for path in files:
             destination = output / path.name
             path.replace(destination)
@@ -702,10 +774,14 @@ def main() -> int:
             sub.add_argument(
                 "--output",
                 type=lambda p: Path(p).expanduser().resolve(),
-                default=REPO_ROOT / ".lf/scratch/screenshots",
-                help="Destination directory (default: .lf/scratch/screenshots)",
+                help="Destination (default: .lf/scratch/screenshots, or its catalog subdirectory)",
             )
             sub.add_argument("--skip-build", action="store_true", help="Reuse the Swift test build")
+            sub.add_argument(
+                "--catalog",
+                action="store_true",
+                help="Capture the design catalog in both densities",
+            )
         if name == "setup":
             sub.add_argument(
                 "--install",
@@ -738,7 +814,9 @@ def main() -> int:
     if args.command == "bundle-control-tools":
         return func(output=args.output)
     if args.command == "screenshots":
-        return func(output=args.output, themes=args.themes, skip_build=args.skip_build)
+        return func(
+            output=args.output, themes=args.themes, skip_build=args.skip_build, catalog=args.catalog
+        )
     return func()
 
 

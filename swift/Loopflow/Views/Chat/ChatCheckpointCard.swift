@@ -1,3 +1,4 @@
+import LoopflowDesign
 import SwiftUI
 
 /// The first nine served options have a single-key shortcut in displayed order.
@@ -47,7 +48,6 @@ struct ChatCheckpointCard: View {
         }
         .padding(.horizontal, density.textInset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
         .accessibilityIdentifier("chat-checkpoint")
     }
 

@@ -1,3 +1,4 @@
+import LoopflowDesign
 import SwiftUI
 
 struct ChatPageCard: View {
@@ -9,12 +10,6 @@ struct ChatPageCard: View {
     @State private var reading: ReviewPage?
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
-
-    private var spine: Color {
-        guard let page = reading else { return palette.textTertiary }
-        let state = comments.pageState(path: path, buildID: page.buildId) ?? .null
-        return page.controls.contains { !$0.selected(in: state).isEmpty } ? palette.selectionEdge : palette.textTertiary
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -61,7 +56,6 @@ struct ChatPageCard: View {
         }
         .font(Typography.text)
         .padding(.horizontal, density.textInset)
-        .overlay(alignment: .leading) { Rectangle().fill(spine).frame(width: Mark.spine) }
         .padding(.vertical, Spacing.xs)
         .task(id: path) {
             let page = try? await read(path, ReviewPage.maxBytes)

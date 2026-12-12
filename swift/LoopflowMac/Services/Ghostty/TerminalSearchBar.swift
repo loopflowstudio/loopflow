@@ -1,3 +1,4 @@
+import LoopflowDesign
 import AppKit
 import Loopflow
 
@@ -144,13 +145,14 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
 
     func end() {
         guard !isHidden else { return }
-        let hadFocus = window?.firstResponder === field.currentEditor()
+        let editor = field.currentEditor()
+        let hadFocus = editor != nil && window?.firstResponder === editor
         isHidden = true
         results = TerminalSearchResults()
         resizeTerminal()
         // A callback arriving after a context switch must not steal focus.
         if hadFocus {
-            window?.makeFirstResponder(terminal)
+            terminal?.requestFocus()
         }
     }
 

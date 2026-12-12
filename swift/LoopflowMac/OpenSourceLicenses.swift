@@ -1,3 +1,4 @@
+import LoopflowDesign
 import AppKit
 import Loopflow
 import SwiftUI

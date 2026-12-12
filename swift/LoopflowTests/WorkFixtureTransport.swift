@@ -5,6 +5,7 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
+    private let workListFailure: String?
     private let list: WorkList
     private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
@@ -34,7 +35,8 @@ actor WorkFixtureTransport: WorkTransport {
     private(set) var runReadCount = 0
     private(set) var workTreeScopes: [Bool] = []
 
-    init() throws {
+    init(lowDisk: Bool = true, workListFailure: String? = nil) throws {
+        self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
         var listObject: [String: Any] = try Self.cast(work["list"])
         var nodes: [[String: Any]] = try Self.cast(listObject["works"])
@@ -95,12 +97,14 @@ actor WorkFixtureTransport: WorkTransport {
         }
         first["workspaces"] = bound
         laptopFields["works"] = [first] + rows.dropFirst()
+        if !lowDisk { laptopFields["disk"] = NSNull() }
         let laptop: MachineState = try Self.decode(laptopFields)
         let laptopId = laptopReading.machine
 
         let secondId = "home_00000000000000000000000000000001"
         let secondLabel = "Studio Mac"
         var second = overlay
+        if !lowDisk { second["disk"] = NSNull() }
         second["unbound_sessions"] = []
         let primaryWorkId: String = try Self.cast(first["work_id"])
         var running = first
@@ -193,7 +197,13 @@ actor WorkFixtureTransport: WorkTransport {
     func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         callCount += 1
         workTreeScopes.append(includeEnded)
-        return AsyncThrowingStream { $0.yield(.available(includeEnded ? listIncludingEnded : list)) }
+        return AsyncThrowingStream { continuation in
+            if let workListFailure {
+                continuation.finish(throwing: RegistryQueryError(workListFailure))
+            } else {
+                continuation.yield(.available(includeEnded ? listIncludingEnded : list))
+            }
+        }
     }
 
     func localMachine() -> String { localMachineId }

@@ -1,3 +1,4 @@
+import LoopflowDesign
 import Loopflow
 import SwiftUI
 
@@ -9,22 +10,14 @@ struct WorkWindowView: View {
     @FocusState private var filterFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            WorkTopBarView(store: store)
-            HStack(spacing: 0) {
-                if !store.preferences.sidebarCollapsed {
-                    WorkSidebarView(store: store)
-                        .frame(width: density == .compact ? 244 : 268)
-                    DeskSeamTicks(vertical: true).frame(width: PaneGeometry.spacing)
-                }
-                canvas
-                    .padding(.leading, store.preferences.sidebarCollapsed ? PaneGeometry.spacing : 0)
-                    .padding([.trailing, .bottom], PaneGeometry.spacing)
-            }
-            .background(palette.desk)
+        WindowScaffold(sidebarVisible: !store.preferences.sidebarCollapsed, header: WorkTopBarView(store: store)) {
+            WorkSidebarView(store: store)
+                .frame(width: density == .compact ? 244 : 268)
+        } canvas: {
+            canvas
         }
-        .background(palette.desk)
         .ignoresSafeArea(.container, edges: .top)
+        .measuredWindowMetrics()
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
@@ -50,24 +43,19 @@ struct WorkWindowView: View {
 
     @ViewBuilder
     private var canvas: some View {
-        let content = VStack(alignment: .leading, spacing: 0) {
-            WorkFreshnessStrip(store: store)
-            switch store.canvas {
-            case .allWork:
+        switch store.canvas {
+        case .allWork:
+            Pane(isFocused: true) {
                 WorkOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
-            case .ready:
-                WorkOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
-            case .page(let selection):
-                WorkPage(store: store, selection: selection, deck: deck)
-                    .id(selection)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // A Page's panes each carry their own stage; the lists are one lit sheet.
-        if case .page = store.canvas {
-            content
-        } else {
-            content.paneStage(focused: true)
+        case .ready:
+            Pane(isFocused: true) {
+                WorkOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
+            }
+        case .page(let selection):
+            WorkPage(store: store, selection: selection, deck: deck)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .id(selection)
         }
     }
 }
@@ -78,44 +66,6 @@ extension FocusedValues {
     var workStore: WorkStore? {
         get { self[WorkStoreKey.self] }
         set { self[WorkStoreKey.self] = newValue }
-    }
-}
-
-struct WorkFreshnessStrip: View {
-    let store: WorkStore
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        let reports = store.machines.filter { !$0.value.stateReach.isLive }
-        let disks = store.projection.diskNotices
-        if !disks.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(disks.indices, id: \.self) { index in
-                    WorkNoticeRow(sentence: disks[index].value.sentence, evidence: workEvidence(disks[index]),
-                                   warning: disks[index].value.condition == .warning)
-                }
-            }
-            .padding(.horizontal, Spacing.xxl)
-        }
-        if !reports.isEmpty || store.workListError != nil || store.fleetError != nil {
-            ScrollView(.horizontal) {
-                HStack(spacing: Spacing.lg) {
-                    ForEach(reports.keys.sorted(), id: \.self) { id in
-                        if let machine = reports[id] {
-                            let state = machine.stateReach.freshness(observedAt: machine.state?.observedAt)
-                            Text("\(store.machineName(id)) · \(state)")
-                        }
-                    }
-                    if let error = store.workListError { Text("Work list unavailable · \(error)") }
-                    if let error = store.fleetError { Text("Machine reports unavailable · \(error)") }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .font(Typography.meta)
-            .foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, Spacing.xxl)
-            .padding(.vertical, Spacing.sm)
-        }
     }
 }
 

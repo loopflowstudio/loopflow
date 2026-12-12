@@ -1,3 +1,4 @@
+import LoopflowDesign
 import SwiftUI
 import Observation
 
@@ -307,9 +308,6 @@ struct HarnessModelPicker: View {
             .frame(minHeight: HitTarget.control)
             .background(current || selection.highlighted == choice.id ? palette.selectionFill : .clear,
                         in: RoundedRectangle(cornerRadius: CornerRadius.row))
-            .overlay(alignment: .leading) {
-                if current { Rectangle().fill(palette.selectionEdge).frame(width: Mark.spine) }
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -338,11 +336,7 @@ struct HarnessModelPicker: View {
                 VStack(alignment: .leading, spacing: Spacing.xs) { confirmationButtons(choice) }
             }
         }
-        .padding(.leading, Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(palette.warning).frame(width: Mark.spine)
-        }
     }
 
     @ViewBuilder

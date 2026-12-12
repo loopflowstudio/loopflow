@@ -240,6 +240,7 @@ def _check_swift_rules(root: Path) -> list[str]:
             rel.startswith(prefix)
             for prefix in (
                 "swift/Loopflow/",
+                "swift/LoopflowDesign/",
                 "swift/LoopflowMac/",
                 "swift/LoopflowMobile/",
                 "swift/LoopflowiOS/",

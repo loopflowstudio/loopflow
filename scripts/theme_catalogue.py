@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOGUE = ROOT / "swift/Loopflow/Themes/Catalogue"
+CATALOGUE = ROOT / "swift/LoopflowDesign/Themes/Catalogue"
 PROTOTYPE = ROOT / "design/prototypes/desktop-themes.js"
 WEBSITE = ROOT / "website/static/theme.css"
 HANDWRITTEN = ("Loopflow Light", "Loopflow Dark")
@@ -410,7 +410,10 @@ def prototype(themes):
         rows = [f'"_mode": "{"dark" if t["dark"] else "light"}"']
         rows += [f'"{key}": "{t["roles"][role]}"' for key, role in PROTOTYPE_ROLES.items()]
         blocks.append(f'"{t["name"]}": {{\n' + ",\n".join(rows) + "\n}")
-    header = "// Written by scripts/theme_catalogue.py from swift/Loopflow/Themes/Catalogue; do not edit.\n"
+    header = (
+        "// Written by scripts/theme_catalogue.py from "
+        "swift/LoopflowDesign/Themes/Catalogue; do not edit.\n"
+    )
     return header + "var THEMES = {\n" + ",\n".join(blocks) + "\n};\n"
 
 

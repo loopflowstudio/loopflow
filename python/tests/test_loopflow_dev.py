@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import plistlib
 import subprocess
 import sys
@@ -62,8 +63,8 @@ def test_dev_app_runs_under_its_own_executable_name(
     swift = tmp_path / "swift"
     (swift / ".build/debug").mkdir(parents=True)
     (swift / ".build/debug/LoopflowMac").write_bytes(b"fresh")
-    fonts = Path("LoopflowSwift_Loopflow.bundle/Fonts")
-    font_source = Path(__file__).resolve().parents[2] / "swift/Loopflow/Fonts"
+    fonts = Path("LoopflowSwift_LoopflowDesign.bundle/Fonts")
+    font_source = Path(__file__).resolve().parents[2] / "swift/LoopflowDesign/Fonts"
     bundled_fonts = swift / ".build/debug" / fonts
     bundled_fonts.mkdir(parents=True)
     faces = ["OldStandard-Regular.ttf", "AtkinsonHyperlegibleNext-Regular.ttf"]
@@ -166,6 +167,56 @@ def test_screenshots_runs_only_the_fixture_capture(
         ]
     assert "--disable-sandbox" in capture
     assert capture[-1] == "OffscreenSnapshotHarnessTests/captureRequestedSnapshots"
+
+
+@pytest.mark.parametrize("manifest_matches", [True, False])
+def test_catalog_indexes_only_fresh_captures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest_matches: bool
+) -> None:
+    monkeypatch.setattr(loopflow_dev, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(
+        sys, "argv", ["loopflow-dev.py", "screenshots", "--catalog", "--skip-build"]
+    )
+
+    def run(
+        command: list[str], *, cwd: Path, env: dict[str, str], stdin: int
+    ) -> subprocess.CompletedProcess:
+        assert command[-1] == "DesignCatalogSnapshotTests/captureRequestedCatalog"
+        staging = Path(env["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"])
+        (staging / "work.png").write_bytes(b"fixture")
+        (staging / "manifest.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "file": "work.png" if manifest_matches else "stale.png",
+                        "group": "Work windows",
+                        "surface": "work-healthy-expanded-narrow",
+                        "theme": "Theme & ink",
+                        "density": "comfortable",
+                        "width": 1800,
+                        "height": 1440,
+                    }
+                ]
+            )
+        )
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(loopflow_dev.subprocess, "run", run)
+    output = tmp_path / ".lf/scratch/screenshots/catalog"
+
+    if manifest_matches:
+        assert loopflow_dev.main() == 0
+        assert sorted(path.name for path in output.iterdir()) == [
+            "index.html",
+            "manifest.json",
+            "work.png",
+        ]
+        index = (output / "index.html").read_text()
+        assert 'href="work.png"' in index
+        assert "Theme &amp; ink · Comfortable · 900×720" in index
+    else:
+        assert loopflow_dev.main() == 1
+        assert not list(output.iterdir())
 
 
 @pytest.mark.parametrize("empty_png", [False, True])

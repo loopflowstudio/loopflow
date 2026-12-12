@@ -1,6 +1,6 @@
 # Loopflow for iPhone
 
-UI behavior lives in `docs/surfaces.md`; design tokens live in `swift/Loopflow/Design/DesignSystem.swift` (`DesignDisciplineTests` enforces token usage).
+UI behavior lives in `docs/surfaces.md`; design tokens live in `swift/LoopflowDesign/Tokens/DesignSystem.swift` (`DesignDisciplineTests` enforces token usage).
 
 ## Build & test
 

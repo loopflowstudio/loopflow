@@ -79,7 +79,7 @@ def test_resource_check_launches_a_copy_under_its_own_bundle_id(
     tmp_path: Path, unsigned_check: None
 ) -> None:
     build_dir = tmp_path / "build"
-    (build_dir / "LoopflowSwift_Loopflow.bundle").mkdir(parents=True)
+    (build_dir / "LoopflowSwift_LoopflowDesign.bundle").mkdir(parents=True)
     app_path = tmp_path / "Loopflow.app"
     observed = tmp_path / "launched-Info.plist"
     _write_test_app(
@@ -100,7 +100,7 @@ def test_resource_check_hides_then_restores_build_resources(
     tmp_path: Path, unsigned_check: None
 ) -> None:
     build_dir = tmp_path / "build"
-    build_bundle = build_dir / "LoopflowSwift_Loopflow.bundle"
+    build_bundle = build_dir / "LoopflowSwift_LoopflowDesign.bundle"
     build_bundle.mkdir(parents=True)
     app_path = tmp_path / "Loopflow.app"
     quoted_bundle = shlex.quote(str(build_bundle))
@@ -116,7 +116,7 @@ def test_resource_check_hides_then_restores_build_resources(
 
 def test_resource_check_rejects_a_build_dependent_app(tmp_path: Path, unsigned_check: None) -> None:
     build_dir = tmp_path / "build"
-    build_bundle = build_dir / "LoopflowSwift_Loopflow.bundle"
+    build_bundle = build_dir / "LoopflowSwift_LoopflowDesign.bundle"
     build_bundle.mkdir(parents=True)
     app_path = tmp_path / "Loopflow.app"
     quoted_bundle = shlex.quote(str(build_bundle))
@@ -133,7 +133,7 @@ def test_resource_check_rejects_a_build_dependent_app(tmp_path: Path, unsigned_c
 
 def test_resource_check_requires_a_rendered_snapshot(tmp_path: Path, unsigned_check: None) -> None:
     build_dir = tmp_path / "build"
-    build_bundle = build_dir / "LoopflowSwift_Loopflow.bundle"
+    build_bundle = build_dir / "LoopflowSwift_LoopflowDesign.bundle"
     build_bundle.mkdir(parents=True)
     app_path = tmp_path / "Loopflow.app"
     _write_test_app(app_path, "exit 0\n")
@@ -148,7 +148,7 @@ def test_resource_check_reports_a_hung_app(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unsigned_check: None
 ) -> None:
     build_dir = tmp_path / "build"
-    (build_dir / "LoopflowSwift_Loopflow.bundle").mkdir(parents=True)
+    (build_dir / "LoopflowSwift_LoopflowDesign.bundle").mkdir(parents=True)
     app_path = tmp_path / "Loopflow.app"
     _write_test_app(app_path, "echo window opened\nsleep 60 &\nwait\n")
     monkeypatch.setattr(check_desktop_launch, "LAUNCH_TIMEOUT", 1)
@@ -157,7 +157,7 @@ def test_resource_check_reports_a_hung_app(
         _check(app_path, build_dir)
 
     assert "window opened" in str(failure.value)
-    assert (build_dir / "LoopflowSwift_Loopflow.bundle").is_dir()
+    assert (build_dir / "LoopflowSwift_LoopflowDesign.bundle").is_dir()
 
 
 def test_packaging_command_reports_timeout(

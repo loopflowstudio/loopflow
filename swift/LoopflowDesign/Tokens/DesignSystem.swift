@@ -153,6 +153,7 @@ public enum Typography {
     public static let text = rampFont(sansFace, mac: textSize, iPhone: iPhoneTextSize, .body)
     /// The selected row's title.
     public static let textStrong = rampFont(sansStrongFace, mac: textSize, iPhone: iPhoneTextSize, .body)
+    public static let headerTitle = rampFont(sansStrongFace, mac: 14.5, iPhone: 17, .headline)
     public static let paneTitleSize: CGFloat = 15
     /// Counts, times, secondary facts.
     public static let meta = rampFont(sansFace, mac: metaSize, iPhone: 13, .footnote)

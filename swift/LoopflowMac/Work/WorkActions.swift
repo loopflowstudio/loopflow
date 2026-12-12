@@ -78,7 +78,7 @@ struct WorkAction: Identifiable {
         $0.switcher.cycle(-1, recent: $0.recent, current: $0.canvas.selection)
     }
     static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
-                                  enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
+                                  enabled: { !$0.projection.waiting.isEmpty }) { $0.jumpToNextWaiting() }
     static let unattend = Self(id: "unattend", title: "Unattend Work", defaultKey: .init(.character("w"), .command),
                             enabled: { store in !store.triaging && store.selectedAttendedWork.map { store.canSetAttended($0) } == true }) {
         if let work = $0.selectedAttendedWork { $0.unattend(work) }

@@ -51,7 +51,7 @@ extension MobileReadyTests {
                 let target = try #require(feed.readyTarget(for: work))
                 #expect(target.machine == machine && feed.canReply(to: target))
 
-                let phone = MobileCheckpointReply(target: target)
+                let phone = CheckpointReply(target: target)
                 await phone.submit("continue", notices: notices) { value, target, id in
                     guard case .sending("continue") = phone.receipt else {
                         Issue.record("The phone should show the choice while the write runs")
@@ -82,7 +82,7 @@ extension MobileReadyTests {
                 #expect(winning.answeredBy == .person)
                 #expect(winning.answeredFrom == machine)
                 #expect(winning.generation == stop.generation && winning.runStepId == stop.runStepId)
-                let secondPhone = MobileCheckpointReply(target: target)
+                let secondPhone = CheckpointReply(target: target)
                 await secondPhone.submit("continue", notices: notices, reply: client.reply)
                 guard case .checkpoint(.alreadyAnswered(let earlier)) = secondPhone.receipt else {
                     Issue.record("Expected the second phone to see the winning reply")

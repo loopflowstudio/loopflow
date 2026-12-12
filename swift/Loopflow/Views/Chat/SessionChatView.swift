@@ -22,7 +22,7 @@ public struct SessionChatActions {
     public typealias AttachImage = @MainActor (ChatImagePayload) async throws -> ChatAttachment
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
     public typealias ForkTurn = @MainActor (_ afterOID: String) async throws -> TurnFork
-    public typealias CheckpointReply = @MainActor (CheckpointReplyRequest, String) async throws -> CheckpointReplyResult
+    public typealias ReplyCheckpoint = @MainActor (CheckpointReplyRequest, String) async throws -> CheckpointReplyResult
 
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
 
@@ -45,8 +45,8 @@ public struct SessionChatActions {
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
-    let checkpointReply: CheckpointReply?
-    let mobileCheckpoint: (submit: MobileCheckpointReply.Submit, read: MobileCheckpointReply.Read)?
+    let checkpointReply: ReplyCheckpoint?
+    let mobileCheckpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)?
     let forkTurn: ForkTurn?
 
     public init(
@@ -69,8 +69,8 @@ public struct SessionChatActions {
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil,
-        checkpointReply: CheckpointReply? = nil,
-        mobileCheckpoint: (submit: MobileCheckpointReply.Submit, read: MobileCheckpointReply.Read)? = nil,
+        checkpointReply: ReplyCheckpoint? = nil,
+        mobileCheckpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)? = nil,
         forkTurn: ForkTurn? = nil
     ) {
         self.steer = steer
@@ -157,9 +157,8 @@ public struct SessionChatView: View {
     let link: PendingChanges.Link
     let showsComposer: Bool
     let checkpoint: Checkpoint?
-    let readyCheckpoint: ReadyCheckpointTarget?
+    let readyCheckpoint: WaitingStop?
     let checkpointShortcuts: Bool
-    let commandBarHeader: AnyView?
     let stageFocused: Bool
 
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
@@ -189,9 +188,8 @@ public struct SessionChatView: View {
         link: PendingChanges.Link = .connected,
         showsComposer: Bool = true,
         checkpoint: Checkpoint? = nil,
-        readyCheckpoint: ReadyCheckpointTarget? = nil,
+        readyCheckpoint: WaitingStop? = nil,
         checkpointShortcuts: Bool = true,
-        commandBarHeader: AnyView? = nil,
         stageFocused: Bool = true
     ) {
         self.model = model
@@ -204,7 +202,6 @@ public struct SessionChatView: View {
         self.checkpoint = checkpoint
         self.readyCheckpoint = readyCheckpoint
         self.checkpointShortcuts = checkpointShortcuts
-        self.commandBarHeader = commandBarHeader
         self.stageFocused = stageFocused
     }
 
@@ -239,7 +236,7 @@ public struct SessionChatView: View {
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
                                  checkpoint: checkpoint, readyCheckpoint: readyCheckpoint,
                                  checkpointShortcuts: checkpointShortcuts,
-                                 commandBarHeader: commandBarHeader, stageFocused: stageFocused)
+                                 stageFocused: stageFocused)
             }
         }
         .allowsHitTesting(!model.commandListOpen)

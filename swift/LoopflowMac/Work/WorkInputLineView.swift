@@ -178,7 +178,6 @@ struct WorkInputLineView: View {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Rectangle().fill(palette.stageEdge).frame(height: 1)
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    WorkCommandSlipView(store: store)
                     if let target {
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                             targetLine(target)
@@ -254,7 +253,7 @@ struct WorkInputLineView: View {
     }
 
     private var checkpointTarget: WorkInputTarget? {
-        guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work) else { return nil }
+        guard case .work(let work) = selection, let report = store.answeringCheckpoint(for: work) else { return nil }
         return .checkpoint(work: work, machine: report.machine, stop: report.value)
     }
 

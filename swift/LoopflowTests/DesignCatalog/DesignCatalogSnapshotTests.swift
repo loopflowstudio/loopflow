@@ -33,7 +33,7 @@ struct DesignCatalogSnapshotTests {
             try await WorkWindowSnapshotFixture.use(lowDisk: lowDisk) { fixture in
                 let store = try #require(fixture.page)
                 let status = lowDisk ? "degraded" : "healthy"
-                try #require(WorkHealthSummary(machines: store.machines).label == (lowDisk ? "Disk low · 2" : nil))
+                try #require(WorkHealthSummary(machines: store.machines).machineCount == (lowDisk ? 2 : 0))
                 for collapsed in [false, true] {
                     if store.preferences.sidebarCollapsed != collapsed { WorkAction.sidebar.perform(store) }
                     let sidebar = collapsed ? "collapsed" : "expanded"

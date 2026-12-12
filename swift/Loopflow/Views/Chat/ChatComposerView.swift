@@ -8,9 +8,8 @@ struct ChatComposerView: View {
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
     var checkpoint: Checkpoint?
-    var readyCheckpoint: ReadyCheckpointTarget?
+    var readyCheckpoint: WaitingStop?
     var checkpointShortcuts = true
-    var commandBarHeader: AnyView?
     var stageFocused = true
 
     @Environment(\.palette) private var palette
@@ -26,8 +25,8 @@ struct ChatComposerView: View {
     }
 
     private enum OpenCheckpoint {
-        case ready(ReadyCheckpointTarget, Checkpoint, MobileCheckpointReply.Submit)
-        case local(Checkpoint, SessionChatActions.CheckpointReply)
+        case ready(WaitingStop, Checkpoint, CheckpointReply.Submit)
+        case local(Checkpoint, SessionChatActions.ReplyCheckpoint)
     }
 
     private var openCheckpoint: OpenCheckpoint? {
@@ -144,7 +143,6 @@ struct ChatComposerView: View {
     @ViewBuilder private var commandBar: some View {
         if !isReadOnly {
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                if let commandBarHeader { commandBarHeader }
                 if openCheckpoint == nil {
                     ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
                                          canReturnToCheckpoint: canReturnToCheckpoint)

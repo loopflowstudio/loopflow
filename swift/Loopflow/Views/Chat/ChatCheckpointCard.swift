@@ -80,14 +80,14 @@ struct ChatCheckpointCard: View {
 }
 
 public struct MobileCheckpointReceiptView: View {
-    public let reply: MobileCheckpointReply
+    public let reply: CheckpointReply
     public let connected: Bool
     public let notices: NoticeCenter
-    public let read: MobileCheckpointReply.Read
+    public let read: CheckpointReply.Read
     @Environment(\.palette) private var palette
 
-    public init(reply: MobileCheckpointReply, connected: Bool, notices: NoticeCenter,
-                read: @escaping MobileCheckpointReply.Read) {
+    public init(reply: CheckpointReply, connected: Bool, notices: NoticeCenter,
+                read: @escaping CheckpointReply.Read) {
         self.reply = reply
         self.connected = connected
         self.notices = notices

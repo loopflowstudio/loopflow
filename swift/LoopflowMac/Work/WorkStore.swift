@@ -29,6 +29,8 @@ final class WorkStore {
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
     private(set) var searchRequest = 0
+    private var observationGeneration = 0
+    private(set) var selectedWaitingItem: WaitingItem.ID?
     let switcher = MRUSwitcherController()
     @ObservationIgnored private var visitFocus: WorkVisit.Focus?
     @ObservationIgnored private var scrollOffsetY: Double
@@ -123,13 +125,25 @@ final class WorkStore {
 
     /// One app observation feeds the Work window and repository windows after init publishes the cache.
     func observe() async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.observeWorkTreeScope() }
-            group.addTask { await self.observeFleet() }
-            group.addTask { await self.identifyLocalMachine() }
-            await group.waitForAll()
+        async let identify: Void = identifyLocalMachine()
+        var reader: Task<Void, Never>?
+        let generations = Observations { self.observationGeneration }
+        for await _ in generations {
+            reader?.cancel()
+            await reader?.value
+            guard !Task.isCancelled else { break }
+            reader = Task {
+                async let workTree: Void = observeWorkTreeScope()
+                async let fleet: Void = observeFleet()
+                _ = await (workTree, fleet)
+            }
         }
+        reader?.cancel()
+        await reader?.value
+        await identify
     }
+
+    func retryFleet() { observationGeneration += 1 }
 
     private func identifyLocalMachine() async {
         if let id = try? await transport.localMachine() { localMachineId = id }
@@ -293,6 +307,7 @@ final class WorkStore {
     func show(_ canvas: WorkCanvas, focus: WorkVisit.Focus? = nil) {
         navigationGeneration += 1
         guard canvas != self.canvas || focus != nil else { return }
+        selectedWaitingItem = nil
         var log = capturedVisits
         log.record(WorkVisit(canvas: canvas, focus: focus))
         restore(log)
@@ -321,6 +336,7 @@ final class WorkStore {
         var log = capturedVisits
         guard log.step(direction) else { return }
         navigationGeneration += 1
+        selectedWaitingItem = nil
         restore(log)
     }
 
@@ -330,17 +346,30 @@ final class WorkStore {
         switcher.open(.picker, recent: recent, current: canvas.selection)
     }
 
-    func jumpToAttention() {
-        let order = projection.attentionOrder
-        guard let first = order.first else { return }
-        let current = canvas.selection.flatMap(projection.workID)
-        let next = current.flatMap { order.firstIndex(of: $0) }.map { order[($0 + 1) % order.count] } ?? first
-        guard let signal = projection.attention[next]?.min(by: { $0.value.rank < $1.value.rank }) else { return }
-        let focus: WorkVisit.Focus = switch signal.value {
-        case .reply: projection.checkpoint(for: next).map { $0.cachedAt == nil } == true ? .composer : .page
-        case .stopped: .page
+    func jumpToNextWaiting() {
+        let waiting = projection.waiting
+        guard !waiting.isEmpty else { return }
+        let current = waiting.firstIndex { $0.id == selectedWaitingItem }
+        openWaiting(waiting[current.map { ($0 + 1) % waiting.count } ?? 0])
+    }
+
+    func openCheckpoint(_ stop: WaitingStop) { openWaiting(.stop(stop)) }
+
+    func openWaiting(_ item: WaitingItem) {
+        guard projection.waitingItems(for: item.work).contains(where: { $0.id == item.id }) else { return }
+        let focus: WorkVisit.Focus = switch item {
+        case .stop: .composer
+        case .landing: .page
         }
-        show(.page(.work(next)), focus: focus)
+        show(.page(.work(item.work)), focus: focus)
+        selectedWaitingItem = item.id
+    }
+
+    func answeringCheckpoint(for work: WorkId) -> WorkTreeProjection.Report<Checkpoint>? {
+        if case .stop(let id) = selectedWaitingItem, canvas.selection == .work(work) {
+            return projection.answeringCheckpoint(for: work, selected: id)
+        }
+        return projection.answeringCheckpoint(for: work)
     }
 
     private var capturedVisits: WorkVisitLog {
@@ -561,10 +590,6 @@ final class WorkStore {
               let report = reading.machines[machine], report.stateReach.isLive,
               report.state?.readAt.covers(revisions) == true else { return }
         pendingAttendance[id] = nil
-    }
-
-    var readyCount: Int {
-        projection.ready.count
     }
 
     func runReading(at position: WorkTreeProjection.RunPosition) -> RunReading? {

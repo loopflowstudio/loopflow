@@ -115,13 +115,13 @@ struct ChatCheckpointTests {
     func phoneUsesOnlyTheLiveTargetAndReadsBackAnExactDroppedReply(_ state: String) async throws {
         let model = SessionChatModel()
         let checkpoint = try stop()
-        let target = ReadyCheckpointTarget(machine: "Mini", work: WorkId("task_fixture"), checkpoint: checkpoint)
+        let target = WaitingStop(machine: "Mini", work: WorkId("task_fixture"), checkpoint: checkpoint)
         let winner = try winner(for: checkpoint)
         let option = try #require(checkpoint.options.first)
         model.apply(.available(ChatTranscript(source: .read, session: try page().session)))
         model.draft = "Unsent"
         var sends = 0
-        let submit: MobileCheckpointReply.Submit = { value, pinned, _ in
+        let submit: CheckpointReply.Submit = { value, pinned, _ in
             sends += 1
             #expect(pinned.matches(target))
             #expect(value == option.value)

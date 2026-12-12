@@ -9,10 +9,14 @@ struct WorkTopBarView: View {
         let health = WorkHealthSummary(machines: store.machines)
         WindowHeader(location: location, navigation: .init(sidebarCollapsed: store.preferences.sidebarCollapsed,
             canGoBack: store.canStep(.back), canGoForward: store.canStep(.forward)),
-            waiting: store.projection.attention.count, working: store.projection.workingOrder.count,
-            machineLabel: machineLabel, perform: perform, openCrumb: { store.show($0) }) {
-                if let label = health.label {
-                    WorkHealthChip(label: label, summary: health)
+            perform: perform, openCrumb: { store.show($0) }) {
+                HStack(spacing: Spacing.xs) {
+                    if !store.projection.waiting.isEmpty {
+                        WaitingPopover(store: store)
+                    }
+                    if health.machineCount > 0 {
+                        MachineHealthPopover(summary: health, retry: store.retryFleet)
+                    }
                 }
             }
             .accessibilityIdentifier("work-top-bar")
@@ -22,15 +26,21 @@ struct WorkTopBarView: View {
         if let message = Self.alert(workList: store.workListError, fleet: store.fleetError) {
             return .alert(message)
         }
-        if store.canvas == .ready { return .runningHead([.init(.allWork, "All Work")]) }
-        guard let selection = store.canvas.selection else { return .runningHead([]) }
+        if store.canvas == .ready { return .runningHead([.init(.allWork, "All Work")], title: "Waiting") }
+        guard let selection = store.canvas.selection else { return .runningHead([], title: "All Work") }
         let ancestors: [Work]
         if case .work(let id) = selection, store.projection.work(id) != nil {
             ancestors = store.projection.ancestors(of: id).reversed().filter { $0.parentId != nil || $0.isRepository }
         } else {
             ancestors = store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
         }
-        return .runningHead([.init(.allWork, "All Work")] + ancestors.map { .init(.page(.work($0.id)), $0.title) })
+        let crumbs = [.init(.allWork, "All Work")] + ancestors.map {
+            WindowHeaderLocation<WorkCanvas>.Crumb(.page(.work($0.id)), $0.title)
+        }
+        let title: String
+        if case .work(let id) = selection, let work = store.projection.work(id) { title = work.title }
+        else { title = store.projection.title(for: selection) }
+        return .runningHead(crumbs, title: title)
     }
 
     static func alert(workList: String?, fleet: String?) -> String? {
@@ -44,24 +54,65 @@ struct WorkTopBarView: View {
         case .showSidebar: WorkAction.sidebar.perform(store)
         case .back: WorkAction.back.perform(store)
         case .forward: WorkAction.forward.perform(store)
-        case .nextWaiting: WorkAction.nextWaiting.perform(store)
+        case .retry: store.retryFleet()
+        }
+    }
+}
+
+private struct WaitingPopover: View {
+    let store: WorkStore
+    @State private var presented = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let waiting = store.projection.waiting
+        Button { presented.toggle() } label: {
+            HStack(spacing: Spacing.xs) {
+                StatusDot(.filled(.warning)).accessibilityHidden(true)
+                Text(waiting.count.formatted())
+                    .font(Typography.meta.monospacedDigit())
+                    .foregroundStyle(palette.text)
+            }
+        }
+        .buttonStyle(LoopflowButtonStyle(.quiet))
+        .accessibilityLabel("\(waiting.count) waiting")
+        .accessibilityIdentifier("work-waiting")
+        .help("Show Waiting")
+        .popover(isPresented: $presented) {
+            ViewThatFits(in: .vertical) {
+                rows(waiting)
+                ScrollView { rows(waiting) }
+            }
+            .padding(Spacing.sm)
+            .frame(width: 340)
+            .frame(maxHeight: 340)
+            .background(palette.surface)
         }
     }
 
-    private var machineLabel: String {
-        let id = store.canvas.selection.flatMap(store.projection.machine(for:))
-            ?? store.preferences.sidebarFilter.machine ?? store.localMachineId
-        return id.map { $0 == store.localMachineId ? "This Mac" : store.machineName($0) } ?? "This Mac"
+    private func rows(_ waiting: [WaitingItem]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            ForEach(waiting) { item in
+                let machine = store.machineName(item.machine)
+                let detail = switch item {
+                case .stop(let stop): "\(machine) · \(stop.checkpoint.runStepId.rawValue)"
+                case .landing: machine
+                }
+                CheckpointCard(title: store.projection.title(for: .work(item.work)),
+                               question: item.sentence, detail: detail) {
+                    presented = false
+                    switch item {
+                    case .stop(let stop): store.openCheckpoint(stop)
+                    case .landing: store.openWaiting(item)
+                    }
+                }
+            }
+        }
     }
 }
 
 struct WorkHealthSummary: Equatable {
-    enum Kind: String, CaseIterable {
-        case diskLow = "Disk low"
-        case diskUnknown = "Disk unknown"
-        case cached = "Cached"
-        case unreachable = "Unreachable"
-    }
+    enum Kind: Hashable { case diskLow, diskUnknown, cached, unreachable }
 
     struct Row: Equatable, Identifiable {
         struct ID: Hashable {
@@ -99,40 +150,47 @@ struct WorkHealthSummary: Equatable {
         }
     }
 
-    var label: String? {
-        let counts = Dictionary(grouping: rows, by: \.id.kind).mapValues(\.count)
-        let labels = Kind.allCases.compactMap { kind in counts[kind].map { "\(kind.rawValue) · \($0)" } }
-        return labels.isEmpty ? nil : labels.joined(separator: "  /  ")
-    }
+    var machineCount: Int { Set(rows.map(\.id.machine)).count }
 
-    var tone: WorkTone { rows.contains { $0.id.kind == .diskLow } ? .warning : .neutral }
+    var tone: WorkTone {
+        rows.contains { $0.id.kind == .diskLow || $0.id.kind == .unreachable } ? .warning : .neutral
+    }
 }
 
-private struct WorkHealthChip: View {
-    let label: String
+struct MachineHealthPopover: View {
     let summary: WorkHealthSummary
+    let retry: () -> Void
     @State private var presented = false
-
-    var body: some View {
-        Chip(label, tone: summary.tone) { presented.toggle() }
-            .accessibilityIdentifier("work-machine-health")
-            .popover(isPresented: $presented) { WorkHealthDetails(summary: summary) }
-    }
-}
-
-private struct WorkHealthDetails: View {
-    let summary: WorkHealthSummary
     @Environment(\.palette) private var palette
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows
-            ScrollView { rows }
+        Button { presented.toggle() } label: {
+            HStack(spacing: Spacing.xs) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(Typography.text)
+                    .foregroundStyle(summary.tone.ink(in: palette))
+                Text(summary.machineCount.formatted())
+                    .font(Typography.meta.monospacedDigit())
+                    .foregroundStyle(palette.text)
+            }
         }
-        .padding(Spacing.lg)
-        .frame(width: 340)
-        .frame(maxHeight: 340)
-        .background(palette.surface)
+        .buttonStyle(LoopflowButtonStyle(.quiet))
+        .accessibilityLabel("Machine health, \(summary.machineCount) affected")
+        .accessibilityIdentifier("work-machine-health")
+        .help("Show Machine Health")
+        .popover(isPresented: $presented) {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                ViewThatFits(in: .vertical) {
+                    rows
+                    ScrollView { rows }
+                }
+                Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle(.quiet))
+            }
+            .padding(Spacing.lg)
+            .frame(width: 340)
+            .frame(maxHeight: 340)
+            .background(palette.surface)
+        }
     }
 
     private var rows: some View {

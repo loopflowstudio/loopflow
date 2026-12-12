@@ -4,6 +4,7 @@ import Foundation
 import UniformTypeIdentifiers
 import WebKit
 import Testing
+import ViewInspector
 
 @testable import Loopflow
 @testable import LoopflowMac
@@ -54,32 +55,29 @@ struct WorkDesktopNavigationTests {
         machines[laptop]?.state = try decode(local)
 
         let projection = WorkTreeProjection(works: works, machines: machines)
-        #expect(projection.attention[reply.workId]?.map(\.value) == [
-            .reply(sentence: "Required checks did not pass."),
-        ])
-        #expect(projection.attention[failed.workId]?.first?.value == .stopped(sentence: "Implement exited with status 1."))
+        #expect(projection.waiting.map(\.sentence) == ["Required checks did not pass."])
+        #expect(projection.waiting.map(\.work) == [reply.workId])
+        #expect(projection.status(for: failed.workId)?.failed == true)
         #expect(projection.status(for: works[5].id)?.status == .stopped)
-        #expect(projection.attention[works[5].id] == nil)
-        let expected: Set<WorkId> = [reply.workId, failed.workId]
+        #expect(projection.status(for: works[5].id)?.failed == false)
         let waiting = WorkSidebarFilter(run: .waiting)
-        let expanded = projection.sidebarTree(attended: [], filter: waiting, collapsed: [], active: failed.workId)
-        #expect(Set(expanded.filter { $0.attention != nil }.map(\.id)) == expected)
-        #expect(projection.attention.count == expected.count)
-        #expect(expanded.first { $0.id == parent }?.attention == nil)
+        let expanded = projection.sidebarTree(attended: [], filter: waiting, collapsed: [], active: reply.workId)
+        #expect(expanded.filter { $0.execution != nil }.map(\.id) == [reply.workId])
+        #expect(expanded.first { $0.id == parent }?.execution == nil)
 
-        let collapsed = projection.sidebarTree(attended: [], filter: waiting, collapsed: [parent], active: failed.workId)
+        let collapsed = projection.sidebarTree(attended: [], filter: waiting, collapsed: [parent], active: reply.workId)
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
         #expect(group.hidesActive)
-        #expect(group.attention?.value == .stopped(sentence: "Implement exited with status 1."))
+        #expect(group.execution?.value.status == .waiting)
 
         let stopped = WorkSidebarFilter(run: .stopped, machine: studio)
         let filtered = projection.sidebarTree(attended: [], filter: stopped, collapsed: [], active: nil)
-        #expect(filtered.filter { $0.attention != nil }.map(\.id) == [failed.workId])
+        #expect(Set(filtered.filter { $0.execution != nil }.map(\.id)) == [failed.workId, works[5].id])
 
         machines[studio]?.stateReach = .unreachable(lastSeenAt: remote.observedAt, reason: "offline")
         let cached = WorkTreeProjection(works: works, machines: machines)
-        #expect(Set(cached.attention.keys) == [reply.workId])
+        #expect(cached.waiting.map(\.work) == [reply.workId])
         #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(run: .stopped),
                                     collapsed: [], active: nil).isEmpty)
         #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(machine: studio),
@@ -109,7 +107,7 @@ struct WorkDesktopNavigationTests {
         let live = WorkTreeProjection(works: works, machines: [laptop: machine])
         #expect(live.workingOrder == [work.workId])
         #expect(live.workingOrder.count == 1)
-        #expect(live.attention[work.workId] == nil)
+        #expect(live.waiting.isEmpty)
 
         machine.stateReach = .cached(at: nil)
         #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).workingOrder.count == 0)
@@ -136,19 +134,18 @@ struct WorkDesktopNavigationTests {
         #expect(work.workspaces.contains { $0.ciIncident != nil })
 
         let projection = WorkTreeProjection(works: works, machines: [laptop: machine])
-        #expect(projection.attention[work.workId] == nil)
-        #expect(projection.attentionOrder.isEmpty)
+        #expect(projection.waiting.isEmpty)
         #expect(projection.sidebarTree(attended: [work.workId], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
         let rows = projection.sidebarTree(attended: [work.workId], filter: .init(run: .stopped), collapsed: [], active: nil)
         let row = try #require(rows.last)
         #expect(row.id == work.workId)
-        #expect(row.attention == nil)
+        #expect(row.execution?.value.failed == false)
     }
 
     @Test("A checkpoint a parent's Session answers is Working")
     func parentAnsweredCheckpointAsksNothing() async throws {
         let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
-        #expect(projection.attention[work] == nil)
+        #expect(projection.waitingItems(for: work).isEmpty)
         #expect(projection.workingOrder == [work])
         #expect(projection.sidebarTree(attended: [work], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
     }
@@ -156,7 +153,7 @@ struct WorkDesktopNavigationTests {
     @Test("A running Run with a blocked landing is Waiting")
     func runningWorkThatAsksIsNotWorking() async throws {
         let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
-        #expect(projection.attention[work] != nil)
+        #expect(!projection.waitingItems(for: work).isEmpty)
         #expect(projection.workingOrder.isEmpty)
         #expect(projection.sidebarTree(attended: [], filter: .init(run: .waiting), collapsed: [], active: nil)
             .last?.id == work)
@@ -197,16 +194,16 @@ struct WorkDesktopNavigationTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
 
-            try await awaitWorkChange { store.projection.attention.count == 1 }
-            let checkpoint = try #require(store.projection.attention.first)
-            #expect(checkpoint.value.first?.value == .reply(sentence: "Waiting for review."))
+            try await awaitWorkChange { store.projection.waiting.count == 1 }
+            let checkpoint = try #require(store.projection.waiting.first)
+            #expect(checkpoint.sentence == "Land the checked head?")
             #expect(store.navigationTargets.isEmpty)
             store.preferences.sidebarFilter.run = .waiting
-            #expect(store.navigationTargets.last == .work(checkpoint.key))
-            let index = try #require(store.navigationTargets.firstIndex(of: .work(checkpoint.key)))
+            #expect(store.navigationTargets.last == .work(checkpoint.work))
+            let index = try #require(store.navigationTargets.firstIndex(of: .work(checkpoint.work)))
             #expect(WorkAction.sidebar.perform(store))
             #expect(WorkAction.numbered[index].perform(store))
-            #expect(store.canvas == .page(.work(checkpoint.key)))
+            #expect(store.canvas == .page(.work(checkpoint.work)))
             store.preferences.sidebarFilter.run = .done
             try await awaitWorkChange { store.sidebarEntries.last?.work.ended != nil }
             let ended = try #require(store.sidebarEntries.last)
@@ -366,7 +363,7 @@ struct WorkDesktopNavigationTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func needsMeJumpUsesLiveRepliesThenMountedPromptsThenStoppedWork() async throws {
+    func waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -375,41 +372,36 @@ struct WorkDesktopNavigationTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.projection.attentionOrder.count == 1 && store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            try await awaitWorkChange { store.projection.waiting.count == 1 && store.machines.values.allSatisfy { $0.stateReach.isLive } }
 
-            let reply = try #require(store.projection.attentionOrder.first)
+            let reply = try #require(store.projection.waiting.first)
             let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            let stopped = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-8" }?.id)
+            let workspace = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
+            try await store.bind(.workspace(machineId: studio, id: workspace.value.id), to: reply.work)
+            try await awaitWorkChange { store.projection.waiting.count == 2 }
 
-            var remote = try fields(#require(store.machines[studio]?.state))
-            var executions = try #require(remote["works"] as? [[String: Any]])
-            var failed = executions[0]
-            failed["work_id"] = stopped.rawValue
-            failed["status"] = "stopped"
-            failed["failed"] = true
-            failed["sessions"] = []
-            var run = try #require(failed["primary_run"] as? [String: Any])
-            run["state"] = "failed"
-            failed["primary_run"] = run
-            failed["sentence"] = "Implement exited with an error."
-            executions.append(failed)
-            remote["works"] = executions
-            await fixture.publishState(.live(value: try decode(remote)), to: studio)
-            try await awaitWorkChange { store.projection.attention[stopped] != nil }
-
-            #expect(store.projection.attentionOrder == [reply, stopped])
-            #expect(WorkAction.sidebar.perform(store))
-            #expect(store.preferences.sidebarCollapsed)
+            let landing = try #require(store.projection.waiting.first { $0.machine == studio })
+            #expect(landing.id == .landing(machine: studio, workspace: workspace.value.id))
+            #expect(store.projection.waiting.allSatisfy { $0.work == reply.work })
+            let waitingTrigger = try WorkTopBarView(store: store).inspect()
+                .find(viewWithAccessibilityIdentifier: "work-waiting")
+            _ = try waitingTrigger.find(text: "2")
+            _ = try WorkSidebarView(store: store).inspect().find(text: "2")
+            store.preferences.sidebarFilter.run = .waiting
+            #expect(store.sidebarEntries.last?.execution?.value.status == .waiting)
             store.show(.allWork)
-            for (work, focus) in [(reply, WorkVisit.Focus.composer), (stopped, .page), (reply, .composer)] {
+            for item in store.projection.waiting + [store.projection.waiting[0]] {
                 #expect(WorkAction.nextWaiting.perform(store))
-                #expect(store.canvas == .page(.work(work)))
-                #expect(store.restoringVisit.focus == focus)
+                #expect(store.canvas == .page(.work(reply.work)))
+                #expect(store.selectedWaitingItem == item.id)
+                #expect(store.restoringVisit.focus == (item.id == landing.id ? .page : .composer))
             }
-            store.step(.back)
-            #expect(store.canvas == .page(.work(stopped)))
             await fixture.disconnect(studio)
-            try await awaitWorkChange { store.projection.attentionOrder == [reply] }
+            try await awaitWorkChange { store.projection.waiting.map(\.id) == [reply.id] }
+            store.show(.allWork)
+            store.openWaiting(landing)
+            #expect(store.canvas == .allWork)
+            #expect(store.selectedWaitingItem == nil)
         }
     }
 
@@ -564,8 +556,8 @@ struct WorkDesktopNavigationTests {
             let cleared = try #require(await saves.next(isolation: MainActor.shared))
             #expect(cleared.session == live.id && cleared.text.isEmpty)
 
-            let waitingWork = try #require(store.projection.attentionOrder.first)
-            let waiting = try #require(store.projection.checkpoint(for: waitingWork))
+            let waitingWork = try #require(store.projection.waiting.first?.work)
+            let waiting = try #require(store.answeringCheckpoint(for: waitingWork))
             let reply = WorkInputTarget.checkpoint(work: waitingWork, machine: waiting.machine, stop: waiting.value)
             let answering = store.composer(for: .work(waitingWork))
             answering.edit("An unsent answer", to: reply)

@@ -20,8 +20,8 @@ struct SessionChatContainerView: View {
     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
-    var readyCheckpoint: ReadyCheckpointTarget?
-    var checkpoint: (submit: MobileCheckpointReply.Submit, read: MobileCheckpointReply.Read)?
+    var readyCheckpoint: WaitingStop?
+    var checkpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)?
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL

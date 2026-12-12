@@ -31,26 +31,47 @@ struct AttentionNotificationService {
     static func changes(
         from previous: WorkTreeProjection, to next: WorkTreeProjection, focused: WorkId?
     ) -> [AttentionNotification] {
-        next.attention.flatMap { work, reports -> [AttentionNotification] in
-            guard work != focused else { return [] }
-            // A Machine coming online establishes a baseline. Its current state can
-            // contain checkpoints that predate launch or the last connection loss.
-            let live = reports.filter { previous.machines[$0.machine]?.stateReach.isLive == true }
-            let old = Set((previous.attention[work] ?? []).map(Entry.init))
-            return Set(live.map(Entry.init)).subtracting(old).map {
-                AttentionNotification(work: work, title: next.title(for: .work(work)), sentence: $0.attention.sentence)
-            }
+        // The first live report is a baseline after launch or reconnection.
+        func wasLive(_ machine: String) -> Bool {
+            previous.machines[machine]?.stateReach.isLive == true
         }
+        func notice(_ work: WorkId, _ sentence: String) -> AttentionNotification {
+            AttentionNotification(work: work, title: next.title(for: .work(work)), sentence: sentence)
+        }
+        let oldItems = Set(previous.waiting.map(\.id))
+        let waiting = next.waiting.compactMap { item in
+            item.work != focused && wasLive(item.machine) && !oldItems.contains(item.id)
+                ? notice(item.work, item.sentence) : nil
+        }
+
+        let failed = next.states.flatMap { work, reports -> [AttentionNotification] in
+            guard work != focused, let planned = next.work(work), planned.ended == nil else { return [] }
+            let old = Set((previous.states[work] ?? []).flatMap(failures))
+            return reports.filter { wasLive($0.machine) }.flatMap(failures)
+                .filter { !old.contains($0) }.map { notice(work, $0.sentence) }
+        }
+        return waiting + failed
     }
 
-    private struct Entry: Hashable {
+    private struct Failure: Hashable {
         let machine: String
-        let attention: WorkAttention
+        let source: String
+        let sentence: String
+    }
 
-        init(_ report: WorkTreeProjection.Report<WorkAttention>) {
-            machine = report.machine
-            attention = report.value
+    private static func failures(_ report: WorkTreeProjection.Report<WorkExecution>) -> [Failure] {
+        guard report.cachedAt == nil, report.value.failed else { return [] }
+        let execution = report.value
+        let run = execution.primaryRun.flatMap { run in
+            run.state == .failed ? Failure(machine: report.machine, source: run.id.rawValue, sentence: execution.sentence) : nil
         }
+        let checks = execution.workspaces.compactMap { workspace -> Failure? in
+            guard workspace.endedAt == nil, let incident = workspace.ciIncident else { return nil }
+            let checks = incident.failingChecks.joined(separator: ", ")
+            return Failure(machine: report.machine, source: incident.identity,
+                           sentence: checks.isEmpty ? "CI checks failed." : "Failing checks · \(checks)")
+        }
+        return (run.map { [$0] } ?? []) + checks
     }
 }
 

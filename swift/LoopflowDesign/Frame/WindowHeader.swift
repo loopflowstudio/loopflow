@@ -11,12 +11,12 @@ public enum WindowHeaderLocation<Destination: Hashable & Sendable>: Equatable, S
         }
     }
 
-    case runningHead([Crumb])
+    case runningHead([Crumb], title: String)
     case alert(String)
 }
 
 public enum WindowHeaderCommand: Sendable {
-    case showSidebar, back, forward, nextWaiting
+    case showSidebar, back, forward, retry
 }
 
 public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View {
@@ -34,23 +34,17 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
 
     private let location: WindowHeaderLocation<Destination>
     private let navigation: Navigation
-    private let waiting: Int
-    private let working: Int
-    private let machineLabel: String
     private let perform: @MainActor (WindowHeaderCommand) -> Void
     private let openCrumb: @MainActor (Destination) -> Void
     private let signal: Signal
     @Environment(\.windowMetrics) private var metrics
     @Environment(\.palette) private var palette
 
-    public init(location: WindowHeaderLocation<Destination>, navigation: Navigation, waiting: Int, working: Int, machineLabel: String,
+    public init(location: WindowHeaderLocation<Destination>, navigation: Navigation,
                 perform: @escaping @MainActor (WindowHeaderCommand) -> Void, openCrumb: @escaping @MainActor (Destination) -> Void,
                 @ViewBuilder signal: () -> Signal) {
         self.location = location
         self.navigation = navigation
-        self.waiting = waiting
-        self.working = working
-        self.machineLabel = machineLabel
         self.perform = perform
         self.openCrumb = openCrumb
         self.signal = signal()
@@ -60,17 +54,15 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
         HStack(spacing: Spacing.sm) {
             HStack(spacing: 0) {
                 if navigation.sidebarCollapsed {
-                    icon("sidebar.left", "Toggle Sidebar", .showSidebar)
+                    icon("sidebar.left", "Toggle Sidebar (⌘\\)", .showSidebar)
                         .frame(minWidth: HitTarget.minimum)
                         .frameAnchor(.sidebarToggle)
                 }
-                icon("chevron.left", "Back", .back).disabled(!navigation.canGoBack)
-                icon("chevron.right", "Forward", .forward).disabled(!navigation.canGoForward)
+                icon("chevron.left", "Back (⌘[)", .back).disabled(!navigation.canGoBack)
+                icon("chevron.right", "Forward (⌘])", .forward).disabled(!navigation.canGoForward)
             }
             locationSlot
             Spacer(minLength: 0)
-            telemetry
-                .layoutPriority(1)
             signal
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(2)
@@ -87,25 +79,41 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
 
     @ViewBuilder private var locationSlot: some View {
         switch location {
-        case .runningHead(let crumbs):
-            if !crumbs.isEmpty {
-                ViewThatFits(in: .horizontal) {
-                    ForEach(crumbs.indices.dropLast(), id: \.self) { drop in
+        case .runningHead(let crumbs, let title):
+            ViewThatFits(in: .horizontal) {
+                ForEach(crumbs.indices, id: \.self) { drop in
+                    HStack(spacing: Spacing.xs) {
                         trail(crumbs.dropFirst(drop))
-                            .fixedSize(horizontal: true, vertical: false)
+                        divider
+                        activeTitle(title).fixedSize(horizontal: true, vertical: false)
                     }
-                    trail(crumbs.suffix(1))
+                    .fixedSize(horizontal: true, vertical: false)
                 }
+                activeTitle(title)
             }
         case .alert(let message):
-            WindowAlert(message: message)
+            HStack(spacing: Spacing.xs) {
+                WindowAlert(message: message)
+                Button("Retry") { perform(.retry) }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .fixedSize()
+            }
         }
+    }
+
+    private func activeTitle(_ title: String) -> some View {
+        Text(verbatim: title)
+            .font(Typography.headerTitle)
+            .tracking(-0.015 * 14.5)
+            .foregroundStyle(palette.text)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func trail(_ crumbs: ArraySlice<WindowHeaderLocation<Destination>.Crumb>) -> some View {
         HStack(spacing: Spacing.xs) {
             ForEach(crumbs.indices, id: \.self) { index in
-                if index != crumbs.startIndex { dot("/") }
+                if index != crumbs.startIndex { divider }
                 Button {
                     openCrumb(crumbs[index].destination)
                 } label: {
@@ -118,39 +126,12 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
         }
     }
 
-    private var telemetry: some View {
-        HStack(spacing: Spacing.xs) {
-            if waiting > 0 {
-                Button { perform(.nextWaiting) } label: {
-                    Text("\(waiting) waiting").foregroundStyle(palette.warning)
-                }
-                .help("Next Waiting Work")
-                .fixedSize()
-                dot()
-            }
-            if working > 0 {
-                Text("\(working) working").foregroundStyle(palette.textSecondary).fixedSize()
-                dot()
-            }
-            Text(verbatim: machineLabel).foregroundStyle(palette.textTertiary)
-        }
-        .font(Typography.meta.monospacedDigit())
-        .lineLimit(1)
-    }
-
-    private func dot(_ mark: String = "·") -> some View {
-        Text(verbatim: mark).foregroundStyle(palette.textTertiary).accessibilityHidden(true)
+    private var divider: some View {
+        Text("/").foregroundStyle(palette.textTertiary).accessibilityHidden(true)
     }
 
     private func icon(_ symbol: String, _ title: String, _ command: WindowHeaderCommand) -> some View {
-        Button { perform(command) } label: {
-            Image(systemName: symbol)
-                .foregroundStyle(palette.textSecondary)
-                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel(title)
-        .help(title)
+        RexIconButton(symbol, title) { perform(command) }
     }
 }
 

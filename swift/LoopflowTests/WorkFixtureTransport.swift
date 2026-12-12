@@ -5,7 +5,7 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
-    private let workListFailure: String?
+    private var workListFailure: String?
     private let list: WorkList
     private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
@@ -357,6 +357,13 @@ actor WorkFixtureTransport: WorkTransport {
             Task { await self?.removeFeed(token) }
         }
         return stream
+    }
+
+    func restoreWorkList() { workListFailure = nil }
+
+    func closeFleet() {
+        for continuation in feeds.values { continuation.finish(throwing: FixtureError.offline) }
+        feeds.removeAll()
     }
 
     func disconnect(_ id: String) {

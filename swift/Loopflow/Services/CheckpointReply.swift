@@ -2,10 +2,17 @@ import Foundation
 import Observation
 
 /// The exact waiting checkpoint and the Machine that reported it.
-public struct ReadyCheckpointTarget: Sendable {
+public struct WaitingStop: Identifiable, Sendable {
+    public struct ID: Hashable, Sendable {
+        public let machine: String
+        public let runStepId: RunStepId
+        public let generation: UInt64
+    }
+
     public let machine: String
     public let work: WorkId
     public let checkpoint: Checkpoint
+    public var id: ID { ID(machine: machine, runStepId: checkpoint.runStepId, generation: checkpoint.generation) }
 
     public init(machine: String, work: WorkId, checkpoint: Checkpoint) {
         self.machine = machine
@@ -13,19 +20,18 @@ public struct ReadyCheckpointTarget: Sendable {
         self.checkpoint = checkpoint
     }
 
-    public func matches(_ other: ReadyCheckpointTarget) -> Bool {
-        machine == other.machine && work == other.work
-            && checkpoint.runStepId == other.checkpoint.runStepId && checkpoint.generation == other.checkpoint.generation
+    public func matches(_ other: WaitingStop) -> Bool {
+        id == other.id
     }
 }
 
 /// Ready and Working Chat keep the target after it disappears from the feed.
 @MainActor @Observable
-public final class MobileCheckpointReply {
-    public typealias Submit = @MainActor (_ value: String, _ target: ReadyCheckpointTarget, _ requestID: String) async throws -> CheckpointReplyResult
-    public typealias Read = @MainActor (ReadyCheckpointTarget) async throws -> CheckpointOutcome
+public final class CheckpointReply {
+    public typealias Submit = @MainActor (_ value: String, _ target: WaitingStop, _ requestID: String) async throws -> CheckpointReplyResult
+    public typealias Read = @MainActor (WaitingStop) async throws -> CheckpointOutcome
 
-    public let target: ReadyCheckpointTarget
+    public let target: WaitingStop
     private let sender = ReplySend()
     private let noticeKey = "checkpoint-status-\(UUID().uuidString)"
     public private(set) var isChecking = false
@@ -35,7 +41,7 @@ public final class MobileCheckpointReply {
         return false
     }
 
-    public init(target: ReadyCheckpointTarget) {
+    public init(target: WaitingStop) {
         self.target = target
     }
 

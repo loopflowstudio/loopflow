@@ -19,7 +19,7 @@ struct MobileReadyTests {
         let stop = try #require(execution.checkpoints.first)
         let feed = MobileReadyFeed()
         let machine = "mini"
-        let target = ReadyCheckpointTarget(machine: machine, work: execution.workId, checkpoint: stop)
+        let target = WaitingStop(machine: machine, work: execution.workId, checkpoint: stop)
 
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .live(value: state))])
         #expect(feed.canReply(to: target))

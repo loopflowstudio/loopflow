@@ -173,7 +173,7 @@ struct WorkPage: View {
             if let session = drop.session { return editable.first { $0 == session } }
             return preferredChat
         }
-        let checkpoint = store.projection.workID(for: selection).flatMap { store.projection.checkpoint(for: $0) }
+        let checkpoint = store.projection.workID(for: selection).flatMap { store.answeringCheckpoint(for: $0) }
         let checkpointPane = checkpoint.flatMap { report in
             preferredChat?.machine == report.machine ? preferredChat
                 : editable.first { $0.machine == report.machine } ?? preferredChat
@@ -252,6 +252,16 @@ struct WorkPage: View {
             let focus = store.restoringVisit.focus
             stageFocus = focus == .page ? .detail : focus == .composer ? .composer : .session
             if focus == .page, layout == .session { layout = .both }
+            if case .stop(let stop) = store.selectedWaitingItem, focus == .composer {
+                if layout == .page { layout = .both }
+                let chatPanes = panes.filter { !$0.isEndedHeadless }
+                let localToStop = chatPanes.filter { $0.address.machine == stop.machine }
+                let destinations = localToStop.isEmpty ? chatPanes : localToStop
+                if let pane = destinations.first(where: { $0.address == focused }) ?? destinations.first {
+                    deck.setMode(.chat, for: pane.address, model: pane.transcript?.model)
+                    workspace?.multiplexer.setFocusedPane(pane.address.paneId)
+                }
+            }
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
                 restoreTerminalFocus(in: panes.first { $0.address == address })
@@ -487,7 +497,6 @@ private struct WorkSessionPane: View {
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
                 showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint?.value,
                 checkpointShortcuts: focused,
-                commandBarHeader: focused ? AnyView(WorkCommandSlipView(store: store)) : nil,
                 stageFocused: focused)
             .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
@@ -582,7 +591,7 @@ private struct WorkSessionPane: View {
                 : "Shell commands need this Session’s local checkout.",
             modelSwitcher: switcher,
             checkpointReply: work.flatMap { work in
-                checkpoint.map { report -> SessionChatActions.CheckpointReply in
+                checkpoint.map { report -> SessionChatActions.ReplyCheckpoint in
                     { request, id in try await store.reply(request, work: work, machine: report.machine, requestID: id) }
                 }
             },
@@ -706,7 +715,6 @@ private struct WorkSessionPane: View {
             }
             if let transcript, let session = transcript.model.session {
                 VStack(spacing: 0) {
-                    if focused { WorkCommandSlipView(store: store).padding(.horizontal, Spacing.sm) }
                     HStack(spacing: Spacing.sm) {
                         HarnessModelSwitcherView(model: transcript.model, session: session, switcher: switcher,
                                                  connected: transcript.model.awaitingFirstLive == nil, compact: compactTerminalSwitcher)

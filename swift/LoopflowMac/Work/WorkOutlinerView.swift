@@ -191,7 +191,10 @@ struct WorkRow: View {
     @Environment(\.palette) private var palette
 
     private var reports: [WorkTreeProjection.Report<WorkExecution>] {
-        (ready ? store.projection.ready : store.projection.states)[entry.id] ?? []
+        let reports = store.projection.states[entry.id] ?? []
+        guard ready else { return reports }
+        let waitingMachines = Set(store.projection.waitingItems(for: entry.id).map(\.machine))
+        return reports.filter { $0.cachedAt == nil && waitingMachines.contains($0.machine) }
     }
     private var isAttended: Bool { store.isAttended(entry.id) }
 
@@ -225,7 +228,7 @@ struct WorkRow: View {
                             .help("\(report.value.sentence) · \(workEvidence(report))")
                         if ready {
                             ForEach(report.value.workspaces, id: \.id) { workspace in
-                                if let landing = workspace.landing, landing.state == .blocked {
+                                if workspace.endedAt == nil, let landing = workspace.landing, landing.state == .blocked {
                                     Text(landing.sentence).help(workEvidence(report))
                                 }
                             }
@@ -253,7 +256,7 @@ struct WorkRow: View {
             } checkpoints: {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     let checkpoints = reports.flatMap { report in
-                        report.value.checkpoints.filter { $0.answer == nil }.map(report.withValue)
+                        report.value.checkpoints.filter { $0.answer == nil && (!ready || $0.addressee == .person) }.map(report.withValue)
                     }
                     if checkpoints.isEmpty { Text("—") }
                     ForEach(checkpoints.indices, id: \.self) { index in

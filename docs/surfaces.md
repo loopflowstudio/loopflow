@@ -226,10 +226,10 @@ Machine is live and healthy.
   cycle through recent destinations across Repos and Machines, even from a
   terminal or web view. Release **Control** to open the highlighted Page or
   press **Esc** to cancel.
-- **Next waiting.** Click `● N` in the header or press **⌘⇧U** to step through
-  live waiting items across Machines (unanswered checkpoints addressed to you
-  and blocked PR landings — the exact set shown by `● N` and the **Waiting**
-  filter). Clicking a checkpoint in the Waiting popover or stepping to one opens
+- **Next waiting.** Click `● N` in the header to choose a live waiting item, or
+  press **⌘⇧U** to cycle through the same list. The list includes unanswered
+  checkpoints addressed to you and blocked PR landings across Machines. The
+  **Waiting** filter shows Works with items in that list. Choosing a checkpoint opens
   its Work, switches the Session pane from **TUI** to **Chat** if needed, mounts
   a Session pane even when the Work has zero Sessions yet, and focuses the
   answering Checkpoint card. Failed Runs and CI incidents stay out of `● N` and
@@ -301,10 +301,9 @@ Machine is live and healthy.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each Work outside the
-  focused Work that newly enters **Waiting** or newly turns **failed** (failed
-  Run or CI incident) posts a notification with its status sentence; normal
-  stops (held or interrupted) do not notify. Click the notification to open the
-  Work in Desktop.
+  focused Work posts a notification for each new **Waiting** item and for a
+  newly failed Run or CI incident. Normal stops (held or interrupted) stay
+  silent. Click the notification to open the Work in Desktop.
 
 | Key | Does |
 |---|---|

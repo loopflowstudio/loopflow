@@ -34,3 +34,27 @@ public struct StatusMark: View {
         .accessibilityHidden(phrase == nil && detail == nil)
     }
 }
+
+public struct StatusDot: View {
+    public enum Mark {
+        case filled(WorkTone), hollow, muted, none
+    }
+
+    let mark: Mark
+    @Environment(\.palette) private var palette
+
+    public init(_ mark: Mark) { self.mark = mark }
+
+    public var body: some View {
+        Group {
+            switch mark {
+            case .filled(let tone): Circle().fill(tone.ink(in: palette))
+            case .hollow: Circle().strokeBorder(palette.textSecondary, lineWidth: 1.5)
+            case .muted: Circle().fill(palette.textTertiary)
+            case .none: Color.clear
+            }
+        }
+        .frame(width: 6, height: 6)
+        .frame(width: 8)
+    }
+}

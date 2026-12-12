@@ -81,9 +81,9 @@ public final class SessionChatModel {
     let checkpointNotices = NoticeCenter()
     private(set) var checkpointSending = false
     private var checkpointAttempt: CheckpointReplyRequest?
-    private(set) var mobileCheckpointReply: MobileCheckpointReply?
+    private(set) var mobileCheckpointReply: CheckpointReply?
     private var steerInsteadOf: Checkpoint?
-    private var pendingCheckpoint: (answer: HeldCheckpointAnswer, reply: SessionChatActions.CheckpointReply)?
+    private var pendingCheckpoint: (answer: HeldCheckpointAnswer, reply: SessionChatActions.ReplyCheckpoint)?
     var heldCheckpoint: HeldCheckpointAnswer? { pendingCheckpoint?.answer }
     private(set) var confirmedSubmissionID: String?
     var activity: ChatActivity = .grouped {
@@ -227,7 +227,7 @@ public final class SessionChatModel {
         steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
     }
 
-    func openReadyCheckpoint(_ target: ReadyCheckpointTarget?) -> Checkpoint? {
+    func openReadyCheckpoint(_ target: WaitingStop?) -> Checkpoint? {
         guard let target else { return nil }
         if let reply = mobileCheckpointReply {
             if reply.needsReadback || target.matches(reply.target) && reply.receipt != nil { return nil }
@@ -236,10 +236,10 @@ public final class SessionChatModel {
         return openCheckpoint(target.checkpoint)
     }
 
-    func answerReadyCheckpoint(_ target: ReadyCheckpointTarget, option: CheckpointOption, connected: Bool,
-                               using submit: MobileCheckpointReply.Submit) async {
+    func answerReadyCheckpoint(_ target: WaitingStop, option: CheckpointOption, connected: Bool,
+                               using submit: CheckpointReply.Submit) async {
         guard connected, lastReadSucceeded, awaitingFirstLive == nil, openReadyCheckpoint(target) != nil else { return }
-        let reply = MobileCheckpointReply(target: target)
+        let reply = CheckpointReply(target: target)
         mobileCheckpointReply = reply
         checkpointNotices.dismiss()
         await reply.submit(option.value, notices: checkpointNotices, reply: submit)
@@ -261,7 +261,7 @@ public final class SessionChatModel {
     }
 
     func answerCheckpoint(_ checkpoint: Checkpoint, option: CheckpointOption, connected: Bool,
-                          using reply: @escaping SessionChatActions.CheckpointReply) async {
+                          using reply: @escaping SessionChatActions.ReplyCheckpoint) async {
         guard openCheckpoint(checkpoint) != nil, pendingCheckpoint == nil, !checkpointSending,
               checkpoint.options.contains(option) else { return }
         checkpointNotices.dismiss()
@@ -278,7 +278,7 @@ public final class SessionChatModel {
     }
 
     private func sendCheckpoint(_ answer: HeldCheckpointAnswer, held: Bool,
-                                using reply: SessionChatActions.CheckpointReply) async {
+                                using reply: SessionChatActions.ReplyCheckpoint) async {
         defer { checkpointSending = false }
         let sender = ReplySend()
         var stale = false

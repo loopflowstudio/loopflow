@@ -15,9 +15,9 @@ struct WindowFrameInvariantTests {
             try await WorkWindowSnapshotFixture.use(lowDisk: lowDisk, workListFailure: failure) { fixture in
                 let store = try #require(fixture.page)
                 let health = WorkHealthSummary(machines: store.machines)
-                #expect(health.label == (lowDisk ? "Disk low · 2" : nil))
+                #expect(health.machineCount == (lowDisk ? 2 : 0))
                 switch WorkTopBarView(store: store).location {
-                case .runningHead(let crumbs):
+                case .runningHead(let crumbs, _):
                     #expect(failure == nil)
                     #expect(crumbs.first?.title == "All Work")
                 case .alert(let message):
@@ -92,9 +92,9 @@ private struct GutterSpecimen: View {
 
     var body: some View {
         WindowScaffold(sidebarVisible: false, header: WindowHeader(
-            location: .runningHead([.init("work", "Work")]),
+            location: .runningHead([.init("work", "Work")], title: "Record one Run"),
             navigation: .init(sidebarCollapsed: true, canGoBack: false, canGoForward: false),
-            waiting: 1, working: 2, machineLabel: "This Mac", perform: { _ in }, openCrumb: { _ in }) {
+            perform: { _ in }, openCrumb: { _ in }) {
                 EmptyView()
             }) {
             EmptyView()

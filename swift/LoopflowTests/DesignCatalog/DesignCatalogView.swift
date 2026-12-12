@@ -77,7 +77,7 @@ struct DesignCatalogView: View {
 
     private var chrome: some View {
         VStack(spacing: Spacing.lg) {
-            frame(location: .runningHead([.init("all", "All Work"), .init("delivery", "Delivery")]))
+            frame(location: .runningHead([.init("all", "All Work"), .init("delivery", "Delivery")], title: "Record one Run"))
             frame(location: .alert("Work list unavailable · Stream closed."))
         }
     }
@@ -85,8 +85,8 @@ struct DesignCatalogView: View {
     private func frame(location: WindowHeaderLocation<String>) -> some View {
         WindowScaffold(sidebarVisible: false, header: WindowHeader(location: location,
             navigation: .init(sidebarCollapsed: true, canGoBack: true, canGoForward: false),
-            waiting: 1, working: 2, machineLabel: "This Mac", perform: { _ in }, openCrumb: { _ in }) {
-                Chip("Disk low · 2", tone: .warning) {}
+            perform: { _ in }, openCrumb: { _ in }) {
+                StatusDot(.filled(.warning))
             }) {
             EmptyView()
         } canvas: {

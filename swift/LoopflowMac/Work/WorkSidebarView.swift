@@ -26,7 +26,7 @@ struct WorkSidebarView: View {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack(spacing: Spacing.xs) {
                     let runFilter = store.preferences.sidebarFilter.run
-                    let waiting = store.projection.attention.count
+                    let waiting = store.projection.waiting.count
                     let working = store.projection.workingOrder.count
                     FilterChip("Waiting", count: waiting, countColor: palette.warning, selected: runFilter == .waiting) {
                         store.preferences.sidebarFilter.run = runFilter == .waiting ? .any : .waiting
@@ -279,22 +279,17 @@ private struct WorkSidebarRow: View {
     }
 
     @ViewBuilder private var status: some View {
-        if let signal = entry.attention {
-            let ink: Color = switch signal.value {
-            case .stopped: palette.failure
-            case .reply: palette.warning
+        if let report = entry.execution, report.value.status != .idle {
+            let mark: StatusDot.Mark = switch report.value.status {
+            case .waiting: .filled(.warning)
+            case .working: .hollow
+            case .stopped: report.value.failed ? .filled(.failure) : .muted
+            case .idle: .none
             }
-            dot(ink, "\(signal.value.sentence) · \(workEvidence(signal))")
-        } else if let running = entry.running {
-            dot(palette.working.opacity(0.75), "\(running.value.sentence) · \(workEvidence(running))")
-        } else {
-            Color.clear.frame(width: 0, height: 0)
+            let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
+            StatusDot(mark)
+                .help(sentence)
+                .accessibilityLabel(sentence)
         }
-    }
-
-    private func dot(_ ink: Color, _ sentence: String) -> some View {
-        Circle().fill(ink).frame(width: 6, height: 6)
-            .help(sentence)
-            .accessibilityLabel(sentence)
     }
 }

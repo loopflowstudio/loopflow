@@ -8,6 +8,28 @@ import Testing
 @MainActor
 struct WorkStoreTests {
     @Test(.timeLimit(.minutes(1)))
+    func retryRestartsBothObservationStreams() async throws {
+        let fixture = try WorkFixtureTransport(workListFailure: "Work feed closed.")
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snapshot = await fixture.snapshot()
+        let store = WorkStore(transport: fixture, directory: directory)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange { store.workListError != nil && store.machines.count == snapshot.machines.count }
+            await fixture.closeFleet()
+            try await awaitWorkChange { store.fleetError != nil && store.machines.values.allSatisfy { !$0.stateReach.isLive } }
+            await fixture.restoreWorkList()
+            store.retryFleet()
+            try await awaitWorkChange {
+                store.fleetError == nil && store.workListError == nil && !store.projection.waiting.isEmpty
+            }
+            #expect(await fixture.workTreeScopes == [false, false])
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func entryListsWalkOncePerQueryAndRepeatReadsAreFree() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
@@ -50,7 +72,7 @@ struct WorkStoreTests {
         for _ in 0..<3 {
             let row = next.sidebarTree(attended: [], filter: filter, collapsed: [], active: nil).last
             #expect(row?.id == running.workId)
-            #expect(row?.attention == nil)
+            #expect(row?.execution?.value.status == .working)
         }
         #expect(next.entryWalks == 2)
     }
@@ -78,16 +100,17 @@ struct WorkStoreTests {
         let runningWork = try #require(studioState.works.first?.workId)
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
         #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
-        #expect(store.projection.ready[task]?.count == 1)
+        #expect(store.projection.waiting.isEmpty)
+        #expect(store.answeringCheckpoint(for: task)?.cachedAt != nil)
         #expect(store.projection.providerLimits.map(\.label).sorted() == ["Laptop", "Studio Mac"])
         #expect(store.machines[laptop]?.state?.disk?.sentence == "Disk is low: 1.7 GB free.")
         #expect(store.machines[studio]?.state?.disk?.sentence == "Disk is low: 1.7 GB free.")
         let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
         #expect(unbound.value.landing?.state == .blocked)
         #expect(store.projection.unboundSessions.first?.machine == laptop)
-        let readyIDs = store.projection.entries(.ready).map(\.id)
-        #expect(readyIDs == store.projection.ancestors(of: task).reversed().map(\.id) + [task])
-        let cachedReach = store.projection.steerReach(for: try #require(readyIDs.first))
+        #expect(store.projection.entries(.ready).isEmpty)
+        let root = try #require(store.projection.ancestors(of: task).last?.id)
+        let cachedReach = store.projection.steerReach(for: root)
         #expect(cachedReach.sessions.isEmpty)
         #expect(Set(cachedReach.unconfirmedMachines.compactMap(\.id)) == [laptop, studio])
 
@@ -97,7 +120,7 @@ struct WorkStoreTests {
             try await awaitWorkChange {
                 store.machines.values.allSatisfy { $0.stateReach.isLive }
             }
-            let root = try #require(readyIDs.first)
+            #expect(store.projection.entries(.ready).map(\.id) == store.projection.ancestors(of: task).reversed().map(\.id) + [task])
             let liveReach = store.projection.steerReach(for: root)
             #expect(Set(liveReach.sessions.compactMap(\.machine)) == [laptop, studio])
             #expect(liveReach.unconfirmedMachines.isEmpty)
@@ -485,12 +508,17 @@ struct WorkStoreTests {
     @Test func sessionHandingBackItsTurnDoesNotMakeWorkReady() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
-        let projection = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
-        let task = try #require(projection.ready.keys.first)
+        let machines = snapshot.machines.mapValues { report in
+            var live = report
+            live.stateReach = .live
+            return live
+        }
+        let projection = WorkTreeProjection(works: try #require(snapshot.work).works, machines: machines)
+        let task = try #require(projection.waiting.first?.work)
         let peer = try #require(projection.states[task]?.first { $0.label == "Studio Mac" })
         #expect(peer.value.sessions.contains { $0.availability == .available })
         #expect(peer.value.status == .idle)
-        #expect(projection.ready[task]?.map(\.label) == ["Laptop"])
+        #expect(projection.waitingItems(for: task).map { machines[$0.machine]?.label } == ["Laptop"])
     }
 
     @Test(.timeLimit(.minutes(1)))

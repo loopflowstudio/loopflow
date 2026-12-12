@@ -44,19 +44,9 @@ struct WorkDetailView: View {
                     }
                 }
                 if let layout {
-                    Menu {
+                    PaneOptionsMenu("Page layout") {
                         WorkPageLayoutPicker(layout: layout)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
-                            .frame(width: HitTarget.minimum)
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(LoopflowButtonStyle(.quiet))
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel("Page layout")
                 }
             }
 

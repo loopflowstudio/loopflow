@@ -112,7 +112,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 - **Density invariance:** **Compact** (default) and **Comfortable** adjust strip heights, insets, row pitch, and control targets without changing type sizes, so Compact never inverts heading over prose. iOS follows Dynamic Type relative to Apple text styles and has no Compact/Comfortable toggle.
 - **Minimum readable size:** ≥ 11 pt Desktop, ≥ 12 pt iPhone, ≥ 12 px Web.
 - **Spacing grid:** 4 pt rhythm (`Spacing`: `2, 4, 8, 12, 16, 20, 24, 32`) with named exceptions for marks, gutters, headers, and type (`1, 2, 3, 6, 11, 13, 38`).
-- **One left edge per pane:** `PaneHeader` leading content and pane body content align on `Pane.inset`.
+- **One left edge per pane:** `PaneHeader` leading content and pane body content align on `Spacing.paneInset`.
 - **One control height per header:** Controls inside `PaneHeader` (`32 pt` Compact / `38 pt` Comfortable) share a `20 pt` visual height (`24 pt` minimum hit target) with at most 3 trailing controls (`⋯` counted inside the budget). Body buttons stand `24 pt` Compact / `28 pt` Comfortable.
 - **No weight shift on selection:** Row hover and selection keep regular weight so labels never jitter horizontally.
 
@@ -123,9 +123,9 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 ### Frame (`swift/LoopflowDesign/Frame/`)
 
 - `WindowScaffold` places the full-height sidebar beside the canvas, with the header directly above the panes. It owns the outer gutters, which show only `desk`.
-- `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots use `.detachedFixture` (32 pt header, 69 pt clearance, 16 pt radius).
+- `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots inject fixed measurements (32 pt header, 69 pt clearance, 16 pt radius).
 - `WindowHeader` keeps navigation, counts, Machine label and optional `Chip` visible in both states. The `.runningHead` breadcrumb drops distant ancestors first. A window-wide `.alert` occupies the breadcrumb slot at the same height.
-- `Pane` draws the focused or unfocused sheet and publishes its frame anchor. `PaneHeader` takes a label or mode switch and up to three trailing controls, including `⋯`.
+- `Pane` draws the focused or unfocused sheet and publishes its frame anchor. `PaneHeader` takes a label or mode switch and up to three trailing controls. Brief and Session use `PaneOptionsMenu` for their trailing ellipsis.
 - `RatioSplit` arranges the Session and Brief side by side. It shares `SplitSizing`, the 6 pt gutter and the draggable `SplitDivider` with the nested Session panes.
 
 ### Signals (`swift/LoopflowDesign/Signals/`)

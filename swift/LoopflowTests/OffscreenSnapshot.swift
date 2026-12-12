@@ -17,6 +17,8 @@ struct OffscreenSnapshot: Codable {
 
     static let outputDirectory = ProcessInfo.processInfo.environment["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"]
     static let scale = 2
+    static let windowMetrics = WindowMetrics(topInset: 32, leadingControlsMaxX: 69,
+        bottomTrailingCornerRadius: 16, isMergedTitleBar: true)
 
     static func themes(_ names: String? = nil) throws -> [ThemeDefinition] {
         let available = ThemeDefinition.builtins
@@ -46,7 +48,7 @@ struct OffscreenSnapshot: Codable {
         let host = NSHostingView(rootView: view
             .frame(width: size.width, height: size.height)
             .background(theme.palette.background)
-            .environment(\.windowMetrics, .detachedFixture)
+            .environment(\.windowMetrics, windowMetrics)
             .environment(\.theme, theme)
             .environment(\.palette, theme.palette)
             .environment(\.interfaceDensity, density)

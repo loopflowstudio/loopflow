@@ -28,18 +28,9 @@ public struct WindowScaffold<Header: View, Sidebar: View, Canvas: View>: View {
                     .padding(.leading, sidebarVisible ? 0 : Spacing.gutter)
             }
         }
-        .coordinateSpace(.named(WindowScaffoldSpace.window))
         .background(palette.desk)
         .containerShape(UnevenRoundedRectangle(
             topLeadingRadius: 0, bottomLeadingRadius: metrics.bottomTrailingCornerRadius,
             bottomTrailingRadius: metrics.bottomTrailingCornerRadius, topTrailingRadius: 0))
-    }
-}
-
-struct HairlineDivider: View {
-    let ink: Color
-
-    var body: some View {
-        Rectangle().fill(ink).frame(height: Mark.hairline).accessibilityHidden(true)
     }
 }

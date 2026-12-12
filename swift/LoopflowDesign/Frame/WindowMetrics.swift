@@ -9,8 +9,13 @@ public struct WindowMetrics: Equatable, Sendable {
     public static let unattached = Self(topInset: 32, leadingControlsMaxX: 0,
         bottomTrailingCornerRadius: 16, isMergedTitleBar: false)
 
-    public static let detachedFixture = Self(topInset: 32, leadingControlsMaxX: 69,
-        bottomTrailingCornerRadius: 16, isMergedTitleBar: true)
+    public init(topInset: CGFloat, leadingControlsMaxX: CGFloat,
+                bottomTrailingCornerRadius: CGFloat, isMergedTitleBar: Bool) {
+        self.topInset = topInset
+        self.leadingControlsMaxX = leadingControlsMaxX
+        self.bottomTrailingCornerRadius = bottomTrailingCornerRadius
+        self.isMergedTitleBar = isMergedTitleBar
+    }
 }
 
 public extension EnvironmentValues {

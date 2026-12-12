@@ -38,11 +38,15 @@ public struct PaneHeader<Mode: Hashable & Sendable, Trailing: View>: View {
         }
         .environment(\.paneHeaderControls, true)
         .font(Typography.meta)
-        .padding(.horizontal, Pane<EmptyView>.inset)
+        .padding(.horizontal, Spacing.paneInset)
         .frame(height: density.stripHeight)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
-            if focused { HairlineDivider(ink: palette.stageEdge).allowsHitTesting(false) }
+            if focused {
+                palette.stageEdge.frame(height: Mark.hairline)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -57,6 +61,32 @@ public struct PaneHeader<Mode: Hashable & Sendable, Trailing: View>: View {
 public extension PaneHeader where Mode == Never {
     init(label: String, focused: Bool, @ViewBuilder trailing: () -> Trailing) {
         self.init(leading: .label(label), focused: focused, select: { (_: Never) in }, trailing: trailing)
+    }
+}
+
+public struct PaneOptionsMenu<Content: View>: View {
+    private let title: String
+    private let content: Content
+    @Environment(\.palette) private var palette
+
+    public init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    public var body: some View {
+        Menu { content } label: {
+            Image(systemName: "ellipsis")
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .frame(width: HitTarget.minimum)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(LoopflowButtonStyle(.quiet))
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(title)
     }
 }
 

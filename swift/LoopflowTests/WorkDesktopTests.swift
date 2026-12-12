@@ -445,7 +445,7 @@ struct WorkDesktopTests {
             let workspace = try #require(first.workspaceId)
             let workspaceSelection = WorkPageSelection.workspace(machineId: address.machine, id: workspace)
             #expect(store.projection.liveSessions(for: workspaceSelection) == [address])
-            let strip = WorkTerminalStrip(presence: first.status, viewers: first.viewers,
+            let strip = WorkSessionHeader(presence: first.status, viewers: first.viewers,
                 machine: nil, layout: .constant(.both), open: { _ in })
             let options = try strip.inspect().find(ViewType.Menu.self)
             _ = try options.find(text: "Sized by desktop-view-8 · 1 view")
@@ -465,7 +465,7 @@ struct WorkDesktopTests {
             #expect(launches.map(\.viewer) == [.ghostty, .rex])
             #expect(launches.allSatisfy { $0.session == address.id && $0.machine == address.machine })
             let updated = try #require(try await stream.next())
-            let updatedStrip = WorkTerminalStrip(presence: updated.status, viewers: updated.viewers,
+            let updatedStrip = WorkSessionHeader(presence: updated.status, viewers: updated.viewers,
                 machine: nil, layout: .constant(.both), open: { _ in })
             _ = try updatedStrip.inspect().find(ViewType.Menu.self).find(text: "Sized by desktop-view-8 · 3 views")
             await fixture.disconnect(address.machine)

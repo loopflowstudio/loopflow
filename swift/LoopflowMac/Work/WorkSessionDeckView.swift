@@ -393,11 +393,11 @@ private struct WorkSessionPane: View {
         let visibility: SessionTranscriptStore.Presentation = !windowVisible ? .covered : showsTerminal ? .terminal : .chat
         Pane(isFocused: focused) {
             VStack(spacing: 0) {
-                WorkTerminalStrip(presence: presentation.status.value, viewers: presentation.reading?.viewers,
+                WorkSessionHeader(presence: presentation.status.value, viewers: presentation.reading?.viewers,
                     machine: remote ? store.machineName(address.machine) : nil,
                     layout: $layout,
                     mode: presentation.canOpenTerminal ? presentation.mode : nil,
-                    model: transcript?.model, modeShortcut: focused, focused: focused,
+                    model: transcript?.model, focused: focused,
                     switchMode: switchMode) { viewer in
                     Task {
                         do {
@@ -698,7 +698,7 @@ private struct WorkSessionPane: View {
                     },
                     onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
                     onOpenLink: openTerminalLink)
-                    .padding(Pane<EmptyView>.inset)
+                    .padding(Spacing.paneInset)
             } else if readingAttachment {
                 SessionOpeningView(screen: nil)
             } else {
@@ -811,18 +811,16 @@ struct WorkCheckoutFiles: Hashable {
     let machine: String
 }
 
-struct WorkTerminalStrip: View {
+struct WorkSessionHeader: View {
     let presence: SessionStatus
     let viewers: Viewers?
     let machine: String?
     @Binding var layout: WorkPageLayout
     var mode: SessionChatStateStore.Mode? = nil
     var model: SessionChatModel? = nil
-    var modeShortcut = false
     var focused = false
     var switchMode: @MainActor (SessionChatStateStore.Mode) -> Void = { _ in }
     let open: (WorkTerminalViewer) -> Void
-    @Environment(\.palette) private var palette
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
 
     var body: some View {
@@ -836,7 +834,7 @@ struct WorkTerminalStrip: View {
                 }
                 .accessibilityIdentifier("work-activity-menu")
             }
-            Menu {
+            PaneOptionsMenu("Pane options") {
                 WorkPageLayoutPicker(layout: $layout)
                 Divider()
                 Menu("Open in…") {
@@ -850,22 +848,11 @@ struct WorkTerminalStrip: View {
                     Divider()
                     Text(viewers.sizeOwner.map { "Sized by \($0) · \(views)" } ?? views)
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                    .frame(width: HitTarget.minimum)
-                    .contentShape(Rectangle())
             }
-            .menuStyle(.button)
-            .buttonStyle(LoopflowButtonStyle(.quiet))
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Pane options")
             .accessibilityIdentifier("work-terminal-options")
         }
         .background {
-            if modeShortcut, let mode {
+            if focused, let mode {
                 let next: SessionChatStateStore.Mode = mode == .chat ? .tui : .chat
                 Button("") { switchMode(next) }
                     .keyboardShortcut("g", modifiers: [.command, .shift])
@@ -890,7 +877,7 @@ struct SessionReadNotices: View {
             }
             .font(Typography.meta)
             .foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, Pane<EmptyView>.inset)
+            .padding(.horizontal, Spacing.paneInset)
         }
     }
 }

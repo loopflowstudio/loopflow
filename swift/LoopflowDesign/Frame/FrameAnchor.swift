@@ -4,10 +4,6 @@ public enum FrameAnchor: Hashable, Sendable {
     case sidebarFirstControl, sidebarToggle, header, stage
 }
 
-public enum WindowScaffoldSpace: Hashable, Sendable {
-    case window
-}
-
 public struct FrameAnchorKey: PreferenceKey {
     public static let defaultValue: [FrameAnchor: [Anchor<CGRect>]] = [:]
 

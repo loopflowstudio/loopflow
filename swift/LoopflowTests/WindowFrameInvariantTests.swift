@@ -36,7 +36,7 @@ struct WindowFrameInvariantTests {
                             try #require(stages.count >= 2, "Expected Session and Brief in \(name)")
                             let stage = stages.reduce(CGRect.null) { $0.union($1) }
                             let firstStageY = stage.minY
-                            #expect(header.height == WindowMetrics.detachedFixture.topInset, "\(name)")
+                            #expect(header.height == OffscreenSnapshot.windowMetrics.topInset, "\(name)")
                             #expect(firstStageY == header.maxY, "\(name)")
                             #expect(try frame.guttersMatch(stage: stage, checkLeading: collapsed), "\(name)")
                             let brief = try #require(stages.max { $0.minX < $1.minX })
@@ -48,7 +48,7 @@ struct WindowFrameInvariantTests {
                             if collapsed {
                                 let toggle = try frame.rect(.sidebarToggle)
                                 #expect(frame.anchors[.sidebarFirstControl] == nil, "\(name)")
-                                #expect(toggle.minX >= WindowMetrics.detachedFixture.leadingControlsMaxX + Spacing.sm, "\(name)")
+                                #expect(toggle.minX >= OffscreenSnapshot.windowMetrics.leadingControlsMaxX + Spacing.sm, "\(name)")
                                 #expect(header.contains(toggle), "\(name)")
                             } else {
                                 let search = try frame.rect(.sidebarFirstControl)
@@ -146,7 +146,7 @@ private struct FrameCapture {
 
     func guttersMatch(stage: CGRect, checkLeading: Bool) throws -> Bool {
         let header = try rect(.header)
-        let corner = WindowMetrics.detachedFixture.bottomTrailingCornerRadius
+        let corner = OffscreenSnapshot.windowMetrics.bottomTrailingCornerRadius
         let right = CGRect(x: stage.maxX, y: stage.minY + corner,
                            width: Spacing.gutter, height: stage.height - 2 * corner)
         let bottom = CGRect(x: stage.minX + corner, y: stage.maxY,

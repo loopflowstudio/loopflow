@@ -94,8 +94,7 @@ struct DesignCatalogView: View {
                 Pane(isFocused: true) {
                     PaneHeader(leading: .modes(title: "Session", items: Mode.items, selection: .chat),
                                focused: true, select: { _ in }) {
-                        Button("Options", systemImage: "ellipsis") {}.labelStyle(.iconOnly)
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
+                        PaneOptionsMenu("Pane options") { Button("Open in…") {} }
                     }
                 }
                 Pane(isFocused: false) {

@@ -2,6 +2,7 @@ import SwiftUI
 import CoreText
 
 public enum Spacing {
+    public static let paneInset: CGFloat = 6
     public static let gutter: CGFloat = 6
     public static let xxs: CGFloat = 2
     public static let xs: CGFloat = 4

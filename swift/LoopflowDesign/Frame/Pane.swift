@@ -1,8 +1,6 @@
 import SwiftUI
 
 public struct Pane<Content: View>: View {
-    public static var inset: CGFloat { CornerRadius.pane }
-
     private let isFocused: Bool
     private let content: Content
     @Environment(\.palette) private var palette

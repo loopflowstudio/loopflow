@@ -16,7 +16,14 @@ struct WorkDetailView: View {
     @State private var detail: WorkDetail?
     @State private var detailError: String?
     @State private var showBind = false
-    @State private var checkoutBrowser: WorkCheckoutBrowser?
+    @State private var checkoutSheet: CheckoutSheet?
+
+    private struct CheckoutSheet: Identifiable {
+        let id: WorkCheckout
+        let branch: String
+        let machineLabel: String
+        let companion: WorkCompanion
+    }
 
     private var work: Work? {
         if case .work(let id) = selection { return store.projection.work(id) }
@@ -152,8 +159,15 @@ struct WorkDetailView: View {
         .sheet(isPresented: $showBind) {
             WorkBindSheet(store: store, selection: selection)
         }
-        .sheet(item: $checkoutBrowser) { browser in
-            WorkCheckoutBrowserView(browser: browser)
+        .sheet(item: $checkoutSheet) { sheet in
+            let selection = WorkPageSelection.workspace(machineId: sheet.id.machine, id: sheet.id.workspace)
+            WorkCheckoutBrowserView(companion: sheet.companion, branch: sheet.branch, machineLabel: sheet.machineLabel)
+                .onChange(of: store.projection.checkout(for: selection), initial: true) { _, checkout in
+                    if checkout != sheet.id {
+                        sheet.companion.follow(nil)
+                        checkoutSheet = nil
+                    }
+                }
         }
     }
 
@@ -270,6 +284,15 @@ struct WorkDetailView: View {
         }
     }
 
+    private func showCheckout(_ checkout: WorkCheckout, report: WorkTreeProjection.Report<Workspace>,
+                              view: WorkCompanionView) {
+        let companion = WorkCompanion(query: query)
+        companion.follow(checkout)
+        companion.show(view)
+        checkoutSheet = CheckoutSheet(id: checkout, branch: report.value.branch, machineLabel: report.label,
+                                      companion: companion)
+    }
+
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
         return WorkFacet("Workspace") {
@@ -288,17 +311,13 @@ struct WorkDetailView: View {
                 Text(workspace.branch).contentStrongFont()
             }
             Text(workspace.path).codeFont().textSelection(.enabled)
-            if let work = workspace.workId, workspace.endedAt == nil {
+            let workspaceSelection = WorkPageSelection.workspace(machineId: report.machine, id: workspace.id)
+            if let checkout = store.projection.checkout(for: workspaceSelection) {
                 HStack(spacing: Spacing.xs) {
-                    ForEach(WorkCheckoutBrowser.Tab.allCases, id: \.self) { tab in
-                        Button(tab.rawValue) {
-                            checkoutBrowser = WorkCheckoutBrowser(workspace: workspace.id, work: work,
-                                machine: report.machine, machineLabel: report.label, branch: workspace.branch,
-                                tab: tab, query: query)
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.neutral))
-                    }
+                    Button("Files") { showCheckout(checkout, report: report, view: .files) }
+                    Button("Changes") { showCheckout(checkout, report: report, view: .changes(.branch)) }
                 }
+                .buttonStyle(LoopflowButtonStyle(.neutral))
             }
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {

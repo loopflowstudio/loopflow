@@ -349,7 +349,7 @@ private extension WorkPage {
                     let address = presentation.address
                     WorkSessionPane(store: store, deck: deck, workspace: workspace,
                         presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
-                        work: store.projection.workID(for: selection),
+                        selection: selection, work: store.projection.workID(for: selection),
                         dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
                         focused: focused, terminalFocused: focused && stageFocus == .session,
                         composerFocus: address == composerFocus ? store.navigationGeneration : nil,
@@ -376,6 +376,7 @@ private struct WorkSessionPane: View {
     let workspace: WorkPanes
     let presentation: WorkSessionPresentation
     let checkpoint: WorkTreeProjection.Report<Checkpoint>?
+    let selection: WorkPageSelection
     let work: WorkId?
     let dropComposer: WorkComposer?
     @Binding var layout: WorkPageLayout
@@ -472,8 +473,7 @@ private struct WorkSessionPane: View {
             transcript?.wake()
         }
         .sheet(item: $reviewPage) { page in
-            WorkReviewPageSheet(page: page, query: deck.query, comments: deck.reviewComments(for: page.work),
-                baseURL: localDirectory.map { URL(fileURLWithPath: $0).appending(path: page.path) },
+            WorkReviewPageSheet(page: page, query: deck.query, comments: deck.reviewComments(for: page.checkout.work),
                 openDeepLink: { url in
                     reviewPage = nil
                     openDeepLink(url)
@@ -512,15 +512,11 @@ private struct WorkSessionPane: View {
     private func chatActions(for transcript: SessionTranscriptStore) -> SessionChatActions {
         let query = deck.query
         let key = presentation.key
-        // Task-file reads follow the Work's checkout. A companion Session's
-        // transcript and turn snapshots still belong to its reporting Machine.
-        let filesWork: WorkId? = if key.machineId == nil || (!remote && checkout?.workId == work
-            && work.flatMap({ store.projection.work($0)?.owner }) == nil) {
-            key.task.map(WorkId.init)
-        } else {
-            nil
+        let files = store.projection.checkout(for: selection)
+        // Turn commits live in the Session's checkout and may be absent on other Machines.
+        let turnCheckout = files.flatMap { files in
+            files.machine == address.machine && files.workspace == self.checkout?.id ? files : nil
         }
-        let files = filesWork.flatMap(checkoutFiles)
         let directory = localDirectory
         let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
         let attachImage: SessionChatActions.AttachImage = { payload in
@@ -553,23 +549,26 @@ private struct WorkSessionPane: View {
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
             openDeepLink: openDeepLink,
-            reviewComments: filesWork.map(deck.reviewComments),
+            reviewComments: work.map(deck.reviewComments),
             readPage: files.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
                 }
             },
-            openPage: files.flatMap { files in filesWork.map { work in
+            openPage: files.map { files in
                 { path in
-                    reviewPage = .init(work: work, files: files, path: path, remote: remote, repository: repository)
+                    let report = store.projection.workspace(.workspace(machineId: files.machine, id: files.workspace))
+                    let remote = files.machine != store.localMachineId
+                    reviewPage = .init(checkout: files, path: path, remote: remote,
+                        repository: report?.value.repository, directory: remote ? nil : report?.value.path)
                 }
-            } },
+            },
             readTurnDiffs: {
                 try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
             },
-            readPatch: filesWork.map { work in
+            readPatch: turnCheckout.map { checkout in
                 { before, after in
-                    try await query.workDiff(work: work, base: before, head: after)
+                    try await query.workDiff(work: checkout.work, base: before, head: after, machine: checkout.machine)
                 }
             },
             completions: { trigger in
@@ -614,18 +613,6 @@ private struct WorkSessionPane: View {
               let report = store.projection.workspace(.workspace(machineId: address.machine, id: id)),
               report.value.endedAt == nil else { return nil }
         return report.value
-    }
-
-    /// The checkout whose files this Work reads: the Session's own when it is
-    /// the Work's, else the first one a Machine reports for the Work.
-    private func checkoutFiles(_ work: WorkId) -> WorkCheckoutFiles? {
-        if let checkout, checkout.workId == work {
-            return WorkCheckoutFiles(workspace: checkout.id, machine: address.machine)
-        }
-        return (store.projection.states[work] ?? []).lazy.compactMap { report in
-            report.value.workspaces.first { $0.endedAt == nil }
-                .map { WorkCheckoutFiles(workspace: $0.id, machine: report.machine) }
-        }.first
     }
 
     private var repository: WorkId? {
@@ -758,18 +745,17 @@ private struct WorkSessionPane: View {
 
 private struct WorkReviewPageSheet: View {
     struct Page: Hashable, Identifiable {
-        let work: WorkId
-        let files: WorkCheckoutFiles
+        let checkout: WorkCheckout
         let path: String
         let remote: Bool
         let repository: WorkId?
+        let directory: String?
         var id: Self { self }
     }
 
     let page: Page
     let query: RegistryQuery
     let comments: ReviewComments
-    let baseURL: URL?
     let openDeepLink: @MainActor (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
@@ -795,7 +781,9 @@ private struct WorkReviewPageSheet: View {
                         }
                         return try await query.repositoryPath(repository.rawValue)
                     }) : nil
-                TaskHTMLView(html: html, baseURL: baseURL, bridge: bridge, onOpenDeepLink: openDeepLink)
+                TaskHTMLView(html: html,
+                    baseURL: page.directory.map { URL(fileURLWithPath: $0).appending(path: page.path) },
+                    bridge: bridge, onOpenDeepLink: openDeepLink)
             } else if let failure {
                 StateView("Review page unavailable", sentence: failure) {
                     Button("Retry") { attempt += 1 }
@@ -809,7 +797,7 @@ private struct WorkReviewPageSheet: View {
         .task(id: attempt) {
             failure = nil
             do {
-                let snapshot = try await query.workspaceFile(page.files.workspace, machine: page.files.machine,
+                let snapshot = try await query.workspaceFile(page.checkout.workspace, machine: page.checkout.machine,
                                                              path: page.path)
                 try Task.checkCancellation()
                 guard let content = snapshot.content else { throw RegistryQueryError("The page has no readable HTML.") }
@@ -819,11 +807,6 @@ private struct WorkReviewPageSheet: View {
             }
         }
     }
-}
-
-struct WorkCheckoutFiles: Hashable {
-    let workspace: WorkspaceId
-    let machine: String
 }
 
 struct WorkTerminalStrip: View {

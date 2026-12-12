@@ -46,6 +46,12 @@ struct WorkSidebarFilter: Codable, Equatable, Sendable {
     var machine: String?
 }
 
+struct WorkCheckout: Hashable, Sendable {
+    let machine: String
+    let workspace: WorkspaceId
+    let work: WorkId
+}
+
 struct WorkTreeProjection: Sendable {
     /// A payload remains attributable to the reporting Machine even when its
     /// Work appears on another Machine too. nil cachedAt means a live report.
@@ -285,6 +291,26 @@ struct WorkTreeProjection: Sendable {
         case .workspace: workspace(selection)?.value.workId
         case .session(let machine, let id): sessionWork[SessionAddress(machine: machine, id: id)]
         }
+    }
+
+    func checkout(for selection: WorkPageSelection) -> WorkCheckout? {
+        guard let work = workID(for: selection) else { return nil }
+        if case .workspace = selection {
+            guard let report = workspace(selection), report.cachedAt == nil, report.value.endedAt == nil else {
+                return nil
+            }
+            return WorkCheckout(machine: report.machine, workspace: report.value.id, work: work)
+        }
+
+        let candidates = (states[work] ?? []).compactMap { report -> WorkCheckout? in
+            guard report.cachedAt == nil,
+                  let workspace = report.value.workspaces.first(where: { $0.endedAt == nil && $0.workId == work }) else {
+                return nil
+            }
+            return WorkCheckout(machine: report.machine, workspace: workspace.id, work: work)
+        }
+        let owner = works[work]?.owner?.machineId
+        return candidates.first { $0.machine == owner } ?? candidates.first
     }
 
     func title(for selection: WorkPageSelection) -> String {

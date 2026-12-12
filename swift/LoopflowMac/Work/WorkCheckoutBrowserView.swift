@@ -2,15 +2,24 @@ import Loopflow
 import SwiftUI
 
 struct WorkCheckoutBrowserView: View {
-    let browser: WorkCheckoutBrowser
+    let companion: WorkCompanion
+    let branch: String
+    let machineLabel: String
+    @State var change: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
+
+    private var browser: WorkCheckoutBrowser { companion.files }
+    private var changes: WorkChangesReading { companion.changes }
+    private var isFiles: Bool { companion.view == .files }
+    private var showFile: Bool { browser.file != nil }
 
     var body: some View {
         let listing = browser.listingRequest
         let preview = browser.previewRequest
         let cursor = browser.pageCursor
+        let comparison = changes.request
         VStack(spacing: 0) {
             header
             Divider()
@@ -26,18 +35,27 @@ struct WorkCheckoutBrowserView: View {
         .frame(minWidth: 740, idealWidth: 920, minHeight: 460, idealHeight: 630)
         .background(palette.stage)
         .environment(\.stateTitleUsesSerif, false)
-        .task(id: listing) { await browser.read(listing) }
-        .task(id: preview) { if let preview { await browser.read(preview) } }
-        .task(id: cursor) { if let cursor { await browser.readMore(cursor) } }
+        .task(id: isFiles ? listing : nil) {
+            if isFiles, let listing { await browser.readDirectory(listing) }
+        }
+        .task(id: preview) { if let preview { await browser.readFile(preview) } }
+        .task(id: cursor) { if let cursor, let listing { await browser.readMore(cursor, for: listing) } }
+        .task(id: isFiles ? nil : comparison) {
+            if !isFiles, let comparison { await changes.readChanges(comparison) }
+        }
     }
 
     private var header: some View {
         HStack(spacing: Spacing.sm) {
-            SectionHeading(browser.branch, detail: browser.machineLabel)
+            SectionHeading(branch, detail: machineLabel)
                 .lineLimit(1)
-            SegmentedSwitch(items: WorkCheckoutBrowser.Tab.allCases.map { .init($0, $0.rawValue) },
-                            selection: browser.tab, compact: true, select: browser.select(tab:))
-            Button("Refresh", systemImage: "arrow.clockwise") { browser.reload() }
+            SegmentedSwitch(items: [.init(.files, "Files"), .init(.changes(.branch), "Changes")],
+                            selection: companion.view, compact: true) { view in
+                companion.show(view)
+                change = nil
+                browser.select(file: nil)
+            }
+            Button("Refresh", systemImage: "arrow.clockwise") { reload() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(LoopflowButtonStyle(.quiet))
                 .help("Refresh checkout")
@@ -51,7 +69,7 @@ struct WorkCheckoutBrowserView: View {
 
     @ViewBuilder private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if browser.tab == .files {
+            if isFiles {
                 HStack(spacing: Spacing.xs) {
                     if !browser.directory.isEmpty {
                         Button("Parent folder", systemImage: "arrow.up") { browser.up() }
@@ -70,34 +88,39 @@ struct WorkCheckoutBrowserView: View {
                 .padding(.horizontal, Spacing.sm)
                 .frame(minHeight: density.rowHeight)
             }
-            switch browser.listing {
-            case .loading:
-                loading
-            case .failed(let message):
-                failure(browser.tab == .files ? "Files unavailable" : "Changes unavailable", message)
-            case .value(.files(let page)):
-                if page.entries.isEmpty && page.nextCursor == nil {
-                    StateView("This folder is empty")
+            if isFiles {
+                if let page = browser.listing.current {
+                    if page.entries.isEmpty && page.nextCursor == nil {
+                        StateView("This folder is empty")
+                    } else {
+                        directoryRows(page)
+                    }
+                } else if let message = browser.listing.failure {
+                    failure("Files unavailable", message)
                 } else {
-                    directoryRows(page)
+                    loading
                 }
-            case .value(.changes(let changes)):
-                if changes.files.isEmpty {
+            } else if let files = changes.listing.current {
+                if files.isEmpty {
                     StateView("No changes", sentence: "The checkout matches the Work’s base.")
                 } else {
-                    changeRows(changes.files)
+                    changeRows(files)
                 }
+            } else if let message = changes.listing.failure {
+                failure("Changes unavailable", message)
+            } else {
+                loading
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .id(browser.tab)
+        .id(companion.view)
     }
 
     private func directoryRows(_ page: TaskDirectory) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(page.entries) { entry in
-                    SidebarRow(title: name(entry.path), selected: browser.preview?.path == entry.path,
+                    SidebarRow(title: name(entry.path), selected: browser.file == entry.path,
                                action: { browser.open(entry) }, leading: {
                         Image(systemName: entry.kind == .directory ? "folder" : entry.kind == .symlink ? "link" : "doc")
                             .font(Typography.meta)
@@ -125,8 +148,11 @@ struct WorkCheckoutBrowserView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(files) { file in
                     SidebarRow(title: name(file.path), subtitle: changeLocation(file),
-                               selected: browser.preview?.path == file.path,
-                               action: { browser.select(preview: .diff(file.path)) },
+                               selected: change == file.path,
+                               action: {
+                                   change = file.path
+                                   browser.select(file: nil)
+                               },
                                trailing: {
                                    if let lines = file.lines {
                                        Text("+\(lines.added) −\(lines.removed)")
@@ -150,44 +176,40 @@ struct WorkCheckoutBrowserView: View {
     }
 
     @ViewBuilder private var reader: some View {
-        if let preview = browser.preview {
+        if let path = isFiles ? browser.file : change {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Spacing.sm) {
-                    Text(verbatim: preview.path)
+                    Text(verbatim: path)
                         .font(Typography.metaMono)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(preview.path)
+                        .help(path)
                     Spacer()
-                    switch preview {
-                    case .diff(let path):
-                        Button("Whole file") { browser.select(preview: .file(path)) }
+                    if !isFiles {
+                        Button(showFile ? "Back to diff" : "Whole file") {
+                            browser.select(file: showFile ? nil : path)
+                        }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
-                    case .file(let path) where browser.tab == .changes:
-                        Button("Back to diff") { browser.select(preview: .diff(path)) }
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
-                    case .file:
-                        EmptyView()
                     }
                 }
                 .padding(.horizontal, Spacing.lg)
                 .frame(minHeight: density.rowHeight)
                 Divider()
-                previewContent
-                    .id(preview)
+                if isFiles || showFile {
+                    fileContent
+                } else if let request = changes.request {
+                    patchContent(path, for: request)
+                        .task(id: request) { await changes.readPatch(path, for: request) }
+                }
             }
+            .id(path)
         } else {
-            StateView(browser.tab == .files ? "Select a file" : "Select a change")
+            StateView(isFiles ? "Select a file" : "Select a change")
         }
     }
 
-    @ViewBuilder private var previewContent: some View {
-        switch browser.content {
-        case .loading:
-            loading
-        case .failed(let message):
-            failure("Preview unavailable", message)
-        case .value(.file(let file)):
+    @ViewBuilder private var fileContent: some View {
+        if let file = browser.content.current {
             if let source = file.content {
                 if source.isEmpty {
                     StateView("This file is empty")
@@ -204,42 +226,51 @@ struct WorkCheckoutBrowserView: View {
             } else {
                 StateView(file.state.title)
             }
-        case .value(.diff(let patch, let lines)):
-            if patch.binary {
-                StateView("Binary file")
-            } else if patch.patch.isEmpty && !patch.truncated {
-                StateView("No diff", sentence: "Refresh to check for newer changes.")
-            } else {
-                patchLines(lines, truncated: patch.truncated)
+        } else if let message = browser.content.failure {
+            StateView("Preview unavailable", sentence: message) {
+                Button("Retry") { browser.reload() }.buttonStyle(LoopflowButtonStyle(.quiet))
             }
+        } else {
+            loading
         }
     }
 
-    private func patchLines(_ lines: [(text: Substring, kind: PatchLineKind)], truncated: Bool) -> some View {
-        GeometryReader { viewport in
-            ScrollView([.horizontal, .vertical]) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(lines.indices, id: \.self) { index in
-                        let line = lines[index]
-                        Text(verbatim: line.text.isEmpty ? " " : String(line.text))
-                            .font(Typography.mono)
-                            .fixedSize()
-                            .padding(.horizontal, Spacing.lg)
-                            .frame(minWidth: viewport.size.width, maxWidth: .infinity, alignment: .leading)
-                            .background(tint(line.kind))
+    @ViewBuilder private func patchContent(_ path: String, for request: WorkChangesReading.Request) -> some View {
+        if let patch = changes.patches[path]?.current {
+            if patch.binary {
+                StateView("Binary file")
+            } else if let file = patch.file, !file.blocks.isEmpty || patch.truncated {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.sm) {
+                        if patch.truncated {
+                            Text("Patch preview is truncated").foregroundStyle(palette.warning)
+                        }
+                        ReviewFileView(file: file, before: patch.before, after: patch.after,
+                                       showsHeader: false)
+                            .textSelection(.enabled)
                     }
-                    if truncated {
-                        Text("The rest of this diff is too long to show.")
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
-                            .padding(Spacing.lg)
-                    }
+                    .padding(Spacing.lg)
                 }
-                .textSelection(.enabled)
-                .padding(.vertical, Spacing.sm)
+            } else if patch.truncated {
+                StateView("Patch preview is truncated")
+            } else if let oldPath = changes.listing.current?.first(where: { $0.path == path })?.oldPath {
+                StateView("Renamed from \(oldPath)")
+            } else {
+                StateView("No text changes")
             }
-            .defaultScrollAnchor(.topLeading, for: .alignment)
+        } else if let message = changes.patches[path]?.failure {
+            StateView("Preview unavailable", sentence: message) {
+                Button("Retry") { Task { await changes.retryPatch(path, for: request) } }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+            }
+        } else {
+            loading
         }
+    }
+
+    private func reload() {
+        if isFiles || showFile { browser.reload() }
+        if !isFiles { changes.reload() }
     }
 
     private var loading: some View {
@@ -248,17 +279,8 @@ struct WorkCheckoutBrowserView: View {
 
     private func failure(_ title: String, _ message: String) -> some View {
         StateView(title, sentence: message) {
-            Button("Retry") { browser.reload() }
+            Button("Retry") { reload() }
                 .buttonStyle(LoopflowButtonStyle(.quiet))
-        }
-    }
-
-    private func tint(_ kind: PatchLineKind) -> Color {
-        switch kind {
-        case .added: palette.successTone.fill
-        case .removed: palette.failureTone.fill
-        case .hunk: palette.surfaceMuted
-        case .header, .context: .clear
         }
     }
 }

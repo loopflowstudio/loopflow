@@ -32,13 +32,17 @@ public struct ReviewDiff: Equatable, Sendable {
             if !file.inHunk {
                 if line.hasPrefix("new file mode") { file.status = .added }
                 else if line.hasPrefix("deleted file mode") { file.status = .deleted }
-                else if line.hasPrefix("rename from ") { file.oldPath = String(line.dropFirst("rename from ".count)); file.status = .renamed }
-                else if line.hasPrefix("rename to ") { file.path = String(line.dropFirst("rename to ".count)) }
-                else if line.hasPrefix("Binary files ") || line.hasPrefix("GIT binary patch") { file.binary = true }
-                else if line.hasPrefix("+++ "), line != "+++ /dev/null" { file.path = Self.strip(line.dropFirst(4)) }
-                else if line.hasPrefix("--- "), line != "--- /dev/null", file.oldPath == nil {
-                    let path = Self.strip(line.dropFirst(4))
-                    if path != file.path { file.oldPath = path }
+                else if line.hasPrefix("rename from ") {
+                    file.oldPath = Self.gitPath(line.dropFirst("rename from ".count))
+                    file.status = .renamed
+                } else if line.hasPrefix("rename to ") {
+                    file.path = Self.gitPath(line.dropFirst("rename to ".count))
+                } else if line.hasPrefix("Binary files ") || line.hasPrefix("GIT binary patch") { file.binary = true }
+                else if line.hasPrefix("+++ ") {
+                    if line != "+++ /dev/null" { file.path = Self.strip(line.dropFirst(4)) }
+                    else if let oldPath = file.oldPath { file.path = oldPath }
+                } else if line.hasPrefix("--- "), line != "--- /dev/null", file.oldPath == nil {
+                    file.oldPath = Self.strip(line.dropFirst(4))
                 }
             }
             if line.hasPrefix("@@") {
@@ -67,9 +71,42 @@ public struct ReviewDiff: Equatable, Sendable {
 
     /// Drops the `a/` or `b/` prefix and the tab Git writes after a name with a space.
     private static func strip(_ path: Substring) -> String {
-        let path = String(path.hasSuffix("\t") ? path.dropLast() : path)
+        let path = gitPath(path.hasSuffix("\t") ? path.dropLast() : path)
         if path.hasPrefix("a/") || path.hasPrefix("b/") { return String(path.dropFirst(2)) }
         return path
+    }
+
+    /// Git quotes paths with control characters or octal-escaped UTF-8 bytes.
+    private static func gitPath(_ path: Substring) -> String {
+        guard path.first == "\"", path.last == "\"" else { return String(path) }
+        let bytes = Array(path.dropFirst().dropLast().utf8)
+        var decoded: [UInt8] = []
+        var i = 0
+        while i < bytes.count {
+            let byte = bytes[i]
+            i += 1
+            if byte != 92 { decoded.append(byte); continue }
+            guard i < bytes.count else { return String(path) }
+            let escaped = bytes[i]
+            i += 1
+            switch escaped {
+            case 48...51:
+                guard i + 1 < bytes.count, (48...55).contains(bytes[i]), (48...55).contains(bytes[i + 1])
+                else { return String(path) }
+                decoded.append((escaped - 48) * 64 + (bytes[i] - 48) * 8 + (bytes[i + 1] - 48))
+                i += 2
+            case 97: decoded.append(7)
+            case 98: decoded.append(8)
+            case 116: decoded.append(9)
+            case 110: decoded.append(10)
+            case 118: decoded.append(11)
+            case 102: decoded.append(12)
+            case 114: decoded.append(13)
+            case 34, 92: decoded.append(escaped)
+            default: return String(path)
+            }
+        }
+        return String(decoding: decoded, as: UTF8.self)
     }
 
     /// Where a hunk starts on each side and how many lines it holds there:
@@ -130,7 +167,7 @@ public struct ReviewDiff: Equatable, Sendable {
                 }
             }
             flush()
-            return ReviewFile(path: path, oldPath: oldPath, status: binary ? .binary : status,
+            return ReviewFile(path: path, oldPath: oldPath == path ? nil : oldPath, status: binary ? .binary : status,
                               blocks: ReviewMove.detect(in: blocks, path: path))
         }
     }

@@ -43,7 +43,29 @@ struct ChatTurnDiffTests {
         #expect(opened == [URL(string: "loopflow://loopflow/task/LOO-13")!])
     }
 
-    @Test func patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() async throws {
+    @Test func findsRenamedAndDeletedPathsWhenGitQuotesTheirUTF8() throws {
+        let diff = ReviewDiff.parse(#"""
+        diff --git "a/r\303\251sum\303\251\t2025.md" "b/r\303\251sum\303\251.md"
+        similarity index 100%
+        rename from "r\303\251sum\303\251\t2025.md"
+        rename to "r\303\251sum\303\251.md"
+        diff --git "a/caf\303\251.md" "b/caf\303\251.md"
+        deleted file mode 100644
+        --- "a/caf\303\251.md"
+        +++ /dev/null
+        @@ -1 +0,0 @@
+        -Closing time
+        """#)
+        let renamed = try #require(diff.file("résumé.md"))
+        #expect(renamed.oldPath == "résumé\t2025.md")
+        let deleted = try #require(diff.file("café.md"))
+        #expect(deleted.status == .deleted)
+        #expect(deleted.oldPath == nil)
+        #expect(deleted.lines.first?.text == "Closing time")
+    }
+
+    @Test(arguments: [false, true])
+    func patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile: Bool) async throws {
         let file = try #require(ReviewDiff.parse("""
         diff --git a/main.swift b/main.swift
         --- a/main.swift
@@ -65,7 +87,10 @@ struct ChatTurnDiffTests {
         #expect(segments?.map(\.text).joined() == line.text)
 
         let comments = ReviewComments()
-        let source = ReviewSelection.Source.diff(side: .new, revision: "head")
+        let source = ReviewSelection.Source.comparison(side: .new, before: "base", after: workingFile ? nil : "head")
+        #expect(source == (workingFile ? .file(draft: false) : .diff(side: .new, revision: "head")))
+        #expect(ReviewSelection.Source.comparison(side: .old, before: "base", after: nil)
+                == .diff(side: .old, revision: "base"))
         comments.select(path: file.path, source: source, line: 7, extend: false)
         comments.select(path: file.path, source: source, line: 8, extend: true)
         let selection = try #require(comments.selection)
@@ -76,7 +101,8 @@ struct ChatTurnDiffTests {
         let chat = SessionChatModel()
         chat.apply(.available(ChatTranscript(source: .read)))
         await chat.submit(including: comments) { body, _, _ in
-            #expect(body.contains("`main.swift:L7-8` (after, head) Use one scope"))
+            let label = workingFile ? "working file" : "after, head"
+            #expect(body.contains("`main.swift:L7-8` (\(label)) Use one scope"))
             #expect(chat.sentLineNotes.isEmpty)
             throw URLError(.networkConnectionLost)
         }

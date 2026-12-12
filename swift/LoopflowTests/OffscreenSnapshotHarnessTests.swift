@@ -177,7 +177,7 @@ struct OffscreenSnapshotHarnessTests {
                     let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
                     if surface.scene == .files || surface.scene == .changes {
-                        let view = try await Fixtures.checkout(surface.scene == .files ? .files : .changes)
+                        let view = try await Fixtures.checkout(surface.scene == .files ? .files : .changes(.branch))
                         bitmap = try render(view, size: size, theme: theme, density: density)
                     } else if let card = try Fixtures.card(for: surface.scene) {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
@@ -285,18 +285,25 @@ struct OffscreenSnapshotHarnessTests {
             "Checking the waiting reason on the Task row…",
         ]
 
-        static func checkout(_ tab: WorkCheckoutBrowser.Tab) async throws -> WorkCheckoutBrowserView {
-            let browser = CheckoutBrowserFixture.browser(tab)
-            if tab == .files {
+        static func checkout(_ view: WorkCompanionView) async throws -> WorkCheckoutBrowserView {
+            let companion = CheckoutBrowserFixture.companion(view)
+            let path = CheckoutBrowserFixture.path
+            if view == .files {
+                let browser = companion.files
                 browser.open(TaskFileEntry(path: "Sources", kind: .directory))
+                await browser.readDirectory(try #require(browser.listingRequest))
+                browser.select(file: path)
+                await browser.readFile(try #require(browser.previewRequest))
+                _ = try #require(browser.content.current)
+            } else {
+                let changes = companion.changes
+                let request = try #require(changes.request)
+                await changes.readChanges(request)
+                await changes.readPatch(path, for: request)
+                _ = try #require(changes.patches[path]?.current)
             }
-            await browser.read(browser.listingRequest)
-            browser.select(preview: tab == .files ? .file(CheckoutBrowserFixture.path) : .diff(CheckoutBrowserFixture.path))
-            await browser.read(try #require(browser.previewRequest))
-            guard case .value = browser.listing, case .value = browser.content else {
-                throw RegistryQueryError("Checkout snapshot fixture failed to load")
-            }
-            return WorkCheckoutBrowserView(browser: browser)
+            return WorkCheckoutBrowserView(companion: companion, branch: "fix-transport", machineLabel: "Studio",
+                                           change: view == .files ? nil : path)
         }
 
         // The offscreen render samples the Session panes before SwiftUI's view task runs.

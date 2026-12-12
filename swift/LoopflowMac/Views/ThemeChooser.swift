@@ -181,39 +181,34 @@ private struct CardGrid: Layout {
     }
 }
 
-/// A theme where its colors land in the app: the title bar, a heading, three status
-/// words, ANSI 1–6, a selected row and a primary button. It reads the theme it is given,
-/// not the environment, so every card in the chooser shows its own theme.
+/// A preview of the theme's text, status colors, ANSI palette, selection and button.
 struct ThemeCard: View {
     let theme: ThemeDefinition
 
     var body: some View {
         let palette = theme.palette
-        VStack(alignment: .leading, spacing: 0) {
-            palette.titlebarBackground.frame(height: Spacing.md)
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                Text(theme.name).font(Typography.textStrong).foregroundStyle(palette.emphasisInk).lineLimit(1)
-                HStack(spacing: Spacing.sm) {
-                    Text("Busy").foregroundStyle(palette.working)
-                    Text("Blocked").foregroundStyle(palette.warning)
-                    Text("Error").foregroundStyle(palette.failure)
-                }
-                .font(Typography.meta)
-                HStack(spacing: Spacing.xxs) {
-                    ForEach(1..<7) { index in Circle().fill(theme.terminal.indexed[index].color).frame(width: 8, height: 8) }
-                }
-                HStack(spacing: Spacing.xs) {
-                    Text("Selected row").foregroundStyle(palette.workSelectedText)
-                        .padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
-                        .background(palette.workSelectedFill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
-                    Text("Run").foregroundStyle(palette.accentText)
-                        .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                }
-                .font(Typography.meta).lineLimit(1).fixedSize()
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text(theme.name).font(Typography.textStrong).foregroundStyle(palette.emphasisInk).lineLimit(1)
+            HStack(spacing: Spacing.sm) {
+                Text("Busy").foregroundStyle(palette.working)
+                Text("Blocked").foregroundStyle(palette.warning)
+                Text("Error").foregroundStyle(palette.failure)
             }
-            .padding(Spacing.sm)
+            .font(Typography.meta)
+            HStack(spacing: Spacing.xxs) {
+                ForEach(1..<7) { index in Circle().fill(theme.terminal.indexed[index].color).frame(width: 8, height: 8) }
+            }
+            HStack(spacing: Spacing.xs) {
+                Text("Selected row").foregroundStyle(palette.workSelectedText)
+                    .padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
+                    .background(palette.workSelectedFill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                Text("Run").foregroundStyle(palette.accentText)
+                    .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+            }
+            .font(Typography.meta).lineLimit(1).fixedSize()
         }
+        .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.background)
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.row))

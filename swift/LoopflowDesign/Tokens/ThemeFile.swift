@@ -21,7 +21,7 @@ public struct ThemeFile: Sendable {
         ("border-active", \.borderActive), ("shadow", \.shadow), ("text", \.text),
         ("text-secondary", \.textSecondary), ("text-tertiary", \.textTertiary), ("link-ink", \.linkInk), ("emphasis-ink", \.emphasisInk),
         ("accent", \.accent), ("accent-hover", \.accentHover), ("accent-pressed", \.accentPressed),
-        ("accent-text", \.accentText), ("accent-ink", \.accentInk), ("titlebar", \.titlebar),
+        ("accent-text", \.accentText), ("accent-ink", \.accentInk),
         ("work-selected-fill", \.workSelectedFill),
         ("work-selected-text", \.workSelectedText), ("work-selected-secondary-text", \.workSelectedSecondaryText),
         ("selection-fill", \.selectionFill.rgb),
@@ -130,6 +130,8 @@ public struct ThemeFile: Sendable {
                 roles[key] = try rgb(value, line: line, key: key)
             } else if let renamed = retiredRoles[key] {
                 diagnostics.append("Line \(line): \(key) is now \(renamed); not applied.")
+            } else if key == "loopflow-titlebar" {
+                diagnostics.append("Line \(line): \(key) was retired; not applied.")
             } else {
                 diagnostics.append("Line \(line): omitted \(key) (themes import only colors).")
             }
@@ -162,10 +164,6 @@ public struct ThemeFile: Sendable {
         if roles["loopflow-link-ink"] == nil { palette.linkInk = palette.text }
         if roles["loopflow-selection-fill"] == nil { palette.selectionFill.rgb = palette.text }
         if let opacity { palette.selectionFill.opacity = opacity }
-        // A file that states an accent and no title bar gets its bar from that accent.
-        if roles["loopflow-titlebar"] == nil {
-            palette.titlebar = GhosttyThemeMapping.titlebar(accent: palette.accent, background: palette.background, dark: dark)
-        }
         if !complete {
             let derived = terminalKeys.map(\.key).filter { colors[$0] == nil } + (roles.count < appRoles.count ? ["remaining app roles"] : [])
             diagnostics.append("Supplied: \(colors.keys.sorted().joined(separator: ", ")); \(indexed.count) indexed colors; \(roles.count) app roles.")

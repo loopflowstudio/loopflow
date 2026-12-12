@@ -24,7 +24,7 @@ ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
     "border-active", "shadow", "text", "text-secondary", "text-tertiary",
     "link-ink", "emphasis-ink",
-    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink", "titlebar", "work-selected-fill",
+    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink", "work-selected-fill",
     "work-selected-text", "work-selected-secondary-text", "selection-fill",
     "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill", "stopped-ink", "stopped-fill",
@@ -36,7 +36,7 @@ PROTOTYPE_ROLES = {
     "surface-element": "surface-element", "border": "border", "border-strong": "border-strong",
     "text": "text", "text-secondary": "text-secondary", "text-tertiary": "text-tertiary",
     "link-ink": "link-ink",
-    "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text", "titlebar": "titlebar",
+    "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text",
     "keyboard-focus": "accent-ink", "work-selected-fill": "work-selected-fill",
     "work-selected-text": "work-selected-text", "work-selected-secondary": "work-selected-secondary-text",
     "working": "working-ink", "waiting": "warning-ink", "available": "available-ink",
@@ -50,8 +50,6 @@ WEBSITE_ROLES = [
     "accent-text", "accent-ink", "working-ink", "working-fill", "warning-ink", "warning-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill",
 ]
-# `PaletteDefinition.titlebarSecondaryText`: the title bar's second text level.
-TITLEBAR_SECONDARY = 0.72
 
 
 # ── color, as `ThemeRGB` computes it ─────────────────────────────────────────
@@ -114,17 +112,6 @@ def readable(color, surfaces, dark, ratio=4.5):
     return end
 
 
-def titlebar(bar):
-    """`GhosttyThemeMapping.titlebar` past its dark mix: away from the bar's text until the second text level reads."""
-    text = "#ffffff" if prefers_light_text(bar) else "#000000"
-    end = "#000000" if text == "#ffffff" else "#ffffff"
-    for step in range(256):
-        v = mix(bar, end, step / 255)
-        if cr(over(text, TITLEBAR_SECONDARY, v), v) >= 4.52:
-            return v
-    return end
-
-
 # ── the families ─────────────────────────────────────────────────────────────
 
 HUES = {"red": 27, "green": 148, "yellow": 88, "blue": 255, "magenta": 330, "cyan": 200}
@@ -138,100 +125,100 @@ FAMILIES = [
         "idea": "Pastels at one lightness on a violet-navy ground: every accent equally loud, none shouting.",
         "dark": dict(name="Sorbet", ground=(0.245, 0.035, 285), text=(0.92, 0.025, 285), accent=(0.80, 0.10, 350),
                      on_accent="dark", ink=(0.80, 0.10, 350), status_c=0.10, ansi_c=0.11,
-                     hues=dict(blue=265, magenta=345, cyan=195), titlebar=(0.33, 0.06, 300)),
+                     hues=dict(blue=265, magenta=345, cyan=195)),
         "light": dict(name="Sorbet Day", ground=(0.972, 0.012, 300), text=(0.30, 0.05, 285), accent=(0.52, 0.15, 350),
                       on_accent="light", ink=(0.50, 0.15, 350), status_c=0.13, ansi_c=0.14,
-                      hues=dict(blue=265, magenta=345, cyan=195), titlebar=(0.40, 0.10, 300)),
+                      hues=dict(blue=265, magenta=345, cyan=195)),
     },
     {
         "family": "Signal",
         "idea": "Saturated syntax on a neutral slate, the incumbent look: high chroma, clear separation.",
         "dark": dict(name="Signal", ground=(0.265, 0.018, 262), text=(0.90, 0.012, 262), accent=(0.60, 0.19, 300),
                      on_accent="light", ink=(0.78, 0.14, 300), status_c=0.15, ansi_c=0.17,
-                     hues=dict(yellow=95, green=140), titlebar=(0.34, 0.10, 300)),
+                     hues=dict(yellow=95, green=140)),
         "light": dict(name="Signal Light", ground=(0.985, 0.004, 262), text=(0.27, 0.02, 262), accent=(0.50, 0.21, 300),
                       on_accent="light", ink=(0.48, 0.20, 300), status_c=0.17, ansi_c=0.18,
-                      hues=dict(yellow=80, green=145), titlebar="accent"),
+                      hues=dict(yellow=80, green=145)),
     },
     {
         "family": "Tannin",
         "idea": "Roast and parchment with muted earth colors: warm, low glare, made for long sessions.",
         "dark": dict(name="Tannin", ground=(0.255, 0.016, 70), text=(0.89, 0.035, 85), accent=(0.70, 0.13, 58),
                      on_accent="dark", ink=(0.78, 0.11, 62), status_c=0.09, ansi_c=0.10,
-                     hues=dict(green=125, blue=230, cyan=180, magenta=355, yellow=85), titlebar=(0.34, 0.05, 58)),
+                     hues=dict(green=125, blue=230, cyan=180, magenta=355, yellow=85)),
         "light": dict(name="Tannin Light", ground=(0.952, 0.03, 85), text=(0.30, 0.03, 60), accent=(0.52, 0.13, 50),
                       on_accent="light", ink=(0.48, 0.12, 50), status_c=0.10, ansi_c=0.11,
-                      hues=dict(green=125, blue=230, cyan=180, magenta=355, yellow=80), titlebar="accent"),
+                      hues=dict(green=125, blue=230, cyan=180, magenta=355, yellow=80)),
     },
     {
         "family": "Fjord",
         "idea": "Calm blue-grey with frost accents: low chroma everywhere, a quiet room.",
         "dark": dict(name="Fjord", ground=(0.285, 0.027, 255), text=(0.93, 0.014, 240), accent=(0.76, 0.08, 215),
                      on_accent="dark", ink=(0.80, 0.08, 215), status_c=0.08, ansi_c=0.085,
-                     hues=dict(blue=240, cyan=205), titlebar=(0.38, 0.04, 245)),
+                     hues=dict(blue=240, cyan=205)),
         "light": dict(name="Fjord Light", ground=(0.962, 0.01, 240), text=(0.31, 0.035, 255), accent=(0.48, 0.08, 212),
                       on_accent="light", ink=(0.47, 0.08, 212), status_c=0.09, ansi_c=0.10,
-                      hues=dict(blue=240, cyan=205), titlebar="accent"),
+                      hues=dict(blue=240, cyan=205)),
     },
     {
         "family": "Folio",
         "idea": "Ink on newsprint, and the same inks reversed: one set of accents for both appearances.",
         "light": dict(name="Folio", ground=(0.975, 0.013, 95), text=(0.21, 0.01, 95), accent=(0.52, 0.17, 33),
                       on_accent="light", ink=(0.50, 0.16, 33), emphasis="text", status_c=0.14, ansi_c=0.15,
-                      hues={}, titlebar=(0.24, 0.01, 95)),
+                      hues={}),
         "dark": dict(name="Folio Night", ground=(0.19, 0.006, 95), text=(0.92, 0.014, 95), accent=(0.55, 0.17, 33),
                      on_accent="light", ink=(0.74, 0.14, 33), emphasis="text", status_c=0.13, ansi_c=0.14,
-                     hues={}, titlebar=(0.27, 0.008, 95)),
+                     hues={}),
     },
     {
         "family": "Arcade",
         "idea": "Neon on midnight, and a risograph print for day: the loud one, kept readable.",
         "dark": dict(name="Arcade", ground=(0.19, 0.06, 295), text=(0.93, 0.03, 300), accent=(0.72, 0.24, 345),
                      on_accent="dark", ink=(0.86, 0.12, 200), status_c=0.17, ansi_c=0.20,
-                     hues=dict(magenta=345, cyan=200, blue=275, yellow=100), titlebar=(0.27, 0.12, 320)),
+                     hues=dict(magenta=345, cyan=200, blue=275, yellow=100)),
         "light": dict(name="Arcade Day", ground=(0.975, 0.006, 300), text=(0.26, 0.09, 290), accent=(0.55, 0.24, 350),
                       on_accent="light", ink=(0.46, 0.17, 250), status_c=0.17, ansi_c=0.19,
-                      hues=dict(magenta=350, cyan=210, blue=265), titlebar=(0.40, 0.16, 290)),
+                      hues=dict(magenta=350, cyan=210, blue=265)),
     },
     {
         "family": "Graphite",
         "idea": "Almost no color. Structure by weight, one blue for action, and only an error is loud.",
         "dark": dict(name="Graphite", ground=(0.215, 0.0, 0), text=(0.91, 0.0, 0), accent=(0.58, 0.17, 258),
                      on_accent="light", ink=(0.78, 0.11, 258), emphasis="text", status_c=0.06, ansi_c=0.05,
-                     loud="failure", hues={}, titlebar=(0.27, 0.0, 0)),
+                     loud="failure", hues={}),
         "light": dict(name="Graphite Light", ground=(0.985, 0.0, 0), text=(0.22, 0.0, 0), accent=(0.50, 0.18, 258),
                       on_accent="light", ink=(0.48, 0.16, 258), emphasis="text", status_c=0.07, ansi_c=0.06,
-                      loud="failure", hues={}, titlebar=(0.30, 0.0, 0)),
+                      loud="failure", hues={}),
     },
     {
         "family": "Contrast",
         "idea": "7:1 for every word, pure ground, the selection drawn as an outline-strength fill.",
         "dark": dict(name="Contrast", ground=(0.0, 0.0, 0), text=(1.0, 0.0, 0), accent=(0.80, 0.16, 95),
                      on_accent="dark", ink=(0.90, 0.16, 95), status_c=0.13, ansi_c=0.15, ratio=7, secondary_L=0.92,
-                     hues={}, titlebar=(0.0, 0.0, 0)),
+                     hues={}),
         "light": dict(name="Contrast Light", ground=(1.0, 0.0, 0), text=(0.0, 0.0, 0), accent=(0.40, 0.17, 258),
                       on_accent="light", ink=(0.38, 0.17, 258), status_c=0.15, ansi_c=0.16, ratio=7, secondary_L=0.26,
-                      hues={}, titlebar=(0.0, 0.0, 0)),
+                      hues={}),
     },
     {
         "family": "Moss",
         "idea": "A forest floor: a deep moss ground with sulphur-yellow lichen as the accent by night, moss-green ink on pale lichen by day.",
         "dark": dict(name="Moss", ground=(0.265, 0.035, 128), text=(0.91, 0.03, 115), accent=(0.86, 0.13, 105),
                      on_accent="dark", ink=(0.86, 0.12, 105), status_c=0.10, ansi_c=0.11,
-                     hues=dict(green=135, yellow=95, cyan=185), titlebar=(0.33, 0.05, 128)),
+                     hues=dict(green=135, yellow=95, cyan=185)),
         "light": dict(name="Moss Light", ground=(0.95, 0.03, 112), text=(0.29, 0.04, 128), accent=(0.45, 0.10, 128),
                       on_accent="light", ink=(0.43, 0.10, 128), status_c=0.12, ansi_c=0.13,
-                      hues=dict(green=135, yellow=90, cyan=185), titlebar=(0.36, 0.06, 128)),
+                      hues=dict(green=135, yellow=90, cyan=185)),
     },
     {
         "family": "Fig",
         "idea": "The fruit and the leaf: a plum ground with a lime accent at night, a leaf-green ground with plum ink by day.",
         "dark": dict(name="Fig", ground=(0.24, 0.05, 345), text=(0.93, 0.02, 345), accent=(0.82, 0.16, 125),
                      on_accent="dark", ink=(0.84, 0.14, 125), status_c=0.11, ansi_c=0.12,
-                     hues=dict(magenta=355, green=135), titlebar=(0.31, 0.08, 345)),
+                     hues=dict(magenta=355, green=135)),
         "light": dict(name="Fig Leaf", ground=(0.965, 0.025, 125), text=(0.28, 0.07, 345), accent=(0.45, 0.14, 345),
                       on_accent="light", ink=(0.44, 0.14, 345), status_c=0.12, ansi_c=0.13,
-                      hues=dict(magenta=355, green=135), titlebar=(0.38, 0.10, 345)),
+                      hues=dict(magenta=355, green=135)),
     },
     {
         "family": "Terracotta",
@@ -239,11 +226,11 @@ FAMILIES = [
         "dark": dict(name="Terracotta", desk="#25120d", accent_link=True,
                      ground=(0.27, 0.045, 38), text=(0.92, 0.02, 60), accent=(0.72, 0.12, 268),
                      on_accent="dark", ink=(0.80, 0.10, 268), status_c=0.10, ansi_c=0.11,
-                     hues=dict(red=18, blue=235), titlebar=(0.35, 0.07, 38)),
+                     hues=dict(red=18, blue=235)),
         "light": dict(name="Terracotta Light", accent_link=True,
                       ground=(0.95, 0.03, 50), text=(0.30, 0.05, 40), accent=(0.45, 0.15, 265),
                       on_accent="light", ink=(0.43, 0.15, 265), status_c=0.12, ansi_c=0.13,
-                      hues=dict(red=18, blue=235), titlebar=(0.44, 0.11, 40)),
+                      hues=dict(red=18, blue=235)),
     },
 ]
 
@@ -333,8 +320,6 @@ def generate(spec, dark):
         roles[status + "-ink"], roles[status + "-fill"] = tone, tint
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
-
-    roles["titlebar"] = titlebar(fill if spec["titlebar"] == "accent" else ok(*spec["titlebar"]))
 
     # Terminal: the same ground and text as the window; the accent ink is the cursor.
     def ansi(name, L, C, r=4.5):

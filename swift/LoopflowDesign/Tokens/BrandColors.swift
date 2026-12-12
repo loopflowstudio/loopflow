@@ -20,7 +20,6 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var accentPressed: ThemeRGB
     public var accentInk: ThemeRGB
     public var accentText: ThemeRGB
-    public var titlebar: ThemeRGB
     public var emphasisInk: ThemeRGB
     public var workSelectedFill: ThemeRGB
     public var workSelectedText: ThemeRGB
@@ -55,11 +54,6 @@ public struct LoopflowPalette: Sendable {
     public let definition: PaletteDefinition
     public init(_ definition: PaletteDefinition) { self.definition = definition }
     public var isDark: Bool { definition.isDark }
-    public var titlebarColorScheme: ColorScheme { definition.titlebar.prefersLightText ? .dark : .light }
-    /// Titlebar text follows the titlebar, not the window's palette.
-    public var titlebarText: Color { definition.titlebarText.color }
-    public var titlebarSecondaryText: Color { titlebarText.opacity(PaletteDefinition.titlebarSecondaryOpacity) }
-    public var titlebarBackground: Color { definition.titlebar.color }
     public var desk: Color { definition.desk.color }
     public var stage: Color { definition.stage.color }
     public var stageUnfocused: Color { definition.stageUnfocused.color }
@@ -131,13 +125,6 @@ extension PaletteDefinition {
 
     static func selectionOpacity(dark: Bool) -> Double { dark ? 0.12 : 0.13 }
 
-    /// The title bar's second text level: its text at this opacity over the bar.
-    public static let titlebarSecondaryOpacity = 0.72
-    public var titlebarText: ThemeRGB { titlebar.contrastingText }
-    public var titlebarSecondaryText: ThemeRGB {
-        titlebar.mixed(with: titlebarText, amount: Self.titlebarSecondaryOpacity)
-    }
-
     public var readabilityErrors: [String] {
         let surfaces = [desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement]
         let tones = [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone]
@@ -159,7 +146,6 @@ extension PaletteDefinition {
             let selected = base.mixed(with: selectionFill.rgb, amount: opacity)
             check("selected text", text, on: selected)
             check("selected secondary text", textSecondary, on: selected)
-            // The selection spine shares the primary text ink.
             for tone in tones {
                 check("selected status glyph", tone.inkRGB, on: selected, ratio: 3)
             }
@@ -172,8 +158,6 @@ extension PaletteDefinition {
         check("button text", accentText, on: accent)
         check("hover button text", accentText, on: accentHover)
         check("pressed button text", accentText, on: accentPressed)
-        check("title bar text", titlebarText, on: titlebar)
-        check("title bar secondary text", titlebarSecondaryText, on: titlebar)
         for tone in tones {
             check("status text", tone.inkRGB, on: tone.fillRGB)
         }

@@ -39,6 +39,12 @@ struct WindowFrameInvariantTests {
                             #expect(header.height == WindowMetrics.detachedFixture.topInset, "\(name)")
                             #expect(firstStageY == header.maxY, "\(name)")
                             #expect(try frame.guttersMatch(stage: stage, checkLeading: collapsed), "\(name)")
+                            let brief = try #require(stages.max { $0.minX < $1.minX })
+                            let sessionEdge = try #require(stages.map(\.maxX).filter { $0 <= brief.minX }.max())
+                            let splitGutter = CGRect(x: sessionEdge, y: firstStageY,
+                                                     width: brief.minX - sessionEdge, height: brief.height)
+                            #expect(splitGutter.width == Spacing.gutter, "\(name)")
+                            #expect(try frame.matchesDesk(in: splitGutter), "Session and Brief: \(name)")
                             if collapsed {
                                 let toggle = try frame.rect(.sidebarToggle)
                                 #expect(frame.anchors[.sidebarFirstControl] == nil, "\(name)")
@@ -47,6 +53,9 @@ struct WindowFrameInvariantTests {
                             } else {
                                 let search = try frame.rect(.sidebarFirstControl)
                                 #expect(search.minY == firstStageY, "\(name)")
+                                let sidebarGutter = CGRect(x: stage.minX - Spacing.gutter, y: firstStageY,
+                                                           width: Spacing.gutter, height: stage.height)
+                                #expect(try frame.matchesDesk(in: sidebarGutter), "Sidebar: \(name)")
                                 #expect(frame.anchors[.sidebarToggle] == nil, "\(name)")
                             }
                         }
@@ -137,8 +146,6 @@ private struct FrameCapture {
 
     func guttersMatch(stage: CGRect, checkLeading: Bool) throws -> Bool {
         let header = try rect(.header)
-        let scale = CGFloat(OffscreenSnapshot.scale)
-        let desk = try pixel(x: Int(header.minX * scale) + 1, y: 1)
         let corner = WindowMetrics.detachedFixture.bottomTrailingCornerRadius
         let right = CGRect(x: stage.maxX, y: stage.minY + corner,
                            width: Spacing.gutter, height: stage.height - 2 * corner)
@@ -151,25 +158,30 @@ private struct FrameCapture {
             gutters.append(CGRect(x: stage.minX - Spacing.gutter, y: stage.minY + corner,
                                   width: Spacing.gutter, height: stage.height - 2 * corner))
         }
-        return try gutters.filter { !$0.isEmpty }.allSatisfy { gutter in
-            // Omit one device pixel at the edge of the mask and the rounded corners.
-            let pixels = CGRect(x: gutter.minX * scale, y: gutter.minY * scale,
-                                width: gutter.width * scale, height: gutter.height * scale).insetBy(dx: 1, dy: 1)
-            let minX = Int(ceil(pixels.minX)), maxX = Int(floor(pixels.maxX))
-            let minY = Int(ceil(pixels.minY)), maxY = Int(floor(pixels.maxY))
-            try #require(minX >= 0 && minY >= 0 && minX < maxX && minY < maxY
-                         && maxX <= bitmap.pixelsWide && maxY <= bitmap.pixelsHigh)
-            for y in minY..<maxY {
-                for x in minX..<maxX {
-                    let actual = try pixel(x: x, y: y)
-                    let error = max(abs(actual.redComponent - desk.redComponent),
-                                    abs(actual.greenComponent - desk.greenComponent),
-                                    abs(actual.blueComponent - desk.blueComponent))
-                    if error > 1.0 / 255 || actual.alphaComponent < 1 { return false }
-                }
+        return try gutters.filter { !$0.isEmpty }.allSatisfy { try matchesDesk(in: $0) }
+    }
+
+    func matchesDesk(in gutter: CGRect) throws -> Bool {
+        let header = try rect(.header)
+        let scale = CGFloat(OffscreenSnapshot.scale)
+        let desk = try pixel(x: Int(header.minX * scale) + 1, y: 1)
+        // Omit one device pixel along the sampled rectangle's boundary.
+        let pixels = CGRect(x: gutter.minX * scale, y: gutter.minY * scale,
+                            width: gutter.width * scale, height: gutter.height * scale).insetBy(dx: 1, dy: 1)
+        let minX = Int(ceil(pixels.minX)), maxX = Int(floor(pixels.maxX))
+        let minY = Int(ceil(pixels.minY)), maxY = Int(floor(pixels.maxY))
+        try #require(minX >= 0 && minY >= 0 && minX < maxX && minY < maxY
+                     && maxX <= bitmap.pixelsWide && maxY <= bitmap.pixelsHigh)
+        for y in minY..<maxY {
+            for x in minX..<maxX {
+                let actual = try pixel(x: x, y: y)
+                let error = max(abs(actual.redComponent - desk.redComponent),
+                                abs(actual.greenComponent - desk.greenComponent),
+                                abs(actual.blueComponent - desk.blueComponent))
+                if error > 1.0 / 255 || actual.alphaComponent < 1 { return false }
             }
-            return true
         }
+        return true
     }
 }
 

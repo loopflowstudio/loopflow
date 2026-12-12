@@ -68,7 +68,6 @@ public struct LoopflowPalette: Sendable {
     public var commandBarBase: Color { text.opacity(PaletteDefinition.wellOpacity) }
     public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }
     public var codeWell: Color { commandBarBase }
-    public var registerTick: Color { text.opacity(0.34) }
     public var background: Color { definition.background.color }
     public var surface: Color { definition.surface.color }
     public var surfaceMuted: Color { definition.surfaceMuted.color }

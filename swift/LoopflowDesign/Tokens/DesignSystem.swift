@@ -50,7 +50,6 @@ public enum Mark {
     public static let spine: CGFloat = 2
     /// The bottom edge of a keycap.
     public static let keycapBase: CGFloat = 2
-    public static let tick = CGSize(width: 2, height: 8)
 }
 
 public enum InterfaceDensity: String, CaseIterable, Sendable {

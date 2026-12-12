@@ -2,7 +2,7 @@
 
 One design system for **Loopflow Desktop** (macOS 26), **Loopflow Mobile** (iOS 18), and the **Loopflow Website** (`website/static/style.css`; web editorial pages share the same voice, materials, and restraint without desktop pane geometry).
 
-Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow`, `TaskWorkflowControls`, `StatusMark(status:)`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, frame, and module-boundary hygiene.
+Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow`, the controls in `TaskWorkflowControls.swift`, and `StatusMark(status:)`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, frame, and module-boundary hygiene.
 
 ## Framing a Desktop window
 
@@ -63,12 +63,12 @@ In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and
 | **Stage (focused)** | `palette.stage` | Active sheet: focused `Pane` with a `1 pt` border in `palette.paneFocusedBorder` (`stageEdge` normally; `borderActive` when `stage == desk`, as in `Contrast` dark, so focused framing never drops dimmer than unfocused `border`). Also iPhone list ground. |
 | **Stage (unfocused)** | `palette.stageUnfocused` | 50% mix of `stage` toward `desk`, still framed with a `1 pt` `palette.border`. Every pane always has a frame; never draw bare text on `desk`. |
 | **Well** | `surfaceMuted` (quiet), `surfaceElement` (hover/pressed), `codeWell` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
-| **Float** | `surface` (dark) / `stage` (light) | Lifted above the stage: `PaletteShell`, `Popover`, `Sheet`, `NoticeView`. |
+| **Float** | `surface` (dark) / `stage` (light) | Popovers, sheets, and `NoticeView` sit above the stage. |
 
 - **No shadows on panes.** Elevation between `desk`, `stageUnfocused`, and `stage` comes from ground contrast and a `1 pt` hairline.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
-- **Shape scale (`CornerRadius`):** `row: 2`, `control: 3`, `container: 4` (including notices and callouts), `pane: 6` (interior pane seams and iOS 18 fallback; outer pane corners use macOS 26 / iOS 26 system concentric styling against `containerCornerInsets`), `floating: 8` (`Sheet`, `Popover`, `PaletteShell`). Never `Capsule()` in chrome.
-- **Marks (`Mark`):** `hairline: 1`, `spine: 2`, `keycapBase: 2`, `dot: 6` (one status dot size across Desktop and Mobile).
+- **Shape scale (`CornerRadius`):** `row: 2`, `control: 3`, `container: 4` (including notices and callouts), `pane: 6` (interior pane seams and iOS 18 fallback; outer pane corners use macOS 26 / iOS 26 system concentric styling against `containerCornerInsets`), `floating: 8` for sheets and popovers. Never `Capsule()` in chrome.
+- **Marks (`Mark`):** `hairline: 1`, `spine: 2`, `keycapBase: 2`.
 - **No leading-edge stripes.** Selection is a rounded `selectionFill` plus crisp ink (as in Finder, Things, Linear, Zed); status is carried by tone ink or a dot. A vertical bar on the left edge of a row, card, callout, checkpoint, quote or turn is forbidden, whatever it is called. `DesignDisciplineTests` rejects them.
 - **Bottom `2 pt` line:** the only remaining `spine`, marking the active mode in `SegmentedSwitch` / mode bars. `FilterChip` carries none: filter-on uses fill and border ring.
 - **No decorative chips.** Tables, cards and sidebars carry hierarchy with typography, alignment and whitespace. `Chip` is for a signal that a person must read (tone + label), never ornament.
@@ -103,7 +103,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 |---|---|---|---|
 | `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Work title in `Brief` only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking) |
 | `lede` | 17 pt | `Atkinson 600` | Markdown H1, New Work prompt, `StateView` title |
-| `heading` | 15 pt | `Atkinson 600` (`-1%` tracking) | Markdown H2, `Sheet` title |
+| `heading` | 15 pt | `Atkinson 600` (`-1%` tracking) | Markdown H2, sheet title |
 | `text` | 13 pt | `Atkinson 400` (`600` in prose emphasis only; never on row selection) | Body prose (`1.5` leading, `66ch` measure), rows, body buttons |
 | `mono` | 12 pt | `Spline Sans Mono 400` | Code, diffs, paths, SHAs, commands, verbatim machine errors |
 | `meta` | 11 pt | `Atkinson 400` (`1.35` leading, `.monospacedDigit()` on counts) | `WindowHeader`, `PaneHeader`, chips, timestamps, header buttons, facts |
@@ -122,7 +122,7 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 
 ### Frame (`swift/LoopflowDesign/Frame/`)
 
-- `WindowScaffold` places the full-height sidebar beside the canvas, with the header directly above the panes. It owns the outer gutters and their seam ticks.
+- `WindowScaffold` places the full-height sidebar beside the canvas, with the header directly above the panes. It owns the outer gutters, which show only `desk`.
 - `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots use `.detachedFixture` (32 pt header, 69 pt clearance, 16 pt radius).
 - `WindowHeader` keeps navigation, counts, Machine label and optional `Chip` visible in both states. The `.runningHead` breadcrumb drops distant ancestors first. A window-wide `.alert` occupies the breadcrumb slot at the same height.
 - `Pane` draws the focused or unfocused sheet and publishes its frame anchor. `PaneHeader` takes a label or mode switch and up to three trailing controls, including `⋯`.
@@ -135,7 +135,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover; Retry only when the store can restart the ended stream).
 - **Machine health / freshness:** Trailing `Chip` in `WindowHeader` (`Disk low · N`, `Disk unknown · N`, `Cached · N`, `Unreachable · N`) opening a popover with each Machine's name, verbatim sentence, and `as of` evidence.
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, selectable verbatim mono error bytes when present, concrete next-step buttons — no serif, no centered icon over title).
-- **Status marks:** `StatusMark` / `StatusDot` (`6 pt`, paired with words).
+- **Status marks:** `StatusMark` renders a phrase and can draw a dot beside it. A standalone dot needs a name alongside it and an accessible status label.
 
 ### Controls (`swift/LoopflowDesign/Controls/`)
 
@@ -197,7 +197,7 @@ Every rule below holds on Desktop and Mobile. `DesignDisciplineTests` enforces t
 
 ### Layout & Structural Clichés
 - **Never** default to identical 3-or-4-column icon + bold title + 2-line description feature card grids, hero-metric KPI card blocks, centered-everything heroes, cookie-cutter 3-tier pricing boxes, or cards flush against scroll edges with zero inset.
-- **Never** float unframed strips (`WorkFreshnessStrip`) on bare desk above framed panes.
+- **Never** float unframed notice strips on bare desk above framed panes.
 - **Instead:** Match macrostructure to the job (ledgers, tables, reading columns, honest asymmetric panes).
 
 ### Visual Effects & Surface Clichés

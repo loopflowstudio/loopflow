@@ -1,8 +1,8 @@
 # Loopflow View Ontology
 
-Closed UI architecture for **Loopflow Desktop** (macOS 26) and **Loopflow Mobile** (iOS 18).
+UI architecture for **Loopflow Desktop** (macOS 26) and **Loopflow Mobile** (iOS 18).
 
-Every surface belongs to one of **five typed UI kinds** (`Place`, `Pane`, `Mode`, `Layer`, `Signal`) mounted inside a fixed **`WindowScaffold`** frame (on Desktop) or **`Deck`** frame (on Mobile). Making invalid combinations unspellable in `LoopflowDesign` prevents floating notice strips, duplicate headers, unframed text on `desk`, and terminal teardown on resize.
+The design assigns every surface to one of five roles. Place, Pane, Mode, Layer and Signal describe what a surface owns. The Desktop Work window uses `WindowScaffold`, which gives its sidebar, header and canvas fixed slots. Mobile uses `MobileDeckView` to host the Work list, Chat and checkout panels. The planned layouts and routes below are marked where they differ from the current app.
 
 ## A Work window with two low-disk Machines
 
@@ -21,22 +21,20 @@ The **Place** is the selected Work. Its **Panes** show the Session and Brief. Sw
 
 ## 1. The five typed kinds and fixed frame parts
 
-Every UI construct belongs to exactly one kind. Mixing kinds produces floating strips, competing answering surfaces, and broken back-navigation.
+Each surface has one role. The table defines the design vocabulary and includes planned surfaces such as Companion and Shell.
 
 | Kind | Definition | Contract | Instances |
 |---|---|---|---|
-| **Place** | Where a window or scene is. Holds an address and joins Back/Forward history; one active Place per primary window. | `lf open` or a scene route can name it. Includes iPhone's unpaired setup scene before the `Deck`. | `AllWork`, `Work(WorkId)`, unbound `Workspace` / `Session`, Mobile unpaired setup |
-| **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Presentation is separate from ownership (Desktop projects inline; Mobile may open a detented reader sheet for the same selection). | `Session`, `Companion`, `Shell` |
-| **Mode** | Local view state inside a Pane. | Remembered per Work; switching modes updates in place and never appends to Back/Forward history. | **Session:** `Chat`, `TUI`. **Companion:** `Brief`, `Changes`, `Files`, `Run`, `Pages`. |
-| **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores prior focus and never silently drops unsaved input without a draft store or explicit discard. | `Palette` (`⌘K` / `⌃Tab`), `Popover` (`Waiting`, Machine status), `Sheet` (`NewWork`, `Bind`, `Memory`, Mobile readers), `Confirm` (destructive verb), `NoticeView` (toast) |
-| **Signal** | A statement rendered inside a declared slot of another construct. | Window-level signals (`WindowHeader.alert`, header `Chip`) preserve invariant header height and top-row stage anchors so showing or hiding them shifts zero outer frame pixels. Local signals (two-line error callout, `CheckpointCard`) occupy height strictly inside their own declared slot with an explicit content/scroll policy. | `WindowHeader.alert`, header `Chip`, `PaneStatus`, `InlineCallout`, `StateView`, `CheckpointCard`, `StatusDot`, header/row counts |
+| **Place** | Where a window or scene is. Holds an address and joins Back/Forward history when navigable. | One active Place per primary window. `lf open` or a scene route can name it. | All Work, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
+| **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Desktop presents panes inline. Mobile may show the same selection in a detented reader sheet. | Session, Brief, planned Companion and Shell |
+| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session. Brief, Changes, Files, Run and Pages in the planned Companion. |
+| **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores prior focus and never silently drops unsaved input without a draft store or explicit discard. | Command palette, Machine status popover, New Work sheet, destructive action confirmation, `NoticeView` |
+| **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and the header `Chip` preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `Chip`, `StateView`, `StatusMark`, header and row counts |
 
-**Fixed frame parts (outside the five kinds):**
-- **`WindowHeader`** (Desktop) / **`MobileHeader`** (Mobile): canvas running head carrying navigation, location crumbs, live counts, Machine label, and trailing status chip — or switching its crumb slot to `.alert` at the same height on window-wide stream errors.
-- **`Sidebar`** (Desktop) / **`DeckTabBar`** (Mobile): persistent Work index and panel switcher.
+The Desktop frame uses `WindowHeader` for navigation, crumbs, counts, the Machine label and the status chip. A window-wide stream error replaces the crumbs at the same height. `WorkSidebarView` hosts the Work index. Mobile keeps panel switching and connection status in `MobileDeckView`. The Mobile parity section describes the planned frame controls.
 
 **Auxiliary scenes and OS panels (beside the primary Place grammar):**
-Desktop also owns independent scenes and native system panels (`Settings`, `About`, `Open Source Licenses`, `Keyboard Shortcuts`, `Telemetry`, update dialogs, open-Work error panel, native open/save panels, and application menus). Each keeps its own open/close and return-focus path rather than being forced into the primary Work Place grammar.
+Desktop also owns independent scenes and native system panels (Settings, About, Open Source Licenses, Keyboard Shortcuts, Telemetry, update dialogs, the open-Work error panel, native open/save panels, and application menus). Each keeps its own open, close and return-focus path.
 
 ---
 
@@ -53,7 +51,7 @@ Shared across Rust wire sentences, CLI help, Loopflow Desktop, and Loopflow Mobi
 | Host computer | **Machine** (`This Mac` for local) | ~~Host~~, ~~Node~~ |
 | Run states | **Waiting · Working · Stopped · Idle** | ~~Ready~~, ~~Ready for you~~, ~~Running~~, ~~Working now~~, ~~Moving~~, ~~Not started~~, ~~Busy~~, ~~Blocked~~ |
 | Sidebar inclusion | **Attend** / **Unattend** | ~~Pin~~, ~~Watch~~, ~~Follow~~, ~~Started~~ |
-| Session modes | **Chat · TUI** | ~~Terminal~~ (collides with `Shell`) |
+| Session modes | **Chat · TUI** | ~~Terminal~~ (collides with Shell) |
 | Companion modes | **Brief · Changes · Files · Run · Pages** | ~~Page~~ (collides with Place and `lf page`), ~~Review~~ (collides with diff review) |
 | On-demand workspace shell | **Shell** | ~~Console~~, ~~Terminal drawer~~ |
 | Open action | **Open** | ~~Page~~ (as row button) |
@@ -78,7 +76,7 @@ Cross-platform state predicates belong in Rust on the wire so CLI, Desktop, and 
 
 1. **Top-edge flush:** `sidebarFirstControl.minY == topRowStage.minY` (within `0.5 pt`) at both densities and across healthy and degraded states.
 2. **Zero gap below `WindowHeader`:** `firstStage.minY - header.maxY == 0`. No floating strips exist between `WindowHeader` and the canvas.
-3. **Gutter silence:** Interior straight `6 pt` gutters contain only `desk` pixels (inset 1 device pixel from clips/strokes), with `DeskSeamTicks` strictly corner-registered and `internal` to `LoopflowDesign`.
+3. **Gutter silence:** The `6 pt` gutters show only `desk`, including the ends of the seams. Pixel tests sample one device pixel inside the gutter edges.
 4. **Every pane always framed:** Focused panes fill with `stage` and stroke with `1 pt paneFocusedBorder` (`stageEdge`, or `borderActive` on themes like `Contrast` dark where `stage == desk`). Unfocused panes fill with `stageUnfocused` (50% mix toward `desk`) and stroke with `1 pt border`.
 5. **Location is said once:** The crumb trail renders once in `WindowHeader` (left ancestors drop first via `ViewThatFits` so the nearest crumb survives); `PaneHeader` never repeats the crumb trail.
 
@@ -96,42 +94,51 @@ Canvas := single(Pane)                                     // AllWork, narrow (<
 - **Responsive narrow canvas (`<840 pt` available canvas width):** Collapses cleanly to `single(focusedPane)` with a `Session | Companion` switch (and reachable narrow Shell destination), matching iPhone's single-stage flow while preserving the last wide ratio.
 - **Single-window honesty:** Desktop currently runs a singleton Work window (`Window("Loopflow", id: "workspace")`). Do not promise a second Work window as a layout escape until independent windows own separate navigation, seams, focus, and server viewer rules. Arbitrary cross-checks use in-place round-trips (such as `Whole file` ↔ diff preserving hunk and line, Session switching, and narrow Shell access).
 
-### Identity-preserving `Canvas` & terminal ownership
+### Identity-preserving canvas & terminal ownership
 
-Branching SwiftUI layout (`if split { HStack { A; B } } else { A }`) destroys and reconstructs `NSViewRepresentable` terminals across layout changes. The multi-arrangement `Canvas` keeps **one flat `ZStack(alignment: .topLeading)`** over `ForEach(presentation.mountedPanes)` keyed by stable logical identity (`Machine + Session`, `Machine + Workspace + ShellID`, or `Place`), updating only `.frame`, `.position`, `.opacity`, `.allowsHitTesting`, and `.accessibilityHidden`.
+The planned `Canvas` extends identity preservation across Work window arrangements. Today `WorkspacePaneLayout` already keeps the visible Session splits flat and keyed by pane ID.
 
-Five concerns stay strictly separate:
+Branching SwiftUI layout (`if split { HStack { A; B } } else { A }`) destroys and reconstructs `NSViewRepresentable` terminals across layout changes. The multi-arrangement canvas would keep **one flat `ZStack(alignment: .topLeading)`** over `ForEach(presentation.mountedPanes)` keyed by stable logical identity (Machine and Session, Machine and Workspace and shell ID, or Place). Layout changes would update `.frame`, `.position`, `.opacity`, `.allowsHitTesting`, and `.accessibilityHidden`.
+
+Five concerns have separate owners.
+
 1. **Layout placement** (visible frame and zoom/narrow state).
 2. **Logical focus** (which pane the window treats as active).
 3. **AppKit first responder** (owned by one `GhosttyMetalView.requestFocus() -> Bool` guard refusing ineligible, hidden, or detached views before calling `window.makeFirstResponder`, preventing retired viewers from dropping replacement focus onto the window).
 4. **Session viewer attachment** (deliberately released on `TUI → Chat` or navigation away, with scroll/draft preserved in model state).
 5. **Server PTY lifetime** (independent of temporary hides, zooms, or mode switches).
 
-### Checkpoints & `Composer` ownership
+### Checkpoints & composer ownership
 
-- **One answering surface:** Checkpoints are answered in the owning Work's `Session` pane (docked above `Composer`, including Works that have no Session yet, and reachable via a jump from `TUI`).
-- **Pointers everywhere else:** Global `Waiting` lists, `Brief`, and `Run` show pointers that jump to the owning answering surface rather than duplicating conflicting live answer controls.
-- **`Composer` belongs to the `Session` pane:** It lives in the `Session` pane's footer slot (unmounted in `TUI`), never as an unframed desk strip below the split.
+The planned `Composer` and checkpoint layout move answering into the Session pane. Today the Work page uses `WorkCommandSlipView` and `WorkInputLineView` for these controls.
+
+- Answer checkpoints above the composer in the owning Work's Session pane. Provide the same slot for Work that has no Session yet, and a jump to it from TUI.
+- Link to the answer from Waiting lists, Brief and Run.
+- Mount the composer in the Session pane's footer while Chat is visible.
 
 ---
 
 ## 4. Signals placed by scope
 
-A Signal renders inside the declared slot of the smallest scope that contains its cause, and nowhere else. Severity selects tone (`neutral`, `warning`, `failure`), never layout geometry.
+A Signal renders in the slot of the smallest scope that contains its cause. Severity selects tone (`neutral`, `warning`, `failure`). The table describes the slot rules, including the planned `MobileHeader` and retained-content `InlineCallout`.
 
 | Cause Scope | Desktop Slot | Mobile Slot | Rules |
 |---|---|---|---|
-| **Window stream fault** (`workListError`, `fleetError`) | `WindowHeader.alert` (replaces **only the crumb slot**, exact same `metrics.topInset` height) | Top `safeAreaInset` bar on `Deck` | Leading navigation, trailing counts, Machine label, and trailing `Chip` stay visible. Truncated to one line with full verbatim text in a click popover; shows Retry only when the store can restart an ended observation stream. |
-| **Machine notice** (disk warning/unknown, cached, unreachable) | Trailing `Chip` in `WindowHeader` → popover | Connection chip in `MobileHeader` → sheet | Counts each kind separately in fixed words (`Disk low · N`, `Disk unknown · N`, `Cached · N`, `Unreachable · N`), never merging cached with unreachable. Popover lists each affected Machine by name with its verbatim sentence (`DiskNotice.sentence` or `stateReach.freshness(observedAt:)`) and `as of` evidence. Tone matches worst supplied `DiskNotice.condition` (neutral for freshness-only). |
-| **Pane read failure** (diff, file, run, or transcript read error) | Top of pane body inside stage (`InlineCallout` when prior reading is retained; `StateView` when empty) | Top of panel body / `StateView` | Never stacks unframed text above panes. |
+| **Window stream fault** (`workListError`, `fleetError`) | `WindowHeader.alert` (replaces **only the crumb slot**, exact same `metrics.topInset` height) | Connection status line in the top `safeAreaInset` of `MobileDeckView` | Desktop keeps navigation, counts, Machine label and `Chip` visible. The message fits one line and opens in full in a popover. Retry requires a store that can restart the observation stream. |
+| **Machine notice** (disk warning/unknown, cached, unreachable) | Trailing `Chip` in `WindowHeader` → popover | Planned connection chip in `MobileHeader` → sheet | Counts each kind separately in fixed words (`Disk low · N`, `Disk unknown · N`, `Cached · N`, `Unreachable · N`), never merging cached with unreachable. Popover lists each affected Machine by name with its verbatim sentence (`DiskNotice.sentence` or `stateReach.freshness(observedAt:)`) and `as of` evidence. Tone matches worst supplied `DiskNotice.condition` (neutral for freshness-only). |
+| **Pane read failure** (diff, file, run, or transcript read error) | Top of pane body inside stage (planned `InlineCallout` when prior reading is retained, `StateView` when empty) | Top of panel body / `StateView` | Keep the message inside the pane. |
 | **Item failure** (failed Run step, tool call, unreadable file) | Failure-tone ink + verbatim mono message on that item (no edge bar) | Same | Distinguishes genuine failure from normal stopped-without-error. |
 | **Transient event** (`Work completed · Undo`, pinned line note) | Floating bottom overlay (`NoticeView`) | Floating bottom overlay (`NoticeView`) | Auto-expires, zero layout shift, neutral text ink on Undo. |
 
 ---
 
-## 5. Typed `ViewAddress`, history & deep links
+## 5. History & deep links
 
-Navigation, cross-pane jumps, and `WorkVisitLog` entries use a typed sum type rather than unconstrained nullable fields so invalid combinations cannot be constructed:
+Desktop navigation today uses `WorkCanvas` for the active destination and `WorkVisitLog` for Back/Forward and recent Work, with focus and scroll position on each visit. `lf open` accepts Work links (`loopflow://<repo>/task/<ID>?path=<path>&line=<n>`), and `lf page show` opens pages.
+
+### Planned typed addresses
+
+The planned `ViewAddress` would give navigation, cross-pane jumps and history a common typed address. This sketch shows the intended shape.
 
 ```swift
 public struct ViewAddress: Hashable, Codable, Sendable {
@@ -159,7 +166,7 @@ public struct ViewAddress: Hashable, Codable, Sendable {
 
 - **History vs mode vs MRU:** Back/Forward (`⌘[` / `⌘]`) steps across `Place` entries with saved focus and scroll position. Switching `Mode` updates the current entry in place. Held `⌃Tab` MRU stays distinct from Back/Forward.
 - **Persistence boundaries:** Modes and selections persist per Work; seam ratios, sidebar visibility, and zoom persist per window; drafts persist per target. Preference decoders retain legacy `.ready` entries so upgrades never discard saved preferences.
-- **Live CLI & URL entry points:** Today `lf open` (`loopflow://<repo>/task/<ID>?path=<path>&line=<n>`) and `lf page show` are the shipped CLI entry points. Direct `ViewAddress` subcommands (`lf desktop files`, `lf desktop diff`, embedded `lf page open`) land only alongside matching CLI/URL contract and DTO tests while preserving existing browser and quiet-URL behavior.
+- **CLI & URL entry points:** Planned direct `ViewAddress` subcommands (`lf desktop files`, `lf desktop diff`, embedded `lf page open`) require matching CLI/URL contract and DTO tests and must preserve existing browser and quiet-URL behavior.
 
 ---
 
@@ -182,15 +189,17 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 32 with
 
 **Strictly shared across platforms:**
 - Canonical nouns (`Work`, `Run`, `Session`, `Workspace`, `Machine`) and the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`).
-- Mode names (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Run`, `Pages`, `Shell`) and `ViewAddress` deep links.
+- Mode vocabulary (Chat, TUI, Brief, Changes, Files, Run, Pages and Shell).
 - Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt.
-- Content typography rule (serif only for Work title in `Brief`, Atkinson + `.monospacedDigit()` for UI/counts, Spline Sans Mono for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
+- Content typography rule (serif only for the Work title in Brief, Atkinson + `.monospacedDigit()` for UI counts, Spline Sans Mono for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
 
-**Deliberately idiomatic on Loopflow Mobile:**
-- **Unpaired setup:** Full address/QR pairing scene sits before the `Deck`, with manual fallback and keychain/permission recovery.
-- **Spatial model:** Full-bleed stage (no inset bordered frame-inside-glass) inside a 3-panel horizontal swipe `Deck` plus pinch-out `SessionOverviewGridView`.
-- **Thumb zone:** Bottom `DeckTabBar` (`Work | Chat | Companion`) with Companion's `ModeStrip` docked directly above it, keeping `Brief` addressable alongside `Shell` as its own destination.
-- **Touch & accessibility:** 44 pt full-width touch buttons with **no keycap numerals**, detented `Sheet` readers preserving nested navigation stacks, swipe/long-press row actions, hardware-keyboard commands, and Dynamic Type (no Compact/Comfortable toggle).
+### Mobile interaction
+
+`MachineConnectionView` handles address and QR pairing before `MobileDeckView`. The deck uses horizontal swipes and bottom tabs to switch panels, with a pinch-out `SessionOverviewGridView` from Chat. `MobileSheetContainerView` hosts nested readers. Touch controls use 44 pt targets and omit keycap numerals. Hardware-keyboard commands and Dynamic Type follow iOS conventions.
+
+### Planned Mobile frame and shared routes
+
+The planned Mobile frame uses a full-bleed stage, a `MobileHeader` for connection status, and a bottom `DeckTabBar` for Work, Chat and Companion. Companion's `ModeStrip` sits above the tabs, with Brief addressable alongside Shell. Desktop and Mobile would share `ViewAddress` deep links when the typed routes are implemented.
 
 ---
 
@@ -256,11 +265,11 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Views/SettingsSearch.swift` | Settings search bar & jump results | `not yet` |
 | `Views/SettingsTargetPicker.swift` | Settings scope target picker | `not yet` |
 | `Views/SettingsWindow.swift` | Auxiliary scene (`SettingsWindow`) | `not yet` |
-| `Views/TaskHTMLView.swift` | Interactive review page view (`Companion: Pages`) | `not yet` |
+| `Views/TaskHTMLView.swift` | Interactive review page view | `not yet` |
 | `Views/TelemetryDashboardView.swift` | Auxiliary scene (Telemetry diagnostics) | `not yet` |
 | `Views/ThemeChooser.swift` | Settings pane (Theme chooser & import) | `not yet` |
-| `Views/ThemeEditor.swift` | Layer (`Sheet` / editor for custom themes) | `not yet` |
-| `Views/WorkMemoryView.swift` | Layer (`Sheet`: editable Work memory) | `not yet` |
+| `Views/ThemeEditor.swift` | Layer (sheet for editing custom themes) | `not yet` |
+| `Views/WorkMemoryView.swift` | Layer (sheet for editing Work memory) | `not yet` |
 | `Work/AttentionNotificationService.swift` | macOS notification & click-routing service | `non-view` |
 | `Work/DesktopPreferencesStore.swift` | Window & Work preference persistence | `non-view` |
 | `Work/DesktopSnapshotCache.swift` | Cached Work tree & Machine report disk store | `non-view` |
@@ -268,22 +277,22 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/MultiplexerStore.swift` | Split layout & pane focus state store | `non-view` |
 | `Work/WorkActions.swift` | Per-window key monitor, window configuration & commands | `non-view` |
 | `Work/WorkCheckoutBrowser.swift` | Workspace file/diff browse state store | `non-view` |
-| `Work/WorkCheckoutBrowserView.swift` | Sheet (`Files` / `Changes` browser, to embed in `Companion`) | `not yet` |
-| `Work/WorkCommandSlipView.swift` | Legacy waiting/working slip (to replace with Waiting popover + `CheckpointCard`) | `not yet` |
-| `Work/WorkDetailView.swift` | Pane (`Detail` / `Brief` — `PaneHeader` framed, crumbs moved to `WindowHeader`) | `framed` |
+| `Work/WorkCheckoutBrowserView.swift` | Sheet for browsing files and changes | `not yet` |
+| `Work/WorkCommandSlipView.swift` | Waiting and working slip | `not yet` |
+| `Work/WorkDetailView.swift` | Brief pane body with `PaneHeader` | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
-| `Work/WorkInputLineView.swift` | Legacy bottom desk input strip (to fold into Session `Composer`) | `not yet` |
-| `Work/WorkOutlinerView.swift` | Place (`AllWork` outliner & legacy notice row, hosted in `Pane`) | `not yet` |
-| `Work/WorkPanes.swift` | Framed pane host & occlusion visibility adapter | `framed` |
-| `Work/WorkRoutingMatrixView.swift` | Expandable `Brief` section (Skill→Agent routing & edit sheets) | `not yet` |
-| `Work/WorkSessionDeckView.swift` | Pane (`Session`: `Pane` + `PaneHeader` framed, Chat/TUI deck) | `framed` |
-| `Work/WorkSidebarView.swift` | Fixed frame (`Sidebar`, anchored via `.frameAnchor(.sidebarFirstControl)`) | `not yet` |
+| `Work/WorkInputLineView.swift` | Bottom desk input strip | `not yet` |
+| `Work/WorkOutlinerView.swift` | Place (All Work outliner and notice row, hosted in `Pane`) | `not yet` |
+| `Work/WorkPanes.swift` | Session split host and window occlusion adapter | `not yet` |
+| `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
+| `Work/WorkSessionDeckView.swift` | Session Chat/TUI deck with `Pane` and `PaneHeader` | `framed` |
+| `Work/WorkSidebarView.swift` | Work index anchored via `.frameAnchor(.sidebarFirstControl)` | `not yet` |
 | `Work/WorkStore.swift` | Primary Work tree, Machine reports & action store | `non-view` |
 | `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter, `WorkHealthSummary` chip/popover, `.alert`) + `MRUSwitcherHUD` | `framed` |
 | `Work/WorkTreeProjection.swift` | Work tree, attendance, waiting/working projection | `non-view` |
 | `Work/WorkVisitLog.swift` | Place Back/Forward & MRU history store | `non-view` |
 | `Work/WorkWindowView.swift` | Primary frame host (`WindowScaffold`, `.measuredWindowMetrics()`) | `framed` |
-| `Work/WorkspaceActionsView.swift` | `Brief` workspace action controls & confirmations | `not yet` |
+| `Work/WorkspaceActionsView.swift` | Brief workspace action controls and confirmations | `not yet` |
 
 ### `swift/LoopflowiOS/` (23 files)
 
@@ -298,17 +307,17 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MachineConnectionView.swift` | Place (unpaired setup & Machine pairing) | `not yet` |
 | `MachineKeychain.swift` | Paired Machine credential storage | `non-view` |
 | `MachineTheme.swift` | iOS `LoopflowDesign` theme bootstrap & appearance bridge | `non-view` |
-| `MobileDeckView.swift` | Fixed frame (`Deck` + `DeckTabBar` + `MobileHeader`) | `not yet` |
-| `MobileNewTaskView.swift` | Layer (`Sheet`: multi-stage New Work creation & saved requests) | `not yet` |
-| `MobileReadyView.swift` | Place (Mobile `Waiting` home & decision cards) | `not yet` |
-| `MobileRepositoryPicker.swift` | Layer (`Sheet`: repository selection) | `not yet` |
+| `MobileDeckView.swift` | Swipeable panel host with bottom tabs and a connection status line | `not yet` |
+| `MobileNewTaskView.swift` | Layer (sheet for New Work creation and saved requests) | `not yet` |
+| `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
+| `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
 | `MobileReviewPage.swift` | Mode / Layer (interactive review page & bridge) | `not yet` |
 | `MobileSheetContainerView.swift` | Layer (detented nested reader sheet stack) | `not yet` |
 | `Perf.swift` | Performance signposts | `non-view` |
-| `SessionChatContainerView.swift` | Mode (`Session: Chat` transcript & reply receipts) | `not yet` |
+| `SessionChatContainerView.swift` | Mode (Session Chat transcript and reply receipts) | `not yet` |
 | `SessionOverviewGridView.swift` | Layer (pinch-out Session overview grid) | `not yet` |
-| `SessionTerminal.swift` | Mode (`Session: TUI` UIKit/Ghostty container & takeover) | `not yet` |
-| `TaskFilesTreeView.swift` | Mode (`Companion: Files` directory tree) | `not yet` |
-| `TaskListView.swift` | Place (Mobile `Work` list, filters & completion sheets) | `not yet` |
-| `TaskWorkspaceView.swift` | Pane (`Chat` + `Companion` modes & sheets) | `not yet` |
+| `SessionTerminal.swift` | Mode (Session TUI container and takeover) | `not yet` |
+| `TaskFilesTreeView.swift` | Mode (checkout directory tree) | `not yet` |
+| `TaskListView.swift` | Place (Mobile Work list, filters and completion sheets) | `not yet` |
+| `TaskWorkspaceView.swift` | Checkout panel and reader sheets | `not yet` |
 | `TerminalView.swift` | UIKit terminal view & software accessory bar | `non-view` |

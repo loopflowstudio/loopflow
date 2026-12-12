@@ -7,7 +7,6 @@ public struct SplitDivider: View {
     let ratio: Double
     let sizing: SplitSizing
     let update: (Double) -> Void
-    @Environment(\.palette) private var palette
     @State private var dragStart: Double?
     @State private var hovering = false
     @State private var snap: Double?
@@ -21,11 +20,9 @@ public struct SplitDivider: View {
     }
 
     public var body: some View {
-        Rectangle()
-            .fill(hovering || dragStart != nil ? palette.borderActive : .clear)
+        Color.clear
             .frame(width: axis == .vertical ? sizing.divider : nil,
                    height: axis == .horizontal ? sizing.divider : nil)
-            .overlay { DeskSeamTicks(vertical: axis == .vertical) }
             .contentShape(Rectangle())
             .onHover { inside in
                 guard hovering != inside else { return }

@@ -17,13 +17,9 @@ public struct WindowScaffold<Header: View, Sidebar: View, Canvas: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: Spacing.gutter) {
             if sidebarVisible {
                 sidebar.padding(.top, metrics.topInset)
-                DeskSeamTicks(vertical: true)
-                    .frame(width: Spacing.gutter)
-                    .padding(.top, metrics.topInset)
-                    .padding(.bottom, Spacing.gutter)
             }
             VStack(spacing: 0) {
                 header

@@ -4261,7 +4261,7 @@ fn auto_on_a_running_task_reports_its_run_and_starts_nothing() {
         task.text_status()
     );
     let live = task.served_auto_on();
-    assert_eq!(live["execution"]["status"], "running", "{live}");
+    assert_eq!(live["execution"]["status"], "working", "{live}");
     assert_eq!(live["execution"]["auto"], true, "{live}");
     assert!(
         task.text_status().contains("auto: on by "),
@@ -4331,7 +4331,7 @@ fn merges_warning_follows_reachable_landing_steps() {
         stand_ins(&task).len() > turns
     });
     let live = task.served_auto_on();
-    assert_eq!(live["execution"]["status"], "running", "{live}");
+    assert_eq!(live["execution"]["status"], "working", "{live}");
     assert_eq!(live["execution"]["auto"], true, "{live}");
     // Turn auto off so the live run stops cleanly at `land`.
     task.run(&["work", "update", "INF-123", "--auto", "off"]);

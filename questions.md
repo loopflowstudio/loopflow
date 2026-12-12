@@ -79,3 +79,9 @@ uses unless someone says otherwise.
   normal placement path binds the Work to its repository and SQLite permits one
   live Workspace per Work and repository on a Machine. Exact addressing across
   multiple local repositories would require server support.
+- Returning to Changes from Page restores the selected comparison. Use
+  **Whole branch** to leave a turn comparison. An explicit pane layout also
+  takes precedence over restoring focus to a pane that layout hides.
+- Pass 2 leaves Files in the Workspace facet sheet. Pass 4 will put
+  **Whole file** back on change sections when they can open the companion's
+  Files reader.

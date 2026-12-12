@@ -1,10 +1,9 @@
 # Work-window views: Files & Diffs, Review Pages, Run inspection
 
-Status: building **Increment 1 (Companion pane)** on the `desktop` flow;
-plan-stage concept review applied (`.lf/scratch/concept-review.html`).
+Status: **Increment 1 (Companion pane)** on the `desktop` flow. Page and Changes are built. Next is Pass 3, Review Pages.
 Settled direction: **Hybrid B + A** — one companion pane beside the conversation
 (`Page | Changes | Files` + one closable review-page segment), with shells & multi-pane
-splits on demand as Increment 2. Branch is on `c777cc5592` (#2177 merged).
+splits on demand as Increment 2. Base is `c777cc5592` (#2177 merged).
 Visions page: `.lf/scratch/explore.html` (source `.lf/scratch/explore.page.html`).
 
 ## Outcome & demo
@@ -239,28 +238,7 @@ Delete in the same change — do not maintain:
 
 1. **Done in `e9833949c`.** Shared checkout routing, branch and turn readings, and `ReviewFileView` run through the existing sheet and Chat. Focused tests cover stale replies, independent patch retry, working-file anchors, and Git-quoted paths. Live branch and commit-range CLI reads confirmed the response shape.
 
-2. **`WorkCompanionPane` (Page + Changes), Chat turn-diff handoff, width rule, and note round-trip**
-   - Retain `[WorkPageSelection: WorkCompanion]` in `WorkSessionDeckStore`; move
-     `layout` and `splitRatio` from `WorkPage` `@State` into it.
-   - Build `WorkCompanionPane` (single adaptive header strip, `Attend`/`Unattend`,
-     `WorkMemoryButton`, layout menu, `extendsDiffSelection` environment) and
-     `WorkChangesView` (wide ≥ 560 pt file rail + stream; narrow < 560 pt
-     `N files ▾` menu in 24 pt range row; turn range banner with **Whole branch**).
-     Reuse the per-file request and retry from `WorkChangesReading.swift`.
-     A per-file request still consults repository-wide rename and untracked Git
-     facts before the path-limited patch, so fetch patches only when their file
-     sections are approached.
-   - Move the crumb trail into `WorkDetailView`'s body above the serif title
-     and remove its header and Changes button. The existing checkout sheet is
-     the Pass 1 integration point. Remove the Files button and sheet when
-     `WorkFilesView` becomes reachable from the companion.
-   - Wire `WorkPage` to resolve `WorkCheckout`, widen `splitRatio` to ≥ 420 pt
-     (clamped by 240 pt conversation minimum) on non-Page open without moving
-     focus from the composer, pass `sentLineNotes` into Changes, and add
-     `SessionChatActions.openChanges` → **Open in Changes** on `ChatTurnDiffCard`.
-   - Update `WorkDesktopTests` for `WorkCompanionPane` header buttons, moved
-     crumbs, and checkout identity across focus changes. Extend the existing
-     note steer tests to exercise the companion and Chat together.
+2. **Done in `7790d83f2`.** Page and Changes share the retained companion. AppKit verifies that opening a turn from Session-only keeps the same editor focused and a pinned range appears inline after send. Keep the first slot mounted in `RatioSplit` when routing Review Pages through `WorkPage.openCompanion`. File patches are read lazily because each request still consults repository-wide rename and untracked facts. Inspected 27 Desktop captures in `.lf/scratch/companion-pass-2-final` across all three themes; the full Swift suite belongs to the Desktop gate.
 3. **In-app Review Pages & `Review pages` menu; delete `WorkReviewPageSheet`**
    - Add `WorkReviewPageView` in `WorkCompanionPane` with `.id(ReviewPageIdentity)`
      bridge isolation, `ReviewPageBridge.stamp` check, remote `localDirectoryOverride`,

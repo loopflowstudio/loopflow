@@ -141,28 +141,30 @@ Desktop opens the saved Work tree and Machine reports immediately. An
 `work.ls` and `machines.state` on your local server. If a Machine becomes
 unreachable, its last report stays visible with the reason. Controls that
 require that Machine become available again when it reports live. When any
-Machine reports low disk space or a cleaner issue (including an unreadable
-cleaner receipt), Desktop shows that Machine's one-line notice in the strip
-above All Work, Ready, and Work Pages with the Machine label trailing, and hides
-the strip once every Machine is live and healthy.
+Machine reports low disk space, a cleaner issue (including an unreadable
+cleaner receipt), or a cached/unreachable report, Desktop shows a trailing
+status chip in the canvas running head (`Disk low · N`, `Cached · N`,
+`Unreachable · N`) at the exact same header height so panes never shift. Click
+the chip to read each Machine's name, verbatim sentence, and **as of** time;
+the chip disappears once every Machine is live and healthy.
 
 ```text
-┌────────────────────────────────────────────────────────────────────────────────────┐
-│                                                        3 waiting · 2 moving · mini │
-│ Search                ⌘K    ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ Waiting 3  Working 2        │ Wire server  Act▾ Chat│TUI … │ │ All Work/Delivery │ │
-│                             ├──────────────────────────────┤ │ Wire server       │ │
-│ ▾ platform                  │ Added retry backoff and ran  │ │ Brief             │ │
-│                             │ the transport suite.         │ │ ▸ Proof-of-work   │ │
-│ ▾ platform                  │ ▸ Checkout changes · 3 files │ │   receipts · 4    │ │
-│   ● wire-server     mini    │                              │ │                   │ │
-│     Wire server transport   │                              │ │ Run, Workspace,   │ │
-│   ● delivery                ├──────────────────────────────┤ │ Sessions,         │ │
-│     Ship PR landing         │ Waiting│Working  1/3     › ⌃ │ │ Settings & Spend  │ │
-│ ▸ billing                   │ Message …                    │ │                   │ │
-│                             │ [+]     Claude · opus ▾  [↩] │ │                   │ │
-│ Recent ⌃⇥ · Next waiting    └──────────────────────────────┘ └───────────────────┘ │
-└────────────────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────┬────────────────────────────────────────────────────────┐
+│ ● ● ●                     │ ‹ ›  All Work / Delivery  3 waiting · 2 working · mini │
+│ Search                ⌘K  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
+│ Waiting 3  Working 2      │ │ Wire server  Act▾ Chat│TUI … │ │ Attend  Memory  … │ │
+│                           │ ├──────────────────────────────┤ ├───────────────────┤ │
+│ ▾ platform                │ │ Added retry backoff and ran  │ │ Wire server       │ │
+│                           │ │ the transport suite.         │ │ Brief             │ │
+│ ▾ platform                │ │ ▸ Checkout changes · 3 files │ │ ▸ Proof-of-work   │ │
+│   ● wire-server     mini  │ │                              │ │   receipts · 4    │ │
+│     Wire server transport │ │                              │ │                   │ │
+│   ● delivery              │ ├──────────────────────────────┤ │ Run, Workspace,   │ │
+│     Ship PR landing       │ │ Waiting│Working  1/3     › ⌃ │ │ Sessions,         │ │
+│ ▸ billing                 │ │ Message …                    │ │ Settings & Spend  │ │
+│                           │ │ [+]     Claude · opus ▾  [↩] │ │                   │ │
+│ Recent ⌃⇥ · Next waiting  │ └──────────────────────────────┘ └───────────────────┘ │
+└───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
 - **Sidebar tree and quiet status.** The sidebar lists your attended Work under
@@ -196,11 +198,19 @@ the strip once every Machine is live and healthy.
   unbound Session to its Work from its Page. **Ready** lists Work with a
   checkpoint or blocked landing to answer across Machines, with provider waits
   above the tree.
-- **Top bar telemetry.** The seamless title bar stays quiet except for trailing
-  telemetry (`N waiting · M moving · <Machine>`, omitting zero counts;
-  `<Machine>` names the active selection’s Machine or this Mac). Only live
-  reports count. When the sidebar is collapsed (**⌘\\**), a sidebar toggle
-  appears at the leading edge of the title bar.
+- **Canvas running head.** The canvas header sits directly above the top-row
+  panes with zero vertical gap, aligning top-row framed panes with the sidebar
+  search field. It carries Back/Forward (`‹ ›`), the location crumb trail
+  (`All Work / …`, dropping left ancestors when narrow), trailing live telemetry
+  (`N waiting · M working · <Machine>`, omitting zero counts; `<Machine>` names
+  the active selection's Machine or this Mac), and an optional status chip
+  (`Disk low · N`, `Cached · N`, `Unreachable · N`) when any Machine has a disk
+  notice or non-live report. Only live reports count in telemetry. If the
+  Work-list or Machine-report stream fails, the crumb slot switches to a
+  same-height inline alert (click for the full message) without hiding
+  navigation, counts, the Machine label, or the status chip. When the sidebar is
+  collapsed (**⌘\\**), a sidebar toggle appears at the leading edge clear of the
+  window buttons.
 - **Recent visits.** Click **Recent** in the sidebar footer, or hold **Control**
   and press **Tab** to cycle through recent destinations across Repos and
   Machines, even from a terminal or web view. Release **Control** to open the

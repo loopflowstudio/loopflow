@@ -42,6 +42,7 @@ final class WorkChangesReading {
     private(set) var range: WorkChangeRange = .branch
     private(set) var listing: Reading<[TaskChangedFile]> = .loading
     private(set) var patches: [String: Reading<Patch>] = [:]
+    @ObservationIgnored private var scrollOffsets: [WorkChangeRange: Double] = [:]
     private var revision = 0
 
     init(query: RegistryQuery) {
@@ -52,9 +53,16 @@ final class WorkChangesReading {
         checkout.map { Request(checkout: $0, range: range, revision: revision) }
     }
 
+    var scrollOffset: Double { scrollOffsets[range] ?? 0 }
+
+    func noteScroll(_ offset: Double, for request: Request) {
+        if request == self.request { scrollOffsets[range] = offset }
+    }
+
     func follow(_ checkout: WorkCheckout?) {
         guard self.checkout != checkout else { return }
         self.checkout = checkout
+        scrollOffsets.removeAll()
         range = .branch
         reload()
     }

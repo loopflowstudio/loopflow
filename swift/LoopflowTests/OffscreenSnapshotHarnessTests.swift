@@ -22,7 +22,16 @@ struct OffscreenSnapshotHarnessTests {
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
         case files = "LoopflowMac.WorkCheckoutBrowserView · Files"
-        case changes = "LoopflowMac.WorkCheckoutBrowserView · Changes"
+        case changes = "LoopflowMac.WorkWindowView · Branch changes"
+        case turnChanges = "LoopflowMac.WorkWindowView · Turn changes"
+
+        var range: WorkChangeRange? {
+            switch self {
+            case .changes: .branch
+            case .turnChanges: .turn(before: "abc", after: "def")
+            default: nil
+            }
+        }
     }
 
     private struct Surface: Sendable {
@@ -36,12 +45,13 @@ struct OffscreenSnapshotHarnessTests {
         static let phoneViewport = [(name: "compact", width: 390, height: 844)]
         static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: phoneViewport)
         static let work = Surface(group: "desktop", name: "work", scene: .work,
-                                   viewports: [("narrow", 900, 720), ("wide", 1440, 900)])
+                                   viewports: [("narrow", 840, 720), ("wide", 1440, 900)])
         static let workArea = Surface(group: "desktop", name: "work-area", scene: .workArea,
                                        viewports: [("wide", 1440, 900)])
         static let checkout = [
             Surface(group: "desktop", name: "checkout-files", scene: .files, viewports: [("sheet", 920, 620)]),
-            Surface(group: "desktop", name: "checkout-changes", scene: .changes, viewports: [("sheet", 920, 620)]),
+            Surface(group: "desktop", name: "branch-changes", scene: .changes, viewports: work.viewports),
+            Surface(group: "desktop", name: "turn-changes", scene: .turnChanges, viewports: work.viewports),
         ]
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
@@ -135,7 +145,7 @@ struct OffscreenSnapshotHarnessTests {
         defer { observing?.cancel() }
         let workStore: WorkStore?
         let workAreaStore: WorkStore?
-        if surfaces.contains(where: { $0.scene == .work || $0.scene == .workArea }) {
+        if surfaces.contains(where: { $0.scene == .work || $0.scene == .workArea || $0.scene.range != nil }) {
             let fixture = try WorkFixtureTransport()
             let snapshot = await fixture.snapshot()
             let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
@@ -166,7 +176,7 @@ struct OffscreenSnapshotHarnessTests {
             workAreaStore = nil
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let deck = WorkSessionDeckStore(transcripts: SessionTranscriptRegistry(directory: cache))
+        let deck = WorkSessionDeckStore(query: CheckoutBrowserFixture.query(), transcripts: SessionTranscriptRegistry(directory: cache))
         if let workStore { await fixtures.openWorkTranscripts(workStore, deck: deck) }
         var snapshots: [Snapshot] = []
         for surface in surfaces {
@@ -176,10 +186,13 @@ struct OffscreenSnapshotHarnessTests {
                     let file = "\(surface.id)-\(viewport.name)-\(name).png"
                     let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
-                    if surface.scene == .files || surface.scene == .changes {
-                        let view = try await Fixtures.checkout(surface.scene == .files ? .files : .changes(.branch))
-                        bitmap = try render(view, size: size, theme: theme, density: density)
-                    } else if let card = try Fixtures.card(for: surface.scene) {
+                    if surface.scene == .files {
+                        bitmap = try render(await Fixtures.files(), size: size, theme: theme, density: density)
+                    } else if let range = surface.scene.range {
+                        let store = try #require(workStore)
+                        try await Fixtures.prepareChanges(range, in: store, deck: deck, windowWidth: size.width)
+                        bitmap = try render(WorkWindowView(store: store, deck: deck), size: size, theme: theme, density: density)
+                    } else if let card = try Fixtures.card(for: surface.scene, desktop: surface.group == "desktop") {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
                     } else {
                         bitmap = try render(fixtures.view(for: surface.scene, workStore: workStore, areaStore: workAreaStore, deck: deck),
@@ -285,25 +298,40 @@ struct OffscreenSnapshotHarnessTests {
             "Checking the waiting reason on the Task row…",
         ]
 
-        static func checkout(_ view: WorkCompanionView) async throws -> WorkCheckoutBrowserView {
-            let companion = CheckoutBrowserFixture.companion(view)
-            let path = CheckoutBrowserFixture.path
-            if view == .files {
-                let browser = companion.files
-                browser.open(TaskFileEntry(path: "Sources", kind: .directory))
-                await browser.readDirectory(try #require(browser.listingRequest))
-                browser.select(file: path)
-                await browser.readFile(try #require(browser.previewRequest))
-                _ = try #require(browser.content.current)
-            } else {
-                let changes = companion.changes
-                let request = try #require(changes.request)
-                await changes.readChanges(request)
-                await changes.readPatch(path, for: request)
-                _ = try #require(changes.patches[path]?.current)
+        static func files() async throws -> WorkCheckoutBrowserView {
+            let browser = CheckoutBrowserFixture.companion(.files).files
+            browser.open(TaskFileEntry(path: "Sources", kind: .directory))
+            await browser.readDirectory(try #require(browser.listingRequest))
+            browser.select(file: CheckoutBrowserFixture.path)
+            await browser.readFile(try #require(browser.previewRequest))
+            _ = try #require(browser.content.current)
+            return WorkCheckoutBrowserView(browser: browser, branch: "fix-transport", machineLabel: "Studio")
+        }
+
+        static func prepareChanges(_ range: WorkChangeRange, in store: WorkStore, deck: WorkSessionDeckStore,
+                                   windowWidth: CGFloat) async throws {
+            let selection = try #require(store.canvas.selection)
+            let checkout = try #require(store.projection.checkout(for: selection))
+            let companion = deck.companion(for: selection)
+            companion.follow(checkout)
+            companion.splitRatio = windowWidth >= 1440 ? 0.46 : 0.62
+            companion.open(.changes(range), splitWidth: windowWidth - 220)
+            let changes = companion.changes
+            let request = try #require(changes.request)
+            await changes.readChanges(request)
+            for file in try #require(changes.listing.current) {
+                await changes.readPatch(file.path, for: request)
             }
-            return WorkCheckoutBrowserView(companion: companion, branch: "fix-transport", machineLabel: "Studio",
-                                           change: view == .files ? nil : path)
+            let comments = deck.reviewComments(for: checkout.work)
+            comments.items.removeAll()
+            if range == .branch {
+                let path = CheckoutBrowserFixture.path
+                let file = try #require(changes.patches[path]?.current?.file)
+                comments.select(path: path, source: .file(draft: false), line: 4, extend: false)
+                comments.select(path: path, source: .file(draft: false), line: 5, extend: true)
+                comments.draft = "Keep the handshake with the reconnect."
+                comments.add(anchor: try #require(comments.selection).excerpt(in: file))
+            }
         }
 
         // The offscreen render samples the Session panes before SwiftUI's view task runs.
@@ -327,11 +355,11 @@ struct OffscreenSnapshotHarnessTests {
             case .picker: try picker()
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
-            case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes: EmptyView()
+            case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes, .turnChanges: EmptyView()
             }
         }
 
-        static func card(for scene: Scene) throws -> CardFixture? {
+        static func card(for scene: Scene, desktop: Bool) throws -> CardFixture? {
             let model = SessionChatModel()
             let comments = ReviewComments()
             let conversation = ChatConversation(harness: "pi", agentSessionID: "snapshot-card")
@@ -361,6 +389,7 @@ struct OffscreenSnapshotHarnessTests {
                     openPage: { _ in },
                     readTurnDiffs: interval.map { interval in { [interval] } },
                     readPatch: patch.map { patch in { _, _ in patch } },
+                    openChanges: desktop && interval != nil ? { _, _ in } : nil,
                     checkpointReply: { _, _ in throw CancellationError() }
                 )
                 return CardFixture(view: SessionChatView(model: model, actions: actions, checkpoint: checkpoint),

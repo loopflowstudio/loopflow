@@ -6,6 +6,45 @@ import Testing
 
 @MainActor
 struct WorkCompanionTests {
+    @Test func retainsLayoutComparisonAndViewportForEachPage() async throws {
+        let fixture = CheckoutBrowserFixture.self
+        let deck = WorkSessionDeckStore(query: fixture.query())
+        let selection = WorkPageSelection.work(fixture.work)
+        let companion = deck.companion(for: selection)
+        companion.follow(fixture.checkout)
+        companion.layout = .session
+        companion.splitRatio = 0.75
+        let turn = WorkChangeRange.turn(before: "abc", after: "def")
+
+        let narrow: CGFloat = 620
+        companion.open(.changes(turn), splitWidth: narrow)
+        let sizing = SplitSizing(extent: narrow, firstMinimum: 240, secondMinimum: 240)
+        let width = narrow * (1 - companion.splitRatio) - sizing.divider / 2
+        #expect(companion.layout == .both)
+        #expect(abs(width - (narrow - 240 - sizing.divider)) < 0.01)
+        #expect(companion.view == .changes(turn))
+        let request = try #require(companion.changes.request)
+        companion.changes.noteScroll(125, for: request)
+        companion.changes.reload()
+        #expect(companion.changes.scrollOffset == 125)
+        companion.open(.changes(.branch), splitWidth: 1_000)
+        #expect(companion.changes.scrollOffset == 0)
+        companion.open(.changes(turn), splitWidth: 1_000)
+        #expect(companion.changes.scrollOffset == 125)
+        companion.changes.noteScroll(0, for: request)
+        #expect(companion.changes.scrollOffset == 125)
+
+        companion.layout = .session
+        let ratio = companion.splitRatio
+        let other = deck.companion(for: .work(WorkId("other")))
+        #expect(other.layout == .both)
+        #expect(other.view == .page)
+        let returned = deck.companion(for: selection)
+        #expect(returned.view == .changes(turn))
+        #expect(returned.layout == .session)
+        #expect(returned.splitRatio == ratio)
+    }
+
     @Test func resolvesTheCheckoutFromThePageAndIgnoresCachedReports() throws {
         let data = try loadFixtureData("contract_machine_state.json")
         let state = try JSONDecoder().decode(MachineState.self, from: data)

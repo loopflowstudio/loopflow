@@ -11,6 +11,7 @@ struct ChatTurnDiffCard: View {
     let model: SessionChatModel
     let canNote: Bool
     let willToggleDisclosure: (Bool) -> Void
+    var openChanges: ((String, String) -> Void)? = nil
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -29,24 +30,31 @@ struct ChatTurnDiffCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if interval.missedReason == nil, read != nil, interval.beforeOID != nil, interval.afterOID != nil {
-                Button {
-                    willToggleDisclosure(expanded)
-                    expanded.toggle()
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textTertiary)
-                            .frame(width: density.textInset, alignment: .leading)
-                            .accessibilityHidden(true)
-                        heading
+            if interval.missedReason == nil, read != nil, let before = interval.beforeOID, let after = interval.afterOID {
+                HStack(spacing: Spacing.xs) {
+                    Button {
+                        willToggleDisclosure(expanded)
+                        expanded.toggle()
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                .font(Typography.meta)
+                                .foregroundStyle(palette.textTertiary)
+                                .frame(width: density.textInset, alignment: .leading)
+                                .accessibilityHidden(true)
+                            heading
+                        }
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.control, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, minHeight: HitTarget.control, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    if let openChanges {
+                        Button("Open in Changes") { openChanges(before, after) }
+                            .buttonStyle(LoopflowButtonStyle(.quiet))
+                            .fixedSize()
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if expanded {
                     VStack(alignment: .leading, spacing: Spacing.sm) { content }
                         .padding(Spacing.sm)

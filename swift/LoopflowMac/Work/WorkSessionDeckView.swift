@@ -21,6 +21,7 @@ final class WorkSessionDeckStore {
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: WorkTerminalAttachment] = [:]
     @ObservationIgnored private var comments: [WorkId: ReviewComments] = [:]
+    @ObservationIgnored private var companions: [WorkPageSelection: WorkCompanion] = [:]
 
     init(query: RegistryQuery = RegistryQueryLocal.shared, transcripts: SessionTranscriptRegistry = .shared) {
         self.query = query
@@ -32,6 +33,13 @@ final class WorkSessionDeckStore {
         let review = ReviewComments()
         comments[work] = review
         return review
+    }
+
+    func companion(for selection: WorkPageSelection) -> WorkCompanion {
+        if let existing = companions[selection] { return existing }
+        let companion = WorkCompanion(query: query)
+        companions[selection] = companion
+        return companion
     }
 
     func presentation(for address: WorkTreeProjection.SessionAddress, reading: Session?,
@@ -141,18 +149,21 @@ struct WorkPage: View {
     let selection: WorkPageSelection
     let deck: WorkSessionDeckStore
     @Environment(\.palette) private var palette
+    @Environment(\.stateTitleUsesSerif) private var stateTitleUsesSerif
 
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
-    @State private var layout: WorkPageLayout = .both
-    @State private var splitRatio = 0.62
+    @State private var splitWidth: CGFloat = 0
     @State private var pendingTerminalFocus: Address?
     @State private var stageFocus: WorkStageFocus = .session
     @State private var dropHost = UUID()
 
     private var workspace: WorkPanes? { deck.existingPanes(for: selection) }
+    private var companion: WorkCompanion { deck.companion(for: selection) }
 
     var body: some View {
+        let layout = companion.layout
+        let checkout = store.projection.checkout(for: selection)
         let candidates = store.projection.chatSessions(for: selection)
         let panes = candidates.compactMap { address -> WorkSessionPresentation? in
             let reading = readings[address]
@@ -201,9 +212,10 @@ struct WorkPage: View {
                 return multiplexer.isVisible(pane.address.paneId)
             }
             let showsInputBar = !interactive || composer.receipt != nil
-            let detail = WorkDetailView(store: store, selection: selection,
-                layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
-                didFocus: { stageFocus = .detail }, query: deck.query)
+            let detail = WorkCompanionPane(store: store, selection: selection, companion: companion, deck: deck,
+                hasSessions: !sessions.isEmpty, focused: detailFocused,
+                didFocus: { stageFocus = .detail },
+                canNote: !editable.isEmpty, open: openCompanion)
             if sessions.isEmpty || layout == .page {
                 VStack(alignment: .leading, spacing: 0) {
                     detail
@@ -223,13 +235,12 @@ struct WorkPage: View {
                 let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint,
                                            checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
                 VStack(alignment: .leading, spacing: 0) {
-                    if layout == .session {
-                        deckView
-                    } else {
-                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }) {
-                            deckView.environment(\.stateTitleUsesSerif, false)
-                        } second: { stagedDetail }
-                    }
+                    // Keep the Chat subtree mounted when a card reveals the companion.
+                    RatioSplit(axis: .vertical, ratio: companion.splitRatio,
+                               update: { companion.splitRatio = $0 }, showsSecond: layout == .both) {
+                        deckView.environment(\.stateTitleUsesSerif, layout == .session && stateTitleUsesSerif)
+                    } second: { stagedDetail }
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { splitWidth = $0 }
                     if showsInputBar {
                         WorkInputLineView(store: store, selection: selection,
                             workspaceSession: focused.flatMap { address in
@@ -238,6 +249,9 @@ struct WorkPage: View {
                     }
                 }
             }
+        }
+        .onChange(of: checkout, initial: true) { _, checkout in
+            companion.follow(checkout)
         }
         .background {
             ForEach(candidates, id: \.self) { address in
@@ -269,8 +283,7 @@ struct WorkPage: View {
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
             guard store.canvas.selection == selection else { return }
             let focus = store.restoringVisit.focus
-            stageFocus = focus == .page ? .detail : focus == .composer ? .composer : .session
-            if focus == .page, layout == .session { layout = .both }
+            stageFocus = focus == .page && layout != .session ? .detail : focus == .composer ? .composer : .session
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
                 restoreTerminalFocus(in: panes.first { $0.address == address })
@@ -280,13 +293,18 @@ struct WorkPage: View {
         }
     }
 
+    private func openCompanion(_ view: WorkCompanionView) {
+        companion.follow(store.projection.checkout(for: selection))
+        companion.open(view, splitWidth: splitWidth)
+    }
+
     private func restoreTerminalFocus(in pane: WorkSessionPresentation?) {
         guard let pane, let workspace else { return }
         let address = pane.address
         guard pendingTerminalFocus == address,
               store.restoringVisit.focus == .terminal(address),
               workspace.multiplexer.layout.paneIds.contains(address.paneId) else { return }
-        if layout == .page { layout = .both }
+        guard companion.layout != .page else { return }
         workspace.multiplexer.setFocusedPane(address.paneId)
         pendingTerminalFocus = nil
         if pane.showsTerminal {
@@ -331,6 +349,7 @@ struct WorkPageLayoutPicker: View {
 private extension WorkPage {
     func sessionDeck(_ workspace: WorkPanes, panes: [WorkSessionPresentation], checkpoint: WorkTreeProjection.Report<Checkpoint>?,
                      checkpointPane: Address?, dropPane: Address?, composerFocus: Address?) -> some View {
+        @Bindable var companion = companion
         let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
         return VStack(spacing: 0) {
             let collapsed = workspace.multiplexer.collapsedPaneIds
@@ -350,10 +369,11 @@ private extension WorkPage {
                     WorkSessionPane(store: store, deck: deck, workspace: workspace,
                         presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
                         selection: selection, work: store.projection.workID(for: selection),
-                        dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
+                        dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $companion.layout,
                         focused: focused, terminalFocused: focused && stageFocus == .session,
                         composerFocus: address == composerFocus ? store.navigationGeneration : nil,
-                        focus: { terminal in focus(address, terminal: terminal, in: workspace) })
+                        focus: { terminal in focus(address, terminal: terminal, in: workspace) },
+                        openCompanion: openCompanion)
                 }
             }
         }
@@ -384,6 +404,7 @@ private struct WorkSessionPane: View {
     let terminalFocused: Bool
     let composerFocus: Int?
     let focus: (Bool) -> Void
+    let openCompanion: (WorkCompanionView) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.paneWindowVisible) private var windowVisible
     @State private var chatHost = UUID()
@@ -569,6 +590,12 @@ private struct WorkSessionPane: View {
             readPatch: turnCheckout.map { checkout in
                 { before, after in
                     try await query.workDiff(work: checkout.work, base: before, head: after, machine: checkout.machine)
+                }
+            },
+            openChanges: turnCheckout.map { checkout in
+                { before, after in
+                    guard store.projection.checkout(for: selection) == checkout else { return }
+                    openCompanion(.changes(.turn(before: before, after: after)))
                 }
             },
             completions: { trigger in

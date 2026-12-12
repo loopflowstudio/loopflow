@@ -96,10 +96,26 @@ enum CheckoutBrowserFixture {
         return companion
     }
 
-    static func query(willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in }) -> RegistryQuery {
+    static func query(willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
+                      turnDiffSession: String? = nil,
+                      change: @escaping @Sendable (ServedWrite, String) async throws -> ServerAnswer = { _, _ in
+                          throw RegistryQueryError("Unexpected write")
+                      }) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
+            case .sessionTranscript(let session, _, _, _) where session == turnDiffSession:
+                return ReadOutput(#"""
+                    {"session_id":"\#(session)","session":{"interactive":true,"title":"Record one Run","skill":null,
+                      "ended_at":null,"harness":"codex","model":null,"model_switch":null},"conversation":null}
+                    """#)
+            case .sessionTurnDiffs(let session, _, _) where session == turnDiffSession:
+                return ReadOutput("""
+                    [{"before_oid":"abc","after_oid":"def","recorded_at":1796507000,
+                      "files":2,"added":3,"removed":1,"missed_reason":null,"turn":null}]
+                    """)
+            case .sessionTurnDiffs:
+                return ReadOutput("[]")
             case .workspaceFilesLs(_, _, ".", nil, _):
                 return ReadOutput("""
                     {"path":"","next_cursor":"next","entries":[{"path":"Sources","kind":"directory"},
@@ -132,7 +148,18 @@ enum CheckoutBrowserFixture {
                     """)
             case .workDiff(_, let path, let base, let head, _, _):
                 let name = path ?? Self.path
-                let patch = """
+                let patch = if name == "README.md" {
+                    """
+                    diff --git a/README.md b/README.md
+                    --- a/README.md
+                    +++ b/README.md
+                    @@ -1,2 +1,3 @@
+                     # Transport
+                    +
+                     Connections resume after a handshake.
+                    """
+                } else {
+                    """
                     diff --git a/\(name) b/\(name)
                     --- a/\(name)
                     +++ b/\(name)
@@ -145,6 +172,7 @@ enum CheckoutBrowserFixture {
                     +    return try await connection.handshake()
                      }
                     """
+                }
                 var diff: [String: Any] = [
                     "path": path ?? "", "issue_identifier": "Review", "task_id": work.rawValue,
                     "base_commit": base == "parent" ? "abc" : base, "patch": patch, "binary": false, "truncated": false
@@ -154,7 +182,7 @@ enum CheckoutBrowserFixture {
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }
-        })
+        }, change: change)
     }
 }
 #endif

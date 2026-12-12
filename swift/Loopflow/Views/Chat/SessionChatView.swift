@@ -36,6 +36,7 @@ public struct SessionChatActions {
     let openPage: ((String) -> Void)?
     let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
     let readPatch: ChatTurnDiffCard.ReadPatch?
+    let openChanges: ((_ before: String, _ after: String) -> Void)?
     let openReference: (MarkdownReference) -> Void
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
@@ -61,6 +62,7 @@ public struct SessionChatActions {
         openPage: ((String) -> Void)? = nil,
         readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
         readPatch: ((_ before: String, _ after: String) async throws -> TaskDiffSnapshot)? = nil,
+        openChanges: ((_ before: String, _ after: String) -> Void)? = nil,
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
         completionCheckout: WorkspaceIdentity? = nil,
@@ -84,6 +86,7 @@ public struct SessionChatActions {
         self.openPage = openPage
         self.readTurnDiffs = readTurnDiffs
         self.readPatch = readPatch
+        self.openChanges = openChanges
         self.commands = commands
         self.completions = completions
         self.completionCheckout = completionCheckout
@@ -389,7 +392,7 @@ public struct SessionChatView: View {
         ForEach(intervals, id: \.self) { interval in
             ChatTurnDiffCard(interval: interval, read: actions.readPatch, fork: actions.forkTurn, comments: actions.reviewComments,
                              model: model, canNote: showsComposer && session?.isEndedHeadless != true,
-                             willToggleDisclosure: willToggleDisclosure)
+                             willToggleDisclosure: willToggleDisclosure, openChanges: actions.openChanges)
         }
     }
 

@@ -250,6 +250,7 @@ struct WorkDesktopNavigationTests {
         store.show(.page(local))
         store.noteFocus(.composer, on: .page(local))
         store.noteScroll(345, on: .page(local))
+        #expect(store.scrollOffset(on: .page(local)) == 345)
         store.show(.page(remote))
         store.noteFocus(pane, on: .page(remote))
         store.noteScroll(82, on: .page(remote))

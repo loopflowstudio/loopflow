@@ -143,6 +143,7 @@ enum PaneGeometry {
     // Keep pane outlines inside the native window's larger lower corners.
     static let windowInset: CGFloat = 10
     static let spacing: CGFloat = 6
+    static let minimum = CGSize(width: 240, height: 140)
     static let cornerRadius = CornerRadius.pane
     /// Pane chrome and content keep clear of the corner arc on every edge.
     static let inset = cornerRadius
@@ -236,7 +237,7 @@ private struct SplitFrames {
 extension LayoutNode {
     var minimumPaneSize: CGSize {
         switch self {
-        case .leaf: return CGSize(width: 240, height: 140)
+        case .leaf: return PaneGeometry.minimum
         case .split(let axis, let first, let second, _):
             let a = first.minimumPaneSize, b = second.minimumPaneSize
             if axis == .vertical {
@@ -341,12 +342,13 @@ struct DeskSeamTicks: View {
     }
 }
 
-/// Two views split by a divider that drags, as Task pane dividers do.
+/// Keeps the first pane mounted as the companion opens and closes.
 /// `vertical` places them side by side; `ratio` is the first one's share.
 struct RatioSplit<First: View, Second: View>: View {
     let axis: SplitAxis
     let ratio: Double
     let update: (Double) -> Void
+    var showsSecond = true
     @ViewBuilder let first: First
     @ViewBuilder let second: Second
 
@@ -354,16 +356,19 @@ struct RatioSplit<First: View, Second: View>: View {
         GeometryReader { geometry in
             let vertical = axis == .vertical
             let extent = vertical ? geometry.size.width : geometry.size.height
-            let minimum: CGFloat = vertical ? 240 : 140
+            let minimum = vertical ? PaneGeometry.minimum.width : PaneGeometry.minimum.height
             let sizing = SplitSizing(extent: extent, firstMinimum: minimum, secondMinimum: minimum)
             let shown = sizing.constrain(ratio)
             let firstExtent = max(0, extent * shown - sizing.divider / 2)
             let secondExtent = max(0, extent - firstExtent - sizing.divider)
             let stack = vertical ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             stack {
-                first.frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent).clipped()
-                SplitDivider(axis: axis, ratio: shown, sizing: sizing, update: update)
-                second.frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent).clipped()
+                first.frame(width: vertical && showsSecond ? firstExtent : nil,
+                            height: !vertical && showsSecond ? firstExtent : nil).clipped()
+                if showsSecond {
+                    SplitDivider(axis: axis, ratio: shown, sizing: sizing, update: update)
+                    second.frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent).clipped()
+                }
             }
         }
     }

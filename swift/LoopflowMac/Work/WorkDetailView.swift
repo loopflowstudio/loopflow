@@ -4,15 +4,12 @@ import SwiftUI
 struct WorkDetailView: View {
     let store: WorkStore
     let selection: WorkPageSelection
-    var layout: Binding<WorkPageLayout>? = nil
-    var focused = true
     /// Keyboard focus landed in the page, so the Stage follows it here.
     var didFocus: () -> Void = {}
     var query: RegistryQuery = RegistryQueryLocal.shared
-    @State private var memoryRevision = 0
+    var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
-    @Environment(\.interfaceDensity) private var density
     @State private var detail: WorkDetail?
     @State private var detailError: String?
     @State private var showBind = false
@@ -22,7 +19,7 @@ struct WorkDetailView: View {
         let id: WorkCheckout
         let branch: String
         let machineLabel: String
-        let companion: WorkCompanion
+        let browser: WorkCheckoutBrowser
     }
 
     private var work: Work? {
@@ -59,89 +56,45 @@ struct WorkDetailView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Spacing.sm) {
-                // A narrow page keeps the nearest crumb readable instead of squeezing them all.
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Spacing.xl) {
                 ViewThatFits(in: .horizontal) {
-                    trail(crumbs)
+                    trail(crumbs).fixedSize(horizontal: true, vertical: false)
                     trail(crumbs.suffix(1))
                 }
-                Spacer(minLength: Spacing.sm)
-                HStack(spacing: Spacing.xs) {
-                    if let work {
-                        let attended = store.isAttended(work.id)
-                        Button(attended ? "Unattend" : "Attend") {
-                            if attended { store.unattend(work.id) } else { store.attend(work.id) }
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .fixedSize()
-                        .disabled(!store.canSetAttended(work.id))
-                        .help(attended ? store.unattendHelp(work.id) : "Attend")
-                        if let repository = work.isRepository
-                            ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
-                            WorkMemoryButton(work: work, repository: repository.id, query: query) {
-                                memoryRevision += 1
-                            }
-                        }
-                    }
-                    if let layout {
-                        Menu {
-                            WorkPageLayoutPicker(layout: layout)
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(Typography.meta)
-                                .foregroundStyle(palette.textSecondary)
-                                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                        }
-                        .menuStyle(.button)
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .accessibilityLabel("Page layout")
-                    }
-                }
-                .layoutPriority(1)
-            }
-            .font(Typography.meta)
-            .padding(.horizontal, Spacing.lg)
-            .frame(height: density.stripHeight)
-            Rectangle().fill(focused ? palette.stageEdge : .clear).frame(height: Mark.hairline)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Spacing.xl) {
-                    if let work {
-                        workFacets(work)
-                    } else if let report = store.projection.workspace(selection) {
-                        heading(report.value.branch, workEvidence(report))
-                        workspaceFacet(report)
-                        if report.value.workId == nil { bindFacet }
-                    } else if let report = store.projection.session(selection) {
-                        heading(report.value.title, workEvidence(report))
-                        WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
-                        if store.projection.workID(for: selection) == nil { bindFacet }
-                    } else {
-                        Text("This Page isn’t in the reports available.")
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                }
-                .padding(Spacing.lg)
-                .frame(maxWidth: 1024, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .workVisitScroll(store, canvas: .page(selection))
-            .focusable()
-            .focusEffectDisabled()
-            .focused($detailFocused)
-            .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-                if store.canvas.selection == selection, store.restoringVisit.focus == .page {
-                    detailFocused = true
+                .font(Typography.meta)
+                if let work {
+                    workFacets(work)
+                } else if let report = store.projection.workspace(selection) {
+                    heading(report.value.branch, workEvidence(report))
+                    workspaceFacet(report)
+                    if report.value.workId == nil { bindFacet }
+                } else if let report = store.projection.session(selection) {
+                    heading(report.value.title, workEvidence(report))
+                    WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
+                    if store.projection.workID(for: selection) == nil { bindFacet }
+                } else {
+                    Text("This Page isn’t in the reports available.")
+                        .foregroundStyle(palette.textSecondary)
                 }
             }
-            .onChange(of: detailFocused) { _, focused in
-                if focused {
-                    store.noteFocus(.page, on: .page(selection))
-                    didFocus()
-                }
+            .padding(Spacing.lg)
+            .frame(maxWidth: 1024, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .workVisitScroll(store, canvas: .page(selection))
+        .focusable()
+        .focusEffectDisabled()
+        .focused($detailFocused)
+        .onChange(of: store.navigationGeneration, initial: true) { _, _ in
+            if store.canvas.selection == selection, store.restoringVisit.focus == .page {
+                detailFocused = true
+            }
+        }
+        .onChange(of: detailFocused) { _, focused in
+            if focused {
+                store.noteFocus(.page, on: .page(selection))
+                didFocus()
             }
         }
         .task(id: DetailRead(work: work?.id, memoryRevision: memoryRevision)) {
@@ -161,10 +114,10 @@ struct WorkDetailView: View {
         }
         .sheet(item: $checkoutSheet) { sheet in
             let selection = WorkPageSelection.workspace(machineId: sheet.id.machine, id: sheet.id.workspace)
-            WorkCheckoutBrowserView(companion: sheet.companion, branch: sheet.branch, machineLabel: sheet.machineLabel)
+            WorkCheckoutBrowserView(browser: sheet.browser, branch: sheet.branch, machineLabel: sheet.machineLabel)
                 .onChange(of: store.projection.checkout(for: selection), initial: true) { _, checkout in
                     if checkout != sheet.id {
-                        sheet.companion.follow(nil)
+                        sheet.browser.follow(nil)
                         checkoutSheet = nil
                     }
                 }
@@ -284,13 +237,11 @@ struct WorkDetailView: View {
         }
     }
 
-    private func showCheckout(_ checkout: WorkCheckout, report: WorkTreeProjection.Report<Workspace>,
-                              view: WorkCompanionView) {
-        let companion = WorkCompanion(query: query)
-        companion.follow(checkout)
-        companion.show(view)
+    private func showFiles(in checkout: WorkCheckout, report: WorkTreeProjection.Report<Workspace>) {
+        let browser = WorkCheckoutBrowser(query: query)
+        browser.follow(checkout)
         checkoutSheet = CheckoutSheet(id: checkout, branch: report.value.branch, machineLabel: report.label,
-                                      companion: companion)
+                                      browser: browser)
     }
 
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
@@ -313,11 +264,8 @@ struct WorkDetailView: View {
             Text(workspace.path).codeFont().textSelection(.enabled)
             let workspaceSelection = WorkPageSelection.workspace(machineId: report.machine, id: workspace.id)
             if let checkout = store.projection.checkout(for: workspaceSelection) {
-                HStack(spacing: Spacing.xs) {
-                    Button("Files") { showCheckout(checkout, report: report, view: .files) }
-                    Button("Changes") { showCheckout(checkout, report: report, view: .changes(.branch)) }
-                }
-                .buttonStyle(LoopflowButtonStyle(.neutral))
+                Button("Files") { showFiles(in: checkout, report: report) }
+                    .buttonStyle(LoopflowButtonStyle(.neutral))
             }
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {

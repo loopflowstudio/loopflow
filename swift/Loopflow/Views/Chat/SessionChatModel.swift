@@ -866,7 +866,7 @@ public final class SessionChatModel {
         else { await send(submission, using: steer) }
     }
 
-    var sentLineNotes: [(ReviewComment, Date)] {
+    public var sentLineNotes: [(ReviewComment, Date)] {
         submissions.flatMap { submission in
             guard let date = submission.savedAt else { return [(ReviewComment, Date)]() }
             return submission.lineNotes.map { ($0, date) }

@@ -1,3 +1,4 @@
+import Foundation
 import Loopflow
 import Observation
 
@@ -12,6 +13,8 @@ enum WorkCompanionView: Hashable {
 final class WorkCompanion {
     let files: WorkCheckoutBrowser
     let changes: WorkChangesReading
+    var layout: WorkPageLayout = .both
+    var splitRatio = 0.62
     private(set) var checkout: WorkCheckout?
     private(set) var view: WorkCompanionView = .page
     private var previous: WorkCompanionView = .page
@@ -43,6 +46,17 @@ final class WorkCompanion {
         }
         self.view = view
         if case .changes(let range) = view { changes.select(range) }
+    }
+
+    func open(_ view: WorkCompanionView, splitWidth: CGFloat) {
+        show(view)
+        guard view != .page else { return }
+        if layout == .session { layout = .both }
+        guard layout == .both, splitWidth > 0 else { return }
+        let minimum = PaneGeometry.minimum.width
+        let sizing = SplitSizing(extent: splitWidth, firstMinimum: minimum, secondMinimum: minimum)
+        let target = 1 - (420 + sizing.divider / 2) / splitWidth
+        splitRatio = min(splitRatio, sizing.constrain(target))
     }
 
     func closePage() {

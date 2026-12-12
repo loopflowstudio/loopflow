@@ -151,21 +151,18 @@ struct WorkRunRead<Content: View>: View {
     }
 }
 
-private struct WorkVisitScroll: ViewModifier {
+struct WorkScrollOffset: ViewModifier {
     private struct Extent: Equatable {
         let offset: Double
         let maximum: Double
     }
 
-    let store: WorkStore
-    let canvas: WorkCanvas
+    let noteScroll: (Double) -> Void
     @State private var position: ScrollPosition
     @State private var restoringOffset: Double?
 
-    init(store: WorkStore, canvas: WorkCanvas) {
-        self.store = store
-        self.canvas = canvas
-        let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
+    init(offset: Double, noteScroll: @escaping (Double) -> Void) {
+        self.noteScroll = noteScroll
         _position = State(initialValue: ScrollPosition(y: offset))
         _restoringOffset = State(initialValue: offset > 0 ? offset : nil)
     }
@@ -184,13 +181,13 @@ private struct WorkVisitScroll: ViewModifier {
                     return
                 }
                 restoringOffset = nil
-                store.noteScroll(extent.offset, on: canvas)
+                noteScroll(extent.offset)
             }
             .onScrollPhaseChange { _, phase, context in
                 if phase == .tracking || phase == .interacting {
                     restoringOffset = nil
                     let geometry = context.geometry
-                    store.noteScroll(max(0, geometry.contentOffset.y + geometry.contentInsets.top), on: canvas)
+                    noteScroll(max(0, geometry.contentOffset.y + geometry.contentInsets.top))
                 }
             }
     }
@@ -198,6 +195,6 @@ private struct WorkVisitScroll: ViewModifier {
 
 extension View {
     func workVisitScroll(_ store: WorkStore, canvas: WorkCanvas) -> some View {
-        modifier(WorkVisitScroll(store: store, canvas: canvas))
+        modifier(WorkScrollOffset(offset: store.scrollOffset(on: canvas)) { store.noteScroll($0, on: canvas) })
     }
 }

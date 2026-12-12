@@ -11,39 +11,42 @@ struct ScopedSettings: View {
     let notices: NoticeCenter
     var highlightedKey: String?
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.palette) private var palette
     @State private var advanced = false
     @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
 
+    @AppStorage(UserDefaults.chatActivityKey) private var chatActivity = ChatActivity.grouped
     @AppStorage(ChatFindCorner.defaultsKey) private var chatFindCorner = ChatFindCorner.topTrailing
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTail = true
     @AppStorage(AttentionNotificationService.enabledKey) private var notifications = false
 
     var body: some View {
-        Form {
+        Group {
             if let error = model.reading.failure {
-                Section {
-                    Text(error).textSelection(.enabled)
+                InlineCallout("Settings unavailable", machine: error) {
                     Button("Refresh") { model.refresh() }
                 }
             }
             if pane == .general {
-                Section("Chat") {
-                    Picker(SettingsMatch.chatBusySendMode.title, selection: $busySendMode) {
+                SettingsGroup("Chat") {
+                    SettingsPicker(title: SettingsMatch.chatBusySendMode.title, value: busySendMode.label, selection: $busySendMode) {
                         ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in
                             Text(verbatim: mode.label).tag(mode)
                         }
                     }
                     .settingsRow(SettingsMatch.chatBusySendMode.id, highlighted: highlightedKey)
-                    ChatActivityPicker()
-                        .settingsRow(SettingsMatch.chatActivity.id, highlighted: highlightedKey)
-                    Picker(SettingsMatch.chatFindCorner.title, selection: $chatFindCorner) {
+                    SettingsPicker(title: SettingsMatch.chatActivity.title, value: chatActivity.rawValue, selection: $chatActivity) {
+                        ForEach(ChatActivity.allCases, id: \.self) { Text(verbatim: $0.rawValue).tag($0) }
+                    }
+                    .settingsRow(SettingsMatch.chatActivity.id, highlighted: highlightedKey)
+                    SettingsPicker(title: SettingsMatch.chatFindCorner.title, value: chatFindCorner.title, selection: $chatFindCorner) {
                         ForEach(ChatFindCorner.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .settingsRow(SettingsMatch.chatFindCorner.id, highlighted: highlightedKey)
                     Toggle(SettingsMatch.chatLiveTail.title, isOn: $liveTail)
                         .settingsRow(SettingsMatch.chatLiveTail.id, highlighted: highlightedKey)
                 }
-                Section("Waiting") {
+                SettingsGroup("Waiting") {
                     Toggle(SettingsMatch.notifications.title, isOn: $notifications)
                         .settingsRow(SettingsMatch.notifications.id, highlighted: highlightedKey)
                         .onChange(of: notifications) { _, enabled in
@@ -55,13 +58,13 @@ struct ScopedSettings: View {
                 scopeSelector
             }
             if pane == .project && model.work.checkout == nil {
-                Text("Choose a checkout to edit its settings.")
+                StateView("Choose a checkout to edit its settings.", compact: true)
             } else if let scope = model.reading.value {
                 if pane == .machines {
                     MachineConnections(location: model.location, declaration: model.file?.slots["machines"]?.declared)
                 }
                 if case .step = model.work.target, scope.files.allSatisfy({ $0.slots["agent"] == nil }) {
-                    Section { Text("This Graph step is read-only. Give it an id: in its Graph YAML to edit step preferences.") }
+                    InlineCallout("This Graph step is read-only", detail: "Give it an id: in its Graph YAML to edit step preferences.", tone: .warning)
                 }
                 let definitions = model.catalogue.filter { definition in
                     definition.panes.contains(pane) && model.work.scope(for: definition) == model.work
@@ -69,7 +72,7 @@ struct ScopedSettings: View {
                 ForEach(SettingsSection.allCases) { group in
                     let rows = group.rows.compactMap { row in definitions.first { $0.key == row.key } }
                     if !rows.isEmpty {
-                        Section(group.rawValue) {
+                        SettingsGroup(group.rawValue) {
                             ForEach(rows, id: \.key) { row($0, in: scope) }
                             if group == .policy, pane == .project, let order = scope.settings["agents"] {
                                 SettingProvenance(title: "Effective agent order", value: order.value.settingsText, effective: order)
@@ -79,13 +82,13 @@ struct ScopedSettings: View {
                 }
                 if pane == .project {
                     if model.work.wave != nil && model.work.target == .general {
-                        Section("Git & Release") {
+                        SettingsGroup("Git & Release") {
                             Button("Inspect repository settings") { model.select(checkout: model.work.checkout) }
                         }
                     }
                     let other = definitions.filter { $0.section == nil && !$0.isContainer }
                     if !other.isEmpty {
-                        Section {
+                        SettingsGroup {
                             DisclosureGroup("Advanced settings", isExpanded: $advanced) {
                                 ForEach(other, id: \.key) { row($0, in: scope) }
                             }
@@ -96,9 +99,9 @@ struct ScopedSettings: View {
                     }
                 }
                 if let file = model.file {
-                    Section {
+                    SettingsGroup {
                         if pane == .project {
-                            Text(file.readPath).font(Typography.mono).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(file.readPath).font(Typography.mono).foregroundStyle(palette.textSecondary).textSelection(.enabled)
                         }
                         Button(pane == .project ? "Open file…" : "Open ~/.lf/config.yaml") {
                             openFile(file)
@@ -106,7 +109,7 @@ struct ScopedSettings: View {
                         .help(file.readPath)
                         .settingsRow(highlightedFileKey, highlighted: highlightedKey)
                         if file.readPath != file.path {
-                            LabeledContent("First change saves to") {
+                            SettingRow("First change saves to") {
                                 Text(file.path).font(Typography.mono).textSelection(.enabled)
                             }
                         }
@@ -114,7 +117,7 @@ struct ScopedSettings: View {
                 }
             } else if model.reading.isLoading { ProgressView("Loading settings") }
         }
-        .settingsForm(highlighted: highlightedKey)
+        .settingsContent(highlighted: highlightedKey)
     }
 
     private var highlightedFileKey: String {
@@ -148,7 +151,7 @@ struct ScopedSettings: View {
                 SettingProvenance(title: definition.title, value: definition.displayText(for: effective.value), effective: effective, definition: definition)
                     .settingsRow(key, highlighted: highlightedKey)
                 if key == "machine", model.work.target == .general {
-                    Text("Machine placement is a personal preference.").foregroundStyle(.secondary)
+                    Text("Machine placement is a personal preference.").foregroundStyle(palette.textSecondary)
                     if let owner = scope.files.first(where: { $0.owner?.isWave == model.destination.isWave &&
                         $0.owner != .personalGlobal && $0.slots[key] != nil })?.owner {
                         Button("Switch Save in to \(owner.title)") { model.destination = owner }
@@ -159,9 +162,9 @@ struct ScopedSettings: View {
     }
 
     private var scopeSelector: some View {
-        Section {
-            LabeledContent("Applies to") {
-                Menu(scopeTitle) {
+        SettingsGroup {
+            SettingRow("Applies to") {
+                DropdownMenu(scopeTitle, truncates: true) {
                     ForEach(checkouts, id: \.self) { path in
                         Button(URL(fileURLWithPath: path).lastPathComponent) { model.select(checkout: path) }.help(path)
                     }
@@ -182,11 +185,10 @@ struct ScopedSettings: View {
                         if panel.runModal() == .OK { model.select(checkout: panel.url?.path) }
                     }
                 }
-                .fixedSize()
             }
             if model.work.target != .general {
                 Text("Showing launch settings for this target. Repository and general settings apply to all work.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.textSecondary)
                 Button("Inspect general work") { model.work.target = .general }
             }
             if let checkout = model.work.checkout {
@@ -194,7 +196,7 @@ struct ScopedSettings: View {
                     $0 != .personalGlobal && $0.isWave == (model.work.wave != nil)
                 } ?? []
                 if !owners.isEmpty {
-                    Picker("Save in", selection: $model.destination) {
+                    SettingsPicker(title: "Save in", value: model.destination.title, selection: $model.destination) {
                         ForEach(owners) { Text($0.title).tag($0) }
                     }
                 }

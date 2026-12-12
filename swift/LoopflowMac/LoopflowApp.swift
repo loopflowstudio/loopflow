@@ -173,9 +173,13 @@ struct LoopflowApp: App {
         Settings {
             SettingsWindow(navigation: $settings, appearance: appearance,
                            checkout: launchRepoURL?.path)
+                .environment(\.palette, appearance.effectiveTheme.palette)
+                .environment(\.theme, appearance.effectiveTheme)
+                .preferredColorScheme(appearance.effectiveTheme.colorScheme)
+                .persistedInterfaceDensity()
         }
         .defaultSize(width: 960, height: 620)
-        Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView() }
+        Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView().modifier(appAppearance) }
             .defaultSize(width: 540, height: 480)
 
         Window("Telemetry", id: "telemetry") {

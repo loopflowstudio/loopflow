@@ -40,19 +40,25 @@ struct MachineConnectionRow: View {
     let name: String
     let health: MachineConnectionHealth
 
+    @Environment(\.palette) private var palette
+
     var body: some View {
-        LabeledContent(name) {
-            switch health {
-            case .checking: ProgressView("Checking…").controlSize(.small)
-            case .reachable: Label("Reachable", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-            case .error(let detail), .endedRental(let detail):
-                VStack(alignment: .trailing) {
-                    if case .endedRental = health { Text("Ended rental") } else { Text("Connection error") }
-                    Text(detail).font(Typography.meta).foregroundStyle(.secondary).textSelection(.enabled)
-                }
+        switch health {
+        case .checking:
+            SettingRow(name) { ProgressView("Checking…").controlSize(.small) }
+        case .reachable:
+            SettingRow(name) { Text("Reachable").foregroundStyle(palette.textSecondary) }
+        case .error(let detail):
+            SettingRow(name) {} details: {
+                InlineCallout("Connection error", machine: detail)
+            }
+        case .endedRental(let detail):
+            SettingRow(name) {} details: {
+                InlineCallout("Ended rental", detail: detail, tone: .stopped)
             }
         }
     }
+
 }
 
 struct MachineConnections: View {
@@ -62,10 +68,10 @@ struct MachineConnections: View {
     @State var connections = MachineConnectionChecks()
 
     var body: some View {
-        Section("Connection health") {
-            if let failure = connections.failure { Text(failure).textSelection(.enabled) }
+        SettingsGroup("Connection health") {
+            if let failure = connections.failure { InlineCallout("Connections unavailable", machine: failure) }
             else if let machines = connections.machines {
-                if machines.isEmpty { Text("No registered remote Machines").foregroundStyle(.secondary) }
+                if machines.isEmpty { StateView("No registered remote Machines", compact: true) }
                 ForEach(machines.keys.sorted(), id: \.self) { name in
                     MachineConnectionRow(name: name, health: machines[name].flatMap { connections.health[$0.id] } ?? .checking)
                 }

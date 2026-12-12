@@ -29,11 +29,13 @@ struct ThemeEditor: View {
                     ("Selected fill", \.workSelectedFill), ("Selected text", \.workSelectedText),
                     ("Selected secondary text", \.workSelectedSecondaryText), ("File selection tint", \.selectionFill.rgb),
                 ])
-                HStack {
-                    Text("File selection opacity").foregroundStyle(palette.textSecondary)
+                SettingRow("File selection opacity") {
                     Slider(value: Binding(get: { appearance.selectedTheme.palette.definition.selectionFill.opacity }, set: { value in
                         appearance.editTheme { palette, _ in palette.selectionFill.opacity = value }
                     }), in: 0...1)
+                    .tint(palette.accentInk)
+                    .frame(maxWidth: 220)
+                    .accessibilityLabel("File selection opacity")
                 }
                 colors("Activity", fields: [
                     ("Working text", \.workingTone.inkRGB), ("Working fill", \.workingTone.fillRGB),
@@ -59,10 +61,14 @@ struct ThemeEditor: View {
                 }
                 .accessibilityIdentifier("appearance-delete-theme")
             }
-            ForEach(appearance.diagnostics + appearance.draftErrors, id: \.self) { Text($0).font(Typography.meta) }
+            ForEach(appearance.diagnostics, id: \.self) {
+                Text($0).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            }
+            ForEach(appearance.draftErrors, id: \.self) { InlineCallout("Theme cannot be applied", detail: $0) }
             HStack {
                 Button("Cancel") { appearance.cancel() }.keyboardShortcut(.cancelAction)
                 Button("Apply") { Task { await appearance.apply() } }
+                    .buttonStyle(LoopflowButtonStyle(.accent))
                     .disabled(!appearance.canApply)
                     .keyboardShortcut(.defaultAction)
             }
@@ -107,7 +113,8 @@ private struct ThemeColorPicker: View {
     let title: String
     @Binding var rgb: ThemeRGB
     var body: some View {
-        HStack {
+        SettingRow(title) {
+            Text(rgb.css).font(Typography.mono).textSelection(.enabled)
             ColorPicker(title, selection: Binding(get: { rgb.color }, set: { color in
                 guard let color = NSColor(color).usingColorSpace(.sRGB) else { return }
                 func channel(_ value: CGFloat) -> UInt32 {
@@ -115,7 +122,7 @@ private struct ThemeColorPicker: View {
                 }
                 rgb = ThemeRGB(channel(color.redComponent) << 16 | channel(color.greenComponent) << 8 | channel(color.blueComponent))
             }), supportsOpacity: false)
-            Text(rgb.css).font(Typography.mono).textSelection(.enabled)
+            .labelsHidden()
         }
     }
 }

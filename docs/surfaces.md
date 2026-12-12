@@ -742,8 +742,7 @@ the shared file. Saving the first setting creates the file. **Open file…**
 opens the current settings document in its associated app. If shared Wave
 settings come from `GOAL.md`, Open shows the goal and **First change saves to**
 shows the path to `config.yaml`. Once an edit creates the YAML file, Open shows it.
-A dot beside the pane means the selected file declares a setting. Switching to
-a personal pane keeps the checkout and destination ready for your return.
+Switching to a personal pane keeps the checkout and destination ready for your return.
 
 Expand **Skill or Flow step** to see launch settings for that target.
 **Inspect general work** returns to all settings. A step needs an `id:` before you can save its

@@ -172,9 +172,8 @@ struct WorkTreeProjection: Sendable {
     private(set) var attentionOrder: [WorkId] = []
     private(set) var attention: [WorkId: [Report<WorkAttention>]] = [:]
     /// Live, unended Work that is running and asks nothing of the person, in tree order.
-    private(set) var movingOrder: [WorkId] = []
+    private(set) var workingOrder: [WorkId] = []
     private(set) var providerLimits: [Report<ProviderLimit>] = []
-    private(set) var diskNotices: [Report<DiskNotice>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
@@ -250,13 +249,12 @@ struct WorkTreeProjection: Sendable {
             }
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
-            if let disk = body.disk { diskNotices.append(state.withValue(disk)) }
         }
         // Stable sort preserves tree order for Work with the same best signal.
         attentionOrder = entries(.all).compactMap { entry in
             attention[entry.id]?.map(\.value.rank).min().map { (entry.id, $0) }
         }.sorted { $0.1 < $1.1 }.map(\.0)
-        movingOrder = entries(.all).map(\.id).filter { id in
+        workingOrder = entries(.all).map(\.id).filter { id in
             attention[id] == nil && self.works[id]?.ended == nil
                 && (states[id] ?? []).contains { $0.cachedAt == nil && ($0.value.status == .running || $0.value.primaryRun?.state == .running) }
         }
@@ -402,7 +400,7 @@ struct WorkTreeProjection: Sendable {
             case .waiting:
                 matches = machineMatches && work.ended == nil && !signals.isEmpty
             case .running:
-                // A Run that also waits on you is Waiting, as in `movingOrder`.
+                // A Run that also waits on you is Waiting, as in `workingOrder`.
                 matches = machineMatches && work.ended == nil && signals.isEmpty && !runReports.isEmpty
             case .stopped:
                 matches = machineMatches && work.ended == nil && !runReports.isEmpty

@@ -2,6 +2,7 @@ import SwiftUI
 import CoreText
 
 public enum Spacing {
+    public static let gutter: CGFloat = 6
     public static let xxs: CGFloat = 2
     public static let xs: CGFloat = 4
     public static let sm: CGFloat = 8
@@ -13,6 +14,7 @@ public enum Spacing {
 }
 
 public enum HitTarget {
+    static let paneControl: CGFloat = 20
     public static let minimum: CGFloat = 24
     public static let comfortable: CGFloat = 32
     public static let touch: CGFloat = 44

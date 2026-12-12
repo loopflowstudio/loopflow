@@ -143,7 +143,7 @@ unreachable, its last report stays visible with the reason. Controls that
 require that Machine become available again when it reports live. When any
 Machine reports low disk space, a cleaner issue (including an unreadable
 cleaner receipt), or a cached/unreachable report, Desktop shows a trailing
-status chip in the canvas running head (`Disk low · N`, `Cached · N`,
+status chip in the canvas running head (`Disk low · N`, `Disk unknown · N`, `Cached · N`,
 `Unreachable · N`) at the exact same header height so panes never shift. Click
 the chip to read each Machine's name, verbatim sentence, and **as of** time;
 the chip disappears once every Machine is live and healthy.
@@ -204,8 +204,8 @@ the chip disappears once every Machine is live and healthy.
   (`All Work / …`, dropping left ancestors when narrow), trailing live telemetry
   (`N waiting · M working · <Machine>`, omitting zero counts; `<Machine>` names
   the active selection's Machine or this Mac), and an optional status chip
-  (`Disk low · N`, `Cached · N`, `Unreachable · N`) when any Machine has a disk
-  notice or non-live report. Only live reports count in telemetry. If the
+  (`Disk low · N`, `Disk unknown · N`, `Cached · N`, `Unreachable · N`) when any
+  Machine has a disk notice or non-live report. Only live reports count in telemetry. If the
   Work-list or Machine-report stream fails, the crumb slot switches to a
   same-height inline alert (click for the full message) without hiding
   navigation, counts, the Machine label, or the status chip. When the sidebar is

@@ -138,7 +138,6 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 window.titlebarAppearsTransparent = true
                 window.titleVisibility = .hidden
                 window.styleMask.insert(.fullSizeContentView)
-                store?.windowTitleBarMerged = true
             }
         }
     }

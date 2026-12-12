@@ -148,11 +148,10 @@ struct WorkOutlinerView: View {
     }
 }
 
-/// One sentence from a Machine with its evidence trailing; `warning` adds a leading spine.
+/// One sentence from a Machine with its evidence trailing.
 struct WorkNoticeRow: View {
     let sentence: String
     let evidence: String
-    var warning = false
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -163,10 +162,6 @@ struct WorkNoticeRow: View {
         }
         .font(Typography.meta)
         .padding(.vertical, Spacing.xs)
-        .padding(.leading, warning ? Spacing.md : 0)
-        .overlay(alignment: .leading) {
-            if warning { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
-        }
     }
 }
 

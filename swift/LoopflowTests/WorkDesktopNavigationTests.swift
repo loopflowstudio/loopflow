@@ -104,12 +104,12 @@ struct WorkDesktopNavigationTests {
         let work = try #require(state.works.first)
 
         let live = WorkTreeProjection(works: works, machines: [laptop: machine])
-        #expect(live.movingOrder == [work.workId])
-        #expect(live.movingOrder.count == 1)
+        #expect(live.workingOrder == [work.workId])
+        #expect(live.workingOrder.count == 1)
         #expect(live.attention[work.workId] == nil)
 
         machine.stateReach = .cached(at: nil)
-        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).movingOrder.count == 0)
+        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).workingOrder.count == 0)
     }
 
     @Test func heldWorkAsksNothing() async throws {
@@ -146,7 +146,7 @@ struct WorkDesktopNavigationTests {
     func parentAnsweredCheckpointAsksNothing() async throws {
         let (projection, work) = try await laptopProjection(status: "waiting", run: "waiting", keepingIncident: false)
         #expect(projection.attention[work] == nil)
-        #expect(projection.movingOrder.isEmpty)
+        #expect(projection.workingOrder.isEmpty)
         for run in [WorkSidebarFilter.Run.waiting, .running] {
             #expect(projection.sidebarTree(attended: [work], filter: .init(run: run), collapsed: [], active: nil).isEmpty)
         }
@@ -157,7 +157,7 @@ struct WorkDesktopNavigationTests {
         let (projection, work) = try await laptopProjection(status: status, run: "running",
                                                             keepingIncident: status == "running")
         #expect(projection.attention[work] != nil)
-        #expect(projection.movingOrder.isEmpty)
+        #expect(projection.workingOrder.isEmpty)
         #expect(projection.sidebarTree(attended: [], filter: .init(run: .waiting), collapsed: [], active: nil)
             .last?.id == work)
         #expect(projection.sidebarTree(attended: [], filter: .init(run: .running), collapsed: [], active: nil).isEmpty)

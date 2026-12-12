@@ -61,39 +61,6 @@ struct WorkspacePaneLayout<Pane: View>: View {
     }
 }
 
-extension View {
-    func paneStage(focused: Bool) -> some View {
-        modifier(PaneStage(focused: focused))
-    }
-}
-
-private struct PaneStage: ViewModifier {
-    let focused: Bool
-    @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.paneWindowVisible) private var windowVisible
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CornerRadius.pane)
-        let animation = DesignAnimation.standard(reduceMotion || !windowVisible)
-        // Animate the frame separately from the retained terminal's layout.
-        content
-            .background {
-                shape.fill(focused ? palette.stage : palette.desk)
-                    .animation(animation, value: focused)
-            }
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(focused ? palette.stageEdge : .clear, lineWidth: Mark.hairline)
-                    .animation(animation, value: focused)
-                    .allowsHitTesting(false)
-            }
-            .onChange(of: focused) { _, focused in
-                if focused && windowVisible { MacHaptics.paneStageFocused.play(reduceMotion: reduceMotion) }
-            }
-    }
-}
-
 /// Opening keeps available history readable until the terminal takes its place.
 /// An empty pane delays its centered spinner briefly so fast opens never flash;
 /// retained output stays clear of overlays while the pane strip shows progress.
@@ -138,21 +105,6 @@ struct SessionOpeningView: View {
             }
         }
     }
-}
-
-enum PaneGeometry {
-    // Keep pane outlines inside the native window's larger lower corners.
-    static let windowInset: CGFloat = 10
-    static let spacing: CGFloat = 6
-    static let cornerRadius = CornerRadius.pane
-    /// Pane chrome and content keep clear of the corner arc on every edge.
-    static let inset = cornerRadius
-    // Nested curves share a center at the workspace's lower corners.
-    static let workspaceCornerRadius = cornerRadius + spacing
-    /// Square across the titlebar; rounded where the workspace nests in the window.
-    static let workspaceShape = UnevenRoundedRectangle(
-        topLeadingRadius: 0, bottomLeadingRadius: workspaceCornerRadius,
-        bottomTrailingRadius: workspaceCornerRadius, topTrailingRadius: 0)
 }
 
 private struct MultiplexerPaneViews<Pane: View>: View {
@@ -241,137 +193,12 @@ extension LayoutNode {
         case .split(let axis, let first, let second, _):
             let a = first.minimumPaneSize, b = second.minimumPaneSize
             if axis == .vertical {
-                return CGSize(width: a.width + b.width + PaneGeometry.spacing, height: max(a.height, b.height))
+                return CGSize(width: a.width + b.width + Spacing.gutter, height: max(a.height, b.height))
             } else {
-                return CGSize(width: max(a.width, b.width), height: a.height + b.height + PaneGeometry.spacing)
+                return CGSize(width: max(a.width, b.width), height: a.height + b.height + Spacing.gutter)
             }
         }
     }
-}
-
-struct SplitSizing {
-    let extent: CGFloat
-    let firstMinimum: CGFloat
-    let secondMinimum: CGFloat
-    var divider: CGFloat { min(PaneGeometry.spacing, max(0, extent)) }
-
-    func constrain(_ ratio: Double) -> Double {
-        guard extent > 0 else { return 0.5 }
-        let available = max(0, extent - divider)
-        let scale = min(1, available / max(1, firstMinimum + secondMinimum))
-        let lower = (firstMinimum * scale + divider / 2) / extent
-        let upper = 1 - (secondMinimum * scale + divider / 2) / extent
-        return min(max(ratio, lower), max(lower, upper))
-    }
-
-    func snapped(_ ratio: Double) -> Double {
-        let bounded = constrain(ratio)
-        for target in [1 - LayoutNode.goldenRatio, LayoutNode.goldenRatio] {
-            if abs(bounded - target) * extent <= 10, abs(constrain(target) - target) < 0.000001 {
-                return target
-            }
-        }
-        return bounded
-    }
-}
-
-struct SplitDivider: View {
-    let axis: SplitAxis
-    let ratio: Double
-    let sizing: SplitSizing
-    let update: (Double) -> Void
-    @Environment(\.palette) private var palette
-    @State private var dragStart: Double?
-    @State private var hovering = false
-
-    var body: some View {
-        Rectangle()
-            .fill(hovering || dragStart != nil ? palette.borderActive : .clear)
-            .frame(width: axis == .vertical ? sizing.divider : nil,
-                   height: axis == .horizontal ? sizing.divider : nil)
-            .overlay { DeskSeamTicks(vertical: axis == .vertical) }
-            .contentShape(Rectangle())
-            .onHover { inside in
-                guard hovering != inside else { return }
-                hovering = inside
-                if inside { (axis == .vertical ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push() }
-                else { NSCursor.pop() }
-            }
-            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { value in
-                        let start = dragStart ?? ratio
-                        if dragStart == nil { dragStart = ratio }
-                        let delta = axis == .vertical ? value.translation.width : value.translation.height
-                        guard sizing.extent > 0 else { return }
-                        update(sizing.snapped(start + Double(delta / sizing.extent)))
-                    }
-                    .onEnded { _ in dragStart = nil }
-            )
-            .accessibilityLabel(axis == .vertical ? "Resize panes horizontally" : "Resize panes vertically")
-            .accessibilityValue("\(Int(ratio * 100)) percent")
-            .accessibilityAdjustableAction { direction in
-                update(sizing.constrain(ratio + (direction == .increment ? 0.02 : -0.02)))
-            }
-    }
-}
-
-/// Two register ticks at the ends of a Desk seam, centered across it.
-struct DeskSeamTicks: View {
-    let vertical: Bool
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        let stack = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        stack {
-            tick
-            Spacer(minLength: 0)
-            tick
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private var tick: some View {
-        Rectangle()
-            .fill(palette.registerTick)
-            .frame(width: vertical ? Mark.tick.width : Mark.tick.height,
-                   height: vertical ? Mark.tick.height : Mark.tick.width)
-            .padding(vertical ? .vertical : .horizontal, Spacing.xxs)
-    }
-}
-
-/// Two views split by a divider that drags, as Task pane dividers do.
-/// `vertical` places them side by side; `ratio` is the first one's share.
-struct RatioSplit<First: View, Second: View>: View {
-    let axis: SplitAxis
-    let ratio: Double
-    let update: (Double) -> Void
-    @ViewBuilder let first: First
-    @ViewBuilder let second: Second
-
-    var body: some View {
-        GeometryReader { geometry in
-            let vertical = axis == .vertical
-            let extent = vertical ? geometry.size.width : geometry.size.height
-            let minimum: CGFloat = vertical ? 240 : 140
-            let sizing = SplitSizing(extent: extent, firstMinimum: minimum, secondMinimum: minimum)
-            let shown = sizing.constrain(ratio)
-            let firstExtent = max(0, extent * shown - sizing.divider / 2)
-            let secondExtent = max(0, extent - firstExtent - sizing.divider)
-            let stack = vertical ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            stack {
-                first.frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent).clipped()
-                SplitDivider(axis: axis, ratio: shown, sizing: sizing, update: update)
-                second.frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent).clipped()
-            }
-        }
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var paneWindowVisible = true
 }
 
 /// Report the window's drawability once for the pane tree, without changing

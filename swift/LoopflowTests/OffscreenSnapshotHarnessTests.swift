@@ -210,6 +210,7 @@ struct OffscreenSnapshotHarnessTests {
         let host = NSHostingView(rootView: view
             .frame(width: size.width, height: size.height)
             .background(theme.palette.background)
+            .environment(\.windowMetrics, .detachedFixture)
             .environment(\.theme, theme)
             .environment(\.palette, theme.palette)
             .environment(\.interfaceDensity, density)

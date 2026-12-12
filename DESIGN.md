@@ -12,23 +12,16 @@ Views outside `swift/LoopflowDesign/` compose from the framed scaffold rather th
 import LoopflowDesign
 
 WindowScaffold(
-    sidebarVisible: isSidebarVisible,
-    header: WindowHeader(
-        content: .runningHead(
-            navigation: navigation,
-            crumbs: crumbs,
-            counts: counts,
-            machineLabel: machineLabel,
-            chip: healthChip
-        ),
-        onOpenCrumb: openCrumb
-    )
+    sidebarVisible: !store.preferences.sidebarCollapsed,
+    header: WorkTopBarView(store: store)
 ) {
     WorkSidebarView(store: store)
 } canvas: {
-    Pane(id: .session, isFocused: focusedPane == .session) {
-        PaneHeader(leading: .modes(sessionModes), trailing: sessionControls)
-        sessionBody
+    Pane(isFocused: detailFocused) {
+        PaneHeader(label: "Brief", focused: detailFocused) {
+            briefActions
+        }
+        briefBody
     }
 }
 .measuredWindowMetrics()
@@ -142,7 +135,7 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 Signals render inside the declared slot of the smallest scope containing their cause — never as floating strips between `WindowHeader` and the canvas:
 
 - **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover; Retry only when the store can restart the ended stream).
-- **Machine health / freshness:** Trailing `Chip` in `WindowHeader` (`Disk low · N`, `Cached · N`, `Unreachable · N`) opening a popover with each Machine's name, verbatim sentence, and `as of` evidence.
+- **Machine health / freshness:** Trailing `Chip` in `WindowHeader` (`Disk low · N`, `Disk unknown · N`, `Cached · N`, `Unreachable · N`) opening a popover with each Machine's name, verbatim sentence, and `as of` evidence.
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, selectable verbatim mono error bytes when present, concrete next-step buttons — no serif, no centered icon over title).
 - **Status marks:** `StatusMark` / `StatusDot` (`6 pt`, paired with words).
 

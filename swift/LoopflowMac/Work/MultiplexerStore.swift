@@ -1,18 +1,10 @@
+import LoopflowDesign
 import Foundation
 import Observation
-
-/// The divider orientation. Vertical places the second pane to the right;
-/// horizontal places it below.
-enum SplitAxis: Sendable, Equatable {
-    case horizontal
-    case vertical
-}
 
 /// Recursive binary split of pane IDs. The store owns this value; SwiftUI
 /// renders immutable snapshots.
 indirect enum LayoutNode: Sendable, Equatable {
-    static let goldenRatio = 0.618
-
     case leaf(String)
     case split(SplitAxis, first: LayoutNode, second: LayoutNode, ratio: Double)
 

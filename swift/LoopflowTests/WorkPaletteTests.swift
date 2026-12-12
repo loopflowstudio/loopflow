@@ -1,5 +1,5 @@
 #if os(macOS)
-import LoopflowDesign
+@testable import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector
@@ -20,7 +20,7 @@ struct WorkPaletteTests {
         let palette = definition.palette
         var environment = EnvironmentValues()
         environment.colorScheme = dark ? .dark : .light
-        let surfaces = [palette.desk, palette.stage, palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
+        let surfaces = [palette.desk, palette.stage, palette.stageUnfocused, palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
         let text = [palette.text, palette.textSecondary, palette.textTertiary,
                     palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
                     palette.available, palette.warning, palette.failure, palette.success]
@@ -43,7 +43,7 @@ struct WorkPaletteTests {
                 #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(base)")
             }
         }
-        for surface in [palette.desk, palette.stage] {
+        for surface in [palette.desk, palette.stage, palette.stageUnfocused] {
             let base = rgb(surface, environment)
             let selected = composite(rgb(palette.selectionFill, environment), over: base)
             #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
@@ -60,6 +60,32 @@ struct WorkPaletteTests {
             let inset = composite(rgb(tint, environment), over: stage)
             #expect(ratio(rgb(palette.textTertiary, environment), inset) >= 4.5, "\(theme): metadata on \(inset)")
         }
+    }
+
+    @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+    func neutralPressRamp(theme: String) throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+        let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+        let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+        let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+        #expect(rest == palette.surface)
+        #expect(hover == palette.surfaceMuted)
+        #expect(press == palette.surfaceElement)
+        #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+        #expect(0 < abs(hover.luminance - rest.luminance))
+        #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+    }
+
+    @Test("Contrast dark distinguishes pane focus by its outline")
+    func contrastDarkFocus() throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette
+        let base = palette.definition.stage
+        #expect(palette.definition.stageUnfocused == base)
+        #expect(palette.definition.desk == base)
+        #expect(palette.paneFocusedBorder == palette.borderActive)
+        let environment = EnvironmentValues()
+        #expect(ratio(rgb(palette.paneFocusedBorder, environment), base.channels)
+            > ratio(rgb(palette.border, environment), base.channels))
     }
 
     @Test("Folio reference themes retain the measured lift and neutral spine",

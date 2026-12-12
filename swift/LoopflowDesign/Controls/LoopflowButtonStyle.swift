@@ -11,6 +11,7 @@ public struct LoopflowButtonStyle: ButtonStyle {
     let role: Role
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
+    @Environment(\.paneHeaderControls) private var paneHeaderControls
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var focused
     @State private var hovering = false
@@ -27,14 +28,17 @@ public struct LoopflowButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        let inHeader = paneHeaderControls && role == .quiet
         return configuration.label
             .font(role == .accent || role == .success ? Typography.textStrong : (role == .quiet ? Typography.meta : Typography.text))
             .foregroundStyle(ink)
             .lineLimit(1)
             .padding(.horizontal, Spacing.sm)
-            .frame(maxWidth: role == .accent && Self.accentFills ? .infinity : nil, minHeight: height)
+            .frame(maxWidth: role == .accent && Self.accentFills ? .infinity : nil,
+                   minHeight: inHeader ? HitTarget.paneControl : height)
             .background(shape.fill(fill(pressed: configuration.isPressed)))
             .overlay(shape.strokeBorder(stroke, lineWidth: role == .quiet ? 0 : Mark.hairline))
+            .frame(minHeight: inHeader ? HitTarget.control : nil)
             .contentShape(shape)
             .onHover { hovering = $0 }
             .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
@@ -62,6 +66,11 @@ public struct LoopflowButtonStyle: ButtonStyle {
         }
     }
 
+    static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+        if pressed { return palette.surfaceElement }
+        return hovering ? palette.surfaceMuted : palette.surface
+    }
+
     private func fill(pressed: Bool) -> Color {
         guard isEnabled else { return .clear }
         if role == .quiet { return pressed ? palette.selectionFill : (hovering ? palette.hoverFill : .clear) }
@@ -73,6 +82,6 @@ public struct LoopflowButtonStyle: ButtonStyle {
             if hovering { return base.mixed(with: shift, amount: 0.08).color }
             return base.color
         }
-        return pressed ? palette.surfaceMuted : (hovering ? palette.surfaceElement : palette.surface)
+        return Self.neutralFill(in: palette.definition, hovering: hovering, pressed: pressed).color
     }
 }

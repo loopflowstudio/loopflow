@@ -15,7 +15,7 @@ struct WorkCommandSlipView: View {
     @State private var index = 0
 
     private var projection: WorkTreeProjection { store.projection }
-    private func ids(_ tab: Tab) -> [WorkId] { tab == .waiting ? projection.attentionOrder : projection.movingOrder }
+    private func ids(_ tab: Tab) -> [WorkId] { tab == .waiting ? projection.attentionOrder : projection.workingOrder }
 
     @State private var listOpen = false
 

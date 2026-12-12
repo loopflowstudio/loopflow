@@ -51,12 +51,12 @@ struct ChatControlFeedbackTests {
 
     @Test func bothHapticsRespectEitherReduceMotionSetting() {
         var played: [NSHapticFeedbackManager.FeedbackPattern] = []
-        for event in [MacHaptics.paneStageFocused, .submissionConfirmed] {
+        for event in [MacHaptics.seamSnap, .submissionConfirmed] {
             event.play(reduceMotion: true, systemReduceMotion: false) { played.append($0) }
             event.play(reduceMotion: false, systemReduceMotion: true) { played.append($0) }
         }
         #expect(played.isEmpty)
-        MacHaptics.paneStageFocused.play(reduceMotion: false, systemReduceMotion: false) { played.append($0) }
+        MacHaptics.seamSnap.play(reduceMotion: false, systemReduceMotion: false) { played.append($0) }
         MacHaptics.submissionConfirmed.play(reduceMotion: false, systemReduceMotion: false) { played.append($0) }
         #expect(played == [.alignment, .levelChange])
     }

@@ -7,13 +7,13 @@ struct WorkDetailView: View {
     let selection: WorkPageSelection
     var layout: Binding<WorkPageLayout>? = nil
     var focused = true
+    var sessionNotices: [String] = []
     /// Keyboard focus landed in the page, so the Stage follows it here.
     var didFocus: () -> Void = {}
     var query: RegistryQuery = RegistryQueryLocal.shared
     @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
-    @Environment(\.interfaceDensity) private var density
     @State private var detail: WorkDetail?
     @State private var detailError: String?
     @State private var showBind = false
@@ -24,85 +24,45 @@ struct WorkDetailView: View {
         return nil
     }
 
-    /// All Work, then the Work above this page, outermost first.
-    private var crumbs: [Work] {
-        if let work {
-            return store.projection.ancestors(of: work.id).reversed().filter { $0.parentId != nil || $0.isRepository }
-        }
-        return store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
-    }
-
-    private func trail(_ works: some RandomAccessCollection<Work>) -> some View {
-        HStack(spacing: Spacing.xs) {
-            if works.count == crumbs.count {
-                Button("All Work") { store.show(.allWork) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(palette.textSecondary)
-                    .lineLimit(1)
-            }
-            ForEach(Array(works), id: \.id) { work in
-                if works.count > 1 || crumbs.count == 1 {
-                    Text("/").foregroundStyle(palette.textTertiary)
-                }
-                Button(work.title) { store.show(.page(.work(work.id))) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(palette.textSecondary)
-                    .lineLimit(1)
-            }
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Spacing.sm) {
-                // A narrow page keeps the nearest crumb readable instead of squeezing them all.
-                ViewThatFits(in: .horizontal) {
-                    trail(crumbs)
-                    trail(crumbs.suffix(1))
-                }
-                Spacer(minLength: Spacing.sm)
-                HStack(spacing: Spacing.xs) {
-                    if let work {
-                        let attended = store.isAttended(work.id)
-                        Button(attended ? "Unattend" : "Attend") {
-                            if attended { store.unattend(work.id) } else { store.attend(work.id) }
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .fixedSize()
-                        .disabled(!store.canSetAttended(work.id))
-                        .help(attended ? store.unattendHelp(work.id) : "Attend")
-                        if let repository = work.isRepository
-                            ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
-                            WorkMemoryButton(work: work, repository: repository.id, query: query) {
-                                memoryRevision += 1
-                            }
+            PaneHeader(label: "Brief", focused: focused) {
+                if let work {
+                    let attended = store.isAttended(work.id)
+                    Button(attended ? "Unattend" : "Attend") {
+                        if attended { store.unattend(work.id) } else { store.attend(work.id) }
+                    }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .fixedSize()
+                    .disabled(!store.canSetAttended(work.id))
+                    .help(attended ? store.unattendHelp(work.id) : "Attend")
+                    if let repository = work.isRepository
+                        ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
+                        WorkMemoryButton(work: work, repository: repository.id, query: query) {
+                            memoryRevision += 1
                         }
                     }
-                    if let layout {
-                        Menu {
-                            WorkPageLayoutPicker(layout: layout)
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(Typography.meta)
-                                .foregroundStyle(palette.textSecondary)
-                                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                        }
-                        .menuStyle(.button)
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .accessibilityLabel("Page layout")
-                    }
                 }
-                .layoutPriority(1)
+                if let layout {
+                    Menu {
+                        WorkPageLayoutPicker(layout: layout)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(Typography.meta)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: HitTarget.minimum)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Page layout")
+                }
             }
-            .font(Typography.meta)
-            .padding(.horizontal, Spacing.lg)
-            .frame(height: density.stripHeight)
-            Rectangle().fill(focused ? palette.stageEdge : .clear).frame(height: Mark.hairline)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {
+                    SessionReadNotices(sentences: sessionNotices)
                     if let work {
                         workFacets(work)
                     } else if let report = store.projection.workspace(selection) {

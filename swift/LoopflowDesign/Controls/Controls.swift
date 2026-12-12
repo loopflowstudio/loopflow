@@ -88,7 +88,7 @@ public struct FilterChip: View {
                 Text(verbatim: title)
                 if let count, count > 0 {
                     Text(verbatim: "\(count)")
-                        .font(Typography.metaMono)
+                        .font(Typography.meta.monospacedDigit())
                         .foregroundStyle(countColor ?? (selected ? palette.text : palette.textSecondary))
                 }
             }
@@ -117,6 +117,7 @@ public struct DropdownMenu<Content: View>: View {
     let active: Bool
     @ViewBuilder let content: () -> Content
     @Environment(\.palette) private var palette
+    @Environment(\.paneHeaderControls) private var paneHeaderControls
     @Environment(\.interfaceDensity) private var density
     @State private var hovering = false
 
@@ -141,9 +142,10 @@ public struct DropdownMenu<Content: View>: View {
             .font(Typography.meta)
             .foregroundStyle(active || hovering ? palette.text : palette.textSecondary)
             .padding(.horizontal, Spacing.sm)
-            .frame(height: density.slipHeight)
+            .frame(height: paneHeaderControls ? HitTarget.paneControl : density.slipHeight)
             .background(active ? palette.selectionFill : (hovering ? palette.hoverFill : .clear))
             .clipShape(shape)
+            .frame(minHeight: paneHeaderControls ? HitTarget.control : nil)
             .contentShape(shape)
         }
         .menuStyle(.button)
@@ -171,6 +173,7 @@ public struct SegmentedSwitch<Option: Hashable>: View {
     let compact: Bool
     let select: (Option) -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.paneHeaderControls) private var paneHeaderControls
     @State private var hovered: Option?
 
     public init(items: [Item], selection: Option, compact: Bool = false, select: @escaping (Option) -> Void) {
@@ -182,6 +185,7 @@ public struct SegmentedSwitch<Option: Hashable>: View {
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        let height = paneHeaderControls ? HitTarget.paneControl : (compact ? 18 : 22)
         HStack(spacing: 0) {
             ForEach(items) { item in
                 let isSelected = item.value == selection
@@ -191,12 +195,12 @@ public struct SegmentedSwitch<Option: Hashable>: View {
                         .foregroundStyle(isSelected || hovered == item.value ? palette.text : palette.textSecondary)
                         .lineLimit(1)
                         .padding(.horizontal, compact ? Spacing.xs : Spacing.sm)
-                        .frame(height: compact ? 18 : 22)
+                        .frame(height: height)
                         .background(isSelected ? palette.selectionFill : (hovered == item.value ? palette.hoverFill : .clear))
                         .overlay(alignment: .bottom) {
                             if isSelected { Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine) }
                         }
-                        .contentShape(Rectangle())
+                        .contentShape(Rectangle().scale(x: 1, y: paneHeaderControls ? HitTarget.control / height : 1))
                 }
                 .buttonStyle(.plain)
                 .onHover { hovering in hovered = hovering ? item.value : (hovered == item.value ? nil : hovered) }
@@ -209,6 +213,9 @@ public struct SegmentedSwitch<Option: Hashable>: View {
         .fixedSize()
     }
 }
+
+extension SegmentedSwitch.Item: Equatable {}
+extension SegmentedSwitch.Item: Sendable where Option: Sendable {}
 
 /// Single-line input styled with the design system's well and hairline border (never a stock bezel).
 public struct InputField: View {

@@ -1,3 +1,4 @@
+import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector
@@ -31,7 +32,14 @@ struct WorkDesktopTests {
             let taskPage = WorkDetailView(store: store, selection: .work(task.id))
             _ = try taskPage.inspect().find(text: "Land the checked head?")
             _ = try taskPage.inspect().find(text: "Stacked on delivery")
-            try taskPage.inspect().find(button: "Delivery").tap()
+            #expect(throws: (any Error).self) { try taskPage.inspect().find(button: "Delivery") }
+            guard case .runningHead(let crumbs) = WorkTopBarView(store: store).location else {
+                Issue.record("A Work Page should have a running head")
+                return
+            }
+            #expect(crumbs.map(\.title) == ["All Work", "Studio", "Delivery"])
+            let parent = try #require(crumbs.last)
+            store.show(parent.destination)
             #expect(store.canvas == .page(.work(area.id)))
             let areaPage = WorkDetailView(store: store, selection: .work(area.id))
             _ = try areaPage.inspect().find(text: "Children")
@@ -119,10 +127,15 @@ struct WorkDesktopTests {
             let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             #expect(labels.filter { $0 == "claude: Rate limit. Retrying at 12:25." }.count == 2)
             #expect(!labels.contains { $0.contains("Explore the fixture") || $0.contains("Needs you") })
-            let strip = try WorkFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
-                .compactMap { try? $0.string() }
-            #expect(strip.contains { $0.hasPrefix("Laptop · as of ") })
-            #expect(strip.filter { $0 == "Disk is low: 1.7 GB free." }.count == 2)
+            let health = WorkHealthSummary(machines: store.machines)
+            let disks = health.rows.filter { $0.id.kind == .diskLow }
+            #expect(health.label?.contains("Disk low · 2") == true)
+            #expect(health.label?.contains("Cached · 2") == true)
+            #expect(health.tone == .warning)
+            #expect(Set(disks.map(\.machineName)) == ["Studio Mac", "Laptop"])
+            #expect(disks.map(\.sentence) == ["Disk is low: 1.7 GB free.", "Disk is low: 1.7 GB free."])
+            #expect(disks.allSatisfy { $0.evidence?.hasPrefix("as of ") == true })
+            _ = try WorkTopBarView(store: store).inspect().find(text: try #require(health.label))
 
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await store.observe() }
@@ -140,16 +153,38 @@ struct WorkDesktopTests {
                     if case .unreachable = store.machines[studio]?.stateReach { return true }
                     return false
                 }
-                let freshness = try WorkFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
-                    .compactMap { try? $0.string() }
-                #expect(freshness.contains { $0.hasPrefix("Studio Mac · as of ") && $0.contains("unreachable:") })
-                #expect(!freshness.contains { $0.hasPrefix("Laptop · ") })
-                #expect(!freshness.contains { $0.contains("stopped") })
+                let studioHealth = WorkHealthSummary(machines: store.machines)
+                let offline = try #require(studioHealth.rows.first { $0.id.kind == .unreachable })
+                #expect(offline.machineName == "Studio Mac")
+                #expect(offline.sentence == store.machineFreshness(studio))
+                #expect(studioHealth.label == "Disk low · 2  /  Unreachable · 1")
+                let laptopState = try #require(store.machines[laptop]?.state)
+                await fixture.publishState(.cached(at: laptopState.observedAt, value: laptopState), to: laptop)
+                try await awaitWorkChange {
+                    if case .cached = store.machines[laptop]?.stateReach { return true }
+                    return false
+                }
+                let combined = WorkHealthSummary(machines: store.machines)
+                #expect(combined.label == "Disk low · 2  /  Cached · 1  /  Unreachable · 1")
                 await fixture.disconnect(laptop)
                 try await awaitWorkChange { !store.isLive(laptop) }
                 #expect(store.readyCount == 1)
                 _ = try ready.inspect().find(text: "Land the checked head?")
             }
+        }
+    }
+
+    @Test func windowAlertKeepsNavigationCountsAndMachineChip() throws {
+        let message = try #require(WorkTopBarView.alert(workList: "Work RPC ended", fleet: "Machine RPC ended"))
+        #expect(message == "Work list unavailable · Work RPC ended · Machine reports unavailable · Machine RPC ended")
+        let header = WindowHeader(location: .alert(message),
+            navigation: .init(sidebarCollapsed: true, canGoBack: true, canGoForward: true),
+            waiting: 3, working: 2, machineLabel: "This Mac", perform: { _ in }, openCrumb: { (_: String) in }) {
+                Chip("Disk low · 2", tone: .warning) {}
+            }
+        let content = try header.inspect()
+        for label in [message, "3 waiting", "2 working", "This Mac", "Disk low · 2"] {
+            _ = try content.find(text: label)
         }
     }
 

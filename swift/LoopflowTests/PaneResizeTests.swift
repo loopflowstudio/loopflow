@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import LoopflowDesign
 import Testing
 @testable import Loopflow
 @testable import LoopflowMac
@@ -10,8 +11,8 @@ struct PaneResizeTests {
     @Test("Drag snaps near either golden proportion and moves freely elsewhere")
     func goldenSnapping() {
         let sizing = SplitSizing(extent: 1000, firstMinimum: 240, secondMinimum: 240)
-        #expect(sizing.snapped(0.625) == LayoutNode.goldenRatio)
-        #expect(sizing.snapped(0.375) == 1 - LayoutNode.goldenRatio)
+        #expect(sizing.snapped(0.625) == SplitSizing.goldenRatio)
+        #expect(sizing.snapped(0.375) == 1 - SplitSizing.goldenRatio)
         #expect(sizing.snapped(0.65) == 0.65)
         #expect(sizing.snapped(0.5) == 0.5)
     }

@@ -19,6 +19,7 @@ struct WorkSidebarView: View {
         let selection = entries.map(\.id).filter(store.isSelectedForTriage)
         VStack(alignment: .leading, spacing: 0) {
             searchTrigger
+                .frameAnchor(.sidebarFirstControl)
                 .padding(.horizontal, Spacing.sm)
                 .padding(.bottom, Spacing.xs)
 
@@ -26,7 +27,7 @@ struct WorkSidebarView: View {
                 HStack(spacing: Spacing.xs) {
                     let runFilter = store.preferences.sidebarFilter.run
                     let waiting = store.projection.attention.count
-                    let working = store.projection.movingOrder.count
+                    let working = store.projection.workingOrder.count
                     FilterChip("Waiting", count: waiting, countColor: palette.warning, selected: runFilter == .waiting) {
                         store.preferences.sidebarFilter.run = runFilter == .waiting ? .any : .waiting
                     }

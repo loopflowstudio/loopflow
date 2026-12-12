@@ -3,7 +3,7 @@ import AppKit
 
 @MainActor
 public enum MacHaptics {
-    case paneStageFocused
+    case seamSnap
     case submissionConfirmed
 
     public func play(reduceMotion: Bool) {
@@ -15,7 +15,7 @@ public enum MacHaptics {
     func play(reduceMotion: Bool, systemReduceMotion: Bool,
               perform: (NSHapticFeedbackManager.FeedbackPattern) -> Void) {
         guard !reduceMotion, !systemReduceMotion else { return }
-        perform(self == .paneStageFocused ? .alignment : .levelChange)
+        perform(self == .seamSnap ? .alignment : .levelChange)
     }
 }
 #endif

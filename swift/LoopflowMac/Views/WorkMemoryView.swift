@@ -16,7 +16,7 @@ struct WorkMemoryButton: View {
         Button { isPresented = true } label: {
             Image(systemName: "note.text")
                 .font(Typography.meta)
-                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                .frame(width: HitTarget.minimum)
         }
             .buttonStyle(LoopflowButtonStyle(.quiet))
             .fixedSize()

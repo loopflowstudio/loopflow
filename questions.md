@@ -89,3 +89,4 @@ uses unless someone says otherwise.
 - The Review pages picker is available for every live checkout. Its popover
   refreshes discovery on open, including when the last inventory was empty.
   Narrow panes keep the review page's Close button beside the view picker.
+- Chat and Changes both display moved code as ordinary removed and added lines. Keep that ordering and remove move matching, viewed marks, and diff navigation stops from the shared parser.

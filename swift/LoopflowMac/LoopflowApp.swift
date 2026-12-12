@@ -306,7 +306,7 @@ private struct WorkspaceOpeningFeedback: View {
     var body: some View {
         VStack(alignment: .leading) {
             if let error {
-                FailureLine("Work did not open.", machine: error) {
+                InlineCallout("Work did not open.", machine: error) {
                     Button("OK") { self.error = nil; dismiss() }
                 }
             } else {

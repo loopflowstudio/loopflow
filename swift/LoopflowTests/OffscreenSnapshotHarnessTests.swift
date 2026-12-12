@@ -11,6 +11,7 @@ import Testing
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
+        case allWork = "LoopflowMac.WorkWindowView · All Work"
         case workArea = "LoopflowMac.WorkWindowView · Area"
         case chat = "Loopflow.SessionChatView"
         case picker = "Loopflow.HarnessModelPicker"
@@ -52,6 +53,8 @@ struct OffscreenSnapshotHarnessTests {
         static let all = [
             work,
             workArea,
+            Surface(group: "desktop", name: "all-work", scene: .allWork,
+                    viewports: [WorkWindowViewport.wide.dimensions]),
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
@@ -106,7 +109,7 @@ struct OffscreenSnapshotHarnessTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let scenes = surfaces.map(\.scene)
         try await WorkWindowSnapshotFixture.use(
-            includePage: scenes.contains(.work), includeArea: scenes.contains(.workArea)
+            includePage: scenes.contains(.work), includeArea: scenes.contains(.workArea), includeAllWork: scenes.contains(.allWork)
         ) { fixture in
             var snapshots: [OffscreenSnapshot] = []
             for surface in surfaces {
@@ -206,6 +209,7 @@ struct OffscreenSnapshotHarnessTests {
             switch scene {
             case .work: WorkWindowView(store: try #require(fixture.page), deck: fixture.deck)
             case .workArea: WorkWindowView(store: try #require(fixture.area), deck: fixture.deck)
+            case .allWork: WorkWindowView(store: try #require(fixture.allWork), deck: fixture.deck)
             case .chat: try chat()
             case .picker: try picker()
             case .shortcuts: KeyboardShortcutsView()
@@ -446,6 +450,7 @@ final class WorkWindowSnapshotFixture {
     private var readers: [Task<Void, Never>] = []
     private(set) var page: WorkStore?
     private(set) var area: WorkStore?
+    private(set) var allWork: WorkStore?
     lazy var deck = WorkSessionDeckStore(
         query: RegistryQuery(subscribeRead: { _ in
             // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
@@ -455,9 +460,9 @@ final class WorkWindowSnapshotFixture {
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
 
-    private func seed(includePage: Bool, includeArea: Bool, lowDisk: Bool,
+    private func seed(includePage: Bool, includeArea: Bool, includeAllWork: Bool, lowDisk: Bool,
                       workListFailure: String?) async throws {
-        guard includePage || includeArea else { return }
+        guard includePage || includeArea || includeAllWork else { return }
         let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure)
         let seed = await transport.snapshot()
         let delivery = try #require(seed.work?.works.first { $0.title == "Delivery" })
@@ -467,7 +472,7 @@ final class WorkWindowSnapshotFixture {
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
         if includePage {
-            let store = try await open(transport, places: [delivery.id, task.id], failure: workListFailure)
+            let store = try await open(transport, places: [.allWork, .page(.work(delivery.id)), .page(.work(task.id))], failure: workListFailure)
             page = store
             let selection = WorkPageSelection.work(task.id)
             _ = deck.panes(for: selection, sessions: store.projection.chatSessions(for: selection))
@@ -482,27 +487,33 @@ final class WorkWindowSnapshotFixture {
             }
         }
         if includeArea {
-            area = try await open(transport, places: [delivery.id], failure: workListFailure)
+            area = try await open(transport, places: [.allWork, .page(.work(delivery.id))], failure: workListFailure)
+        }
+        if includeAllWork {
+            allWork = try await open(transport, places: [.allWork], failure: workListFailure)
         }
     }
 
-    private func open(_ transport: WorkFixtureTransport, places: [WorkId], failure: String?) async throws -> WorkStore {
+    private func open(_ transport: WorkFixtureTransport, places: [WorkCanvas], failure: String?) async throws -> WorkStore {
         let store = WorkStore(transport: transport, directory: directory)
-        for id in places { store.show(.page(.work(id))) }
+        for place in places { store.show(place) }
         readers.append(Task { await store.observe() })
         try await awaitWorkChange {
             store.localMachineId != nil && store.machines.count == 2
                 && store.machines.keys.allSatisfy(store.isLive) && store.workListError == failure
         }
+        for position in store.projection.liveRunPositions {
+            await store.readRun(at: position)
+        }
         return store
     }
 
-    static func use(includePage: Bool = true, includeArea: Bool = false, lowDisk: Bool = true,
-                    workListFailure: String? = nil,
+    static func use(includePage: Bool = true, includeArea: Bool = false, includeAllWork: Bool = false,
+                    lowDisk: Bool = false, workListFailure: String? = nil,
                     _ body: (WorkWindowSnapshotFixture) async throws -> Void) async throws {
         let fixture = Self()
         do {
-            try await fixture.seed(includePage: includePage, includeArea: includeArea,
+            try await fixture.seed(includePage: includePage, includeArea: includeArea, includeAllWork: includeAllWork,
                                    lowDisk: lowDisk, workListFailure: workListFailure)
             try await body(fixture)
         } catch {
@@ -517,6 +528,7 @@ final class WorkWindowSnapshotFixture {
         for reader in readers { await reader.value }
         await page?.flushPreferences()
         await area?.flushPreferences()
+        await allWork?.flushPreferences()
         try? FileManager.default.removeItem(at: directory)
     }
 }

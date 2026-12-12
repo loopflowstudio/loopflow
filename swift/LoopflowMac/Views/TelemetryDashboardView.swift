@@ -43,7 +43,7 @@ struct TelemetryDashboardView: View {
         HStack(spacing: Spacing.lg) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Telemetry")
-                    .serif(.title)
+                    .font(Typography.lede)
                     .foregroundStyle(palette.text)
                 Text("Where the tokens went, and whether the ledger heard it.")
                     .font(Typography.meta)

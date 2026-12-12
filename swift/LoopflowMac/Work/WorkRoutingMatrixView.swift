@@ -191,7 +191,7 @@ private struct WorkRoutingEditSheet: View {
     var body: some View {
         let title = store.projection.work(scope)?.title ?? scope.rawValue
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Route \(workSkillName(route.key))").serif(.title)
+            Text("Route \(workSkillName(route.key))").font(Typography.lede)
             Text("Change the personal setting at \(title). It applies to future launches.")
                 .foregroundStyle(palette.textSecondary)
             WorkRoutingLayers(store: store, route: route)
@@ -238,8 +238,8 @@ private struct WorkRoutingScopeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Routing scope").serif(.title)
-            SearchBox { TextField("Filter by title, ID, or Area", text: $query).textFieldStyle(.plain) }
+            Text("Routing scope").font(Typography.lede)
+            InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
             List(store.projection.entries(.all, search: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
                 Button {
                     scope = entry.id

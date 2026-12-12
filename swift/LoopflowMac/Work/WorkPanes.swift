@@ -44,7 +44,7 @@ struct WorkspacePaneLayout<Pane: View>: View {
                     store: store, paneContent: paneContent)
                     .accessibilityIdentifier("sessions-multiplexer")
             } else {
-                EmptyState(title: "Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
+                StateView("Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
                     Button("Show pane") { store.setFocusedPane(store.focusedPaneId) }
                 }
             }
@@ -257,21 +257,5 @@ struct PaneWindowVisibility: NSViewRepresentable {
             visible = nil
             NotificationCenter.default.removeObserver(self)
         }
-    }
-}
-
-/// A search input drawn as a field, so it never reads as another header row.
-struct SearchBox<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        HStack(spacing: Spacing.xs) {
-            Image(systemName: "magnifyingglass").foregroundStyle(palette.textSecondary)
-            content
-        }
-        .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xs)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-        .overlay(RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.borderStrong))
     }
 }

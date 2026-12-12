@@ -26,7 +26,6 @@ struct WorkTopBarView: View {
         if let message = Self.alert(workList: store.workListError, fleet: store.fleetError) {
             return .alert(message)
         }
-        if store.canvas == .ready { return .runningHead([.init(.allWork, "All Work")], title: "Waiting") }
         guard let selection = store.canvas.selection else { return .runningHead([], title: "All Work") }
         let ancestors: [Work]
         if case .work(let id) = selection, store.projection.work(id) != nil {

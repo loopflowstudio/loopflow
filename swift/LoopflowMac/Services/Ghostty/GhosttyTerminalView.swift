@@ -2136,7 +2136,7 @@ struct GhosttyTerminalView: View {
     var body: some View {
         VStack {
             Image(systemName: "terminal")
-                .serif(.title)
+                .font(Typography.lede)
                 .foregroundStyle(theme.palette.textSecondary)
             Text("Embedded terminal not available")
                 .font(Typography.lede)

@@ -67,10 +67,10 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("LoopflowMac draws every empty or failed pane as EmptyState")
+    @Test("LoopflowMac draws every empty or failed pane as StateView")
     func noGreyIconOverACentredTitle() throws {
         let violations = try Self.violations(in: ["LoopflowMac"], [
-            (#"ContentUnavailableView"#, "a centred icon and title; use EmptyState", false),
+            (#"ContentUnavailableView"#, "a centred icon and title; use StateView", false),
         ])
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
@@ -108,9 +108,19 @@ struct DesignDisciplineTests {
     @Test("Work frame composition uses the scaffold and framed panes")
     func noRetiredFrameParts() throws {
         let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
-            (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape)\b|\bpaneStage\s*\("#,
+            (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape|WorkCommandSlipView|WorkInputLineView|WorkNoticeRow|SearchBox|EmptyState|FailureLine|stateTitleUsesSerif|WorkPageLayoutPicker)\b|\bpaneStage\s*\("#,
              "a retired Work frame API", false),
         ])
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
+    @Test("Workspace views use Atkinson and Spline")
+    func serifStaysOnReadingPages() throws {
+        let chrome = try Self.violations(in: ["LoopflowDesign/Signals", "Loopflow", "LoopflowMac", "LoopflowiOS"], [
+            (#"\.serif\("#, "an editorial face in workspace chrome", false),
+        ])
+        let editorial = ["LoopflowMac/OpenSourceLicenses.swift", "LoopflowMac/AboutView.swift"]
+        let violations = chrome.filter { line in !editorial.contains { line.hasPrefix($0 + ":") } }
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 

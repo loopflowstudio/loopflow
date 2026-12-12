@@ -48,7 +48,7 @@ private struct WorkMemorySheet: View {
         } else {
             VStack(spacing: Spacing.md) {
                 if let failure {
-                    FailureLine("Memory did not load.", machine: failure) { Button("Done") { dismiss() } }
+                    InlineCallout("Memory did not load.", machine: failure) { Button("Done") { dismiss() } }
                 } else {
                     MemoryLoading()
                 }
@@ -119,17 +119,15 @@ struct WorkMemoryView: View {
                     .keyboardShortcut(.cancelAction)
             }
             if let failure = reading.failure {
-                FailureLine("Memory did not load.", machine: failure) {
+                InlineCallout("Memory did not load.", machine: failure) {
                     Button("Retry") { observation = UUID() }
                 }
             }
             if let value = reading.value {
                 deliveryStatus(value)
                 if let editing = Binding($draft) { editor(editing, reading: value) }
-                SearchBox {
-                    TextField("Search notes", text: $filter).textFieldStyle(.plain)
-                        .accessibilityIdentifier("work-memory-search")
-                }
+                InputField("Search notes", text: $filter, leadingIcon: "magnifyingglass")
+                    .accessibilityIdentifier("work-memory-search")
                 ScrollView {
                     notes(value)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,7 +180,7 @@ struct WorkMemoryView: View {
     private func deliveryStatus(_ value: WorkMemoryReading) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if let error = value.planError {
-                FailureLine("Memory delivery status did not load.", machine: error)
+                InlineCallout("Memory delivery status did not load.", machine: error)
             }
             if let hub = value.hub, hub.unsent > 0 || hub.error != nil || hub.notTaken != nil {
                 Text(hub.line)
@@ -238,7 +236,7 @@ struct WorkMemoryView: View {
         }
         if entries.isEmpty {
             let empty = value.selected == nil ? "No notes in this repository." : "No notes on this Work or its ancestors."
-            Text(text.isEmpty ? empty : "No matching notes.").emptyLine()
+            Text(text.isEmpty ? empty : "No matching notes.").font(Typography.text).foregroundStyle(palette.textSecondary)
         }
         LazyVStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(entries) { entry in

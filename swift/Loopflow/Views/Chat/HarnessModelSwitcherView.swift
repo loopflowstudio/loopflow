@@ -3,11 +3,13 @@ import SwiftUI
 import Observation
 
 public struct HarnessModelSwitcherView: View {
+    public enum LabelStyle: Sendable { case full, compact, icon }
+
     let model: SessionChatModel
     let session: TranscriptSession
     let switcher: SessionChatActions.ModelSwitcher
     let connected: Bool
-    let compact: Bool
+    let labelStyle: LabelStyle
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -16,18 +18,18 @@ public struct HarnessModelSwitcherView: View {
     private let store = HarnessCatalogStore.shared
 
     public init(model: SessionChatModel, session: TranscriptSession, switcher: SessionChatActions.ModelSwitcher,
-                connected: Bool, compact: Bool) {
+                connected: Bool, labelStyle: LabelStyle) {
         self.model = model
         self.session = session
         self.switcher = switcher
         self.connected = connected
-        self.compact = compact
+        self.labelStyle = labelStyle
     }
 
     public var body: some View {
         if session.interactive {
             #if os(macOS)
-            trigger(minHeight: density.controlHeight, showsHarness: !compact)
+            trigger(minHeight: density.controlHeight, showsHarness: labelStyle == .full)
                 .popover(isPresented: $presented, arrowEdge: .top) {
                     picker().frame(idealHeight: 420, maxHeight: 420).frame(width: 328)
                 }
@@ -50,22 +52,15 @@ public struct HarnessModelSwitcherView: View {
             selection = HarnessModelSelection()
             presented = true
         } label: {
-            HStack(spacing: Spacing.xs) {
-                if showsHarness, let harness = title.harness, title.model != nil {
-                    Text(verbatim: harness).foregroundStyle(palette.textSecondary)
-                    Text("·").foregroundStyle(palette.textSecondary)
-                }
-                Text(verbatim: title.model ?? title.harness ?? "Choose harness & model")
+            if labelStyle == .icon {
+                Image(systemName: "slider.horizontal.3")
+                    .font(Typography.text)
                     .foregroundStyle(available ? palette.text : palette.textSecondary)
-                Image(systemName: "chevron.down")
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityHidden(true)
+                    .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                    .contentShape(Rectangle())
+            } else {
+                modelLabel(title, minHeight: minHeight, showsHarness: showsHarness)
             }
-            .font(Typography.meta)
-            .lineLimit(1)
-            .padding(.horizontal, Spacing.xs)
-            .frame(minHeight: minHeight)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!available || model.switchingAgent)
@@ -76,6 +71,25 @@ public struct HarnessModelSwitcherView: View {
         .accessibilityIdentifier("harness-model-switcher")
         .onChange(of: available) { _, available in if !available { presented = false } }
         .onChange(of: switcher.machine) { presented = false }
+    }
+
+    private func modelLabel(_ title: (harness: String?, model: String?, full: String), minHeight: CGFloat, showsHarness: Bool) -> some View {
+        HStack(spacing: Spacing.xs) {
+            if showsHarness, let harness = title.harness, title.model != nil {
+                Text(verbatim: harness).foregroundStyle(palette.textSecondary)
+                Text("·").foregroundStyle(palette.textSecondary)
+            }
+            Text(verbatim: title.model ?? title.harness ?? "Choose harness & model")
+                .foregroundStyle(available ? palette.text : palette.textSecondary)
+            Image(systemName: "chevron.down")
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityHidden(true)
+        }
+        .font(Typography.meta)
+        .lineLimit(1)
+        .padding(.horizontal, Spacing.xs)
+        .frame(minHeight: minHeight)
+        .contentShape(Rectangle())
     }
 
     private func picker(showsCloseButton: Bool = false) -> some View {

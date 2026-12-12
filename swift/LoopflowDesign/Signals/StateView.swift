@@ -1,55 +1,74 @@
 import SwiftUI
 
-/// Every empty and failed state: left-aligned, a serif title, then a sentence
-/// and buttons where the state has them. No icon over a centred title.
+/// The empty or failed pane's title, explanation, and available actions.
 public struct StateView<Actions: View>: View {
     let title: String
     let sentence: String?
+    let machine: String?
+    let compact: Bool
     let actions: Actions
     @Environment(\.palette) private var palette
-    @Environment(\.stateTitleUsesSerif) private var usesSerif
 
-    public init(_ title: String, sentence: String? = nil, @ViewBuilder actions: () -> Actions) {
+    public init(_ title: String, sentence: String? = nil, machine: String? = nil,
+                compact: Bool = false, @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.sentence = sentence
+        self.machine = machine
+        self.compact = compact
         self.actions = actions()
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            Text(verbatim: title)
-                .modifier(StateTitleFont(usesSerif: usesSerif))
-                .foregroundStyle(palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            if let sentence {
-                Text(verbatim: sentence)
-                    .font(Typography.text)
-                    .foregroundStyle(palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        if compact {
+            Group {
+                if Actions.self == EmptyView.self {
+                    heading.lineLimit(1)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Spacing.sm) {
+                            heading.fixedSize()
+                            actions.fixedSize()
+                        }
+                        actions.fixedSize()
+                    }
+                }
             }
-            VStack(alignment: .leading, spacing: Spacing.sm) { actions }
-                .padding(.top, Spacing.xs)
+            .help(machine ?? sentence ?? title)
+            .padding(Spacing.sm)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                heading.fixedSize(horizontal: false, vertical: true)
+                if let sentence {
+                    Text(verbatim: sentence)
+                        .font(Typography.text)
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let machine {
+                    Text(verbatim: machine).font(Typography.mono)
+                        .foregroundStyle(palette.textSecondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: 400, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                actions.buttonStyle(LoopflowButtonStyle())
+            }
+            .padding(Spacing.xl)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(Spacing.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var heading: some View {
+        Text(verbatim: title)
+            .font(compact ? Typography.text : Typography.lede)
+            .foregroundStyle(compact ? palette.textSecondary : palette.text)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-public extension EnvironmentValues {
-    /// One serif title per screen: a Session pane beside Detail sets this to `false`.
-    @Entry var stateTitleUsesSerif = true
-}
-
-private struct StateTitleFont: ViewModifier {
-    let usesSerif: Bool
-    func body(content: Content) -> some View {
-        if usesSerif { content.serif(.title) } else { content.font(Typography.lede) }
-    }
-}
-
-extension StateView where Actions == EmptyView {
-    public init(_ title: String, sentence: String? = nil) {
-        self.init(title, sentence: sentence) { EmptyView() }
+public extension StateView where Actions == EmptyView {
+    init(_ title: String, sentence: String? = nil, machine: String? = nil, compact: Bool = false) {
+        self.init(title, sentence: sentence, machine: machine, compact: compact) { EmptyView() }
     }
 }

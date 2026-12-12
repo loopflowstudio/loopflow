@@ -26,7 +26,6 @@ struct WorkCheckoutBrowserView: View {
         }
         .frame(minWidth: 740, idealWidth: 920, minHeight: 460, idealHeight: 630)
         .background(palette.stage)
-        .environment(\.stateTitleUsesSerif, false)
         .task(id: listing) { await browser.read(listing) }
         .task(id: preview) { if let preview { await browser.read(preview) } }
         .task(id: cursor) { if let cursor { await browser.readMore(cursor) } }

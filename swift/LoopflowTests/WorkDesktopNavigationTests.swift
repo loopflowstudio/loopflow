@@ -157,7 +157,7 @@ struct WorkDesktopNavigationTests {
         #expect(projection.workingOrder.isEmpty)
         #expect(projection.sidebarTree(attended: [], filter: .init(run: .waiting), collapsed: [], active: nil)
             .last?.id == work)
-        #expect(projection.sidebarTree(attended: [], filter: .init(run: .running), collapsed: [], active: nil).isEmpty)
+        #expect(projection.sidebarTree(attended: [], filter: .init(run: .working), collapsed: [], active: nil).isEmpty)
     }
 
     /// One live Laptop execution with the given Work and Run states.
@@ -217,7 +217,7 @@ struct WorkDesktopNavigationTests {
             let relaunched = WorkStore(transport: fixture, directory: directory)
             #expect(relaunched.preferences == store.preferences)
 
-            store.preferences.sidebarFilter.run = .any
+            store.preferences.sidebarFilter.run = .all
             try await awaitWorkChange { store.projection.work(ended.id) == nil }
             #expect(store.navigationTargets.isEmpty)
             #expect(await fixture.workTreeScopes == [false, true, false])
@@ -231,6 +231,25 @@ struct WorkDesktopNavigationTests {
         #expect(old.visits.current.canvas.selection == .work(WorkId("task_old")))
         #expect(old.sidebarFilter == WorkSidebarFilter())
         #expect(old.collapsedWork.isEmpty)
+    }
+
+    @Test func readyVisitAndRunningFilterMigrateInSavedPreferences() throws {
+        let id = "18572094-2FF9-4FFE-9FE3-A25F2511E786"
+        let json = """
+            {"sidebarFilter":{"run":"running","machine":"studio"},"sidebarCollapsed":true,
+             "visits":{"visits":[{"id":"\(id)","canvas":{"ready":{}},"scrollOffsetY":41}],
+                       "trail":["\(id)"],"cursor":0}}
+            """
+        let decoder = JSONDecoder()
+        let saved = try decoder.decode(DesktopPreferences.self, from: Data(json.utf8))
+        #expect(saved.visits.current.canvas == .allWork)
+        #expect(saved.visits.current.scrollOffsetY == 41)
+        #expect(saved.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
+        #expect(saved.sidebarCollapsed)
+        #expect(try decoder.decode(WorkStatusFilter.self, from: Data(#""any""#.utf8)) == .all)
+        let persisted = try JSONEncoder().encode(saved)
+        #expect(try decoder.decode(DesktopPreferences.self, from: persisted) == saved)
+        #expect(!String(decoding: persisted, as: UTF8.self).contains("ready"))
     }
 
     @Test func historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() async throws {

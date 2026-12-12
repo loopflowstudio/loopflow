@@ -43,9 +43,6 @@ struct WorkStoreTests {
         #expect(projection.entryWalks == 2)
         for _ in 0..<5 { _ = projection.entries(.all, search: "Delivery") }
         #expect(projection.entryWalks == 2)
-        let work = try #require(projection.entries(.all).last?.id)
-        _ = projection.entries(.all, attended: [work], search: "Delivery")
-        #expect(projection.entryWalks == 2)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -55,26 +52,31 @@ struct WorkStoreTests {
         let works = try #require(snapshot.work?.works)
         let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
         let running = try #require(studio.value.state?.works.first)
-        let filter = WorkSidebarFilter(run: .running)
+        let filter = WorkSidebarFilter(run: .working)
         let first = WorkTreeProjection(works: works, machines: snapshot.machines)
-        #expect(first.entries(.active).isEmpty)
+        #expect(first.entries(.working).isEmpty)
+        #expect(first.entries(.idle).isEmpty)
         for _ in 0..<3 {
             #expect(first.sidebarTree(attended: [], filter: filter, collapsed: [], active: nil).isEmpty)
         }
-        #expect(first.entryWalks == 3) // All, Active, and the repeated Sidebar read.
+        #expect(first.entryWalks == 4) // All, Working, Idle, and the repeated Sidebar read.
 
         var machines = snapshot.machines
         machines[studio.key]?.stateReach = .live
         let next = WorkTreeProjection(works: works, machines: machines, carrying: first)
         _ = next.entries(.all)
         #expect(next.entryWalks == 0)
-        #expect(next.entries(.active).contains { $0.id == running.workId })
+        #expect(next.entries(.working).contains { $0.id == running.workId })
         for _ in 0..<3 {
             let row = next.sidebarTree(attended: [], filter: filter, collapsed: [], active: nil).last
             #expect(row?.id == running.workId)
             #expect(row?.execution?.value.status == .working)
         }
         #expect(next.entryWalks == 2)
+        let idle = try #require(studio.value.state?.works.first { $0.status == .idle }?.workId)
+        #expect(next.entries(.idle).last?.id == idle)
+        #expect(!next.entries(.idle).contains { $0.id == running.workId })
+        #expect(next.entries(.idle, search: "Fixture Work 4").isEmpty)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -108,7 +110,7 @@ struct WorkStoreTests {
         let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
         #expect(unbound.value.landing?.state == .blocked)
         #expect(store.projection.unboundSessions.first?.machine == laptop)
-        #expect(store.projection.entries(.ready).isEmpty)
+        #expect(store.projection.entries(.waiting).isEmpty)
         let root = try #require(store.projection.ancestors(of: task).last?.id)
         let cachedReach = store.projection.steerReach(for: root)
         #expect(cachedReach.sessions.isEmpty)
@@ -120,7 +122,7 @@ struct WorkStoreTests {
             try await awaitWorkChange {
                 store.machines.values.allSatisfy { $0.stateReach.isLive }
             }
-            #expect(store.projection.entries(.ready).map(\.id) == store.projection.ancestors(of: task).reversed().map(\.id) + [task])
+            #expect(store.projection.entries(.waiting).map(\.id) == store.projection.ancestors(of: task).reversed().map(\.id) + [task])
             let liveReach = store.projection.steerReach(for: root)
             #expect(Set(liveReach.sessions.compactMap(\.machine)) == [laptop, studio])
             #expect(liveReach.unconfirmedMachines.isEmpty)
@@ -255,7 +257,7 @@ struct WorkStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func refusedCloseRestoresTheOpenRow(navigateToReady: Bool) async throws {
+    func refusedCloseRestoresTheOpenRow(navigateToAllWork: Bool) async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -281,12 +283,12 @@ struct WorkStoreTests {
             #expect(store.canvas == .allWork)
             #expect(store.canvas.selection == nil)
 
-            if navigateToReady { store.show(.ready) }
+            if navigateToAllWork { store.show(.allWork) }
             #expect(!(await closing.value))
 
             #expect(store.attendedWork.contains(work))
-            #expect(store.canvas == (navigateToReady ? .ready : page))
-            #expect(store.canvas.selection == (navigateToReady ? nil : .work(work)))
+            #expect(store.canvas == (navigateToAllWork ? .allWork : page))
+            #expect(store.canvas.selection == (navigateToAllWork ? nil : .work(work)))
             #expect(store.canSetAttended(work))
             #expect(store.notices.current?.text == "Unattend · Owner refused the change")
         }
@@ -307,7 +309,7 @@ struct WorkStoreTests {
         #expect(!store.attendedWork.contains(work))
         #expect(store.projection.work(work)?.owner?.machineId == nil)
         store.show(.page(previousPage))
-        store.show(.ready)
+        store.show(.allWork)
         let previousVisits = store.preferences.visits
 
         let opening = try #require(store.attend(work))
@@ -316,7 +318,7 @@ struct WorkStoreTests {
         #expect(!(await opening.value))
 
         #expect(!store.attendedWork.contains(work))
-        #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
+        #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .allWork))
         #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
         if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
         #expect(store.notices.current?.text == "Attend · \(failure.localizedDescription)")

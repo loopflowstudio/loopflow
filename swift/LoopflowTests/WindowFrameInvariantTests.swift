@@ -56,7 +56,9 @@ struct WindowFrameInvariantTests {
                                 let sidebarGutter = CGRect(x: stage.minX - Spacing.gutter, y: firstStageY,
                                                            width: Spacing.gutter, height: stage.height)
                                 #expect(try frame.matchesDesk(in: sidebarGutter), "Sidebar: \(name)")
-                                #expect(frame.anchors[.sidebarToggle] == nil, "\(name)")
+                                let toggle = try frame.rect(.sidebarToggle)
+                                #expect(toggle.minX >= OffscreenSnapshot.windowMetrics.leadingControlsMaxX + Spacing.sm, "\(name)")
+                                #expect(toggle.maxX < header.minX && toggle.maxY <= header.maxY, "\(name)")
                             }
                         }
                     }

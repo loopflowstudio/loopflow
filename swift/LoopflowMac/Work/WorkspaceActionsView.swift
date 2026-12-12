@@ -92,7 +92,7 @@ private struct WorkspaceActionSheet: View {
     var body: some View {
         let moving: Bool = if case .move = confirmation { true } else { false }
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text(moving ? "Move Workspace" : "Request landing").serif(.title)
+            Text(moving ? "Move Workspace" : "Request landing").font(Typography.lede)
             Text(workspace.branch).font(Typography.mono)
             switch confirmation {
             case .move:

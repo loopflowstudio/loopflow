@@ -199,7 +199,7 @@ struct SettingsWindow: View {
                 if personal.catalogue.isEmpty && personal.reading.isLoading {
                     ProgressView("Loading settings").controlSize(.small)
                 } else if matches.isEmpty {
-                    EmptyState(title: "No matching settings").environment(\.compactPanes, true)
+                    StateView("No matching settings", compact: true)
                 }
             }
             .listStyle(.sidebar)

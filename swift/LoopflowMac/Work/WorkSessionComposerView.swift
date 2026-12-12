@@ -167,8 +167,7 @@ struct WorkSessionComposerView: View {
             PreviewScope(target: $0.destination, machine: $0.machine, sessions: previewSessions(for: $0.destination))
         }
         if target != nil || composer.receipt != nil {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
+            Composer {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     if let target {
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
@@ -182,8 +181,7 @@ struct WorkSessionComposerView: View {
                         .font(Typography.meta)
                         HStack(spacing: Spacing.sm) {
                             let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })
-                            InputField("Write a Steer…", text: value) { submit(target) }
-                                .focused($composerFocused)
+                            InputField("Write a Steer…", text: value, focus: $composerFocused) { submit(target) }
                                 .disabled(composer.busy)
                             SegmentedSwitch(items: [.init(false, "Steer"), .init(true, "Queue")],
                                             selection: queued, compact: true) { queued = $0 }
@@ -203,10 +201,9 @@ struct WorkSessionComposerView: View {
                         }
                     }
                 }
-                .padding(.horizontal, Spacing.xxl)
+                .padding(.horizontal, Spacing.paneInset)
                 .padding(.vertical, Spacing.sm)
             }
-            .background(palette.commandBarBase)
             .onChange(of: store.navigationGeneration, initial: true) { _, _ in
                 if store.canvas.selection == selection, store.restoringVisit.focus == .composer {
                     composerFocused = true

@@ -155,7 +155,7 @@ struct WorkPage: View {
 
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
-    @State private var layout: WorkPageLayout = .both
+    @State private var zoomed: WorkPageZoom?
     @State private var splitRatio = SplitSizing.goldenRatio
     @State private var pendingTerminalFocus: Address?
     @State private var stageFocus: WorkStageFocus = .session
@@ -174,7 +174,7 @@ struct WorkPage: View {
         let sessions = panes.map(\.address)
         let multiplexer = workspace?.multiplexer
         let visiblePanes = panes.filter { pane in
-            layout != .page && (multiplexer?.isVisible(pane.address.paneId) ?? (pane.address == sessions.first))
+            zoomed != .brief && (multiplexer?.isVisible(pane.address.paneId) ?? (pane.address == sessions.first))
         }
         let visibleTerminals = Set(visiblePanes.filter(\.showsTerminal).map(\.address))
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
@@ -198,7 +198,7 @@ struct WorkPage: View {
         let work = store.projection.workID(for: selection)
         let emptySession = sessions.isEmpty && (checkpoint != nil ||
             (composer.hasDraft && work.map { store.projection.children(of: $0).isEmpty } == true))
-        let pageOnly = !emptySession && (sessions.isEmpty || layout == .page)
+        let pageOnly = zoomed == .brief || (!emptySession && sessions.isEmpty)
         VStack(alignment: .leading, spacing: 0) {
             let detailFocused = pageOnly || stageFocus == .detail
             let input = WorkSessionComposerView(store: store, selection: selection,
@@ -208,7 +208,8 @@ struct WorkPage: View {
             let detail = Pane(isFocused: detailFocused) {
                 VStack(alignment: .leading, spacing: 0) {
                     WorkDetailView(store: store, selection: selection,
-                        layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
+                        zoomed: zoomed == .brief,
+                        toggleZoom: sessions.isEmpty && !emptySession ? nil : { toggleZoom(.brief) }, focused: detailFocused,
                         sessionNotices: pageOnly ? sessionNotices : [],
                         didFocus: { stageFocus = .detail }, query: deck.query)
                     if pageOnly { input }
@@ -218,23 +219,33 @@ struct WorkPage: View {
             if pageOnly {
                 detail
             } else if emptySession {
-                RatioSplit(ratio: splitRatio, update: { splitRatio = $0 }) {
-                    EmptyWorkSession(store: store, selection: selection, checkpoint: checkpoint, focusRequest: checkpointFocus)
-                } second: { detail }
+                let session = EmptyWorkSession(store: store, selection: selection, checkpoint: checkpoint,
+                    focusRequest: checkpointFocus, zoomed: zoomed == .session, toggleZoom: { toggleZoom(.session) })
+                if zoomed == .session { session }
+                else {
+                    RatioSplit(ratio: splitRatio, update: { splitRatio = $0 }) { session } second: { detail }
+                }
             } else if let workspace {
                 let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint, checkpointPane: checkpointPane,
                     dropPane: dropPane, composerFocus: composerFocus, checkpointFocus: checkpointFocus,
                     sessionNotices: sessionNotices)
-                if layout == .session {
+                if zoomed == .session {
                     deckView
                 } else {
                     RatioSplit(ratio: splitRatio, update: { splitRatio = $0 }) {
-                        deckView.environment(\.stateTitleUsesSerif, false)
+                        deckView
                     } second: { detail }
                 }
             }
         }
         .background {
+            if !sessions.isEmpty || emptySession {
+                Button("") { toggleZoom(stageFocus == .detail ? .brief : .session) }
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             let readsAll = if case .workspace = selection { true } else { false }
             ForEach(readsAll ? candidates : visiblePanes.map(\.address), id: \.self) { address in
                 let live = store.isLive(address.machine)
@@ -266,16 +277,16 @@ struct WorkPage: View {
             guard store.canvas.selection == selection else { return }
             let focus = store.restoringVisit.focus
             stageFocus = focus == .page ? .detail : focus == .composer || focus == .checkpoint ? .composer : .session
-            if focus == .page, layout == .session { layout = .both }
+            if focus == .page, zoomed == .session { zoomed = nil }
             checkpointFocus = nil
             if focus == .checkpoint, let checkpoint {
-                if layout == .page { layout = .both }
+                if zoomed == .brief { zoomed = nil }
                 deck.focusCheckpoint(checkpoint, in: selection, presentations: panes)
                 checkpointFocus = store.navigationGeneration
             }
             if focus == .composer, let pending = composer.pendingDrop?.session,
                let pane = panes.first(where: { $0.address == pending }), !pane.isEndedHeadless {
-                if layout == .page { layout = .both }
+                if zoomed == .brief { zoomed = nil }
                 deck.setMode(.chat, for: pending, model: pane.transcript?.model)
                 deck.panes(for: selection, sessions: sessions)?.multiplexer.show(pending.paneId)
             }
@@ -288,12 +299,20 @@ struct WorkPage: View {
         }
     }
 
+    private func toggleZoom(_ pane: WorkPageZoom) {
+        if zoomed == pane { zoomed = nil }
+        else {
+            zoomed = pane
+            stageFocus = pane == .brief ? .detail : .session
+        }
+    }
+
     private func restoreTerminalFocus(in pane: WorkSessionPresentation?) {
         guard let pane, let workspace else { return }
         let address = pane.address
         guard pendingTerminalFocus == address,
               store.restoringVisit.focus == .terminal(address) else { return }
-        if layout == .page { layout = .both }
+        if zoomed == .brief { zoomed = nil }
         workspace.multiplexer.show(address.paneId)
         pendingTerminalFocus = nil
         if pane.showsTerminal {
@@ -319,21 +338,7 @@ struct WorkPage: View {
     }
 }
 
-enum WorkPageLayout: String, CaseIterable {
-    case both = "Page + Session"
-    case session = "Session"
-    case page = "Page"
-}
-
-struct WorkPageLayoutPicker: View {
-    @Binding var layout: WorkPageLayout
-
-    var body: some View {
-        Picker("Page layout", selection: $layout) {
-            ForEach(WorkPageLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }
-    }
-}
+private enum WorkPageZoom { case session, brief }
 
 private extension WorkPage {
     func sessionDeck(_ workspace: WorkPanes, panes: [WorkSessionPresentation], checkpoint: WaitingStop?,
@@ -348,7 +353,8 @@ private extension WorkPage {
                     WorkSessionPane(store: store, deck: deck, workspace: workspace,
                         presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
                         selection: selection, work: store.projection.workID(for: selection),
-                        dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
+                        dropComposer: address == dropPane ? store.composer(for: selection) : nil,
+                        zoomed: zoomed == .session, toggleZoom: { toggleZoom(.session) },
                         focused: focused, terminalFocused: focused && stageFocus == .session,
                         composerFocus: address == composerFocus ? store.navigationGeneration : nil,
                         checkpointFocus: address == checkpointPane ? checkpointFocus : nil,
@@ -397,7 +403,8 @@ private struct WorkSessionPane: View {
     let selection: WorkPageSelection
     let work: WorkId?
     let dropComposer: WorkComposer?
-    @Binding var layout: WorkPageLayout
+    let zoomed: Bool
+    let toggleZoom: () -> Void
     let focused: Bool
     let terminalFocused: Bool
     let composerFocus: Int?
@@ -432,7 +439,7 @@ private struct WorkSessionPane: View {
             VStack(spacing: 0) {
                 WorkSessionHeader(presence: presentation.status.value, viewers: presentation.reading?.viewers,
                     machine: remote ? store.machineName(address.machine) : nil,
-                    layout: $layout,
+                    zoomed: zoomed, toggleZoom: toggleZoom,
                     mode: presentation.canOpenTerminal ? presentation.mode : nil,
                     model: transcript?.model, focused: focused,
                     sessionSwitcher: sessionChoices.isEmpty ? nil : AnyView(sessionSwitcher),
@@ -454,7 +461,10 @@ private struct WorkSessionPane: View {
                     Button("Hide pane") { workspace.setCollapsed(paneId: address.paneId, collapsed: true) }
                         .disabled(!workspace.multiplexer.canHide)
                 }
-                SessionReadNotices(sentences: sessionNotices)
+                ForEach(sessionNotices, id: \.self) { sentence in
+                    InlineCallout(sentence, tone: .available)
+                        .padding(.horizontal, Spacing.paneInset)
+                }
                 if let message {
                     Text(message).font(Typography.meta).padding(Spacing.xs)
                 }
@@ -517,7 +527,7 @@ private struct WorkSessionPane: View {
     }
 
     private var sessionSwitcher: some View {
-        DropdownMenu("Switch Session") {
+        DropdownMenu(sessionLabel(presentation), truncates: true) {
             ForEach(sessionChoices, id: \.address) { pane in
                 Button(sessionLabel(pane)) { switchSession(pane, false) }
             }
@@ -527,6 +537,8 @@ private struct WorkSessionPane: View {
                 }
             }
         }
+        .accessibilityLabel("Switch conversation")
+        .accessibilityValue(sessionLabel(presentation))
         .accessibilityIdentifier("work-session-switcher")
     }
 
@@ -538,7 +550,7 @@ private struct WorkSessionPane: View {
     private var terminalModel: AnyView? {
         guard let model = presentation.transcript?.model, let session = model.session else { return nil }
         return AnyView(HarnessModelSwitcherView(model: model, session: session, switcher: switcher,
-                                               connected: model.awaitingFirstLive == nil, compact: true))
+                                               connected: model.awaitingFirstLive == nil, labelStyle: .icon))
     }
 
     private var fallbackFooter: some View {
@@ -566,7 +578,7 @@ private struct WorkSessionPane: View {
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         return VStack(spacing: 0) {
             if let failure = transcript.pagingFailure {
-                FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
+                InlineCallout("Could not load more transcript.", machine: failure).padding(Spacing.sm)
             }
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
@@ -879,7 +891,8 @@ struct WorkSessionHeader: View {
     let presence: SessionStatus
     let viewers: Viewers?
     let machine: String?
-    @Binding var layout: WorkPageLayout
+    var zoomed = false
+    var toggleZoom: () -> Void = {}
     var mode: SessionChatStateStore.Mode? = nil
     var model: SessionChatModel? = nil
     var focused = false
@@ -887,25 +900,20 @@ struct WorkSessionHeader: View {
     var terminalModel: AnyView? = nil
     var switchMode: @MainActor (SessionChatStateStore.Mode) -> Void = { _ in }
     let open: (WorkTerminalViewer) -> Void
-    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
 
     var body: some View {
         let title = [presence.title, machine].compactMap { $0 }.joined(separator: " · ")
         PaneHeader(leading: mode.map { .modes(title: title, items: [.init(.chat, "Chat"), .init(.tui, "TUI")], selection: $0) }
-            ?? .label(title), focused: focused, select: switchMode) {
-            if terminalModel == nil { sessionSwitcher }
+            ?? .label(title), focused: focused, titleControl: sessionSwitcher, select: switchMode) {
+            RexIconButton(zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                          zoomed ? "Restore panes (⇧⌘↩)" : "Zoom conversation (⇧⌘↩)", action: toggleZoom)
             terminalModel
-            if mode == .chat, let model {
-                DropdownMenu("Activity: \(activity.rawValue)") {
+            PaneOptionsMenu("Pane options") {
+                if mode == .chat, let model {
                     ChatActivityPicker()
                     ChatLiveTailToggle(model: model)
+                    Divider()
                 }
-                .accessibilityIdentifier("work-activity-menu")
-            }
-            PaneOptionsMenu("Pane options") {
-                WorkPageLayoutPicker(layout: $layout)
-                if let sessionSwitcher, terminalModel != nil { sessionSwitcher }
-                Divider()
                 Menu("Open in…") {
                     ForEach(WorkTerminalViewer.allCases, id: \.self) { viewer in
                         Button("Open in \(viewer.rawValue)") { open(viewer) }
@@ -929,24 +937,6 @@ struct WorkSessionHeader: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-        }
-    }
-}
-
-struct SessionReadNotices: View {
-    let sentences: [String]
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        if !sentences.isEmpty {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                ForEach(sentences, id: \.self) { sentence in
-                    Text(verbatim: sentence)
-                }
-            }
-            .font(Typography.meta)
-            .foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, Spacing.paneInset)
         }
     }
 }

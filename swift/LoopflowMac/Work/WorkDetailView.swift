@@ -5,7 +5,8 @@ import SwiftUI
 struct WorkDetailView: View {
     let store: WorkStore
     let selection: WorkPageSelection
-    var layout: Binding<WorkPageLayout>? = nil
+    var zoomed = false
+    var toggleZoom: (() -> Void)?
     var focused = true
     var sessionNotices: [String] = []
     /// Keyboard focus landed in the page, so the Stage follows it here.
@@ -41,16 +42,17 @@ struct WorkDetailView: View {
                         }
                     }
                 }
-                if let layout {
-                    PaneOptionsMenu("Page layout") {
-                        WorkPageLayoutPicker(layout: layout)
-                    }
+                if let toggleZoom {
+                    RexIconButton(zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                  zoomed ? "Restore panes (⇧⌘↩)" : "Zoom Brief (⇧⌘↩)", action: toggleZoom)
                 }
             }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {
-                    SessionReadNotices(sentences: sessionNotices)
+                    ForEach(sessionNotices, id: \.self) { sentence in
+                        InlineCallout(sentence, tone: .available)
+                    }
                     if let work {
                         workFacets(work)
                     } else if let report = store.projection.workspace(selection) {
@@ -114,10 +116,10 @@ struct WorkDetailView: View {
 
     @ViewBuilder private func workFacets(_ work: Work) -> some View {
         if let reference = work.shortName ?? work.repository?.remoteUrl, reference != work.title {
-            Text(reference).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            MetaLine([.init(reference)])
         }
         if let detailError {
-            Text("Page details unavailable · \(detailError)").foregroundStyle(palette.textSecondary)
+            InlineCallout("Work details unavailable", machine: detailError)
         }
         if let detail, !detail.brief.isEmpty {
             WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }
@@ -145,7 +147,7 @@ struct WorkDetailView: View {
             }
         }
         if !allSessions.isEmpty {
-            WorkFacet("Sessions") {
+            WorkFacet("Conversations") {
                 ForEach(allSessions, id: \.session.id) { item in
                     sessionLine(item.session, evidence: item.evidence)
                 }
@@ -171,7 +173,7 @@ struct WorkDetailView: View {
     }
 
     private func runFacet(_ report: WorkTreeProjection.Report<WorkExecution>) -> some View {
-        WorkFacet("Run") {
+        WorkFacet("Workflow") {
             Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
             WorkRunRead(store: store, report: report) { run in
                 Text(report.value.sentence)
@@ -314,11 +316,7 @@ struct WorkChildrenView: View {
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(visible, id: \.id) { child in
-                        WorkRow(store: store, entry: .init(work: child, depth: 0))
-                    }
-                }
+                WorkTable(store: store, rows: visible.map { .work(.init(work: $0, depth: 0)) }, compact: true)
             }
         }
     }
@@ -392,8 +390,8 @@ struct WorkBindSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Bind to Work").serif(.title)
-            SearchBox { TextField("Filter by title, ID, or Area", text: $query).textFieldStyle(.plain) }
+            Text("Bind to Work").font(Typography.lede)
+            InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
             List(store.projection.entries(.all, search: query.trimmingCharacters(in: .whitespacesAndNewlines)),
                  selection: $target) { entry in
                 Text(entry.work.title)

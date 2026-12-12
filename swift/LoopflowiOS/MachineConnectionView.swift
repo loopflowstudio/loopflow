@@ -78,7 +78,7 @@ struct MachineAddressView: View {
                     VStack(alignment: .leading, spacing: Spacing.xxl) {
                         if replacing == nil && !enteringAddress {
                             Text("Your work,\nwithin reach.")
-                                .serif(.display)
+                                .font(Typography.lede)
                         }
                         Text(enteringAddress
                             ? "Enter or paste the Tailscale address shown in Desktop’s Mobile settings."

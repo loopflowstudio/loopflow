@@ -40,19 +40,19 @@ Desktop also owns independent scenes and native system panels (Settings, About, 
 
 ## 2. Canonical vocabulary
 
-Shared across Rust wire sentences, CLI help, Loopflow Desktop, and Loopflow Mobile:
+Use **Run** and **Session** in code, CLI commands, and wire contracts. Desktop and Mobile can say **Workflow** for a Run and **Conversation** or **Thread** for a Session when those words read naturally. For example, an empty pane can say “No conversation yet.”
 
 | Concept | Canonical Label | Retired / Avoid in UI Chrome |
 |---|---|---|
 | Unit of intent | **Work** | ~~Task~~, ~~Issue~~, ~~Card~~ |
-| Execution | **Run** | ~~Workflow~~, ~~Pipeline~~, ~~Job~~ |
-| Conversation | **Session** | ~~Agent~~, ~~Thread~~ |
+| Execution | **Run** | ~~Pipeline~~, ~~Job~~ |
+| Conversation | **Session** | ~~Agent~~ |
 | Git checkout | **Workspace** | ~~Worktree~~, ~~Checkout~~ (as top-level tab/noun) |
 | Host computer | **Machine** (`This Mac` for local) | ~~Host~~, ~~Node~~ |
 | Run states | **Waiting · Working · Stopped · Idle** | ~~Ready~~, ~~Ready for you~~, ~~Running~~, ~~Working now~~, ~~Moving~~, ~~Not started~~, ~~Busy~~, ~~Blocked~~ |
 | Sidebar inclusion | **Attend** / **Unattend** | ~~Pin~~, ~~Watch~~, ~~Follow~~, ~~Started~~ |
 | Session modes | **Chat · TUI** | ~~Terminal~~ (collides with Shell) |
-| Companion modes | **Brief · Changes · Files · Run · Pages** | ~~Page~~ (collides with Place and `lf page`), ~~Review~~ (collides with diff review) |
+| Companion modes | **Brief · Changes · Files · Workflow · Pages** | ~~Page~~ (collides with Place and `lf page`), ~~Review~~ (collides with diff review) |
 | On-demand workspace shell | **Shell** | ~~Console~~, ~~Terminal drawer~~ |
 | Open action | **Open** | ~~Page~~ (as row button) |
 

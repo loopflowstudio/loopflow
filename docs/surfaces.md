@@ -171,8 +171,8 @@ Machine is live and healthy.
   its parent hierarchy (unattended ancestors appear as quiet group rows so
   collapse and status rollup keep working; with none attended, the sidebar
   reads **Nothing attended.**). Each row shows its short name (or title when
-  unnamed), its muted full title underneath when a short name is set, and the
-  owning Machine right-aligned for remote Work (omitted for this Mac). Healthy
+  unnamed), with the full title below in Comfortable density. Remote Work
+  shows its owning Machine on the right when space permits. Healthy
   rows carry no trailing status words. A single leading `6 pt` dot marks state
   from live Machine reports: **amber** for **Waiting** (an unanswered checkpoint
   addressed to you or a blocked PR landing), **red** for failed **Stopped**
@@ -202,8 +202,8 @@ Machine is live and healthy.
   **Ready** route; saved preferences referencing Ready open **All Work**).
   Search by title, ID, or Area, or filter by **All**, **Waiting**, **Working**,
   **Stopped**, or **Idle** (sharing the same status filter as the sidebar).
-  Works with no live Machine report stay listed under **All** only so
-  unreachable Machines are never mistaken for **Idle**. Provider limits appear
+  A status match needs a live Machine report. The table keeps the matching
+  rows’ ancestors for context. Provider limits appear
   in an inline callout above the table. Empty cells stay blank rather than
   showing `—`, and clicking a row opens its Work. You can bind a local unbound
   Session to its Work from its Page.
@@ -271,12 +271,11 @@ Machine is live and healthy.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Brief** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
-  sheet. When a Work has more than one Session, open **Switch Session** in the
-  pane header to switch Sessions or choose **Open beside** to split a second
-  Session horizontally. The pane header also holds **Activity ▾** (activity
-  mode and **Live tail**), the **Chat │ TUI** switch, and `…` to inspect
-  viewers or open a terminal in Ghostty, Herdr, or Rex. Use **Zoom** (**⇧⌘↩**)
-  to expand one pane across the canvas. Switching Work, zooming away, or
+  sheet. When a Work has more than one Session, click the conversation title
+  to switch or choose **Open beside** to split a second Session horizontally.
+  The pane header holds the **Chat │ TUI** switch and `…` for **Activity**,
+  **Live tail**, viewer details, and opening a terminal in Ghostty, Herdr, or
+  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work, zooming away, or
   returning to **Chat** detaches hidden terminal viewers. Desktop retries a
   transient attachment failure once. Quitting Desktop leaves Sessions on their
   Machines so they enter
@@ -372,7 +371,7 @@ pointer or scrolling dismisses the hint immediately.
   switches. If every Desktop window showing a Chat is minimized or covered,
   Chat stays connected and draws the newest transcript when you return.
 - Switch transcript **Activity** between **Grouped**, **Full**, and **Essential**
-  in the pane’s **Activity ▾** menu, **Settings → General**, the **View → Activity**
+  in the pane’s **…** menu, **Settings → General**, the **View → Activity**
   menu, **⌘⇧D**, or `v` while reading (the setting applies across Sessions and
   persists across restarts). **Full** shows expanded thoughts in dimmer secondary text and every
   tool call as its own row. **Grouped** (the default) collapses consecutive
@@ -399,7 +398,7 @@ pointer or scrolling dismisses the hint immediately.
   while the provider is still writing its reply. The committed transcript
   replaces the preview in place. Find, Cite, Copy, and reading handoffs use the
   committed rows.
-- Toggle **Live tail** in the pane’s **Activity ▾** menu (or the pane strip in
+- Toggle **Live tail** in the pane’s **…** menu (or the pane strip in
   repository windows) or choose **Toggle live tail** in the Chat command list
   (`?`). It defaults to on in every activity mode and remembers
   your choice per device. Turning it off stops the watch immediately.

@@ -20,7 +20,7 @@ struct ChatComposerView: View {
     private var modelSwitcher: HarnessModelSwitcherView? {
         guard let session, let switcher = actions.modelSwitcher else { return nil }
         return HarnessModelSwitcherView(model: model, session: session, switcher: switcher,
-                                       connected: canSend && model.awaitingFirstLive == nil, compact: compactSwitcher)
+                                       connected: canSend && model.awaitingFirstLive == nil, labelStyle: compactSwitcher ? .compact : .full)
     }
 
     private var openCheckpoint: Checkpoint? {
@@ -116,21 +116,18 @@ struct ChatComposerView: View {
             .padding(.horizontal, Spacing.sm)
     }
 
-    /// One edge-to-edge base: the slip above the composer, a `stageEdge` hairline on top.
+    /// The input stays in the pane footer below the transcript and its notices.
     @ViewBuilder private var commandBar: some View {
         if !isReadOnly {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                if openCheckpoint == nil {
-                    ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
-                                         canReturnToCheckpoint: canReturnToCheckpoint)
+            Composer(focused: stageFocused) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    if openCheckpoint == nil {
+                        ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
+                                             canReturnToCheckpoint: canReturnToCheckpoint)
+                    }
                 }
-            }
-            .readingColumn(density)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, Spacing.sm)
-            .background(stageFocused ? palette.commandBarBase : Color.clear)
-            .overlay(alignment: .top) {
-                Rectangle().fill(stageFocused ? palette.stageEdge : Color.clear).frame(height: Mark.hairline)
+                .readingColumn(density)
+                .padding(.bottom, Spacing.sm)
             }
         }
     }

@@ -1,8 +1,24 @@
 import Foundation
 import Loopflow
 
-enum WorkFilter: Hashable {
-    case all, ready, active, notStarted
+enum WorkStatusFilter: String, CaseIterable, Codable, Sendable {
+    case all, waiting, working, stopped, idle, done
+
+    var title: String { rawValue.capitalized }
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        let spelling = try value.decode(String.self)
+        switch spelling {
+        case "any": self = .all
+        case "running": self = .working
+        default:
+            guard let filter = Self(rawValue: spelling) else {
+                throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown Work status filter")
+            }
+            self = filter
+        }
+    }
 }
 
 enum WaitingItem: Identifiable, Sendable {
@@ -44,13 +60,7 @@ enum WaitingItem: Identifiable, Sendable {
 }
 
 struct WorkSidebarFilter: Codable, Equatable, Sendable {
-    enum Run: String, CaseIterable, Codable, Sendable {
-        case any, running, waiting, stopped, idle, done
-
-        var title: String { rawValue.capitalized }
-    }
-
-    var run = Run.any
+    var run = WorkStatusFilter.all
     var machine: String?
 }
 
@@ -114,8 +124,7 @@ struct WorkTreeProjection: Sendable {
     }
 
     private struct EntryKey: Hashable {
-        let filter: WorkFilter
-        let attended: Set<WorkId>
+        let filter: WorkStatusFilter
         let search: String
     }
 
@@ -329,34 +338,25 @@ struct WorkTreeProjection: Sendable {
         return result
     }
 
-    /// One walk per filter and search in this projection, with the attended set
-    /// also part of the query for the Active filter.
-    func entries(_ filter: WorkFilter, attended: Set<WorkId> = [], search: String = "") -> [Entry] {
-        memo.entries(EntryKey(filter: filter, attended: filter == .active ? attended : [], search: search)) {
-            computeEntries(filter, attended: attended, search: search)
+    func entries(_ filter: WorkStatusFilter, search: String = "") -> [Entry] {
+        memo.entries(EntryKey(filter: filter, search: search)) {
+            computeEntries(filter, search: search)
         }
     }
 
     /// Entry-list walks since this projection was built; tests read it.
     var entryWalks: Int { memo.walks }
 
-    private func computeEntries(_ filter: WorkFilter, attended: Set<WorkId>, search: String) -> [Entry] {
-        let matches: [WorkId]
-        switch filter {
-        case .notStarted: return []
-        case .all: matches = []
-        case .ready: matches = Array(waitingRanges.keys)
-        case .active:
-            matches = Array(attended) + states.compactMap { id, reports in
-                reports.contains { report in
-                    report.cachedAt == nil && (
-                        report.value.primaryRun?.state == .running ||
-                        report.value.primaryRun?.state == .waiting ||
-                        report.value.sessions.contains(where: Self.isAttachable)
-                    )
-                } ? id : nil
-            }
+    private func computeEntries(_ filter: WorkStatusFilter, search: String) -> [Entry] {
+        let matches: [WorkId] = switch filter {
+        case .all: []
+        case .waiting: Array(waitingRanges.keys)
+        case .working: workingOrder
+        case .stopped: states.keys.filter { status(for: $0)?.status == .stopped }
+        case .idle: states.keys.filter { status(for: $0)?.status == .idle }
+        case .done: works.values.filter { $0.ended != nil }.map(\.id)
         }
+        let matching = Set(matches)
         var visible: Set<WorkId> = []
         for id in matches {
             var next: WorkId? = id
@@ -372,8 +372,11 @@ struct WorkTreeProjection: Sendable {
             let index = result.count
             result.append(Entry(work: work, depth: depth))
             for child in childIds[id] ?? [] { collect(child, at: depth + 1, ancestorMatches: matches) }
-            if result.count == index + 1, !matches, !id.rawValue.localizedStandardContains(search) {
-                result.removeLast()
+            if result.count == index + 1 {
+                let matchesSearch = matches || id.rawValue.localizedStandardContains(search)
+                if !matchesSearch || (filter != .all && !matching.contains(id)) {
+                    result.removeLast()
+                }
             }
         }
         for root in rootIds { collect(root, at: 0, ancestorMatches: search.isEmpty) }
@@ -406,11 +409,11 @@ struct WorkTreeProjection: Sendable {
                 matches = machineMatches && work.ended != nil
             case .waiting:
                 matches = waitingItems(for: id).contains { machinesMatch($0.machine) }
-            case .running:
+            case .working:
                 matches = state?.value.status == .working
             case .stopped:
                 matches = state?.value.status == .stopped
-            case .any:
+            case .all:
                 matches = machineMatches && work.ended == nil && attended.contains(id)
             case .idle:
                 matches = attended.contains(id) && state?.value.status == .idle

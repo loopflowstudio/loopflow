@@ -115,7 +115,7 @@ struct WorkCompanionTests {
         ])
     }
 
-    @Test func dropsPendingReadsWhenChangingCheckoutAndClosesAPageBackToItsPriorView() async throws {
+    @Test func dropsPendingPatchesWhenChangingCheckout() async throws {
         let (started, signal) = AsyncStream.makeStream(of: Void.self)
         let (released, release) = AsyncStream.makeStream(of: Void.self)
         let fixture = CheckoutBrowserFixture.self
@@ -126,11 +126,6 @@ struct WorkCompanionTests {
                 for await _ in released { break }
             }
         })
-        companion.show(.reviewPage(path: ".lf/scratch/first.html"))
-        companion.show(.reviewPage(path: ".lf/scratch/second.html"))
-        companion.closePage()
-        #expect(companion.view == .changes(turn))
-
         let changes = companion.changes
         let request = try #require(changes.request)
         let pending = Task { await changes.readPatch(fixture.path, for: request) }
@@ -146,6 +141,75 @@ struct WorkCompanionTests {
         await pending.value
         #expect(changes.request != request)
         #expect(changes.patches.isEmpty)
+    }
+
+    @Test func discoversBuiltPagesAndReopensAtTheSavedOffset() async throws {
+        let fixture = CheckoutBrowserFixture.self
+        let calls = CheckoutReadLog()
+        let turn = WorkChangeRange.turn(before: "abc", after: "def")
+        let companion = fixture.companion(.changes(turn), query: fixture.query { await calls.append($0) })
+        await companion.discoverPages(for: fixture.checkout)
+        #expect(companion.availablePages.current == [fixture.reviewPath, fixture.secondReviewPath])
+        #expect(await calls.reads == [.workspaceFilesFind(fixture.workspace, machine: fixture.machine,
+                                                          query: nil, limit: 0)])
+
+        companion.show(.reviewPage(path: fixture.reviewPath))
+        let first = try #require(companion.pageRequest)
+        await companion.readPage(first)
+        let offset = CGPoint(x: 10, y: 180)
+        companion.noteScroll(offset, for: first)
+        #expect(companion.reviewHTML == fixture.reviewHTML(fixture.reviewPath))
+        companion.show(.reviewPage(path: fixture.secondReviewPath))
+        #expect(companion.reviewHTML == nil)
+        let second = try #require(companion.pageRequest)
+        #expect(companion.savedOffset(for: second.identity) == .zero)
+        await companion.readPage(second)
+        companion.closePage()
+        #expect(companion.view == .changes(turn))
+        companion.show(.reviewPage(path: fixture.reviewPath))
+        let reopened = try #require(companion.pageRequest)
+        #expect(reopened.revision != first.revision)
+        #expect(companion.reviewHTML == fixture.reviewHTML(fixture.reviewPath))
+        #expect(companion.savedOffset(for: reopened.identity) == offset)
+        await companion.readPage(reopened)
+        #expect(await calls.reads.filter {
+            if case .workspaceFileRead(_, _, fixture.reviewPath, _, _) = $0 { return true }
+            return false
+        }.count == 2)
+    }
+
+    @Test func dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() async throws {
+        let fixture = CheckoutBrowserFixture.self
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        let (released, release) = AsyncStream.makeStream(of: Void.self)
+        let calls = CheckoutReadLog()
+        let companion = fixture.companion(.reviewPage(path: fixture.reviewPath), query: fixture.query { read in
+            if case .workspaceFileRead(_, _, fixture.reviewPath, _, _) = read {
+                signal.yield(())
+                for await _ in released { break }
+            } else {
+                await calls.append(read)
+                if await calls.reads.count == 1 { throw RegistryQueryError("Machine went offline") }
+            }
+        })
+        let first = try #require(companion.pageRequest)
+        let pending = Task { await companion.readPage(first) }
+        defer { pending.cancel(); signal.finish(); release.finish() }
+        for await _ in started { break }
+        companion.show(.reviewPage(path: fixture.secondReviewPath))
+        await companion.readPage(try #require(companion.pageRequest))
+        #expect(companion.pageFailure == "Machine went offline")
+        companion.reloadPage()
+        let second = try #require(companion.pageRequest)
+        await companion.readPage(second)
+        release.yield(())
+        await pending.value
+        #expect(companion.pageFailure == nil)
+        #expect(companion.reviewHTML == fixture.reviewHTML(fixture.secondReviewPath))
+        companion.follow(nil)
+        #expect(companion.view == .page)
+        #expect(companion.availablePages.isLoading)
+        #expect(companion.savedOffset(for: second.identity) == .zero)
     }
 
     @Test func retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() async throws {

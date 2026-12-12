@@ -239,10 +239,10 @@ the strip once every Machine is live and healthy.
   much it cost. Unpriced spend appears as `—`.
 - **Companion pane (Page, Changes, Files, and Review pages).** In a Work with a
   live checkout, the right-hand companion header switches between **Page**,
-  **Changes**, and **Files**, plus a **Review pages** menu whenever built
-  `.lf/scratch/*.html` pages exist (raw `.page.html` sources are omitted; narrow
-  panes collapse the switch and menu into one view picker so **Attend**,
-  **Memory**, and `…` stay clear). For example, click **Open in Changes** on a
+  **Changes**, and **Files**, plus a **Review pages** menu that lists built
+  `.lf/scratch/*.html` pages when opened (raw `.page.html` sources are omitted).
+  Narrow panes collapse the switch and menu into one view picker so **Attend**,
+  **Memory**, and `…` stay clear. For example, click **Open in Changes** on a
   Chat turn-diff card: the companion opens beside the conversation—revealing
   itself if hidden and widening to at least 420 pt when the window allows—while
   leaving keyboard focus in the composer. Shift-click two lines to pin a note,

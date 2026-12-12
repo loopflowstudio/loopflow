@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import ViewInspector
+import WebKit
 
 @testable import Loopflow
 @testable import LoopflowMac
@@ -73,7 +74,7 @@ struct WorkDesktopTests {
         }
     }
 
-    @Test func openingTurnChangesKeepsTheNativeComposerAndSendsThePinnedRange() async throws {
+    @Test func openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() async throws {
         try await withLiveFixture { store, _ in
             let work = try #require(store.projection.ready.keys.first)
             let selection = WorkPageSelection.work(work)
@@ -111,7 +112,7 @@ struct WorkDesktopTests {
 
             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 720),
                                   styleMask: .titled, backing: .buffered, defer: false)
             window.contentView = host
             defer { window.contentView = nil }
@@ -166,6 +167,66 @@ struct WorkDesktopTests {
             _ = try await waitFor("Branch changes")
             #expect(companion.view == .changes(.branch))
 
+            let pagePath = CheckoutBrowserFixture.reviewPath
+            let command = ChatItem(key: .init(sourceGen: "review", recordLocator: "1", partOrdinal: 0),
+                content: .tool(name: "exec", effect: .runs, status: .completed,
+                    subject: .init(kind: .command, text: "lf page show \(pagePath)"),
+                    input: nil, output: nil, duration: nil))
+            let turn = ChatTurn(key: command.key, conversation: .init(harness: "codex", agentSessionID: "review"),
+                                state: .ended, items: [command])
+            model.apply(.available(ChatTranscript(source: .read, session: model.session, turns: [turn])))
+            let openPage = try await waitFor("Open full page")
+            model.focusComposer()
+            try await eventually("composer focus before opening the review page", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                return window.firstResponder === editor
+            }
+            try press(openPage)
+            @MainActor func waitForPage(_ path: String) async throws -> WKWebView {
+                try await eventually("HTML document \(path)", timeout: .seconds(5)) {
+                    window.layoutIfNeeded()
+                    let web = CheckoutBrowserFixture.reviewWebView(in: host)
+                    return web?.title == path && web?.isLoading == false
+                }
+                return try #require(CheckoutBrowserFixture.reviewWebView(in: host))
+            }
+            let web = try await waitForPage(pagePath)
+            #expect(window.firstResponder === editor)
+            #expect(window.attachedSheet == nil)
+            #expect(companion.view == .reviewPage(path: pagePath))
+            _ = try await web.callAsyncJavaScript("await choose()", arguments: [:], in: nil, contentWorld: .page)
+            #expect(comments.items.first?.isPage(pagePath) == true)
+            #expect(comments.items.count == 1)
+            _ = try await web.evaluateJavaScript("window.scrollTo(0, 240)")
+            let page = try #require(companion.pageRequest?.identity)
+            try await eventually("saved review scroll position", timeout: .seconds(5)) {
+                companion.savedOffset(for: page).y >= 200
+            }
+
+            let secondPath = CheckoutBrowserFixture.secondReviewPath
+            #expect(axElement("Review pages", in: host) != nil || axElement("Companion views", in: host) != nil)
+            // AppKit presents the picker in a separate window. Exercise its checkout read
+            // and selection here while keeping the Work window offscreen.
+            await companion.discoverPages(for: checkout)
+            #expect(companion.availablePages.current?.contains(secondPath) == true)
+            companion.show(.reviewPage(path: secondPath))
+            let second = try await waitForPage(secondPath)
+            #expect(second !== web)
+            _ = try await second.callAsyncJavaScript("await choose()", arguments: [:], in: nil, contentWorld: .page)
+            #expect(comments.items.contains { $0.isPage(secondPath) })
+            try press(try await waitFor("Close tech-map.HTML"))
+            _ = try await waitFor("Branch changes")
+            #expect(companion.view == .changes(.branch))
+
+            try press(try await waitFor("Open full page"))
+            let reopened = try await waitForPage(pagePath)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while (try await reopened.evaluateJavaScript("window.scrollY") as? Double ?? 0) < 200 {
+                try #require(ContinuousClock.now < deadline, "Reopened page should restore the saved scroll position")
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            companion.closePage()
+
             let panes = try #require(deck.existingPanes(for: selection))
             let other = try #require(panes.multiplexer.layout.paneIds.first { $0 != panes.multiplexer.focusedPaneId })
             panes.multiplexer.setFocusedPane(other)
@@ -173,7 +234,7 @@ struct WorkDesktopTests {
             companion.layout = .session
             store.show(.allWork)
             store.step(.back)
-            _ = try await waitFor("Open in Changes")
+            _ = try await waitFor("Open full page")
             #expect(companion.layout == .session)
             #expect(axElement("Branch changes", in: host) == nil)
         }

@@ -12,6 +12,7 @@ struct WorkCompanionPane: View {
     var didFocus: () -> Void = {}
     var canNote = false
     let open: (WorkCompanionView) -> Void
+    var openDeepLink: (@MainActor (URL) -> Void)? = nil
 
     @State private var memoryRevision = 0
     @Environment(\.interfaceDensity) private var density
@@ -34,6 +35,10 @@ struct WorkCompanionPane: View {
                     .id(range)
                     .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
                     .environment(\.stateTitleUsesSerif, false)
+            } else if let request = companion.pageRequest {
+                reviewPage(request)
+                    .id(request.identity)
+                    .environment(\.stateTitleUsesSerif, false)
             } else {
                 WorkDetailView(store: store, selection: selection, didFocus: didFocus,
                                query: deck.query, memoryRevision: memoryRevision)
@@ -41,21 +46,64 @@ struct WorkCompanionPane: View {
         }
     }
 
+    private func reviewPage(_ request: WorkCompanion.PageRequest) -> some View {
+        let page = request.identity
+        let workspace = store.projection.workspace(.workspace(machineId: page.checkout.machine, id: page.checkout.workspace))
+        let remote = page.checkout.machine != store.localMachineId
+        return Group {
+            if let failure = companion.pageFailure {
+                StateView("Review page unavailable", sentence: failure) {
+                    Button("Retry", action: companion.reloadPage)
+                        .buttonStyle(LoopflowButtonStyle(.neutral))
+                }
+            } else if let html = companion.reviewHTML {
+                let stamped = html.contains(ReviewPageBridge.stamp)
+                let bridge = stamped ? TaskHTMLBridge(
+                    comments: deck.reviewComments(for: page.checkout.work), path: page.path,
+                    localDirectoryOverride: {
+                        guard remote else { return nil }
+                        guard let repository = workspace?.value.repository else {
+                            throw RegistryQueryError("This operation needs a local repository checkout.")
+                        }
+                        return try await deck.query.repositoryPath(repository.rawValue)
+                    }) : nil
+                TaskHTMLView(html: html, baseURL: remote ? nil : workspace.map {
+                    URL(fileURLWithPath: $0.value.path).appending(path: page.path)
+                }, bridge: bridge, onOpenDeepLink: openDeepLink,
+                    initialOffset: companion.savedOffset(for: page),
+                    onScrollOffsetChange: { companion.noteScroll($0, for: request) })
+                    .id(stamped)
+            } else {
+                ProgressView("Reading review page…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: request) { await companion.readPage(request) }
+    }
+
     private var header: some View {
         HStack(spacing: Spacing.sm) {
-            if companion.checkout != nil {
-                let changesSelected = if case .changes = companion.view { true } else { false }
+            if let checkout = companion.checkout {
                 // The view switch selects the surface. The range row selects the comparison.
                 ViewThatFits(in: .horizontal) {
-                    SegmentedSwitch(items: [.init(false, "Page"), .init(true, "Changes")],
-                                    selection: changesSelected, compact: true) { changes in
-                        if changes != changesSelected { open(changes ? .changes(companion.changes.range) : .page) }
+                    HStack(spacing: Spacing.xs) {
+                        SegmentedSwitch(items: viewItems, selection: companion.view, compact: true) { view in
+                            if view != companion.view { open(view) }
+                        }
+                        WorkReviewPagesPicker(companion: companion, checkout: checkout, open: open)
                     }
-                    DropdownMenu(changesSelected ? "Changes" : "Page") {
-                        Button("Page") { open(.page) }
-                        Button("Changes") { open(.changes(companion.changes.range)) }
+                    HStack(spacing: 0) {
+                        WorkReviewPagesPicker(companion: companion, checkout: checkout, items: baseItems, open: open)
+                        if let page = companion.pageRequest?.identity {
+                            Button(action: companion.closePage) {
+                                Image(systemName: "xmark")
+                            }
+                            .buttonStyle(LoopflowButtonStyle(.quiet))
+                            .accessibilityLabel("Close \(page.title)")
+                            .help("Close \(page.title)")
+                        }
                     }
                 }
+                .id(checkout)
             }
             Spacer(minLength: 0)
             HStack(spacing: Spacing.xs) {
@@ -95,5 +143,91 @@ struct WorkCompanionPane: View {
         }
         .padding(.horizontal, Spacing.sm)
         .frame(height: density.stripHeight)
+    }
+
+    private var viewItems: [SegmentedSwitch<WorkCompanionView>.Item] {
+        var items = baseItems
+        if let page = companion.pageRequest?.identity {
+            items.append(.init(companion.view, page.title, close: companion.closePage))
+        }
+        return items
+    }
+
+    private var baseItems: [SegmentedSwitch<WorkCompanionView>.Item] {
+        [.init(.page, "Page"), .init(.changes(companion.changes.range), "Changes")]
+    }
+}
+
+private struct WorkReviewPagesPicker: View {
+    let companion: WorkCompanion
+    let checkout: WorkCheckout
+    var items: [SegmentedSwitch<WorkCompanionView>.Item] = []
+    let open: (WorkCompanionView) -> Void
+
+    @State private var presented = false
+    @State private var attempt = 0
+    @Environment(\.palette) private var palette
+
+    private var title: String {
+        guard !items.isEmpty else { return "Review pages" }
+        switch companion.view {
+        case .page: return "Page"
+        case .changes: return "Changes"
+        case .files: return "Files"
+        case .reviewPage: return "Review"
+        }
+    }
+
+    var body: some View {
+        Button { presented.toggle() } label: {
+            HStack(spacing: Spacing.xs) {
+                Text(title)
+                Image(systemName: "chevron.down").foregroundStyle(palette.textTertiary)
+            }
+        }
+        .buttonStyle(LoopflowButtonStyle(.quiet))
+        .fixedSize()
+        .accessibilityLabel(items.isEmpty ? "Review pages" : "Companion views")
+        .popover(isPresented: $presented, arrowEdge: .bottom) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Spacing.xs) {
+                    if !items.isEmpty {
+                        ForEach(items) { item in
+                            SidebarRow(title: item.title, selected: companion.view == item.value) {
+                                presented = false
+                                open(item.value)
+                            }
+                        }
+                        SectionHeading("Review pages").padding(.horizontal, Spacing.sm)
+                    }
+                    if let failure = companion.availablePages.failure {
+                        Text(failure).font(Typography.meta)
+                            .foregroundStyle(palette.textSecondary).padding(Spacing.sm)
+                        SidebarRow(title: "Retry") { attempt += 1 }
+                    } else if let pages = companion.availablePages.current {
+                        if pages.isEmpty {
+                            Text("No review pages yet.").font(Typography.meta)
+                                .foregroundStyle(palette.textSecondary).padding(Spacing.sm)
+                        }
+                        ForEach(pages, id: \.self) { path in
+                            let view = WorkCompanionView.reviewPage(path: path)
+                            SidebarRow(title: ReviewPageIdentity(checkout: checkout, path: path).title,
+                                       selected: companion.view == view) {
+                                presented = false
+                                open(view)
+                            }
+                            .help(path)
+                        }
+                    } else {
+                        ProgressView("Finding review pages…").padding(Spacing.sm)
+                    }
+                }
+                .padding(Spacing.xs)
+            }
+            .frame(width: 280)
+            .frame(minHeight: HitTarget.minimum, maxHeight: 320)
+            .defaultScrollAnchor(.top)
+            .task(id: attempt) { await companion.discoverPages(for: checkout) }
+        }
     }
 }

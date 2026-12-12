@@ -1,6 +1,8 @@
 #if os(macOS)
+import AppKit
 import Foundation
 import Testing
+import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -87,6 +89,46 @@ enum CheckoutBrowserFixture {
         """
 
     static let checkout = WorkCheckout(machine: machine, workspace: workspace, work: work)
+    static let reviewPath = ".lf/scratch/ship-review.html"
+    static let secondReviewPath = ".lf/scratch/tech-map.HTML"
+
+    static func reviewHTML(_ path: String) -> String {
+        """
+        <!doctype html>
+        <title>\(path)</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+        :root { color-scheme: light dark; font: 16px system-ui; }
+        body { padding: 20px; margin: 0; min-height: 1800px; }
+        h1 { font: 30px Georgia, serif; margin: 0 0 12px; }
+        button, input { font: inherit; }
+        </style>
+        \(ReviewPageBridge.stamp)
+        {"path":"\(path)","build_id":"review","controls":[{"kind":"choice","id":"delivery",
+         "label":"What should happen after this review?","reference":"\(path) Delivery: ",
+         "options":[{"value":"keep","label":"Keep this change","reply":"Keep this change"}]}]}
+        </script>
+        <h1>Ship review</h1>
+        <p>Check the reconnect before merging.</p>
+        <button onclick="choose()">Keep this change</button>
+        <p><input autofocus aria-label="Review note"></p>
+        <script>
+        const bridge = window.webkit?.messageHandlers?.loopflow;
+        document.querySelector('input').focus();
+        async function choose() {
+          await bridge.postMessage({type:'sync', build_id:'review',
+            state:{choices:{delivery:{value:'keep'}}},
+            items:['\(path) Delivery: Keep this change']});
+        }
+        bridge?.postMessage({type:'ready', build_id:'review'});
+        </script>
+        """
+    }
+
+    @MainActor
+    static func reviewWebView(in root: NSView) -> WKWebView? {
+        (root as? WKWebView) ?? root.subviews.lazy.compactMap { reviewWebView(in: $0) }.first
+    }
 
     @MainActor
     static func companion(_ view: WorkCompanionView, query: RegistryQuery = query()) -> WorkCompanion {
@@ -98,6 +140,7 @@ enum CheckoutBrowserFixture {
 
     static func query(willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       turnDiffSession: String? = nil,
+                      subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
                       change: @escaping @Sendable (ServedWrite, String) async throws -> ServerAnswer = { _, _ in
                           throw RegistryQueryError("Unexpected write")
                       }) -> RegistryQuery {
@@ -131,10 +174,17 @@ enum CheckoutBrowserFixture {
                     {"path":"Sources","next_cursor":null,"entries":[{"path":"Sources/Transport.swift","kind":"file"},
                     {"path":"Sources/Welcome.swift","kind":"file"}]}
                     """)
-            case .workspaceFileRead(_, _, path, _, _):
+            case .workspaceFilesFind(_, _, nil, 0):
+                return ReadOutput("""
+                    {"paths":[],"scratch":[".lf/scratch/notes.md",".lf/scratch/ship-review.page.html",
+                        "\(reviewPath)","\(secondReviewPath)",".lf/scratch/source.PAGE.HTML"],
+                     "latest_scratch_page":"\(reviewPath)","truncated":true}
+                    """)
+            case .workspaceFileRead(_, _, let path, _, _):
+                let content = [reviewPath, secondReviewPath].contains(path) ? reviewHTML(path) : source
                 let file: [String: Any] = [
                     "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
-                    "content": source, "state": "text", "recoveries": [], "size_bytes": source.utf8.count
+                    "content": content, "state": "text", "recoveries": [], "size_bytes": content.utf8.count
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workChanges:
@@ -182,7 +232,7 @@ enum CheckoutBrowserFixture {
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }
-        }, change: change)
+        }, change: change, subscribeRead: subscribeRead)
     }
 }
 #endif

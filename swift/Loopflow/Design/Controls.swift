@@ -158,11 +158,13 @@ public struct SegmentedSwitch<Option: Hashable>: View {
     public struct Item: Identifiable {
         public let value: Option
         public let title: String
+        let close: (() -> Void)?
         public var id: Option { value }
 
-        public init(_ value: Option, _ title: String) {
+        public init(_ value: Option, _ title: String, close: (() -> Void)? = nil) {
             self.value = value
             self.title = title
+            self.close = close
         }
     }
 
@@ -185,22 +187,38 @@ public struct SegmentedSwitch<Option: Hashable>: View {
         HStack(spacing: 0) {
             ForEach(items) { item in
                 let isSelected = item.value == selection
-                Button { select(item.value) } label: {
-                    Text(verbatim: item.title)
-                        .font(Typography.meta)
-                        .foregroundStyle(isSelected || hovered == item.value ? palette.text : palette.textSecondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, compact ? Spacing.xs : Spacing.sm)
-                        .frame(height: compact ? 18 : 22)
-                        .background(isSelected ? palette.selectionFill : (hovered == item.value ? palette.hoverFill : .clear))
-                        .overlay(alignment: .bottom) {
-                            if isSelected { Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine) }
+                HStack(spacing: 0) {
+                    Button { select(item.value) } label: {
+                        Text(verbatim: item.title)
+                            .font(Typography.meta)
+                            .foregroundStyle(isSelected || hovered == item.value ? palette.text : palette.textSecondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, compact ? Spacing.xs : Spacing.sm)
+                            .frame(height: compact ? 18 : 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    if let close = item.close {
+                        Button(action: close) {
+                            Image(systemName: "xmark")
+                                .font(Typography.meta)
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(width: HitTarget.control, height: compact ? 18 : 22)
+                                .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close \(item.title)")
+                        .help("Close \(item.title)")
+                    }
                 }
-                .buttonStyle(.plain)
+                .background(isSelected ? palette.selectionFill : (hovered == item.value ? palette.hoverFill : .clear))
+                .overlay(alignment: .bottom) {
+                    if isSelected {
+                        Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine).allowsHitTesting(false)
+                    }
+                }
                 .onHover { hovering in hovered = hovering ? item.value : (hovered == item.value ? nil : hovered) }
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .overlay(shape.strokeBorder(palette.borderStrong, lineWidth: Mark.hairline))

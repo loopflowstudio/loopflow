@@ -215,7 +215,7 @@ struct WorkPage: View {
             let detail = WorkCompanionPane(store: store, selection: selection, companion: companion, deck: deck,
                 hasSessions: !sessions.isEmpty, focused: detailFocused,
                 didFocus: { stageFocus = .detail },
-                canNote: !editable.isEmpty, open: openCompanion)
+                canNote: !editable.isEmpty, open: openCompanion, openDeepLink: openDeepLink)
             if sessions.isEmpty || layout == .page {
                 VStack(alignment: .leading, spacing: 0) {
                     detail
@@ -298,6 +298,14 @@ struct WorkPage: View {
         companion.open(view, splitWidth: splitWidth)
     }
 
+    private func openDeepLink(_ url: URL) {
+        Task {
+            do { try await store.openChatLink(url, using: deck.query) }
+            catch is CancellationError { }
+            catch { store.notices.post(Notice(error.localizedDescription)) }
+        }
+    }
+
     private func restoreTerminalFocus(in pane: WorkSessionPresentation?) {
         guard let pane, let workspace else { return }
         let address = pane.address
@@ -373,7 +381,7 @@ private extension WorkPage {
                         focused: focused, terminalFocused: focused && stageFocus == .session,
                         composerFocus: address == composerFocus ? store.navigationGeneration : nil,
                         focus: { terminal in focus(address, terminal: terminal, in: workspace) },
-                        openCompanion: openCompanion)
+                        openCompanion: openCompanion, openDeepLink: openDeepLink)
                 }
             }
         }
@@ -405,6 +413,7 @@ private struct WorkSessionPane: View {
     let composerFocus: Int?
     let focus: (Bool) -> Void
     let openCompanion: (WorkCompanionView) -> Void
+    let openDeepLink: @MainActor (URL) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.paneWindowVisible) private var windowVisible
     @State private var chatHost = UUID()
@@ -413,7 +422,6 @@ private struct WorkSessionPane: View {
     @State private var readingAttachment = true
     @State private var message: String?
     @State private var completions = SessionChatCompletions()
-    @State private var reviewPage: WorkReviewPageSheet.Page?
 
     private var address: Address { presentation.address }
     private var remote: Bool { address.machine != store.localMachineId }
@@ -493,13 +501,6 @@ private struct WorkSessionPane: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             transcript?.wake()
         }
-        .sheet(item: $reviewPage) { page in
-            WorkReviewPageSheet(page: page, query: deck.query, comments: deck.reviewComments(for: page.checkout.work),
-                openDeepLink: { url in
-                    reviewPage = nil
-                    openDeepLink(url)
-                })
-        }
     }
 
     private var switcher: SessionChatActions.ModelSwitcher {
@@ -578,10 +579,8 @@ private struct WorkSessionPane: View {
             },
             openPage: files.map { files in
                 { path in
-                    let report = store.projection.workspace(.workspace(machineId: files.machine, id: files.workspace))
-                    let remote = files.machine != store.localMachineId
-                    reviewPage = .init(checkout: files, path: path, remote: remote,
-                        repository: report?.value.repository, directory: remote ? nil : report?.value.path)
+                    guard store.projection.checkout(for: selection) == files else { return }
+                    openCompanion(.reviewPage(path: path))
                 }
             },
             readTurnDiffs: {
@@ -655,14 +654,6 @@ private struct WorkSessionPane: View {
         var directory = ObjCBool(false)
         guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), directory.boolValue else { return nil }
         return path
-    }
-
-    private func openDeepLink(_ url: URL) {
-        Task {
-            do { try await store.openChatLink(url, using: deck.query) }
-            catch is CancellationError { }
-            catch { store.notices.post(Notice(error.localizedDescription)) }
-        }
     }
 
     private func openTerminalLink(_ link: TerminalHyperlink) {
@@ -767,72 +758,6 @@ private struct WorkSessionPane: View {
             }
         }
         .onDisappear { message = nil }
-    }
-}
-
-private struct WorkReviewPageSheet: View {
-    struct Page: Hashable, Identifiable {
-        let checkout: WorkCheckout
-        let path: String
-        let remote: Bool
-        let repository: WorkId?
-        let directory: String?
-        var id: Self { self }
-    }
-
-    let page: Page
-    let query: RegistryQuery
-    let comments: ReviewComments
-    let openDeepLink: @MainActor (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.palette) private var palette
-    @State private var html: String?
-    @State private var failure: String?
-    @State private var attempt = 0
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(verbatim: (page.path as NSString).lastPathComponent).font(Typography.textStrong)
-                Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            .padding(Spacing.sm)
-            Divider()
-            if let html {
-                let bridge = html.contains(ReviewPageBridge.stamp)
-                    ? TaskHTMLBridge(comments: comments, path: page.path, localDirectoryOverride: {
-                        guard page.remote else { return nil }
-                        guard let repository = page.repository else {
-                            throw RegistryQueryError("This operation needs a local repository checkout.")
-                        }
-                        return try await query.repositoryPath(repository.rawValue)
-                    }) : nil
-                TaskHTMLView(html: html,
-                    baseURL: page.directory.map { URL(fileURLWithPath: $0).appending(path: page.path) },
-                    bridge: bridge, onOpenDeepLink: openDeepLink)
-            } else if let failure {
-                StateView("Review page unavailable", sentence: failure) {
-                    Button("Retry") { attempt += 1 }
-                }
-            } else {
-                ProgressView("Reading review page…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(minWidth: 640, idealWidth: 960, minHeight: 460, idealHeight: 700)
-        .background(palette.stage)
-        .task(id: attempt) {
-            failure = nil
-            do {
-                let snapshot = try await query.workspaceFile(page.checkout.workspace, machine: page.checkout.machine,
-                                                             path: page.path)
-                try Task.checkCancellation()
-                guard let content = snapshot.content else { throw RegistryQueryError("The page has no readable HTML.") }
-                html = content
-            } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
-            }
-        }
     }
 }
 

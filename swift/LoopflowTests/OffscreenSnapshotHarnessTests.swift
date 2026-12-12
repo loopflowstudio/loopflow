@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -24,6 +25,7 @@ struct OffscreenSnapshotHarnessTests {
         case files = "LoopflowMac.WorkCheckoutBrowserView · Files"
         case changes = "LoopflowMac.WorkWindowView · Branch changes"
         case turnChanges = "LoopflowMac.WorkWindowView · Turn changes"
+        case reviewPage = "LoopflowMac.WorkWindowView · Full review page"
 
         var range: WorkChangeRange? {
             switch self {
@@ -52,6 +54,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "checkout-files", scene: .files, viewports: [("sheet", 920, 620)]),
             Surface(group: "desktop", name: "branch-changes", scene: .changes, viewports: work.viewports),
             Surface(group: "desktop", name: "turn-changes", scene: .turnChanges, viewports: work.viewports),
+            Surface(group: "desktop", name: "review-page", scene: .reviewPage, viewports: work.viewports),
         ]
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
@@ -145,7 +148,9 @@ struct OffscreenSnapshotHarnessTests {
         defer { observing?.cancel() }
         let workStore: WorkStore?
         let workAreaStore: WorkStore?
-        if surfaces.contains(where: { $0.scene == .work || $0.scene == .workArea || $0.scene.range != nil }) {
+        if surfaces.contains(where: {
+            $0.scene == .work || $0.scene == .workArea || $0.scene.range != nil || $0.scene == .reviewPage
+        }) {
             let fixture = try WorkFixtureTransport()
             let snapshot = await fixture.snapshot()
             let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
@@ -176,7 +181,13 @@ struct OffscreenSnapshotHarnessTests {
             workAreaStore = nil
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let deck = WorkSessionDeckStore(query: CheckoutBrowserFixture.query(), transcripts: SessionTranscriptRegistry(directory: cache))
+        // Keep the seeded conversation visible while WebKit loads in an AppKit window.
+        let query = CheckoutBrowserFixture.query(subscribeRead: { _ in
+            let (lines, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+            return LineSubscription(lines: lines, checkpoint: { _ in },
+                                    cancel: { continuation.finish() }, unreadable: { nil })
+        })
+        let deck = WorkSessionDeckStore(query: query, transcripts: SessionTranscriptRegistry(directory: cache))
         if let workStore { await fixtures.openWorkTranscripts(workStore, deck: deck) }
         var snapshots: [Snapshot] = []
         for surface in surfaces {
@@ -192,6 +203,15 @@ struct OffscreenSnapshotHarnessTests {
                         let store = try #require(workStore)
                         try await Fixtures.prepareChanges(range, in: store, deck: deck, windowWidth: size.width)
                         bitmap = try render(WorkWindowView(store: store, deck: deck), size: size, theme: theme, density: density)
+                    } else if surface.scene == .reviewPage {
+                        let store = try #require(workStore)
+                        let selection = try #require(store.canvas.selection)
+                        let companion = deck.companion(for: selection)
+                        companion.follow(try #require(store.projection.checkout(for: selection)))
+                        companion.splitRatio = size.width >= 1440 ? 0.46 : 0.62
+                        companion.open(.reviewPage(path: CheckoutBrowserFixture.reviewPath), splitWidth: size.width - 220)
+                        bitmap = try await renderReviewPage(WorkWindowView(store: store, deck: deck),
+                                                            size: size, theme: theme, density: density)
                     } else if let card = try Fixtures.card(for: surface.scene, desktop: surface.group == "desktop") {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
                     } else {
@@ -215,6 +235,31 @@ struct OffscreenSnapshotHarnessTests {
     private func render<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition,
                                  density: InterfaceDensity) throws -> NSBitmapImageRep {
         try snapshot(hostingView(view, size: size, theme: theme, density: density))
+    }
+
+    private func renderReviewPage<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition,
+                                           density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        let host = hostingView(view, size: size, theme: theme, density: density)
+        window.contentView = host
+        defer { window.contentView = nil }
+        try await eventually("embedded review page", timeout: .seconds(5)) {
+            window.layoutIfNeeded()
+            let web = CheckoutBrowserFixture.reviewWebView(in: host)
+            return web?.title == CheckoutBrowserFixture.reviewPath && web?.isLoading == false
+        }
+        let web = try #require(CheckoutBrowserFixture.reviewWebView(in: host))
+        let image = try await web.takeSnapshot(configuration: nil)
+        let bitmap = try snapshot(host)
+        // The WebKit process draws into its own layers, outside AppKit's view cache.
+        var frame = web.convert(web.bounds, to: host)
+        if host.isFlipped { frame.origin.y = host.bounds.height - frame.maxY }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+        image.draw(in: frame)
+        return bitmap
     }
 
     private func hostingView<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition,
@@ -355,7 +400,7 @@ struct OffscreenSnapshotHarnessTests {
             case .picker: try picker()
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
-            case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes, .turnChanges: EmptyView()
+            case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes, .turnChanges, .reviewPage: EmptyView()
             }
         }
 

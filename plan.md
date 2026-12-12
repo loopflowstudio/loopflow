@@ -1,6 +1,6 @@
 # Work-window views: Files & Diffs, Review Pages, Run inspection
 
-Status: **Increment 1 (Companion pane)** on the `desktop` flow. Page and Changes are built. Next is Pass 3, Review Pages.
+Status: **Increment 1 (Companion pane)** on the `desktop` flow. Page, Changes, and Review Pages are built. Next is Pass 4, Files.
 Settled direction: **Hybrid B + A** — one companion pane beside the conversation
 (`Page | Changes | Files` + one closable review-page segment), with shells & multi-pane
 splits on demand as Increment 2. Base is `c777cc5592` (#2177 merged).
@@ -50,7 +50,7 @@ Work's checkout Machine:
 | Branch & turn change lists | `work.changes(work:base:head:machine:)` (`base: "parent", head: nil` for branch; `base: before, head: after` for turn — verified: `turn_snapshots` publishes `commit-tree` 40-char commit SHAs accepted by `resolve_file_base`) | `WorkChangesReading` | Empty list → `StateView("No changes", …)` (or `"No changes in this turn"` with **Whole branch** button). Machine/RPC error → `StateView("Changes unavailable", sentence:)` with **Retry**; never treated as empty. |
 | Per-file diffs | `work.diff(work:path:base:head:machine:)` parsed with `ReviewDiff.parse` off main actor | `WorkChangesReading` (lazy per file), `ChatTurnDiffCard` (existing whole-turn read) | Binary → `"Binary file"`. Pure rename/empty → `"Renamed from …"` / `"No text changes"`. Truncated (> 1 MB server cap) → warning banner + parsed lines. Single-file failure → inline error + **Retry** in that file's section without breaking sibling files. For branch diffs `TaskDiffSnapshot.headCommit` is `nil` (`patch_snapshot`) because the head is the working tree; `ReviewFileView` then selects new-side and context lines with `ReviewSelection.Source.file(draft: false)` ("working file") and removed lines with `.diff(side: .old, revision: baseCommit)`. No sentinel revision string. |
 | Directory listing & file read | `workspace.files.ls` (cursor-paged) & `workspace.file.read` | `WorkCheckoutBrowser` → `WorkFilesView` | Empty folder → `StateView("This folder is empty")`. Empty text file → `StateView("This file is empty")`. Non-text/oversize/missing → `StateView(file.state.title)`. Page error → inline error + **Retry page**. Stale replies dropped by `(checkout, directory/path, revision)` identity. |
-| Review page discovery & HTML | `workspace.files.find(workspace:machine:query:nil, limit:0)` (`TaskFileInventory.scratch` filtered to `.html`, excluding `.page.html` — verified: returns `paths: []` and `scratch: []` cleanly when `.lf/scratch/` does not exist) + `workspace.file.read` | `WorkCompanion.availablePages` (`Review pages` menu), `WorkReviewPageView` (`TaskHTMLView`) | No built `.html` pages → `Review pages` menu omitted. Read failure or non-text HTML → `StateView("Review page unavailable", sentence:)` with **Retry** and **Close**. |
+| Review page discovery & HTML | `workspace.files.find(workspace:machine:query:nil, limit:0)` (`TaskFileInventory.scratch` filtered to `.html`, excluding `.page.html` — verified: returns `paths: []` and `scratch: []` cleanly when `.lf/scratch/` does not exist) + `workspace.file.read` | `WorkCompanion.availablePages` (`Review pages` menu), `WorkCompanionPane` (`TaskHTMLView`) | No built `.html` pages → **No review pages yet** in the picker. Read failure or non-text HTML → `StateView("Review page unavailable", sentence:)` with **Retry** and **Close**. |
 | Line & page notes | `WorkSessionDeckStore.reviewComments(for: work)` (`ReviewComments`) + `SessionChatModel.sentLineNotes` | `ReviewFileView` (in `ChatTurnDiffCard` and `WorkChangesView`), `ChatPageCard`, `TaskHTMLBridge`, `ChatComposerView` | Notes pinned in Changes or selected in a Review Page immediately populate the Chat composer annex and drain into the next steer; `sentLineNotes` from the Work's Chat panes render `"Sent HH:MM"` receipts inline in Changes. Notes belong to the Work, not a Session: whichever of the Work's Chat composers sends next carries them. When no Chat pane of the Work owns a composer (`sessions.isEmpty` or ended headless), `canNote` is `false`. |
 
 ### Core types & layout wiring
@@ -82,7 +82,7 @@ enum WorkCompanionView: Hashable {
   of how the right side of a Work window is arranged. Owns `layout: WorkPageLayout`
   and `splitRatio: Double = 0.62` (both moved out of `WorkPage`'s `@State`),
   `view`, `previous: WorkCompanionView` (what a closed review page returns to),
-  `availablePages: [String]`, `checkout: WorkCheckout?`, `files: WorkCheckoutBrowser`,
+  `availablePages: Reading<[String]>`, `checkout: WorkCheckout?`, `files: WorkCheckoutBrowser`,
   `changes: WorkChangesReading`, and a cache of `pageHTML: [String: String]` and
   scroll offsets for Changes, Files, and each review page. Page-view scroll stays
   with `WorkVisitLog` (`workVisitScroll`), which already saves it and drives
@@ -108,8 +108,8 @@ enum WorkCompanionView: Hashable {
   or `layout == .page`. It owns the single header strip:
   - Leading (only when `companion.checkout != nil`): `ViewThatFits(in: .horizontal)`
     degrading cleanly without clipping:
-    1. `SegmentedSwitch` (`Page | Changes | Files`, plus one closable segment named for the review page while `view` is `.reviewPage`) + `Review pages ▾` `DropdownMenu` (when `!availablePages.isEmpty`).
-    2. `DropdownMenu(currentViewTitle)` (at narrow resting widths 240–340 pt) with Page, Changes, Files, and review pages.
+    1. `SegmentedSwitch` (`Page | Changes | Files`, plus one closable segment named for the review page while `view` is `.reviewPage`) + `Review pages ▾` picker (refreshes inventory when opened).
+    2. One view picker at narrow widths with Page, Changes, Files, and review pages. The active review keeps its Close button beside the picker.
   - Trailing (`layoutPriority(1)`): `Attend / Unattend`, `WorkMemoryButton`, and
     `⋯` (`WorkPageLayoutPicker` when `layout != nil`).
 - **`WorkPage`** wiring:
@@ -239,25 +239,14 @@ Delete in the same change — do not maintain:
 1. **Done in `e9833949c`.** Shared checkout routing, branch and turn readings, and `ReviewFileView` run through the existing sheet and Chat. Focused tests cover stale replies, independent patch retry, working-file anchors, and Git-quoted paths. Live branch and commit-range CLI reads confirmed the response shape.
 
 2. **Done in `7790d83f2`.** Page and Changes share the retained companion. AppKit verifies that opening a turn from Session-only keeps the same editor focused and a pinned range appears inline after send. Keep the first slot mounted in `RatioSplit` when routing Review Pages through `WorkPage.openCompanion`. File patches are read lazily because each request still consults repository-wide rename and untracked facts. Inspected 27 Desktop captures in `.lf/scratch/companion-pass-2-final` across all three themes; the full Swift suite belongs to the Desktop gate.
-3. **In-app Review Pages & `Review pages` menu; delete `WorkReviewPageSheet`**
-   - Add `WorkReviewPageView` in `WorkCompanionPane` with `.id(ReviewPageIdentity)`
-     bridge isolation, `ReviewPageBridge.stamp` check, remote `localDirectoryOverride`,
-     deep-link handoff, and HTML/scroll-offset caching on `WorkCompanion` (adding
-     `initialOffset` + `onScrollOffsetChange` to `TaskHTMLView`).
-   - Populate `availablePages` via `workspace.files.find(query: nil, limit: 0)`
-     (filtered to `.html`, excluding `.page.html`); test that filter and wire
-     the header `Review pages` menu and the one closable page segment.
-   - Route `SessionChatActions.openPage` to `companion.show(.reviewPage(path:))`
-     + width rule (keeping composer focused); delete `WorkReviewPageSheet` and
-     `.sheet(item: $reviewPage)`.
+3. **Done in `b8ff76cee`.** The Review pages picker refreshes discovery on open and the full page replaces its sheet. The native test covers Chat focus, distinct page bridges, shared notes, Close, and restored scroll. Twenty focused tests passed and the six review captures at both widths across all three themes were inspected in `.lf/scratch/companion-pass-3-final`. The offscreen test uses the picker’s read and selection directly since its popover opens in another window. Keep the compact Close control and existing review scene when adding Files.
 4. **`WorkFilesView` in the companion pane + offscreen visual verification**
    - Reshape `WorkCheckoutBrowserView` into `WorkFilesView`. Remove the
      Workspace facet Files button and the checkout sheet. Use `GeometryReader`
      at 560 pt for side-by-side vs drilled layout with a 24 pt back row.
      Offer **Whole file** from Changes through the same reader.
    - Replace sheet scenes in `OffscreenSnapshotHarnessTests` with `WorkWindowView`
-     companion scenes (Page, Changes branch + turn, Files wide + drilled, Review
-     Page) at `840×720` and `1440×900`.
+     companion Files scenes at `840×720` and `1440×900`. Keep Page, branch and turn Changes, and Review Page scenes.
    - Run `uv run python scripts/test.py swift` and
      `uv run python scripts/loopflow-dev.py screenshots`; inspect every affected
      PNG across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.

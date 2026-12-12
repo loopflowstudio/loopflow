@@ -85,3 +85,6 @@ uses unless someone says otherwise.
 - Pass 2 leaves Files in the Workspace facet sheet. Pass 4 will put
   **Whole file** back on change sections when they can open the companion's
   Files reader.
+- The Review pages picker is available for every live checkout. Its popover
+  refreshes discovery on open, including when the last inventory was empty.
+  Narrow panes keep the review page's Close button beside the view picker.

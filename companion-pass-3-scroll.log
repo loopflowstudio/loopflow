@@ -1,0 +1,93 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/9] Compiling LoopflowMac WorkCompanion.swift
+[4/9] Emitting module LoopflowMac
+[5/9] Compiling LoopflowMac TaskHTMLView.swift
+[5/9] Write Objects.LinkFileList
+[6/10] Linking LoopflowMac
+[7/10] Applying LoopflowMac
+[9/11] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[9/11] Write Objects.LinkFileList
+[10/11] Linking LoopflowSwiftPackageTests
+Build complete! (7.54s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Suite ChatPageCardTests started.
+◇ Suite WorkDesktopTests started.
+◇ Suite "Design discipline" started.
+◇ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() started.
+◇ Test showsNewestPageReferenceInEssentialActivity() started.
+◇ Test previousPageBuildsAndOversizePagesDoNotCreateControls() started.
+◇ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() started.
+◇ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() started.
+◇ Test retainsLayoutComparisonAndViewportForEachPage() started.
+◇ Test discoversBuiltPagesAndReopensAtTheSavedOffset() started.
+◇ Test cardAndWebViewShareStateAndSendOneNote() started.
+◇ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+◇ Test dropsPendingPatchesWhenChangingCheckout() started.
+◇ Test "Desktop Work views compose strictly from shared Design controls" started.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+◇ Test "LoopflowMac draws every empty or failed pane as EmptyState" started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS set every font from the ramp" started.
+◇ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() started.
+✔ Test retainsLayoutComparisonAndViewportForEachPage() passed after 0.002 seconds.
+✔ Test cardAndWebViewShareStateAndSendOneNote() passed after 0.010 seconds.
+✔ Test showsNewestPageReferenceInEssentialActivity() passed after 0.040 seconds.
+✔ Test previousPageBuildsAndOversizePagesDoNotCreateControls() passed after 0.040 seconds.
+✔ Suite ChatPageCardTests passed after 0.040 seconds.
+✔ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() passed after 0.054 seconds.
+✔ Test dropsPendingPatchesWhenChangingCheckout() passed after 0.054 seconds.
+✔ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() passed after 0.055 seconds.
+✔ Test discoversBuiltPagesAndReopensAtTheSavedOffset() passed after 0.055 seconds.
+✔ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() passed after 0.055 seconds.
+✔ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() passed after 0.055 seconds.
+✔ Suite WorkCompanionTests passed after 0.055 seconds.
+✔ Test "Desktop Work views compose strictly from shared Design controls" passed after 0.061 seconds.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.063 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as EmptyState" passed after 0.065 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.143 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS set every font from the ramp" passed after 0.551 seconds.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.574 seconds.
+✔ Suite "Design discipline" passed after 0.575 seconds.
+✘ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() recorded an issue at WorkDesktopTests.swift:215:33: Expectation failed: (ContinuousClock.now → Instant(_value: 586331.827332416 seconds)) < (deadline → Instant(_value: 586331.6559795829 seconds))
+↳ Timed out: second review page in the picker 
+✘ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() failed after 6.506 seconds with 1 issue.
+✘ Suite WorkDesktopTests failed after 6.506 seconds with 1 issue.
+✘ Test run with 17 tests in 4 suites failed after 6.507 seconds with 1 issue.

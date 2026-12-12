@@ -1,0 +1,243 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/8] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[4/8] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:113:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+111 |             store.show(.page(selection))
+112 | 
+113 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+115 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:253:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+251 |             }
+252 | 
+253 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+254 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+255 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:749:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+747 |             status.receive(.report(prompt), incarnation: status.incarnation)
+748 | 
+749 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+750 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+751 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[5/8] Compiling LoopflowTests WorkCheckoutBrowserTests.swift
+[6/8] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:204:55: warning: '#require(_:_:)' is redundant because 'store.projection.checkout(for: selection)' never equals 'nil' (from macro 'require')
+202 |                         let selection = try #require(store.canvas.selection)
+203 |                         let companion = deck.companion(for: selection)
+204 |                         companion.follow(try #require(store.projection.checkout(for: selection)))
+    |                                                       `- warning: '#require(_:_:)' is redundant because 'store.projection.checkout(for: selection)' never equals 'nil' (from macro 'require')
+205 |                         companion.splitRatio = size.width >= 1440 ? 0.46 : 0.62
+206 |                         companion.open(.reviewPage(path: CheckoutBrowserFixture.reviewPath), splitWidth: size.width - 220)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:144:28: warning: no 'async' operations occur within 'await' expression
+142 |                          surfaces: [Surface] = Surface.all) async throws {
+143 |         bootstrapLoopflowApp()
+144 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+145 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+146 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:144:24: warning: no calls to throwing functions occur within 'try' expression
+142 |                          surfaces: [Surface] = Surface.all) async throws {
+143 |         bootstrapLoopflowApp()
+144 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+145 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+146 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:254:50: warning: '#require(_:_:)' is redundant because 'NSGraphicsContext(bitmapImageRep: bitmap)' never equals 'nil' (from macro 'require')
+252 |         NSGraphicsContext.saveGraphicsState()
+253 |         defer { NSGraphicsContext.restoreGraphicsState() }
+254 |         NSGraphicsContext.current = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+    |                                                  `- warning: '#require(_:_:)' is redundant because 'NSGraphicsContext(bitmapImageRep: bitmap)' never equals 'nil' (from macro 'require')
+255 |         image.draw(in: frame)
+256 |         return bitmap
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:295:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+293 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+294 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+295 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+296 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+297 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[7/10] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+[8/10] Compiling LoopflowTests WorkCompanionTests.swift
+[8/10] Write Objects.LinkFileList
+[9/10] Linking LoopflowSwiftPackageTests
+Build complete! (9.26s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopTests started.
+◇ Suite ChatPageCardTests started.
+◇ Suite "Design discipline" started.
+◇ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() started.
+◇ Suite WorkCompanionTests started.
+◇ Test "Desktop Work views compose strictly from shared Design controls" started.
+◇ Test cardAndWebViewShareStateAndSendOneNote() started.
+◇ Test previousPageBuildsAndOversizePagesDoNotCreateControls() started.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+◇ Test showsNewestPageReferenceInEssentialActivity() started.
+◇ Test "LoopflowMac draws every empty or failed pane as EmptyState" started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS set every font from the ramp" started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+◇ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() started.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+◇ Test discoversBuiltPagesAndReopensAtTheSavedOffset() started.
+◇ Test retainsLayoutComparisonAndViewportForEachPage() started.
+◇ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() started.
+◇ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() started.
+◇ Test dropsPendingPatchesWhenChangingCheckout() started.
+◇ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() started.
+✔ Test cardAndWebViewShareStateAndSendOneNote() passed after 0.006 seconds.
+✔ Test retainsLayoutComparisonAndViewportForEachPage() passed after 0.038 seconds.
+✔ Test previousPageBuildsAndOversizePagesDoNotCreateControls() passed after 0.056 seconds.
+✔ Test showsNewestPageReferenceInEssentialActivity() passed after 0.056 seconds.
+✔ Suite ChatPageCardTests passed after 0.057 seconds.
+✔ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() passed after 0.056 seconds.
+✔ Test dropsPendingPatchesWhenChangingCheckout() passed after 0.057 seconds.
+✘ Test discoversBuiltPagesAndReopensAtTheSavedOffset() recorded an issue at WorkCompanionTests.swift:161:9: Expectation failed: (companion.reviewHTML → nil) == (fixture.reviewHTML(fixture.reviewPath) → "<!doctype html>
+<title>.lf/scratch/ship-review.html</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; font: 16px system-ui; }
+body { padding: 20px; margin: 0; min-height: 1800px; }
+h1 { font: 30px Georgia, serif; margin: 0 0 12px; }
+button, input { font: inherit; }
+</style>
+<script type="application/json" id="lf-page">
+{"path":".lf/scratch/ship-review.html","build_id":"review","controls":[{"kind":"choice","id":"delivery",
+ "label":"What should happen after this review?","reference":".lf/scratch/ship-review.html Delivery: ",
+ "options":[{"value":"keep","label":"Keep this change","reply":"Keep this change"}]}]}
+</script>
+<h1>Ship review</h1>
+<p>Check the reconnect before merging.</p>
+<button onclick="choose()">Keep this change</button>
+<p><input autofocus aria-label="Review note"></p>
+<script>
+const bridge = window.webkit?.messageHandlers?.loopflow;
+document.querySelector('input').focus();
+async function choose() {
+  await bridge.postMessage({type:'sync', build_id:'review',
+    state:{choices:{delivery:{value:'keep'}}},
+    items:['.lf/scratch/ship-review.html Delivery: Keep this change']});
+}
+bridge?.postMessage({type:'ready', build_id:'review'});
+</script>")
+✘ Test discoversBuiltPagesAndReopensAtTheSavedOffset() recorded an issue at WorkCompanionTests.swift:172:9: Expectation failed: (companion.reviewHTML → nil) == (fixture.reviewHTML(fixture.reviewPath) → "<!doctype html>
+<title>.lf/scratch/ship-review.html</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; font: 16px system-ui; }
+body { padding: 20px; margin: 0; min-height: 1800px; }
+h1 { font: 30px Georgia, serif; margin: 0 0 12px; }
+button, input { font: inherit; }
+</style>
+<script type="application/json" id="lf-page">
+{"path":".lf/scratch/ship-review.html","build_id":"review","controls":[{"kind":"choice","id":"delivery",
+ "label":"What should happen after this review?","reference":".lf/scratch/ship-review.html Delivery: ",
+ "options":[{"value":"keep","label":"Keep this change","reply":"Keep this change"}]}]}
+</script>
+<h1>Ship review</h1>
+<p>Check the reconnect before merging.</p>
+<button onclick="choose()">Keep this change</button>
+<p><input autofocus aria-label="Review note"></p>
+<script>
+const bridge = window.webkit?.messageHandlers?.loopflow;
+document.querySelector('input').focus();
+async function choose() {
+  await bridge.postMessage({type:'sync', build_id:'review',
+    state:{choices:{delivery:{value:'keep'}}},
+    items:['.lf/scratch/ship-review.html Delivery: Keep this change']});
+}
+bridge?.postMessage({type:'ready', build_id:'review'});
+</script>")
+✘ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() recorded an issue at WorkCompanionTests.swift:207:9: Expectation failed: (companion.pageFailure → "Unexpected read workspaceFileRead(Loopflow.WorkspaceId(rawValue: "ws_review"), machine: Optional("home_studio"), path: ".lf/scratch/tech-map.HTML", at: nil, maxBytes: nil)") == nil
+✘ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() recorded an issue at WorkCompanionTests.swift:208:9: Expectation failed: (companion.reviewHTML → nil) == (fixture.reviewHTML(fixture.secondReviewPath) → "<!doctype html>
+<title>.lf/scratch/tech-map.HTML</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; font: 16px system-ui; }
+body { padding: 20px; margin: 0; min-height: 1800px; }
+h1 { font: 30px Georgia, serif; margin: 0 0 12px; }
+button, input { font: inherit; }
+</style>
+<script type="application/json" id="lf-page">
+{"path":".lf/scratch/tech-map.HTML","build_id":"review","controls":[{"kind":"choice","id":"delivery",
+ "label":"What should happen after this review?","reference":".lf/scratch/tech-map.HTML Delivery: ",
+ "options":[{"value":"keep","label":"Keep this change","reply":"Keep this change"}]}]}
+</script>
+<h1>Ship review</h1>
+<p>Check the reconnect before merging.</p>
+<button onclick="choose()">Keep this change</button>
+<p><input autofocus aria-label="Review note"></p>
+<script>
+const bridge = window.webkit?.messageHandlers?.loopflow;
+document.querySelector('input').focus();
+async function choose() {
+  await bridge.postMessage({type:'sync', build_id:'review',
+    state:{choices:{delivery:{value:'keep'}}},
+    items:['.lf/scratch/tech-map.HTML Delivery: Keep this change']});
+}
+bridge?.postMessage({type:'ready', build_id:'review'});
+</script>")
+✔ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() passed after 0.058 seconds.
+✘ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() failed after 0.058 seconds with 2 issues.
+✘ Test discoversBuiltPagesAndReopensAtTheSavedOffset() failed after 0.058 seconds with 2 issues.
+✔ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() passed after 0.058 seconds.
+✘ Suite WorkCompanionTests failed after 0.058 seconds with 4 issues.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.066 seconds.
+✔ Test "Desktop Work views compose strictly from shared Design controls" passed after 0.069 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as EmptyState" passed after 0.074 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.178 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS set every font from the ramp" passed after 0.864 seconds.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.872 seconds.
+✔ Suite "Design discipline" passed after 0.872 seconds.
+✘ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() recorded an issue at WorkDesktopTests.swift:121:37: Expectation failed: (ContinuousClock.now → Instant(_value: 586223.4884286249 seconds)) < (deadline → Instant(_value: 586223.262447583 seconds))
+↳ Timed out: Open full page 
+✘ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() failed after 6.442 seconds with 1 issue.
+✘ Suite WorkDesktopTests failed after 6.442 seconds with 1 issue.
+✘ Test run with 17 tests in 4 suites failed after 6.442 seconds with 5 issues.

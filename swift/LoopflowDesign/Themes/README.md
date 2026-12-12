@@ -1,8 +1,8 @@
 # Bundled themes
 
 `Catalogue/` holds 24 fixed built-ins: 12 families, each a light and a dark
-theme. **Loopflow Light** is the original cream/burgundy; **Loopflow Dark** puts
-the same burgundy title bar over blue-grey, with rose headings and links. The
+theme. **Loopflow Light** is the original cream/burgundy; **Loopflow Dark**
+pairs blue-grey surfaces with burgundy accents and rose headings and links. The
 other eleven families (Arcade, Contrast, Fig, Fjord, Folio, Graphite, Moss,
 Signal, Sorbet, Tannin, Terracotta) are Loopflow's own, written by
 `scripts/theme_catalogue.py` from a short spec each:
@@ -23,7 +23,6 @@ foreground = #100f0f
 palette = 4=#205ea6
 loopflow-appearance = light
 loopflow-accent = #847032
-loopflow-titlebar = #685827
 ```
 
 Built-ins must state every terminal color, ANSI 0–15 and every app role; your
@@ -31,10 +30,10 @@ theme files may state any subset. Missing app roles derive once through
 `GhosttyThemeMapping`: ANSI 4 seeds action/focus and low-saturation Working,
 3 Waiting, 1 failure, 2 success. `Available` status text always renders in
 secondary text with no dot regardless of `loopflow-available-ink` (which stays
-for the ready bell). A missing `loopflow-titlebar` comes from the file's accent:
-the accent itself in a light theme, the accent mixed into the background in a
-dark one, then darkened (lightened, under black text) until the title bar's
-secondary text reads at 4.5:1.
+for the ready bell). `loopflow-titlebar` is retired; older personal theme files
+that declare it still import with a diagnostic
+(`Line N: loopflow-titlebar was retired; not applied.`) and omit the key on
+export.
 Colors are seeds, never activity. Missing ANSI colors come
 from the matching Loopflow preset; 16–255 default to xterm's.
 

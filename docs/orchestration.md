@@ -319,7 +319,7 @@ Machine running the Work. With `--json`, both commands return the updated
 reads or answers the stop.
 
 - Attended Work addresses checkpoints to you. `lf ready` includes those
-  checkpoints when the Work's status is `ready`.
+  checkpoints when the Work's status is `waiting`.
 - With `attended: false`, the Machine looks for the nearest attended ancestor
   with an unfinished primary Session here and sends it a single notice steer,
   without starting or waking the child's own conversation.

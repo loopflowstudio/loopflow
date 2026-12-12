@@ -142,28 +142,28 @@ Desktop opens the saved Work tree and Machine reports immediately. An
 unreachable, its last report stays visible with the reason. Controls that
 require that Machine become available again when it reports live. When any
 Machine reports low disk space, a cleaner issue (including an unreadable
-cleaner receipt), or a cached/unreachable report, Desktop shows a trailing
-status chip in the canvas running head (`Disk low · N`, `Disk unknown · N`, `Cached · N`,
-`Unreachable · N`) at the exact same header height so panes never shift. Click
-the chip to read each Machine's name, verbatim sentence, and **as of** time;
-the chip disappears once every Machine is live and healthy.
+cleaner receipt), or a cached/unreachable report, Desktop shows a compact
+warning icon and count at the trailing edge of the header at the exact same
+height so panes never shift. Click it to read each Machine's name, verbatim
+sentence, **as of** time, and **Retry**; the indicator disappears once every
+Machine is live and healthy.
 
 ```text
 ┌───────────────────────────┬────────────────────────────────────────────────────────┐
-│ ● ● ●                     │ ‹ ›  All Work / Delivery  3 waiting · 2 working · mini │
+│ ● ● ●                  ◧  │ ‹ ›  Studio / Delivery  Wire server         ● 3   ⚠ 1  │
 │ Search                ⌘K  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ Waiting 3  Working 2      │ │ Wire server  Act▾ Chat│TUI … │ │ Attend  Memory  … │ │
+│ Waiting 3  Working 2      │ │ Wire server ▾ Act▾ Chat│TUI …│ │ Brief    ★ ▤ ⤢ … │ │
 │                           │ ├──────────────────────────────┤ ├───────────────────┤ │
-│ ▾ platform                │ │ Added retry backoff and ran  │ │ Wire server       │ │
-│                           │ │ the transport suite.         │ │ Brief             │ │
-│ ▾ platform                │ │ ▸ Checkout changes · 3 files │ │ ▸ Proof-of-work   │ │
-│   ● wire-server     mini  │ │                              │ │   receipts · 4    │ │
-│     Wire server transport │ │                              │ │                   │ │
-│   ● delivery              │ ├──────────────────────────────┤ │ Run, Workspace,   │ │
-│     Ship PR landing       │ │ Waiting│Working  1/3     › ⌃ │ │ Sessions,         │ │
-│ ▸ billing                 │ │ Message …                    │ │ Settings & Spend  │ │
-│                           │ │ [+]     Claude · opus ▾  [↩] │ │                   │ │
-│ Recent ⌃⇥ · Next waiting  │ └──────────────────────────────┘ └───────────────────┘ │
+│ ▾ platform                │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
+│   ● wire-server     mini  │ │ the transport suite.         │ │                   │ │
+│     Wire server transport │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
+│   ○ delivery              │ │                              │ │ ▸ Proof-of-work   │ │
+│     Ship PR landing       │ ├──────────────────────────────┤ │   receipts · 4    │ │
+│ ▸ billing                 │ │ Checkpoint · ship-review     │ │                   │ │
+│                           │ │ [ 1 Continue ] Steer instead │ │ Run, Children,    │ │
+│                           │ ├──────────────────────────────┤ │ Workspace,        │ │
+│                           │ │ Steer …                      │ │ Sessions,         │ │
+│ ⚙                         │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
@@ -173,54 +173,68 @@ the chip disappears once every Machine is live and healthy.
   reads **Nothing attended.**). Each row shows its short name (or title when
   unnamed), its muted full title underneath when a short name is set, and the
   owning Machine right-aligned for remote Work (omitted for this Mac). Healthy
-  rows carry no trailing status words. A single leading color dot marks state
-  from live Machine reports: **red** for stopped Work (failed or interrupted
-  Run, or CI incident), **amber** for a checkpoint addressed to you or a
-  blocked PR landing, and a quiet static dot while a live Run is moving with
-  no open reply or stop. Pausing Work clears its red dot on that Machine.
-  Expanded parents show only their own state. Collapsed parents roll up the
-  highest-priority descendant dot and show a subtle marker when they contain
-  the active Work. Hover any dot for the full status sentence and Machine.
-  Visit any Page to inspect it, click **Attend** to attend it in the sidebar,
-  or hover its row and click **×** to unattend it (under an attended parent,
-  checkpoints route back to that parent).
+  rows carry no trailing status words. A single leading `6 pt` dot marks state
+  from live Machine reports: **amber** for **Waiting** (an unanswered checkpoint
+  addressed to you or a blocked PR landing), **red** for failed **Stopped**
+  (a failed Run or CI incident), a **hollow neutral dot** for **Working**
+  (a live Run moving with no open reply or stop), a **muted neutral dot** for
+  normal **Stopped** (held or interrupted), and blank for **Idle**. Pausing Work
+  clears its failure dot on that Machine. Expanded parents show only their own
+  state. Collapsed parents roll up the highest-priority descendant dot and show
+  a subtle marker when they contain the active Work. Hover any dot for the full
+  status sentence and Machine. Navigate the tree with `↑`/`↓`/`←`/`→`/`Return`/`Space`
+  or prefix type-ahead. Visit any Work to inspect it, click **Attend** to attend
+  it in the sidebar, or hover its row and click **×** to unattend it (under an
+  attended parent, checkpoints route back to that parent). The sidebar footer
+  holds a quiet Settings button (**⌘,**).
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
-  that exact set: every Work across live reports ready for a reply (a
-  checkpoint addressed to you or a blocked PR landing, matching `lf ready`) or
-  with a stopped Run or CI incident, including Work you aren't attending yet.
-  Checkpoints addressed to a parent's Session stay out of Waiting. **Working**
-  lists live running Runs outside Waiting. When multiple Machines are
-  registered, a **Machine** menu filters by Machine (hidden on single-Machine
-  setups). Clearing both filters returns to your attended Work tree.
-- **All Work and Ready.** **All Work** (`M`) shows the full Work tree plus
-  unbound Sessions and Workspaces; search by title, ID, or Area, or select
-  **Active only**. **Not started** requires Work history. You can bind a local
-  unbound Session to its Work from its Page. **Ready** lists Work with a
-  checkpoint or blocked landing to answer across Machines, with provider waits
-  above the tree.
-- **Canvas running head.** The canvas header sits directly above the top-row
-  panes with zero vertical gap, aligning top-row framed panes with the sidebar
-  search field. It carries Back/Forward (`‹ ›`), the location crumb trail
-  (`All Work / …`, dropping left ancestors when narrow), trailing live telemetry
-  (`N waiting · M working · <Machine>`, omitting zero counts; `<Machine>` names
-  the active selection's Machine or this Mac), and an optional status chip
-  (`Disk low · N`, `Disk unknown · N`, `Cached · N`, `Unreachable · N`) when any
-  Machine has a disk notice or non-live report. Only live reports count in telemetry. If the
-  Work-list or Machine-report stream fails, the crumb slot switches to a
-  same-height inline alert (click for the full message) without hiding
-  navigation, counts, the Machine label, or the status chip. When the sidebar is
-  collapsed (**⌘\\**), a sidebar toggle appears at the leading edge clear of the
-  window buttons.
-- **Recent visits.** Click **Recent** in the sidebar footer, or hold **Control**
-  and press **Tab** to cycle through recent destinations across Repos and
-  Machines, even from a terminal or web view. Release **Control** to open the
-  highlighted Page or press **Esc** to cancel.
-- **Next waiting.** Click **N waiting** in the top bar, click **Next waiting** in
-  the sidebar footer, or press **⌘⇧U** to visit replies first (checkpoints
-  addressed to you and blocked PR landings), then stopped Work (failed or
-  interrupted Runs and CI incidents). Jumping to an open checkpoint focuses
-  the composer; other jumps focus the Work Page. Only live Machine reports
-  count—terminal prompts stay inside their Session's Chat pane as
+  that exact set: every unended Work across live reports in `waiting` state (an
+  unanswered checkpoint addressed to you or a blocked PR landing, matching
+  `lf ready`), including Work you aren't attending yet. Checkpoints addressed to
+  a parent's Session stay out of Waiting. **Working** lists live working Runs
+  outside Waiting. Failed Runs and CI incidents stay out of **Waiting** and
+  appear under **Stopped** in **All Work** (while keeping their failure dot in
+  the sidebar and posting notifications when newly failing). When multiple
+  Machines are registered, a **Machine** menu filters by Machine (hidden on
+  single-Machine setups). Clearing filters returns to your attended Work tree.
+- **All Work.** **All Work** (`M`) shows the full Work tree plus unbound
+  Sessions and Workspaces in a column-aligned table (replacing the retired
+  **Ready** route; saved preferences referencing Ready open **All Work**).
+  Search by title, ID, or Area, or filter by **All**, **Waiting**, **Working**,
+  **Stopped**, or **Idle** (sharing the same status filter as the sidebar).
+  Works with no live Machine report stay listed under **All** only so
+  unreachable Machines are never mistaken for **Idle**. Provider limits appear
+  in an inline callout above the table. Empty cells stay blank rather than
+  showing `—`, and clicking a row opens its Work. You can bind a local unbound
+  Session to its Work from its Page.
+- **Canvas running head.** The `32 pt` canvas header sits directly above the
+  top-row panes with zero vertical gap, aligning top-row framed panes with the
+  sidebar search trigger. It carries icon buttons for Back/Forward (`‹ ›`),
+  clickable muted ancestors (`Studio / Delivery`, dropping left ancestors when
+  narrow) beside the active Work title once in crisp semibold sans, a trailing
+  `● N` waiting trigger (opening the Waiting popover listing every live
+  checkpoint and blocked landing across Machines), and a compact warning icon
+  plus count when any Machine has a disk notice or cached/unreachable report
+  (opening the Machine health popover with each Machine's name, verbatim
+  sentence, **as of** time, and **Retry**). Only live reports count in `● N`.
+  If the Work-list or Machine-report stream fails, the title and crumb slot
+  switches to a same-height inline alert (click for the full message) with
+  **Retry** without hiding navigation, `● N`, or Machine health. The sidebar
+  toggle icon lives in the top `32 pt` zone clear of the window buttons
+  (**⌘\\**).
+- **Recent visits.** Hold **Control** and press **Tab** (`⌃Tab` / `⌃⇧Tab`) to
+  cycle through recent destinations across Repos and Machines, even from a
+  terminal or web view. Release **Control** to open the highlighted Page or
+  press **Esc** to cancel.
+- **Next waiting.** Click `● N` in the header or press **⌘⇧U** to step through
+  live waiting items across Machines (unanswered checkpoints addressed to you
+  and blocked PR landings — the exact set shown by `● N` and the **Waiting**
+  filter). Clicking a checkpoint in the Waiting popover or stepping to one opens
+  its Work, switches the Session pane from **TUI** to **Chat** if needed, mounts
+  a Session pane even when the Work has zero Sessions yet, and focuses the
+  answering Checkpoint card. Failed Runs and CI incidents stay out of `● N` and
+  **⌘⇧U** (they appear under **Stopped** and still post notifications when
+  newly failing). Terminal prompts stay inside their Session's Chat pane as
   **Waiting in terminal** and never pull **⌘⇧U** into **TUI**.
 - **Visit history.** Press **⌘[** and **⌘]** (or swipe horizontally with two
   fingers) to step Back and Forward, restoring the pane and scroll position.
@@ -236,51 +250,61 @@ the chip disappears once every Machine is live and healthy.
   text field, terminal, or web view. Undo Complete reopens the Task's planning
   state. Loopflow manages its checkout and execution separately.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
-  Work row to stage it in the visible Chat draft, or in the bottom input line
-  when no editable Chat is visible. Choose **Open** in the confirmation to see
-  the draft. File and image references point to this Mac. Text and web links
-  work on any Machine.
-- **Work Pages.** A Page shows the brief, children, Runs, Checkpoints,
-  Workspaces, and Sessions. Executable Work also shows **Proof-of-work
-  receipts**, which refresh when execution changes. Open **Memory** from the
-  Work Page header to search, edit, promote, or retire local and inherited
-  [work memory](work.md#memory). Expand **Settings & Routing** to see which
-  scope selected a Skill’s Agent and how much it cost. Unpriced spend appears
-  as `—`.
+  Work row to stage it in the Work's Session composer (or the **Brief** footer
+  composer for an Area with zero Sessions). Choose **Open** in the confirmation
+  to see the draft. File and image references point to this Mac. Text and web
+  links work on any Machine.
+- **Brief pane.** The docked right-hand **Brief** pane opens with a quiet
+  metadata line (without repeating the header's Work title) followed by the
+  brief, children table, Runs (with checkpoint pointers), Workspaces, Sessions,
+  **Proof-of-work receipts** (refreshing when execution changes), and
+  **Settings & Routing** (showing which scope selected a Skill’s Agent and how
+  much it cost; unpriced spend appears as `—`). Its header holds compact icon
+  buttons for **Attend**/**Unattend**, **Memory** (search, edit, promote, or
+  retire local and inherited [work memory](work.md#memory)), **Zoom**
+  (**⇧⌘↩**), and `…`.
 - **Checkout files and changes.** In a placed Work’s **Workspace** section,
   choose **Files** to browse folders and read source or **Changes** to review
   the checkout against the Work’s base. Select a changed path for its patch,
   then choose **Whole file** to read the current source. The sheet reads from
   the Machine named in its header. Use **Refresh** to see newer edits.
-- **Session panes.** Sessions open in [**Chat**](#chat-and-tui-in-a-session-pane)
-  beside the sidebar, with the Work Page companion on the right when both are
-  shown. Only the focused pane lifts onto the lit stage sheet. The pane strip
-  holds the **Activity ▾** menu (activity mode and **Live tail**), a single **Chat │ TUI** switch, and `…` to choose
-  **Page + Session**, **Session**, or **Page**, inspect viewers, or open a
-  terminal in Ghostty, Herdr, or Rex. Switching Work, choosing **Page**, or
-  returning to **Chat** detaches terminal viewers that are no longer shown.
-  Desktop retries a transient attachment failure once. Quitting Desktop leaves
-  Sessions on their Machines so they enter
+- **Session panes.** At rest, a Work shows one primary Session pane in
+  [**Chat**](#chat-and-tui-in-a-session-pane) beside **Brief** (never
+  auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
+  sheet. When a Work has more than one Session, click the Session title in the
+  pane header to switch Sessions or choose **Open beside** to split a second
+  Session horizontally. The pane header also holds **Activity ▾** (activity
+  mode and **Live tail**), the **Chat │ TUI** switch, and `…` to inspect
+  viewers or open a terminal in Ghostty, Herdr, or Rex. Use **Zoom** (**⇧⌘↩**)
+  to expand one pane across the canvas. Switching Work, zooming away, or
+  returning to **Chat** detaches hidden terminal viewers. Desktop retries a
+  transient attachment failure once. Quitting Desktop leaves Sessions on their
+  Machines so they enter
   [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
   idle.
-- **Command Bar and Waiting ↔ Working slip.** The focused Session pane's
-  Command Bar starts with a one-line **Waiting ↔ Working** slip. Switch between
-  **Waiting** and **Working** Work, step through items with `›`, and click the
-  title to open that Work.
-- **Answer and Steer.** Press `1`–`9` on the keyboard to answer the focused
-  pane’s inline Checkpoint card, or send a message to the Session from Chat. The
-  bottom input line appears when a steer receipt is active or no live
-  interactive Session pane is visible (it stays hidden under an active **TUI**
-  pane so the TUI model dock is not doubled). Choose **Page** to steer a parent
-  Work’s subtree. **Steer instead** previews the Sessions in reach and names any
-  unconfirmed Machines. A steer receipt tracks delivery and offers **Take it
-  back** while retraction is available. If another Checkpoint reply wins, you
-  see the answer and keep your draft at its original generation.
+- **Answer and Steer.** One Checkpoint card owns answering across Chat,
+  zero-Session Work, and Mobile: when a Work has a live checkpoint addressed to
+  you, the interactive Checkpoint card docks directly above the Session pane's
+  composer (mounting a Session pane even when the Work has no Sessions yet).
+  Press `1`–`9` (or click an option) to answer in served order with the exact
+  displayed generation; no option is pre-selected as a guessed default.
+  **Waiting** popovers, **Brief**, **Run**, and active **TUI** panes show a
+  compact one-row pointer that jumps straight to that answering card (switching
+  **TUI** → **Chat** when clicked). Choose **Steer instead** to focus the
+  composer below. The composer is dedicated to steering (and for an Area with
+  children and zero Sessions, docks cleanly in the **Brief** pane footer for
+  subtree Steer): it previews Sessions in reach, names any unconfirmed Machines,
+  sends **Steer** or **Queue**, and tracks delivery with **Take it back**
+  (`steer.retract`) while retraction is available. If another reply settles the
+  checkpoint first, the card shows the winning receipt and keeps your composer
+  draft intact.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
-  establishes a baseline for that Machine. After that, each newly waiting Work
-  outside the focused Work gets a notification with its status sentence.
-  Click it to open the Work in Desktop.
+  establishes a baseline for that Machine. After that, each Work outside the
+  focused Work that newly enters **Waiting** or newly turns **failed** (failed
+  Run or CI incident) posts a notification with its status sentence; normal
+  stops (held or interrupted) do not notify. Click the notification to open the
+  Work in Desktop.
 
 | Key | Does |
 |---|---|
@@ -288,13 +312,14 @@ the chip disappears once every Machine is live and healthy.
 | `M` | Switch to **All Work** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
-| **⌘⇧U** | Jump to the next waiting Work (replies → stopped) |
+| **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
-| **⌘W** | Unattend the current attended Work (routing its checkpoints to any attended parent). On All Work, Ready, or a Page you aren't attending, close the window. |
+| **⌘W** | Unattend the current attended Work (routing its checkpoints to any attended parent). On All Work or a Page you aren't attending, close the window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
+| **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |
-| `1`–`9` | Choose a Flow Checkpoint option in the focused inline card or bottom input line in served order |
+| `1`–`9` | Choose a Flow Checkpoint option in the focused Checkpoint card in served order |
 | `Enter` / **⌘Enter** | Send a Steer immediately (`Enter`) or after the current turn (**⌘Enter**) |
 | **⌘,** | Open [Settings](#settings) |
 
@@ -306,9 +331,11 @@ Sessions. Click **TUI** in the pane strip (or press **⌘⇧G**) on a live
 interactive Session to attach its terminal lazily, and click **Chat** to
 return. Selecting a Work with a dormant conversation shows its brief, PR,
 Run status, and any saved transcript. Sending a message from **Chat** starts
-or wakes its provider. Choosing **TUI** connects the terminal, hides the composer, and keeps
-only a slim bottom dock for the harness and model switcher (under the **Waiting
-↔ Working** slip in the primary window). Returning to **Chat** saves **Chat** as
+or wakes its provider. Choosing **TUI** connects the terminal and unmounts the
+composer, moving the harness and model switcher into the Session pane
+header/menu so TUI keeps zero bottom chrome bar (when the Work has a live
+checkpoint, a compact one-row pointer jumps back to **Chat** and focuses the
+answering card). Returning to **Chat** saves **Chat** as
 the pane's mode, restores your draft, syncs your reading place, and detaches
 Desktop's terminal viewer (cancelling any attach still in progress), with
 keyboard input going to Chat.
@@ -381,7 +408,7 @@ pointer or scrolling dismisses the hint immediately.
   terminal resize it waits for the next transcript update. OpenCode's
   side-by-side layout suppresses the preview because the sidebar shares rows
   with the conversation. Headless Sessions show only the transcript.
-- Human prompts sit on a quiet tinted surface with a leading ink spine, and wide
+- Human prompts sit on a quiet tinted surface, and wide
   panes align the header title, transcript, prompts, code blocks, and composer
   on the same 720 pt reading column. Hover or focus a code block to reveal
   **Copy code**. Hover a turn to reveal **Copy**, **Cite** when it has a reply,
@@ -408,27 +435,30 @@ pointer or scrolling dismisses the hint immediately.
 ```text
 ▸ Checkout changes observed between snapshots · 3 files · +18 −2
 
-│ Checkpoint · ship-review                             Steer instead
-│ [ 1 Continue ]
+──────────────────────────────────────────────────────────────
+Checkpoint · ship-review                         Steer instead
+[ 1 Continue ]
 ```
 
 - **Inline Flow Checkpoints.** When the Work has a waiting Checkpoint addressed
-  to you and the Session pane accepts input, the Checkpoint card swaps into the
-  composer slot (and unmounts if you switch to **TUI**; ended headless Sessions
-  show no Checkpoint card). Press `1`–`9` (or click/tap an option) to answer
-  the Machine's served options in order—today `1` is **Continue**, and further
-  options bind automatically when served. Any unsent composer draft stays intact
-  across the swap. Choose **Steer instead** to send direction, or select
-  **Answer Checkpoint** from the composer's **+** menu to return to the card.
-  While offline or waking the Machine on Desktop, the
-  option reads **Hold answer** (`Held for generation N until Machine answers`
-  with **Cancel**) and submits once on the first live reading. If another device
-  or Session already settled `(run_step_id, generation)`, the held answer drops
-  without retrying and reports the winner
-  (`Your held answer was not applied. <answerer> settled generation <n> from <machine>.`).
-  On iPhone, checkpoint replies require a live reading from the owning Machine
-  (no offline hold). An unconfirmed reply shows **Reply unconfirmed** and never
-  retries automatically.
+  to you, the interactive Checkpoint card docks directly above the Session
+  pane's composer with a clean top hairline (mounting a Session pane even when
+  the Work has zero Sessions yet; in **TUI**, a compact one-row pointer switches
+  to **Chat** and focuses the card; ended headless Sessions show no Checkpoint
+  card). Press `1`–`9` (or click/tap an option) to answer the Machine's served
+  options in neutral order (never guessing a default) with the exact displayed
+  generation—today `1` is **Continue**, and further options bind automatically
+  when served. Choose **Steer instead** to focus the composer below without
+  losing your draft. While offline or waking the Machine on Desktop, the option
+  reads **Hold answer** (`Held for generation N until Machine answers` with
+  **Cancel**) and submits once on the first live reading. If another device or
+  Session already settled `(run_step_id, generation)`, the card disables its
+  options (never hiding them) and reports the winning receipt
+  (`Answered <value> · by <who>`, without promising Undo after the Run
+  advances). On iPhone, checkpoint replies require a live reading from the
+  owning Machine (no offline hold). An unconfirmed reply shows **Reply
+  unconfirmed** with **Check status** (reading back via `checkpoint.get` / live
+  `MachineState`) and never retries automatically.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
@@ -537,9 +567,10 @@ Each completed reference stays editable at the caret and travels as typed.
 
 Interactive Sessions use one unified **Harness & Model** switcher in Desktop
 Chat (in the composer’s bottom row beside the send controls), Desktop **TUI**
-(in a slim bottom dock with no composer), and iPhone Chat (opening a native
-sheet from the composer row). Panes narrower than 640 pt and iPhone show the
-model name alone. Headless Sessions hide the switcher.
+(in the Session pane header/menu so TUI keeps zero bottom chrome bar), and
+iPhone Chat (opening a native sheet from the composer row). Panes narrower than
+640 pt and iPhone show the model name alone. Headless Sessions hide the
+switcher.
 
 ```text
 Switched to anthropic/claude-sonnet-4-6 · same process, draft kept
@@ -564,7 +595,7 @@ The caption on each harness tells you what happens when you pick a model.
   takes effect on the next open or wake.
 
 Your composer draft survives each switch. If a switch fails, the current model
-stays selected and the error appears above the composer or in the TUI dock.
+stays selected and the error appears above the composer or in the Session pane.
 The switcher is disabled while offline. For thread continuity and per-harness
 support, see [Switch agents mid-conversation](sessions.md#switch-agents-mid-conversation).
 
@@ -689,10 +720,12 @@ connection returns. See [Connect clients](server.md) for connection recovery.
 
 ### Settings
 
-Press **⌘,** to open Settings. Search for a pane, label, configuration key,
-alias, description, Chat, Typography, Notification, Navigation preference, or
-keyboard shortcut. Select a result with ↑/↓ and Return to reveal the
-control. A switch in the results edits the destination shown beside it.
+Press **⌘,** to open Settings (styled on Loopflow's desk sidebar and framed
+stage pane across all seven destinations). Search for a pane, label,
+configuration key, alias, description, Chat, Typography, Notification,
+Navigation preference, or keyboard shortcut. Select a result with ↑/↓ and Return
+to reveal the control. A switch in the results edits the destination shown
+beside it.
 
 **General**, **Appearance**, **Shortcuts**, **Agents**, **Machines**, and
 **Mobile** hold personal preferences. **General** includes Task Files autosave,

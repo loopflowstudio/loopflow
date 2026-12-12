@@ -166,7 +166,7 @@ lf usage --weekly --json                              # weekly context cost and 
 lf run ls --work INF-123 --json                       # active and recent Runs for INF-123
 lf run show RUN_ID --json                             # steps with session_id, exit_code, and error
 lf machine state --json                               # all reported execution across registered Machines
-lf ready --json                                       # Ready Work (`status: ["ready"]`) and provider waits across registered Machines
+lf ready --json                                       # Waiting Work (`status: ["waiting"]`) and provider waits across registered Machines
 ```
 
 Both Machine commands return entries with `machine`, `label`, and `reading`.

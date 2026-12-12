@@ -1,0 +1,220 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[1/5] Write swift-version--58304C5D6DBC2206.txt
+[3/6] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[4/6] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:213:55: warning: '#require(_:_:)' is redundant because 'store.projection.checkout(for: selection)' never equals 'nil' (from macro 'require')
+211 |                         let selection = try #require(store.canvas.selection)
+212 |                         let companion = deck.companion(for: selection)
+213 |                         companion.follow(try #require(store.projection.checkout(for: selection)))
+    |                                                       `- warning: '#require(_:_:)' is redundant because 'store.projection.checkout(for: selection)' never equals 'nil' (from macro 'require')
+214 |                         companion.splitRatio = size.width >= 1440 ? 0.46 : 0.62
+215 |                         companion.open(.reviewPage(path: CheckoutBrowserFixture.reviewPath), splitWidth: size.width - 220)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:144:28: warning: no 'async' operations occur within 'await' expression
+142 |                          surfaces: [Surface] = Surface.all) async throws {
+143 |         bootstrapLoopflowApp()
+144 |         let fixtures = try await Fixtures()
+    |                            `- warning: no 'async' operations occur within 'await' expression
+145 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+146 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:144:24: warning: no calls to throwing functions occur within 'try' expression
+142 |                          surfaces: [Surface] = Surface.all) async throws {
+143 |         bootstrapLoopflowApp()
+144 |         let fixtures = try await Fixtures()
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+145 |         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+146 |         defer { try? FileManager.default.removeItem(at: cache) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:263:50: warning: '#require(_:_:)' is redundant because 'NSGraphicsContext(bitmapImageRep: bitmap)' never equals 'nil' (from macro 'require')
+261 |         NSGraphicsContext.saveGraphicsState()
+262 |         defer { NSGraphicsContext.restoreGraphicsState() }
+263 |         NSGraphicsContext.current = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+    |                                                  `- warning: '#require(_:_:)' is redundant because 'NSGraphicsContext(bitmapImageRep: bitmap)' never equals 'nil' (from macro 'require')
+264 |         image.draw(in: frame)
+265 |         return bitmap
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:304:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+302 |     private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+303 |                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
+304 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+305 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+306 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[5/6] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:113:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+111 |             store.show(.page(selection))
+112 | 
+113 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+115 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:273:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+271 |             }
+272 | 
+273 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+274 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+275 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/WorkDesktopTests.swift:769:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+767 |             status.receive(.report(prompt), incarnation: status.incarnation)
+768 | 
+769 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+770 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+771 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[5/7] Write Objects.LinkFileList
+[6/7] Linking LoopflowSwiftPackageTests
+Build complete! (6.90s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Desktop semantic colors" started.
+◇ Suite WorkDesktopTests started.
+◇ Suite ChatTurnDiffTests started.
+◇ Suite WorkCompanionTests started.
+◇ Test "Status wording, selection and focus survive every appearance" started.
+◇ Suite "Design discipline" started.
+◇ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() started.
+◇ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+◇ Suite WorkCheckoutBrowserTests started.
+◇ Test "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test forkOutcomeOpensTheAnsweredURL() started.
+◇ Test "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test recordedRetryHidesOnlyThePromptUntilOpened() started.
+◇ Test "Available stays quiet in a theme with vivid availability ink" started.
+◇ Test "Status chip colors follow the supplied palette, independently of native appearance" started.
+◇ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() started.
+◇ Test findsRenamedAndDeletedPathsWhenGitQuotesTheirUTF8() started.
+◇ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() started.
+◇ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() started.
+◇ Test "Selection, focus, links and failures have independent roles" started.
+◇ Test retainsLayoutComparisonAndViewportForEachPage() started.
+◇ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() started.
+◇ Test discoversBuiltPagesAndReopensAtTheSavedOffset() started.
+◇ Test case passing 1 argument name → "Loopflow Light" to "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument workingFile → true to patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+◇ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test case passing 1 argument workingFile → false to patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS set every font from the ramp" started.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+◇ Test "LoopflowMac draws every empty or failed pane as EmptyState" started.
+◇ Test dropsPendingPatchesWhenChangingCheckout() started.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test "Desktop Work views compose strictly from shared Design controls" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → .lightImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → .bundled to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → .darkImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .dark to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → .light to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → "Moss" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "171924/CAD2EF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "FFF4DF/34291F" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "330909/FFEEDD" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "747474/FFFFFF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "888888/000000" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument dark → false to "Selection, focus, links and failures have independent roles" started.
+◇ Test dropsALateReadWhenReturningToTheSamePath() started.
+◇ Test case passing 1 argument dark → true to "Selection, focus, links and failures have independent roles" started.
+◇ Test openingASourcePathKeepsTheParentAndRestoresBothScrollPositions() started.
+◇ Test browsesPagedFoldersAndReadsSourceFromTheReportedMachine() started.
+✔ Test "Status chip colors follow the supplied palette, independently of native appearance" passed after 0.003 seconds.
+✔ Test "Folio reference themes retain the measured lift and neutral spine" with 3 test cases passed after 0.003 seconds.
+✔ Test "Selection, focus, links and failures have independent roles" with 2 test cases passed after 0.003 seconds.
+✔ Test "Text and indicators retain contrast on actual composited surfaces" with 29 test cases passed after 0.024 seconds.
+✔ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage(workingFile:) with 2 test cases passed after 0.038 seconds.
+✔ Test "Desktop Work views compose strictly from shared Design controls" passed after 0.064 seconds.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.066 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as EmptyState" passed after 0.069 seconds.
+✔ Test "Available stays quiet in a theme with vivid availability ink" passed after 0.071 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.145 seconds.
+✔ Test "Status wording, selection and focus survive every appearance" with 5 test cases passed after 0.450 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.450 seconds.
+✔ Test retainsLayoutComparisonAndViewportForEachPage() passed after 0.451 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS set every font from the ramp" passed after 0.570 seconds.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.585 seconds.
+✔ Suite "Design discipline" passed after 0.586 seconds.
+✔ Test recordedRetryHidesOnlyThePromptUntilOpened() passed after 0.791 seconds.
+✔ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() passed after 0.791 seconds.
+✔ Test forkOutcomeOpensTheAnsweredURL() passed after 0.791 seconds.
+✔ Test findsRenamedAndDeletedPathsWhenGitQuotesTheirUTF8() passed after 0.791 seconds.
+✔ Test resolvesTheCheckoutFromThePageAndIgnoresCachedReports() passed after 0.791 seconds.
+✔ Suite ChatTurnDiffTests passed after 0.791 seconds.
+✔ Test openingASourcePathKeepsTheParentAndRestoresBothScrollPositions() passed after 0.788 seconds.
+✔ Test dropsPendingPatchesWhenChangingCheckout() passed after 0.791 seconds.
+✔ Test dropsALateReadWhenReturningToTheSamePath() passed after 0.788 seconds.
+✔ Test browsesPagedFoldersAndReadsSourceFromTheReportedMachine() passed after 0.789 seconds.
+✔ Suite WorkCheckoutBrowserTests passed after 0.792 seconds.
+✔ Test retriesAFailedPatchWithoutReloadingTheChangesListOrOtherFiles() passed after 0.792 seconds.
+✔ Test dropsTheOldPageAfterSwitchingAndRetriesAFailedRead() passed after 0.792 seconds.
+✔ Test discoversBuiltPagesAndReopensAtTheSavedOffset() passed after 0.792 seconds.
+✔ Test readsBranchAndTurnChangesAndFetchesOnlyTheRequestedPatch() passed after 0.792 seconds.
+✔ Suite WorkCompanionTests passed after 0.792 seconds.
+✔ Test openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() passed after 2.609 seconds.
+✔ Suite WorkDesktopTests passed after 2.609 seconds.
+✔ Test run with 28 tests in 6 suites passed after 2.609 seconds.

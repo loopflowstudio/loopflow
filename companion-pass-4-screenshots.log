@@ -1,0 +1,88 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+✔ Test captureRequestedSnapshots() passed after 17.737 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 17.737 seconds.
+✔ Test run with 1 test in 1 suite passed after 17.737 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-branch-changes-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-branch-changes-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-branch-changes-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-branch-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-branch-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-branch-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-chat-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-chat-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-chat-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-chat-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-checkpoint-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-checkpoint-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-files-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-files-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-files-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-pinned-diff-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-pinned-diff-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-provenance-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-provenance-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-review-page-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-review-page-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-review-page-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-review-page-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-review-page-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-review-page-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-shortcuts-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-shortcuts-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-switcher-popover-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-switcher-popover-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-turn-changes-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-turn-changes-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-turn-changes-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-turn-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-turn-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-turn-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-area-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-area-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/desktop-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-chat-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-chat-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-checkpoint-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-checkpoint-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-pinned-diff-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-pinned-diff-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-provenance-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-provenance-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-switcher-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-switcher-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-task-rows-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/mobile-task-rows-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/companion-pass-4/manifest.json

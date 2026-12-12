@@ -82,9 +82,10 @@ uses unless someone says otherwise.
 - Returning to Changes from Page restores the selected comparison. Use
   **Whole branch** to leave a turn comparison. An explicit pane layout also
   takes precedence over restoring focus to a pane that layout hides.
-- Pass 2 leaves Files in the Workspace facet sheet. Pass 4 will put
-  **Whole file** back on change sections when they can open the companion's
-  Files reader.
+- **Whole file** opens the path in the current checkout, including from a turn
+  diff. Its tooltip names that source, and the reader reports a missing file
+  when the path has since moved or been removed. Historical source browsing
+  would need its own navigation semantics.
 - The Review pages picker is available for every live checkout. Its popover
   refreshes discovery on open, including when the last inventory was empty.
   Narrow panes keep the review page's Close button beside the view picker.

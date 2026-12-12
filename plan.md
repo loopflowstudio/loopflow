@@ -1,6 +1,6 @@
 # Work-window views: Files & Diffs, Review Pages, Run inspection
 
-Status: **Increment 1 (Companion pane)** on the `desktop` flow. Page, Changes, and Review Pages are built. Next is Pass 4, Files.
+Status: **Increment 1 (Companion pane)** is implemented. The `desktop` flow advances to compress and QA.
 Settled direction: **Hybrid B + A** — one companion pane beside the conversation
 (`Page | Changes | Files` + one closable review-page segment), with shells & multi-pane
 splits on demand as Increment 2. Base is `c777cc5592` (#2177 merged).
@@ -240,16 +240,7 @@ Delete in the same change — do not maintain:
 
 2. **Done in `7790d83f2`.** Page and Changes share the retained companion. AppKit verifies that opening a turn from Session-only keeps the same editor focused and a pinned range appears inline after send. Keep the first slot mounted in `RatioSplit` when routing Review Pages through `WorkPage.openCompanion`. File patches are read lazily because each request still consults repository-wide rename and untracked facts. Inspected 27 Desktop captures in `.lf/scratch/companion-pass-2-final` across all three themes; the full Swift suite belongs to the Desktop gate.
 3. **Done in `b8ff76cee`.** The Review pages picker refreshes discovery on open and the full page replaces its sheet. The native test covers Chat focus, distinct page bridges, shared notes, Close, and restored scroll. Twenty focused tests passed and the six review captures at both widths across all three themes were inspected in `.lf/scratch/companion-pass-3-final`. The offscreen test uses the picker’s read and selection directly since its popover opens in another window. Keep the compact Close control and existing review scene when adding Files.
-4. **`WorkFilesView` in the companion pane + offscreen visual verification**
-   - Reshape `WorkCheckoutBrowserView` into `WorkFilesView`. Remove the
-     Workspace facet Files button and the checkout sheet. Use `GeometryReader`
-     at 560 pt for side-by-side vs drilled layout with a 24 pt back row.
-     Offer **Whole file** from Changes through the same reader.
-   - Replace sheet scenes in `OffscreenSnapshotHarnessTests` with `WorkWindowView`
-     companion Files scenes at `840×720` and `1440×900`. Keep Page, branch and turn Changes, and Review Page scenes.
-   - Run `uv run python scripts/test.py swift` and
-     `uv run python scripts/loopflow-dev.py screenshots`; inspect every affected
-     PNG across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+4. **Done in `31bb9a103`.** Files replaces the checkout sheet, with **Whole file** opening the working checkout. The AppKit test follows Changes into the drilled reader, returns to its folder, and widens to the split browser. Twenty-eight focused tests and the Swift multiplatform boundary check passed. Inspected 30 companion captures across both widths and all three themes in `.lf/scratch/companion-pass-4`. Unordered WebViews can scroll the DOM without sending a native geometry callback. The headless test verifies the companion retains the observed offset across remount, and Desktop QA should check Review Page scroll delivery and restoration in a visible window when available. The full Swift suite belongs to the Desktop gate.
 
 ## Review targets
 

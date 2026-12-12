@@ -38,7 +38,7 @@ actor WorkFixtureTransport: WorkTransport {
     private(set) var runReadCount = 0
     private(set) var workTreeScopes: [Bool] = []
 
-    init(lowDisk: Bool = true, workListFailure: String? = nil) throws {
+    init(lowDisk: Bool = true, workListFailure: String? = nil, providerLimited: Bool = true) throws {
         self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
         var listObject: [String: Any] = try Self.cast(work["list"])
@@ -85,6 +85,7 @@ actor WorkFixtureTransport: WorkTransport {
         let overlay = try loadFixture("contract_machine_state.json")
         let laptopSeed: MachineState = try Self.decode(overlay)
         var laptopFields = overlay
+        if !providerLimited { laptopFields["provider_limits"] = [] }
         var laptopUnbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
         for index in laptopUnbound.indices { laptopUnbound[index]["pull_request"] = NSNull() }
         laptopFields["unbound_workspaces"] = laptopUnbound
@@ -107,6 +108,7 @@ actor WorkFixtureTransport: WorkTransport {
         let secondId = "home_00000000000000000000000000000001"
         let secondLabel = "Studio Mac"
         var second = overlay
+        if !providerLimited { second["provider_limits"] = [] }
         if !lowDisk { second["disk"] = NSNull() }
         second["unbound_sessions"] = []
         let primaryWorkId: String = try Self.cast(first["work_id"])

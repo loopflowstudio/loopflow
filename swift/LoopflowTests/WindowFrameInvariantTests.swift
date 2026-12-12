@@ -114,7 +114,7 @@ private struct GutterSpecimen: View {
 
 // Resolves every published anchor in the render's top-left coordinate space.
 @MainActor
-private struct FrameCapture {
+struct FrameCapture {
     let anchors: [FrameAnchor: [CGRect]]
     let bitmap: NSBitmapImageRep
 

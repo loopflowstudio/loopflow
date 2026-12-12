@@ -16,6 +16,7 @@ struct WorkWindowView: View {
         } sidebar: {
             WorkSidebarView(store: store, keyboardFocusChanged: { sidebarFocused = $0 })
                 .frame(width: density == .compact ? 244 : 268)
+                .frameAnchor(.sidebar)
         } canvas: {
             canvas
         }

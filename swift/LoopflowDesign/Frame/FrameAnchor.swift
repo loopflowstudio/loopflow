@@ -1,7 +1,8 @@
 import SwiftUI
 
 public enum FrameAnchor: Hashable, Sendable {
-    case sidebarFirstControl, sidebarToggle, header, stage
+    case sidebarFirstControl, sidebarToggle, sidebar, header, stage
+    case warningMark, failureMark, workingMark
 }
 
 public struct FrameAnchorKey: PreferenceKey {

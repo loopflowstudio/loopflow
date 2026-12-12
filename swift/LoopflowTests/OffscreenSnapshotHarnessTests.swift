@@ -20,6 +20,7 @@ struct OffscreenSnapshotHarnessTests {
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
+        case settings = "LoopflowMac.SettingsWindow"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
         case files = "LoopflowMac.WorkCheckoutBrowserView · Files"
         case changes = "LoopflowMac.WorkCheckoutBrowserView · Changes"
@@ -39,6 +40,8 @@ struct OffscreenSnapshotHarnessTests {
                                    viewports: WorkWindowViewport.allCases.map(\.dimensions))
         static let workArea = Surface(group: "desktop", name: "work-area", scene: .workArea,
                                        viewports: [WorkWindowViewport.wide.dimensions])
+        static let settings = Surface(group: "desktop", name: "settings", scene: .settings,
+                                      viewports: [("window", 960, 620)])
         static let checkout = [
             Surface(group: "desktop", name: "checkout-files", scene: .files, viewports: [("sheet", 920, 620)]),
             Surface(group: "desktop", name: "checkout-changes", scene: .changes, viewports: [("sheet", 920, 620)]),
@@ -53,6 +56,7 @@ struct OffscreenSnapshotHarnessTests {
         static let all = [
             work,
             workArea,
+            settings,
             Surface(group: "desktop", name: "all-work", scene: .allWork,
                     viewports: [WorkWindowViewport.wide.dimensions]),
             Surface(group: "desktop", name: "chat", scene: .chat,
@@ -75,7 +79,7 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [Surface.mobileChat, Surface.work] + Surface.checkout + Surface.cards)
+    @Test(.timeLimit(.minutes(1)), arguments: [Surface.mobileChat, Surface.work, Surface.settings] + Surface.checkout + Surface.cards)
     private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -212,6 +216,9 @@ struct OffscreenSnapshotHarnessTests {
             case .allWork: WorkWindowView(store: try #require(fixture.allWork), deck: fixture.deck)
             case .chat: try chat()
             case .picker: try picker()
+            case .settings:
+                SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
+                               appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: nil)
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
             case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes: EmptyView()
@@ -463,12 +470,14 @@ final class WorkWindowSnapshotFixture {
     private func seed(includePage: Bool, includeArea: Bool, includeAllWork: Bool, lowDisk: Bool,
                       workListFailure: String?) async throws {
         guard includePage || includeArea || includeAllWork else { return }
-        let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure)
+        let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure, providerLimited: false)
         let seed = await transport.snapshot()
         let delivery = try #require(seed.work?.works.first { $0.title == "Delivery" })
         let task = try #require(seed.work?.works.first { $0.parentId == delivery.id })
-        for work in [delivery, task] {
-            _ = try await transport.attendWork(work.id, attended: true, requestID: UUID().uuidString)
+        let working = try #require(seed.machines.values.lazy.flatMap { $0.state?.works ?? [] }
+            .first { $0.status == .working })
+        for work in [delivery.id, task.id, working.workId] {
+            _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
         if includePage {

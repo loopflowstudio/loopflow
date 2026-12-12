@@ -69,7 +69,8 @@ let package = Package(
         .testTarget(
             name: "LoopflowTests",
             dependencies: ["LoopflowMac", "Loopflow", "LoopflowDesign", "LoopflowMobile", "ViewInspector"],
-            path: "LoopflowTests"
+            path: "LoopflowTests",
+            resources: [.copy("Fixtures/design_ratchet_baseline.json")]
         ),
     ]
 )

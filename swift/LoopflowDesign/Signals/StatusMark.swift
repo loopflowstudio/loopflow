@@ -48,8 +48,14 @@ public struct StatusDot: View {
     public var body: some View {
         Group {
             switch mark {
-            case .filled(let tone): Circle().fill(tone.ink(in: palette))
-            case .hollow: Circle().strokeBorder(palette.textSecondary, lineWidth: 1.5)
+            case .filled(.warning):
+                Circle().fill(palette.warning).frameAnchor(.warningMark)
+            case .filled(.failure):
+                Circle().fill(palette.failure).frameAnchor(.failureMark)
+            case .filled(let tone):
+                Circle().fill(tone.ink(in: palette))
+            case .hollow:
+                Circle().strokeBorder(palette.textSecondary, lineWidth: 1.5).frameAnchor(.workingMark)
             case .muted: Circle().fill(palette.textTertiary)
             case .none: Color.clear
             }

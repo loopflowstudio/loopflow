@@ -7,7 +7,7 @@ uv run python scripts/loopflow-dev.py screenshots
 uv run python scripts/loopflow-dev.py screenshots --catalog
 ```
 
-The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
+The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. The Settings capture opens Appearance, which can render without a configuration server. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
 
 Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build.
 
@@ -17,7 +17,7 @@ Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directo
 
 A state with no fixture (selection bar, empty sidebar) or a check against real Runs: write a throwaway test in `swift/LoopflowTests/`, run it with `scripts/test_desktop.sh --filter <suite>`, then delete it. `WorkCLIFixture` plus `LocalServerFixture` and `LiveWorkTransport` put a real `lf` behind `WorkStore`; command-only Flows (`.lf/qa/runs-and-checkpoints.md`) make checkpoints and failures with no provider.
 
-To render a view against a private server (Settings and Telemetry have no snapshot fixtures), pass its Home and `lf` as `QA_HOME`/`QA_BIN` and `setenv` them to `LF_HOME`/`LF_BIN` inside the throwaway test: `test_network.py` strips every `LF_*`, so the test otherwise reaches the installed `lf` and the live server.
+To render a view against a private server (for example, a populated Settings scope or Telemetry), pass its Home and `lf` as `QA_HOME`/`QA_BIN` and `setenv` them to `LF_HOME`/`LF_BIN` inside the throwaway test: `test_network.py` strips every `LF_*`, so the test otherwise reaches the installed `lf` and the live server.
 
 ## Native journeys
 

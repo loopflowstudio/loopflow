@@ -156,6 +156,15 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Switches, menus, inputs & settings (`SegmentedSwitch`, `DropdownMenu`, `InputField`, `InputField.trigger`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); borderless input wells and matching button-backed search triggers with `1 pt` border and focus ring (never `.roundedBorder`); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
 
+The chroma check samples rendered Work header and sidebar pixels in Loopflow Dark,
+Loopflow Light, and Terracotta. Its neutral range comes from each theme's ground,
+ink, and fills. The check excludes individual semantic marks with a one-device-pixel
+margin, and an injected stripe verifies that excess color fails.
+
+When a shared control replaces app-local styling, update the affected target's
+count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
+`DesignRatchetTests` rejects increases and stale counts.
+
 ## Motion, haptics & copy
 
 | Interaction | Motion | Notes |

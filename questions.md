@@ -33,7 +33,40 @@ uses unless someone says otherwise.
 10. Placement: the Task sits under LOO-1270 in the `flow` Wave; the follow-up
     increments are not filed and their placement is open.
 
+## Raised by the concept review
+
+11. The layout menu's `Page` option shows the whole companion, which may be a
+    diff or a file. Assumed: labels stay `Page + Session / Session / Page` in
+    Increment 1. Alternatives: `Both / Conversation / Companion`, or one toggle.
+12. The review-page menu sits beside a segment called `Page`. Assumed: titled
+    `Review pages`, not `Pages`.
+13. Several review pages opened in one Work. Assumed: one closable segment for
+    the page showing, the rest in the menu; closing returns to the previous
+    view. Alternative: a closable chip per opened page.
+14. Renaming `Task*` DTOs and wire fields (`task_id`, `issue_identifier`) to
+    Work is a protocol revision. Not assumed; needs a decision before anyone
+    starts it.
+
 ## Assumptions taken
 
 - The branch was not actually on `c777cc5592` when design started; it was
   fast-forwarded (no local commits) before reading the code.
+- Branch diffs return `headCommit == nil` from `work.diff` because the head is
+  the working tree; new-side and context lines take notes as
+  `ReviewSelection.Source.file(draft: false)` ("working file"), while turn diffs
+  keep `snapshot.headCommit` so notes match `ChatTurnDiffCard`.
+- A Work's checkout is its live Workspace on the Machine the Work runs on. On
+  this Machine no Work reports two live Workspaces (`lf machine state --json`),
+  so the tie-break between Machines is untested against a real case.
+- The header `Review pages` menu discovers built `.lf/scratch/*.html` files (excluding
+  `.page.html`) via `workspace.files.find(query: nil, limit: 0)`, which reads
+  the server's cached `TaskFileInventory.scratch` without walking repo paths over
+  the wire or failing when `.lf/scratch/` does not exist yet.
+- Below ~340 pt companion width (e.g. a resting 240 pt companion on an 840 pt
+  window with sidebar open), the companion header's view switch and `Review pages` menu
+  collapse via `ViewThatFits(in: .horizontal)` into a single `DropdownMenu` so
+  `Attend`, `Memory`, and `⋯` never clip.
+- When a Work has no live Workspace (`checkout == nil`, e.g. Areas, Repositories,
+  unstarted Works, or unbound Workspaces), the companion header omits the view
+  switch and `Review pages` menu while still keeping the crumb trail in the Page body
+  for uniform vertical rhythm.

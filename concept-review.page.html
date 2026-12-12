@@ -1,0 +1,123 @@
+<h1>Concept review · Work-window companion pane</h1>
+
+<p>Area: the right-hand side of a Loopflow Desktop Work window (Page, Changes, Files, review pages) and the checkout it reads, for one laptop running Desktop plus one always-on Machine that runs most Work. This is a plan review: the branch has no code yet, so the clear fixes below are already written into <code>.lf/scratch/plan.md</code>.</p>
+
+<p><code>plan.md</code> has no <code>## Review targets</code> section yet, so there was nothing to mark met or unmet. The four fixes marked <em>this work</em> now sit there as targets for the first built review.</p>
+
+<h2>Where the code already matches the domain</h2>
+
+<table class="lf-kv">
+  <tr><th>Domain concept</th><th>Code</th><th>Verdict</th></tr>
+  <tr><td>Files belong to a Work's checkout on one Machine</td><td><code>workspace.files.ls</code>, <code>workspace.file.read</code>, <code>workspace.files.find</code> run <code>OnMachine</code>; <code>workspace::task_of</code> refuses a Workspace bound to no Work</td><td>Match. The plan's "no companion views on unbound Workspaces" follows the server rule.</td></tr>
+  <tr><td>Changes belong to the Work, read where it runs</td><td><code>work.changes</code> and <code>work.diff</code> run <code>OnWork</code>; a named Machine pins the route</td><td>Match.</td></tr>
+  <tr><td>A turn's diff belongs to the Session that took the snapshots</td><td><code>session.turn_diffs</code> runs <code>OnSession</code>; Chat offers <code>readPatch</code> only when the Session shares the Work's checkout</td><td>Match, as long as the companion opens a turn on that same checkout (finding 1).</td></tr>
+  <tr><td>Notes belong to the Work and leave with the next message</td><td><code>ReviewComments</code> is kept per <code>WorkId</code>; any Chat composer of that Work drains it</td><td>Match. A note pinned in Changes needs no Session of its own.</td></tr>
+  <tr><td>One diff renderer</td><td>The plan lifts <code>ChatTurnDiffFile</code> into a shared <code>ReviewFileView</code></td><td>Match. Chat cards and Changes cannot drift apart.</td></tr>
+  <tr><td>Both modal sheets go</td><td><code>WorkReviewPageSheet</code> and the checkout browser sheet are deleted in the same change</td><td>Match.</td></tr>
+</table>
+
+<h2>Biggest mismatch: one checkout, five spellings, three ways to pick it</h2>
+
+<p>The domain has one idea here: <strong>the checkout a Work window reads is the Work's live Workspace on one Machine</strong>. Its identity is the pair (Machine, Workspace). Everything else (branch, path, repository, whether it is remote) is a fact about that Workspace.</p>
+
+<p>The code spells that idea five ways and resolves it in three places that can disagree. The plan as written added a sixth type and a fourth resolver that follows whichever Chat pane has focus.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Today, plus the plan as written</strong></p>
+    <p>Chat picks a checkout per Session pane:</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="619-629"></lf-file>
+    <p>The Work page picks one per Workspace facet, with its own buttons:</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="291-302"></lf-file>
+    <p>The review sheet carries a third copy of the same facts:</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="760-767"></lf-file>
+    <p>The plan added <code>WorkCheckout</code> with seven stored fields (<code>workspace, work, machine, branch, path, remote, repository</code>) beside <code>WorkCheckoutFiles</code>, resolved from "<code>states[work]</code>, <code>workspace(selection)</code>, focused Session's <code>reading.workspaceId</code>".</p>
+    <p>What a person would see: clicking a different Chat pane can swap the companion's checkout and drop the open diff, pages and scroll. A Chat card can preview a page from one checkout and open it from another. A PR phase change that touches a stored field resets every reading.</p>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed (now in plan.md)</strong></p>
+    <pre><code>// Replaces WorkCheckoutFiles everywhere. Identity only.
+struct WorkCheckout: Hashable {
+    let machine: String
+    let workspace: WorkspaceId
+    let work: WorkId
+}
+
+extension WorkTreeProjection {
+    /// The one checkout a selection reads. Never depends on pane focus.
+    func checkout(for selection: WorkPageSelection) -> WorkCheckout?
+}</code></pre>
+    <p>Resolution, in order:</p>
+    <ol>
+      <li>A Workspace page: that Workspace, when it is live and bound to a Work.</li>
+      <li>A Work page: the live Workspace on the Machine the Work runs on (<code>work.owner?.machineId</code>), else the first live one reported.</li>
+      <li>A Session page: its Work's checkout by rule 2.</li>
+    </ol>
+    <p>Branch, path, repository and "remote" are read from the projection when drawn. <code>WorkSessionPane.checkoutFiles</code>, <code>WorkReviewPageSheet.Page</code> and the seven-field struct all go; Chat's <code>readPage</code>, <code>openPage</code>, <code>readPatch</code> and the new <code>openChanges</code> take the same resolver's answer.</p>
+    <p>What a person would see: the companion stays put while they move between Chat panes, and a card always opens the page it previewed.</p>
+  </div>
+</lf-component>
+
+<p>Real case checked before asking about copies across Machines: on this Machine today, 87 Works report exactly one live Workspace and none report two (<code>lf machine state --json</code>). Rule 2's tie-break is therefore a note, not a design question. If two Machines ever report live Workspaces for one Work, the companion shows the owner Machine's.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. One checkout type and one resolver" recommendation="Fix here">
+  <p><em>This work.</em> Described above. Cost: small, and it removes code (<code>WorkCheckoutFiles</code>, <code>checkoutFiles(_:)</code>, <code>WorkReviewPageSheet.Page</code>). Applied to the plan's core types and Pass 1.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. A note on a branch diff's new side is a note on the working file" recommendation="Fix here">
+  <p><em>This work.</em> For a whole-branch diff the server returns no head commit, because the head is the working tree. The plan passed the string <code>"working tree"</code> where a commit goes so that lines would accept notes:</p>
+  <lf-file path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift" lines="202-208"></lf-file>
+  <p>The model already has the right word for this:</p>
+  <lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="7-16"></lf-file>
+  <p>Proposed: when <code>after</code> is nil, new-side and context lines select with <code>.file(draft: false)</code>. The agent reads <code>`path:L3-5` (working file)</code> instead of <code>(after, working tree)</code>, and a note pinned in Changes is the same note Files will pin in the reading-depth increment. It needs one small change: <code>ReviewSelection.numbered(in:)</code> returns new-side lines for a file source so the note keeps its anchor text. Removed lines keep <code>.diff(side: .old, revision: baseCommit)</code>, which works today.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. &quot;Open pages&quot; is a lifecycle the file list already covers" recommendation="Fix here">
+  <p><em>This work.</em> The plan kept three collections for review pages: <code>openPages</code> (closable chips), <code>availablePages</code> (menu) and the Chat cards, with a three-tier header fallback whose second tier already merged the first two. The chosen vision said a page "appears as a tab only while a page is open and closes back to where you were"; the plan closed back to Page instead.</p>
+  <p>Proposed: built pages in <code>.lf/scratch/</code> are the only list, shown in one menu. The page being shown is one extra segment with a close button, and closing returns to the view that was showing before. Cached HTML and scroll stay keyed by path as a cache with no open or closed state. Removes <code>openPages</code>, the chips and one header tier.</p>
+  <p>What changes for a person: opening three pages shows one page segment, not three chips; the other two are one click away in the menu.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. One owner for how a Work window is arranged" recommendation="Fix here">
+  <p><em>This work.</em> Arrangement state would live in four places: <code>WorkPage</code>'s <code>@State</code> (<code>layout</code>, <code>splitRatio</code>), <code>WorkPanes</code> (conversation split tree), <code>WorkVisitLog</code> (focus and Page scroll, saved to disk), and the new <code>WorkCompanion</code> (view, split ratio, scroll per view). The outcome promises that returning to a Work restores the companion, but <code>layout</code> stayed in view state and Page scroll had two owners.</p>
+  <p>Proposed: <code>WorkCompanion</code> owns <code>layout</code>, <code>splitRatio</code>, the shown view and scroll for Changes, Files and review pages. Page-view scroll stays with <code>WorkVisitLog</code>, which already saves it and drives Back and Forward. <code>WorkPanes</code> keeps the conversation tree.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. &quot;Page&quot; means four things in one header" recommendation="File Task">
+  <p><em>Clash with existing names; needs a person.</em> After this change one header strip reads <code>Page | Changes | Files</code> beside a <code>Pages</code> menu, and the layout menu offers <code>Page + Session / Session / Page</code>, where "Page" would now show a diff. The four meanings: the Work Page (what a sidebar selection opens), the layout option, the companion segment, and <code>lf page</code> review pages.</p>
+  <p>Taken for Increment 1 (reversible copy): the menu is titled <code>Review pages</code>, matching existing copy such as "Review page unavailable"; the segment stays <code>Page</code>; layout labels are unchanged. The layout labels are the part that reads wrong and are question 11 below.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. Task-named types on a Work-addressed wire" recommendation="File Task">
+  <p><em>Separate outcome; wire names, so not reversible casually.</em> <code>TaskDiffSnapshot</code>, <code>TaskChangesSnapshot</code>, <code>TaskFileInventory</code>, <code>TaskHTMLView</code> and wire fields <code>task_id</code> and <code>issue_identifier</code> survive under <code>work.*</code> and <code>workspace.*</code> operations. The plan reuses them unchanged, which is right for a no-protocol increment. Cost of renaming: medium (Rust DTOs, Swift mirrors, <code>tests/fixtures/dto/</code>, one protocol revision).</p>
+</lf-component>
+
+<h2>Notes (speculative or out of area)</h2>
+<ul>
+  <li>Three wire fields list scratch files: <code>TaskFileInventory.scratch</code>, <code>TaskChangesSnapshot.scratch</code> and a plain <code>workspace.files.ls</code> of <code>.lf/scratch</code>. The plan reads the first through a find with <code>limit: 0</code>. It works and was verified against a missing directory; it is an odd spelling to revisit if a fourth reader appears.</li>
+  <li><code>WorkTreeProjection.machine(for:)</code> and <code>checkpoint(for:)</code> also pick "the first Machine reporting". Same family as finding 1, outside this area.</li>
+  <li>A Workspace page and its Work page keep separate companions over the same checkout while sharing notes. Harmless; merging them would mean keying the companion by checkout.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<div data-choice="q11" data-label="11. Layout menu labels">
+  <p>The layout menu's "Page" option shows the whole companion, which may be a diff or a file. What should the three options say?</p>
+  <button data-value="keep">Keep "Page + Session / Session / Page" for now</button>
+  <button data-value="rename">Rename to "Both / Conversation / Companion"</button>
+  <button data-value="drop">Drop the menu; hide the companion with a single toggle</button>
+</div>
+
+<div data-choice="q12" data-label="12. Review pages menu title">
+  <p>The menu that lists built pages sits next to a segment called "Page".</p>
+  <button data-value="review-pages">"Review pages" (taken)</button>
+  <button data-value="pages">"Pages" as first planned</button>
+</div>
+
+<div data-choice="q13" data-label="13. One page segment or a chip per opened page">
+  <p>With three review pages opened in one Work, what sits in the header?</p>
+  <button data-value="one">One segment for the page showing; the rest in the menu (taken)</button>
+  <button data-value="chips">A closable chip for every page opened</button>
+</div>

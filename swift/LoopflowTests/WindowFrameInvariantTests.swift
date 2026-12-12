@@ -67,6 +67,32 @@ struct WindowFrameInvariantTests {
         }
     }
 
+    @Test func openBesideSharesTheSessionStageAndKeepsItsGutter() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let selection = try #require(store.canvas.selection)
+            let sessions = store.projection.chatSessions(for: selection)
+            let panes = try #require(fixture.deck.existingPanes(for: selection))
+            let other = try #require(sessions.first { $0 != panes.focused })
+            let window = WorkWindowView(store: store, deck: fixture.deck)
+            @MainActor func capture() throws -> FrameCapture {
+                try FrameCapture(window, size: WorkWindowViewport.wide.size, theme: .dark, density: .compact)
+            }
+            let single = try capture()
+            let resting = try #require(single.anchors[.stage]?.sorted { $0.minX < $1.minX })
+            try #require(resting.count == 2)
+            panes.openBeside(other, from: panes.focused)
+            let split = try capture()
+            let stages = try #require(split.anchors[.stage]?.sorted { $0.minX < $1.minX })
+            try #require(stages.count == 3)
+            #expect(stages[0].union(stages[1]) == resting[0])
+            #expect(abs(stages[0].width - stages[1].width) <= 1)
+            #expect(stages[1].minX - stages[0].maxX == Spacing.gutter)
+            #expect(stages[2] == resting[1])
+        }
+    }
+
     @Test(arguments: ["Loopflow Dark", "Loopflow Light", "Terracotta"])
     func straightGuttersMatchDeskAndHeaderMeetsTheStage(theme name: String) throws {
         LoopflowDesign.bootstrapLoopflowApp()

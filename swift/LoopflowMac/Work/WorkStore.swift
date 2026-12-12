@@ -355,8 +355,6 @@ final class WorkStore {
         openWaiting(waiting[current.map { ($0 + 1) % waiting.count } ?? 0])
     }
 
-    func openCheckpoint(_ stop: WaitingStop) { openWaiting(.stop(stop)) }
-
     func focusCheckpoint(_ stop: WaitingStop) {
         show(.page(.work(stop.work)), focus: .checkpoint)
         waitingSelection = .stop(stop)
@@ -372,27 +370,17 @@ final class WorkStore {
         }
     }
 
-    func answeringCheckpoint(for work: WorkId) -> WorkTreeProjection.Report<Checkpoint>? {
-        if case .stop(let id) = selectedWaitingItem, canvas.selection == .work(work) {
-            return projection.answeringCheckpoint(for: work, selected: id)
-        }
-        return projection.answeringCheckpoint(for: work)
-    }
-
     func checkpointTarget(for work: WorkId) -> WaitingStop? {
-        let replies = checkpointReplies[work] ?? []
-        let waiting = answeringCheckpoint(for: work).map {
-            WaitingStop(machine: $0.machine, work: work, checkpoint: $0.value)
-        }
         if case .stop(let selected) = waitingSelection, selected.work == work, canvas.selection == .work(work) {
-            return waiting ?? selected
+            return projection.answeringCheckpoint(for: work, selected: selected.id) ?? selected
         }
-        return replies.last { $0.heldValue != nil || $0.needsReadback || isSending($0) }?.target
-            ?? waiting ?? replies.last { $0.receipt != nil }?.target
+        let replies = checkpointReplies[work] ?? []
+        return replies.last(where: \.isPending)?.target
+            ?? projection.answeringCheckpoint(for: work) ?? replies.last { $0.state != .ready }?.target
     }
 
     func checkpointReply(for stop: WaitingStop) -> CheckpointReply? {
-        checkpointReplies[stop.work]?.first { $0.target.matches(stop) }
+        checkpointReplies[stop.work]?.first { $0.target.id == stop.id }
     }
 
     func answerCheckpoint(_ value: String, at stop: WaitingStop) async {
@@ -402,25 +390,15 @@ final class WorkStore {
         } else {
             reply = CheckpointReply(target: stop)
             checkpointReplies[stop.work, default: []].removeAll { candidate in
-                candidate.heldValue == nil && !candidate.needsReadback && !isSending(candidate)
+                !candidate.isPending
             }
             checkpointReplies[stop.work, default: []].append(reply)
         }
-        await reply.submit(value, connected: isLive(stop.machine), notices: notices, reply: submitCheckpoint)
+        await reply.submit(value, connected: isLive(stop.machine), notices: notices, reply: transport.reply)
     }
 
     func readCheckpoint(_ reply: CheckpointReply) async {
         await reply.checkStatus(notices: notices, read: transport.checkpointOutcome)
-    }
-
-    private func isSending(_ reply: CheckpointReply) -> Bool {
-        if case .sending = reply.receipt { return true }
-        return false
-    }
-
-    private func submitCheckpoint(_ value: String, at stop: WaitingStop, requestID: String) async throws -> CheckpointReplyResult {
-        let request = CheckpointReplyRequest(runStepId: stop.id.runStepId, generation: stop.id.generation, value: value)
-        return try await reply(request, work: stop.work, machine: stop.machine, requestID: requestID)
     }
 
     private var capturedVisits: WorkVisitLog {
@@ -727,12 +705,6 @@ final class WorkStore {
         machines[id]?.stateReach.isLive == true
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String = UUID().uuidString) async throws -> CheckpointReplyResult {
-        // Send the exact previewed generation, even if another answer is
-        // already visible. The holder decides the CAS and names the winner.
-        return try await transport.reply(request, work: work, machine: machine, requestID: requestID)
-    }
-
     func machineName(_ id: String) -> String {
         machines[id]?.label ?? id
     }
@@ -890,10 +862,11 @@ final class WorkStore {
         }
         publishedWorkTree = workList != nil
         projection = next
-        for reply in checkpointReplies.values.joined() where reply.heldValue != nil && isLive(reply.target.machine) {
+        for reply in checkpointReplies.values.joined() {
+            guard case .held = reply.state, isLive(reply.target.machine) else { continue }
             Task {
                 guard isLive(reply.target.machine) else { return }
-                await reply.sendHeldAnswer(notices: notices, reply: submitCheckpoint)
+                await reply.sendHeldAnswer(notices: notices, reply: transport.reply)
             }
         }
     }

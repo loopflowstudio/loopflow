@@ -17,10 +17,10 @@ struct ChatCheckpointTests {
             return .alreadyAnswered(answer: winner)
         }
         await reply.submit(checkpoint.options[1].value, connected: false, notices: notices, reply: submit)
-        #expect(sent.isEmpty && reply.heldValue == checkpoint.options[1].value)
+        #expect(sent.isEmpty && reply.state == .held(checkpoint.options[1].value))
         await reply.sendHeldAnswer(notices: notices, reply: submit)
         await reply.sendHeldAnswer(notices: notices, reply: submit)
-        #expect(sent == [target.id] && reply.heldValue == nil)
+        #expect(sent == [target.id])
         #expect(reply.sentence == "Already answered · Choice 0 · by Session reviewer from Mini")
     }
 
@@ -33,10 +33,10 @@ struct ChatCheckpointTests {
             throw CancellationError()
         }
         await reply.submit(checkpoint.options[0].value, connected: false, notices: notices, reply: submit)
-        #expect(reply.heldValue != nil)
+        #expect(reply.state == .held(checkpoint.options[0].value))
         reply.cancelHeldAnswer()
         await reply.sendHeldAnswer(notices: notices, reply: submit)
-        #expect(reply.heldValue == nil && reply.receipt == nil)
+        #expect(reply.state == .ready)
     }
 
     @Test(arguments: ["waiting", "answered", "stale", "not_found"])
@@ -51,9 +51,9 @@ struct ChatCheckpointTests {
         var sends = 0
         let submit: CheckpointReply.Submit = { value, pinned, _ in
             sends += 1
-            #expect(pinned.matches(target))
+            #expect(pinned.id == target.id)
             #expect(value == option.value)
-            return try await ReplySend.checkpoint { throw URLError(.networkConnectionLost) }
+            return try await CheckpointReplyResult.read { throw URLError(.networkConnectionLost) }
         }
         await model.answerReadyCheckpoint(target, option: option, connected: false, using: submit)
         #expect(model.checkpointReply == nil && sends == 0)
@@ -64,7 +64,7 @@ struct ChatCheckpointTests {
         await reply.checkStatus(notices: model.checkpointNotices) { pinned in
             // The live feed removed the checkpoint. Readback still addresses its
             // original Machine and exact generation, never the next live target.
-            #expect(pinned.matches(target))
+            #expect(pinned.id == target.id)
             return switch state {
             case "waiting": .waiting
             case "answered": .answered(answer: winner)
@@ -74,15 +74,15 @@ struct ChatCheckpointTests {
         }
         #expect(!reply.needsReadback && sends == 1 && model.draft == "Unsent")
         if state == "waiting" {
-            #expect(reply.receipt == nil && model.openReadyCheckpoint(target) == checkpoint)
+            #expect(reply.state == .ready && model.openReadyCheckpoint(target) == checkpoint)
         } else if state == "answered" {
-            guard case .recorded(let recorded) = reply.receipt else {
+            guard case .recorded(let recorded) = reply.state else {
                 Issue.record("The phone didn't show the recorded answer")
                 return
             }
             #expect(recorded == winner && model.openReadyCheckpoint(target) == nil)
         } else {
-            guard case .noLongerWaiting = reply.receipt else {
+            guard case .noLongerWaiting = reply.state else {
                 Issue.record("The phone didn't clear the waiting checkpoint")
                 return
             }

@@ -368,11 +368,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     public func reply(_ value: String, to target: WaitingStop,
                       requestID: String) async throws -> CheckpointReplyResult {
-        let checkpoint = target.checkpoint
-        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
-        let write = ServedWrite.runAnswer(work: target.work, reply: request, machine: target.machine)
+        let write = ServedWrite.runAnswer(work: target.work, reply: target.answerRequest(value), machine: target.machine)
         let link = try await connection()
-        return try await ReplySend.checkpoint {
+        return try await CheckpointReplyResult.read {
             try await link.write(write, requestID: requestID)
         }
     }

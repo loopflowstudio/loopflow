@@ -6,7 +6,6 @@ import SwiftUI
 private typealias Address = WorkTreeProjection.SessionAddress
 
 private extension Address {
-    var paneId: String { "\(machine)/\(id)" }
     var terminal: TerminalIdentity { .session(id, machineId: machine) }
 }
 
@@ -70,23 +69,22 @@ final class WorkSessionDeckStore {
     func existingPanes(for selection: WorkPageSelection) -> WorkPanes? { retained[selection] }
 
     func panes(for selection: WorkPageSelection, sessions: [WorkTreeProjection.SessionAddress]) -> WorkPanes? {
-        let ids = sessions.map(\.paneId)
-        guard let first = ids.first else { return nil }
-        let panes = retained[selection] ?? WorkPanes(multiplexer: MultiplexerStore(paneId: first), surfaces: surfaces)
+        guard let first = sessions.first else { return nil }
+        let panes = retained[selection] ?? WorkPanes(first)
         retained[selection] = panes
-        panes.multiplexer.reconcile(ids)
+        panes.reconcile(sessions)
         return panes
     }
 
     func focusCheckpoint(_ stop: WaitingStop, in selection: WorkPageSelection, presentations: [WorkSessionPresentation]) {
         guard let workspace = panes(for: selection, sessions: presentations.map(\.address)) else { return }
-        let current = presentations.first { $0.address.paneId == workspace.multiplexer.focusedPaneId }
+        let current = presentations.first { $0.address == workspace.focused }
         let sameMachine = presentations.filter { $0.address.machine == stop.machine && !$0.isEndedHeadless }
         let destination = current.flatMap { candidate in sameMachine.contains { $0.address == candidate.address } ? candidate : nil }
             ?? sameMachine.first ?? current
         guard let destination else { return }
         setMode(.chat, for: destination.address, model: destination.transcript?.model)
-        workspace.multiplexer.show(destination.address.paneId)
+        workspace.show(destination.address)
     }
 
     func attachment(for address: WorkTreeProjection.SessionAddress, from store: WorkStore) async throws -> WorkTerminalAttachment? {
@@ -172,12 +170,11 @@ struct WorkPage: View {
             return deck.presentation(for: address, reading: reading, in: store.projection)
         }
         let sessions = panes.map(\.address)
-        let multiplexer = workspace?.multiplexer
         let visiblePanes = panes.filter { pane in
-            zoomed != .brief && (multiplexer?.isVisible(pane.address.paneId) ?? (pane.address == sessions.first))
+            zoomed != .brief && (workspace?.visible.contains(pane.address) ?? (pane.address == sessions.first))
         }
         let visibleTerminals = Set(visiblePanes.filter(\.showsTerminal).map(\.address))
-        let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
+        let focused = sessions.first { $0 == workspace?.focused } ?? sessions.first
         let editable = visiblePanes.filter(\.ownsChatComposer).map(\.address)
         let composer = store.composer(for: selection)
         let preferredChat = editable.first { $0 == focused } ?? editable.first
@@ -267,7 +264,7 @@ struct WorkPage: View {
             if store.canvas.selection == selection { deck.retain(current) }
         }
         .onChange(of: composerFocus, initial: true) { _, address in
-            if let address { workspace?.multiplexer.setFocusedPane(address.paneId) }
+            if let address { workspace?.focus(address) }
         }
         .onChange(of: preferredChat, initial: true) { _, address in
             composer.offerChatDropTarget(address, host: dropHost)
@@ -288,7 +285,7 @@ struct WorkPage: View {
                let pane = panes.first(where: { $0.address == pending }), !pane.isEndedHeadless {
                 if zoomed == .brief { zoomed = nil }
                 deck.setMode(.chat, for: pending, model: pane.transcript?.model)
-                deck.panes(for: selection, sessions: sessions)?.multiplexer.show(pending.paneId)
+                deck.panes(for: selection, sessions: sessions)?.show(pending)
             }
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
@@ -313,10 +310,10 @@ struct WorkPage: View {
         guard pendingTerminalFocus == address,
               store.restoringVisit.focus == .terminal(address) else { return }
         if zoomed == .brief { zoomed = nil }
-        workspace.multiplexer.show(address.paneId)
+        workspace.show(address)
         pendingTerminalFocus = nil
         if pane.showsTerminal {
-            workspace.surfaces.focus(address.terminal)
+            deck.surfaces.focus(address.terminal)
         }
     }
 
@@ -344,12 +341,10 @@ private extension WorkPage {
     func sessionDeck(_ workspace: WorkPanes, panes: [WorkSessionPresentation], checkpoint: WaitingStop?,
                      checkpointPane: Address?, dropPane: Address?, composerFocus: Address?, checkpointFocus: Int?,
                      sessionNotices: [String]) -> some View {
-        let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
-        return VStack(spacing: 0) {
-            let noticePane = workspace.multiplexer.zoomedPaneId ?? workspace.multiplexer.visibleLayout?.paneIds.first
-            WorkspacePaneLayout(panes: workspace, isFocused: stageFocus != .detail) { paneId, focused in
-                if let presentation = byPane[paneId] {
-                    let address = presentation.address
+        VStack(spacing: 0) {
+            let noticePane = workspace.visible.first
+            WorkspacePaneLayout(panes: workspace, isFocused: stageFocus != .detail) { address, focused in
+                if let presentation = panes.first(where: { $0.address == address }) {
                     WorkSessionPane(store: store, deck: deck, workspace: workspace,
                         presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
                         selection: selection, work: store.projection.workID(for: selection),
@@ -360,20 +355,17 @@ private extension WorkPage {
                         checkpointFocus: address == checkpointPane ? checkpointFocus : nil,
                         sessionChoices: panes.filter { $0.address != address },
                         switchSession: { next, beside in
-                            if beside { workspace.multiplexer.openBeside(next.address.paneId, from: address.paneId) }
-                            else { workspace.multiplexer.show(next.address.paneId) }
+                            if beside { workspace.openBeside(next.address, from: address) }
+                            else { workspace.show(next.address) }
                             focus(next.address, terminal: next.showsTerminal, in: workspace)
                         },
-                        sessionNotices: paneId == noticePane ? sessionNotices : [],
+                        sessionNotices: address == noticePane ? sessionNotices : [],
                         focus: { terminal in focus(address, terminal: terminal, in: workspace) })
                 }
             }
-            let collapsed = workspace.multiplexer.collapsedPaneIds
-            if !collapsed.isEmpty {
+            if let hidden = panes.first(where: { $0.address == workspace.hidden }) {
                 Menu("Show pane") {
-                    ForEach(panes.filter { collapsed.contains($0.address.paneId) }, id: \.address) { pane in
-                        Button(pane.status.value.title) { focus(pane.address, terminal: pane.showsTerminal, in: workspace) }
-                    }
+                    Button(hidden.status.value.title) { focus(hidden.address, terminal: hidden.showsTerminal, in: workspace) }
                 }
                 .fixedSize()
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -383,8 +375,8 @@ private extension WorkPage {
     }
 
     func focus(_ address: Address, terminal: Bool, in workspace: WorkPanes) {
-        workspace.multiplexer.setFocusedPane(address.paneId)
-        if terminal { workspace.surfaces.focus(address.terminal) }
+        workspace.focus(address)
+        if terminal { deck.surfaces.focus(address.terminal) }
         checkpointFocus = nil
         store.noteFocus(.terminal(address), on: .page(selection))
         stageFocus = .session
@@ -454,12 +446,12 @@ private struct WorkSessionPane: View {
                 }
                 .onTapGesture { focus(showsTerminal) }
                 .contextMenu {
-                    Button(workspace.multiplexer.zoomedPaneId == nil ? "Zoom pane" : "Zoom out") {
-                        workspace.toggleFocus(address.paneId)
+                    Button(workspace.zoomed ? "Zoom out" : "Zoom pane") {
+                        workspace.toggleZoom(address)
                     }
-                    .disabled(!workspace.multiplexer.canHide)
-                    Button("Hide pane") { workspace.setCollapsed(paneId: address.paneId, collapsed: true) }
-                        .disabled(!workspace.multiplexer.canHide)
+                    .disabled(!workspace.canHide)
+                    Button("Hide pane") { workspace.hide(address) }
+                        .disabled(!workspace.canHide)
                 }
                 ForEach(sessionNotices, id: \.self) { sentence in
                     InlineCallout(sentence, tone: .available)
@@ -783,7 +775,7 @@ private struct WorkSessionPane: View {
         VStack(spacing: 0) {
             if let attachment {
                 GhosttyTerminalView(workingDirectory: attachment.workingDirectory, argv: attachment.argv,
-                    terminal: address.terminal, surfacePool: workspace.surfaces, isFocused: terminalFocused,
+                    terminal: address.terminal, surfacePool: deck.surfaces, isFocused: terminalFocused,
                     onSurfaceCreated: {
                         Task {
                             if let status = deck.surfaces.programStatus(for: address.terminal) {

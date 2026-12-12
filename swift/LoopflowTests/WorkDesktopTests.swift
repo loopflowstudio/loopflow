@@ -173,7 +173,7 @@ struct WorkDesktopTests {
                 try await awaitWorkChange { !store.isLive(laptop) }
                 #expect(store.projection.waiting.isEmpty)
                 let work = try #require(laptopState.works.first?.workId)
-                #expect(store.answeringCheckpoint(for: work)?.cachedAt != nil)
+                #expect(store.checkpointTarget(for: work)?.machine == laptop)
             }
         }
     }
@@ -264,7 +264,7 @@ struct WorkDesktopTests {
     func remountingRunRowReusesItsReadUntilTheRunAdvances() async throws {
         try await withLiveFixture { store, fixture in
             let work = try #require(store.projection.waiting.first?.work)
-            let checkpoint = try #require(store.answeringCheckpoint(for: work))
+            let checkpoint = try #require(store.checkpointTarget(for: work))
             let machine = checkpoint.machine
             @MainActor func report() throws -> WorkTreeProjection.Report<WorkExecution> {
                 try #require(store.projection.states[work]?.first { $0.machine == machine })
@@ -299,9 +299,7 @@ struct WorkDesktopTests {
             #expect(await fixture.runReadCount == 1)
             #expect(store.runReadCounts.requests == 1)
 
-            let stop = checkpoint.value
-            _ = try await store.reply(CheckpointReplyRequest(runStepId: stop.runStepId,
-                generation: stop.generation, value: "hold"), work: work, machine: machine)
+            await store.answerCheckpoint("hold", at: checkpoint)
             try await awaitWorkChange {
                 store.projection.states[work]?.first { $0.machine == machine }?.value.primaryRun?.state == .ended
             }
@@ -330,7 +328,7 @@ struct WorkDesktopTests {
             try await fixture.removeSessions(from: stop.work)
             let selection = WorkPageSelection.work(stop.work)
             try await awaitWorkChange { store.projection.chatSessions(for: selection).isEmpty }
-            store.openCheckpoint(stop)
+            store.openWaiting(.stop(stop))
             let page = WorkPage(store: store, selection: selection, deck: WorkSessionDeckStore())
             let dock = try page.inspect().find(WorkCheckpointDock.self)
             let composer = store.composer(for: selection)
@@ -342,13 +340,13 @@ struct WorkDesktopTests {
             try hold.button().tap()
             try await awaitWorkChange { store.checkpointReply(for: stop)?.needsReadback == true }
             let reply = try #require(store.checkpointReply(for: stop))
-            try await awaitWorkChange { store.answeringCheckpoint(for: stop.work) == nil }
+            try await awaitWorkChange { store.projection.answeringCheckpoint(for: stop.work) == nil }
             store.show(.allWork)
             store.step(.back)
             #expect(store.checkpointTarget(for: stop.work)?.id == stop.id)
             try page.inspect().find(button: "Check status").tap()
             try await awaitWorkChange { !reply.needsReadback }
-            guard case .recorded(let answer) = reply.receipt else {
+            guard case .recorded(let answer) = reply.state else {
                 Issue.record("Expected the recorded answer after readback")
                 return
             }
@@ -360,30 +358,16 @@ struct WorkDesktopTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func replyIsVisibleWhileSendingAndARefusedCheckpointRestoresItsDraft() async throws {
-        let send = ReplySend()
-        let notices = NoticeCenter()
-        let (requests, requested) = AsyncStream<String>.makeStream()
-        let (refusals, refuse) = AsyncStream<ServerError>.makeStream()
-        defer { refuse.finish() }
-        let sending = Task {
-            await send.send("hold", notices: notices) { requestID in
-                requested.yield(requestID)
-                var errors = refusals.makeAsyncIterator()
-                throw try #require(await errors.next())
-            }
+    func refusedSteerKeepsItsDraftAndTarget() async throws {
+        try await withLiveFixture { store, _ in
+            let target = WorkSteerTarget(.session(sessionId: "gone"), title: "Gone", machine: "offline")
+            let composer = WorkComposer()
+            composer.edit("Keep this draft", to: target)
+            await composer.submit(to: store)
+            #expect(composer.draft == "Keep this draft" && composer.draftTarget == target)
+            #expect(!composer.busy && composer.receipt == nil)
+            #expect(store.notices.current?.text == "No live Sessions match this Steer target.")
         }
-        defer { sending.cancel() }
-        var records = requests.makeAsyncIterator()
-        #expect(try #require(await records.next()).isEmpty == false)
-        let receipt = try #require(send.receipt)
-        _ = try WorkSteerReceiptView(receipt: receipt, canRetract: false, retract: {})
-            .inspect().find(text: "Sending · hold")
-        refuse.yield(ServerError(code: "conflict", message: "The Run moved on.", data: .null))
-        #expect(await sending.value)
-        #expect(!send.isSending)
-        #expect(notices.current?.text == "The Run moved on.")
-
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -397,8 +381,8 @@ struct WorkDesktopTests {
             let composer = WorkComposer()
             composer.edit("Summarize the checked head.", to: WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil))
             await composer.submit(to: store)
-            let saved = try #require(composer.savedSteer)
-            let observer = Task { await composer.trackSteer(saved.steerID, from: store) }
+            let id = try #require(composer.steerID)
+            let observer = Task { await composer.trackSteer(id, from: store) }
             defer { observer.cancel() }
             try await awaitWorkChange { composer.steer != nil }
             let sent = try #require(composer.steer)
@@ -562,7 +546,7 @@ struct WorkDesktopTests {
             try await awaitWorkChange { deck.mode(for: address) == .chat }
             #expect(store.selectedWaitingItem == .stop(stop.id))
             #expect(store.restoringVisit.focus == .checkpoint)
-            #expect(deck.existingPanes(for: .work(work))?.multiplexer.layout.paneIds.count == 1)
+            #expect(deck.existingPanes(for: .work(work))?.open.count == 1)
             let first = try #require(stop.checkpoint.options.first)
             try await eventually("the checkpoint dock takes keyboard focus", timeout: .seconds(5), showing: {
                 "key=\(window.isKeyWindow), responder=\(String(describing: window.firstResponder)), question=\(showsAXText(stop.checkpoint.question, in: host))"
@@ -573,7 +557,7 @@ struct WorkDesktopTests {
                     && showsAXText(stop.checkpoint.question, in: host)
             }
             window.sendEvent(try terminalKeyEvent("1", 18, windowNumber: window.windowNumber))
-            try await awaitWorkChange { store.checkpointReply(for: stop)?.receipt != nil }
+            try await awaitWorkChange { store.checkpointReply(for: stop)?.sentence != nil }
             #expect(await fixture.checkpointWrites == [
                 .init(runStepId: stop.id.runStepId, generation: stop.id.generation, value: first.value),
             ])
@@ -595,7 +579,7 @@ struct WorkDesktopTests {
 
             let workspace = try #require(deck.panes(for: selection, sessions: sessions))
             #expect(throws: (any Error).self) { try page.inspect().find(WorkSessionComposerView.self) }
-            #expect(workspace.multiplexer.layout.paneIds.count == 1)
+            #expect(workspace.open.count == 1)
             #expect(await fixture.callCount == 0)
         }
     }
@@ -795,23 +779,6 @@ struct WorkDesktopTests {
                 try await store.perform(.move(to: source), on: to)
             }
         }
-    }
-
-    @Test func reconcilingLivePanesKeepsTheSurvivingPaneAndItsFocus() {
-        let first = "laptop/session-a", second = "studio/session-b", third = "studio/session-c"
-        let layout = MultiplexerStore(paneId: first)
-        layout.reconcile([first, second])
-        #expect(layout.layout == .leaf(first))
-        layout.openBeside(second, from: first)
-        layout.updateRatio(between: first, and: second, ratio: 0.64)
-        let split = layout.layout
-        layout.reconcile([first, second, third])
-        #expect(layout.layout.paneIds == [first, second])
-        #expect(layout.focusedPaneId == second)
-        layout.reconcile([first, second])
-        #expect(layout.layout == split)
-        layout.reconcile([first])
-        #expect(layout.focusedPaneId == first)
     }
 
     private func withLiveFixture(

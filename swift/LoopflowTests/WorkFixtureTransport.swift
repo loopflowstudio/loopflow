@@ -472,8 +472,11 @@ extension WorkFixtureTransport {
         return checkpoint.answer.map { .answered(answer: $0) } ?? .waiting
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) throws -> CheckpointReplyResult {
+    func reply(_ value: String, to target: WaitingStop, requestID: String) throws -> CheckpointReplyResult {
         callCount += 1
+        let request = target.answerRequest(value)
+        let machine = target.machine
+        let work = target.work
         checkpointWrites.append(request)
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in

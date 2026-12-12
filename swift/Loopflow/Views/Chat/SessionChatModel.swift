@@ -202,8 +202,7 @@ public final class SessionChatModel {
     func openReadyCheckpoint(_ target: WaitingStop?) -> Checkpoint? {
         guard let target else { return nil }
         if let reply = checkpointReply {
-            if reply.needsReadback || target.matches(reply.target) && reply.receipt != nil { return nil }
-            if case .sending = reply.receipt { return nil }
+            if reply.isPending || (target.id == reply.target.id && reply.state != .ready) { return nil }
         }
         guard acceptsSubmission, target.checkpoint.addressee == .person, target.checkpoint.answer == nil else { return nil }
         return target.checkpoint

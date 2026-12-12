@@ -251,8 +251,8 @@ struct WorkTreeProjection: Sendable {
         for entry in entries(.all) where entry.work.ended == nil {
             let start = waiting.count
             for report in states[entry.id] ?? [] where report.cachedAt == nil && report.value.status == .waiting {
-                for checkpoint in report.value.checkpoints where checkpoint.answer == nil && checkpoint.addressee == .person {
-                    let item = WaitingItem.stop(WaitingStop(machine: report.machine, work: entry.id, checkpoint: checkpoint))
+                for stop in report.value.waitingStops(on: report.machine) {
+                    let item = WaitingItem.stop(stop)
                     if seen.insert(item.id).inserted { waiting.append(item) }
                 }
                 for workspace in report.value.workspaces where workspace.endedAt == nil {
@@ -295,7 +295,6 @@ struct WorkTreeProjection: Sendable {
     func session(_ selection: WorkPageSelection) -> Report<SessionStatus>? {
         guard case .session(let machine, let id) = selection else { return nil }
         return sessionStatuses[SessionAddress(machine: machine, id: id)]
-            ?? unboundSessions.first { $0.machine == machine && $0.value.id == id }
     }
 
     func workID(for selection: WorkPageSelection) -> WorkId? {
@@ -529,20 +528,18 @@ struct WorkTreeProjection: Sendable {
         sessionWork[address]
     }
 
-    func answeringCheckpoint(for work: WorkId, selected: WaitingStop.ID? = nil) -> Report<Checkpoint>? {
+    func answeringCheckpoint(for work: WorkId, selected: WaitingStop.ID? = nil) -> WaitingStop? {
         for item in waitingItems(for: work) {
             guard case .stop(let stop) = item, selected == nil || stop.id == selected else { continue }
-            return Report(machine: stop.machine, label: machines[stop.machine]?.label ?? stop.machine,
-                          cachedAt: nil, value: stop.checkpoint)
+            return stop
         }
 
         // The existing answering surface can hold a reply while a Machine is
         // offline. Cached evidence stays out of the live Waiting index.
         guard let entry = works[work], entry.ended == nil else { return nil }
-        for report in states[work] ?? [] where report.cachedAt != nil && report.value.status == .waiting {
-            for checkpoint in report.value.checkpoints where checkpoint.answer == nil && checkpoint.addressee == .person {
-                let stop = WaitingStop(machine: report.machine, work: work, checkpoint: checkpoint)
-                if selected == nil || stop.id == selected { return report.withValue(checkpoint) }
+        for report in states[work] ?? [] where report.cachedAt != nil {
+            if let stop = report.value.waitingStops(on: report.machine).first(where: { selected == nil || $0.id == selected }) {
+                return stop
             }
         }
         return nil

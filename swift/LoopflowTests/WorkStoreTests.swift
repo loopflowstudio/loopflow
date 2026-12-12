@@ -103,7 +103,7 @@ struct WorkStoreTests {
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
         #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
         #expect(store.projection.waiting.isEmpty)
-        #expect(store.answeringCheckpoint(for: task)?.cachedAt != nil)
+        #expect(store.checkpointTarget(for: task)?.machine == laptop)
         #expect(store.projection.providerLimits.map(\.label).sorted() == ["Laptop", "Studio Mac"])
         #expect(store.machines[laptop]?.state?.disk?.sentence == "Disk is low: 1.7 GB free.")
         #expect(store.machines[studio]?.state?.disk?.sentence == "Disk is low: 1.7 GB free.")

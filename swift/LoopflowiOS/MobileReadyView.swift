@@ -154,7 +154,7 @@ private struct ReadyCheckpointView: View {
     }
 
     var body: some View {
-        if reply.receipt != nil {
+        if reply.state != .ready {
             MobileCheckpointReceiptView(reply: reply, connected: feed.pendingChanges.link == .connected,
                                         notices: feed.notices, read: client.checkpointOutcome)
                 .accessibilityIdentifier("ready-checkpoint-receipt")

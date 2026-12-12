@@ -31,7 +31,7 @@ struct WorkCheckpointDock: View {
         return CheckpointCard(question: checkpoint.question, detail: detail, answer: .init(
             options: choices,
             receipt: reply?.sentence ?? (waiting ? nil : "This checkpoint is no longer waiting."),
-            allowsAnswer: waiting && reply?.receipt == nil && reply?.heldValue == nil,
+            allowsAnswer: waiting && (reply?.state ?? .ready) == .ready,
             focusRequest: focusRequest,
             select: { index in
                 Task { await store.answerCheckpoint(checkpoint.options[index].value, at: stop) }
@@ -43,7 +43,7 @@ struct WorkCheckpointDock: View {
 
     private func action(for reply: CheckpointReply?, connected: Bool) -> (title: String, enabled: Bool, run: () -> Void)? {
         guard let reply else { return nil }
-        if reply.heldValue != nil { return ("Cancel", true, reply.cancelHeldAnswer) }
+        if case .held = reply.state { return ("Cancel", true, reply.cancelHeldAnswer) }
         if reply.needsReadback {
             return ("Check status", connected && !reply.isChecking, { Task { await store.readCheckpoint(reply) } })
         }

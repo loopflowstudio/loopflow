@@ -1,33 +1,22 @@
 import CoreGraphics
 
-/// Divider orientation. A vertical divider places the second pane to the right.
-public enum SplitAxis: Sendable, Equatable {
-    case horizontal
-    case vertical
-}
-
 public struct SplitSizing {
     public static let goldenRatio = 0.618
-    public static let minimumPaneSize = CGSize(width: 240, height: 140)
+    private static let minimumWidth: CGFloat = 240
 
     public let extent: CGFloat
-    let firstMinimum: CGFloat
-    let secondMinimum: CGFloat
     public var divider: CGFloat { min(Spacing.gutter, max(0, extent)) }
 
-    public init(extent: CGFloat, firstMinimum: CGFloat, secondMinimum: CGFloat) {
-        self.extent = extent
-        self.firstMinimum = firstMinimum
-        self.secondMinimum = secondMinimum
-    }
+    public init(extent: CGFloat) { self.extent = extent }
 
     public func constrain(_ ratio: Double) -> Double {
         guard extent > 0 else { return 0.5 }
-        let available = max(0, extent - divider)
-        let scale = min(1, available / max(1, firstMinimum + secondMinimum))
-        let lower = (firstMinimum * scale + divider / 2) / extent
-        let upper = 1 - (secondMinimum * scale + divider / 2) / extent
-        return min(max(ratio, lower), max(lower, upper))
+        let lower = min(0.5, (Self.minimumWidth + divider / 2) / extent)
+        return min(max(ratio, lower), 1 - lower)
+    }
+
+    public func leadingWidth(at displayedRatio: Double) -> CGFloat {
+        max(0, extent * displayedRatio - divider / 2)
     }
 
     func snapTarget(for ratio: Double) -> Double? {

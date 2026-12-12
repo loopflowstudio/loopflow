@@ -74,7 +74,7 @@ public final class MobileReadyFeed {
     }
 
     public func canReply(to target: WaitingStop) -> Bool {
-        readyTargets(for: target.work, on: target.machine).contains(where: target.matches)
+        readyTargets(for: target.work, on: target.machine).contains { $0.id == target.id }
     }
 
     public func readyTarget(for work: WorkId) -> WaitingStop? {
@@ -86,11 +86,8 @@ public final class MobileReadyFeed {
 
     private func readyTargets(for work: WorkId, on machine: String) -> [WaitingStop] {
         guard let report = reports[machine], report.stateReach.isLive,
-              let execution = report.state?.works.first(where: { $0.workId == work && $0.status == .waiting })
+              let execution = report.state?.works.first(where: { $0.workId == work })
         else { return [] }
-        return execution.checkpoints.compactMap { checkpoint in
-            guard checkpoint.addressee == .person, checkpoint.answer == nil else { return nil }
-            return WaitingStop(machine: machine, work: work, checkpoint: checkpoint)
-        }
+        return execution.waitingStops(on: machine)
     }
 }

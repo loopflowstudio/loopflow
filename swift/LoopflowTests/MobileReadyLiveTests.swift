@@ -53,7 +53,7 @@ extension MobileReadyTests {
 
                 let phone = CheckpointReply(target: target)
                 await phone.submit("continue", notices: notices) { value, target, id in
-                    guard case .sending("continue") = phone.receipt else {
+                    guard case .sending("continue") = phone.state else {
                         Issue.record("The phone should show the choice while the write runs")
                         throw CancellationError()
                     }
@@ -61,7 +61,7 @@ extension MobileReadyTests {
                     #expect(target.work == work && target.machine == machine && !id.isEmpty)
                     return try await client.reply("invalid choice", to: target, requestID: id)
                 }
-                #expect(phone.receipt == nil)
+                #expect(phone.state == .ready)
                 #expect(notices.current != nil)
                 #expect(feed.canReply(to: target))
 
@@ -71,11 +71,11 @@ extension MobileReadyTests {
                         Issue.record("Expected the server to accept the first reply")
                         throw CancellationError()
                     }
-                    return try await ReplySend.checkpoint { throw URLError(.networkConnectionLost) }
+                    return try await CheckpointReplyResult.read { throw URLError(.networkConnectionLost) }
                 }
                 #expect(phone.needsReadback)
                 await phone.checkStatus(notices: notices, read: client.checkpointOutcome)
-                guard case .recorded(let winning) = phone.receipt else {
+                guard case .recorded(let winning) = phone.state else {
                     Issue.record("Expected the phone to read the recorded answer: \(notices.current?.text ?? "No refusal")")
                     return
                 }
@@ -84,7 +84,7 @@ extension MobileReadyTests {
                 #expect(winning.generation == stop.generation && winning.runStepId == stop.runStepId)
                 let secondPhone = CheckpointReply(target: target)
                 await secondPhone.submit("continue", notices: notices, reply: client.reply)
-                guard case .checkpoint(.alreadyAnswered(let earlier)) = secondPhone.receipt else {
+                guard case .submitted(.alreadyAnswered(let earlier)) = secondPhone.state else {
                     Issue.record("Expected the second phone to see the winning reply")
                     return
                 }

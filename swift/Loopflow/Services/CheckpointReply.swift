@@ -20,8 +20,18 @@ public struct WaitingStop: Identifiable, Sendable {
         self.checkpoint = checkpoint
     }
 
-    public func matches(_ other: WaitingStop) -> Bool {
-        id == other.id
+    public func answerRequest(_ value: String) -> CheckpointReplyRequest {
+        CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
+    }
+}
+
+extension WorkExecution {
+    public func waitingStops(on machine: String) -> [WaitingStop] {
+        guard status == .waiting else { return [] }
+        return checkpoints.compactMap { checkpoint in
+            guard checkpoint.addressee == .person, checkpoint.answer == nil else { return nil }
+            return WaitingStop(machine: machine, work: workId, checkpoint: checkpoint)
+        }
     }
 }
 
@@ -31,14 +41,25 @@ public final class CheckpointReply {
     public typealias Submit = @MainActor (_ value: String, _ target: WaitingStop, _ requestID: String) async throws -> CheckpointReplyResult
     public typealias Read = @MainActor (WaitingStop) async throws -> CheckpointOutcome
 
+    public enum State: Equatable {
+        case ready, held(String), sending(String), submitted(CheckpointReplyResult)
+        case unconfirmed(String), recorded(CheckpointAnswer), noLongerWaiting
+    }
+
     public let target: WaitingStop
-    public private(set) var heldValue: String?
-    private let sender = ReplySend()
+    public private(set) var state: State = .ready
     private let noticeKey = "checkpoint-status-\(UUID().uuidString)"
     public private(set) var isChecking = false
-    public var receipt: ReplySend.Receipt? { sender.receipt }
+
+    public var isPending: Bool {
+        switch state {
+        case .held, .sending, .unconfirmed: true
+        default: false
+        }
+    }
+
     public var needsReadback: Bool {
-        if case .unconfirmed = receipt { return true }
+        if case .unconfirmed = state { return true }
         return false
     }
 
@@ -47,21 +68,29 @@ public final class CheckpointReply {
     }
 
     public func submit(_ value: String, connected: Bool = true, notices: NoticeCenter, reply: Submit) async {
-        guard receipt == nil, heldValue == nil, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
+        guard state == .ready, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
         guard connected else {
-            heldValue = value
+            state = .held(value)
             return
         }
-        _ = await sender.send(value, notices: notices) { requestID in
-            .checkpoint(try await reply(value, target, requestID))
+        state = .sending(value)
+        do {
+            state = .submitted(try await reply(value, target, UUID().uuidString))
+        } catch let error as ServerError where error.mayHaveHappened {
+            state = .unconfirmed(value)
+        } catch {
+            state = .ready
+            notices.post(Notice(error.localizedDescription))
         }
     }
 
-    public func cancelHeldAnswer() { heldValue = nil }
+    public func cancelHeldAnswer() {
+        if case .held = state { state = .ready }
+    }
 
     public func sendHeldAnswer(notices: NoticeCenter, reply: Submit) async {
-        guard let value = heldValue else { return }
-        heldValue = nil
+        guard case .held(let value) = state else { return }
+        state = .ready
         await submit(value, notices: notices, reply: reply)
     }
 
@@ -76,7 +105,11 @@ public final class CheckpointReply {
                answer.runStepId != target.checkpoint.runStepId || answer.generation != target.checkpoint.generation {
                 throw RegistryQueryError("The Machine returned an answer for a different checkpoint.")
             }
-            sender.resolveCheckpoint(outcome)
+            state = switch outcome {
+            case .waiting: .ready
+            case .answered(let answer): .recorded(answer)
+            case .stale, .notFound: .noLongerWaiting
+            }
             notices.clear(key: noticeKey)
         } catch {
             if !Task.isCancelled { notices.post(Notice(error.localizedDescription, key: noticeKey)) }
@@ -90,17 +123,15 @@ public final class CheckpointReply {
         func winner(_ answer: CheckpointAnswer) -> String {
             "\(label(answer.answeredValue)) · by \(answer.answeredBy.answerer) from \(answer.answeredFrom)"
         }
-        if let heldValue {
-            return "Held for generation \(target.checkpoint.generation) until Machine answers · \(label(heldValue))"
-        }
-        return switch receipt {
+        return switch state {
+        case .ready: nil
+        case .held(let heldValue): "Held for generation \(target.checkpoint.generation) until Machine answers · \(label(heldValue))"
         case .sending(let value): "Sending · \(label(value))"
-        case .checkpoint(.accepted(let answer)): "Answered · \(label(answer.answeredValue))"
-        case .checkpoint(.alreadyAnswered(let answer)): "Already answered · \(winner(answer))"
+        case .submitted(.accepted(let answer)): "Answered · \(label(answer.answeredValue))"
+        case .submitted(.alreadyAnswered(let answer)): "Already answered · \(winner(answer))"
         case .unconfirmed(let value): "Reply unconfirmed · \(label(value))"
         case .recorded(let answer): "Recorded answer · \(winner(answer))"
         case .noLongerWaiting: "This checkpoint is no longer waiting."
-        default: nil
         }
     }
 }
@@ -111,5 +142,26 @@ extension CheckpointParty {
         case .person: "you"
         case .session(let id): "Session \(id)"
         }
+    }
+}
+
+extension CheckpointReplyResult {
+    /// A lost or unreadable answer leaves the outcome unknown.
+    public static func read(_ perform: @Sendable () async throws -> ServerAnswer) async throws -> CheckpointReplyResult {
+        let answer: ServerAnswer
+        do {
+            answer = try await perform()
+        } catch where ServerLink.lostLink(error) {
+            throw unconfirmedCheckpoint
+        }
+        do {
+            return try answer.result.decode()
+        } catch {
+            throw unconfirmedCheckpoint
+        }
+    }
+
+    private static var unconfirmedCheckpoint: ServerError {
+        ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
     }
 }

@@ -21,10 +21,13 @@ final class WorkComposer {
         let text: String
     }
 
-    private let send = ReplySend()
+    enum Receipt {
+        case sending(String), unconfirmed(String), saved(SteerReceipt), steer(Steer)
+    }
+
+    private(set) var receipt: Receipt?
     private(set) var draftTarget: WorkSteerTarget?
     private(set) var draft = ""
-    private(set) var savedSteer: SteerReceipt?
     private var steerMachine: String?
     private var retracting = false
     private(set) var pendingDrop: PendingDrop?
@@ -34,8 +37,18 @@ final class WorkComposer {
     @ObservationIgnored private var scheduledDraft: Task<Void, Never>?
     @ObservationIgnored private var savingDraft: Task<Void, Never>?
 
-    var receipt: ReplySend.Receipt? { send.receipt }
-    var busy: Bool { send.isSending || retracting }
+    var busy: Bool {
+        if case .sending = receipt { return true }
+        return retracting
+    }
+
+    var steerID: String? {
+        switch receipt {
+        case .saved(let saved): saved.steerID
+        case .steer(let steer): steer.id
+        default: nil
+        }
+    }
     var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var steer: Steer? {
@@ -104,28 +117,33 @@ final class WorkComposer {
     }
 
     func submit(to store: WorkStore, delivery: SteerDeliveryMode = .immediate) async {
-        guard !busy, let draftTarget, hasDraft else { return }
-        let target = draftTarget
+        guard !busy, let target = draftTarget, hasDraft else { return }
         let text = draft
-        let restore = await send.send(text, notices: store.notices) { requestID in
+        let previous = receipt
+        receipt = .sending(text)
+        do {
             let saved = try await store.sendSteer(text, to: target.destination, on: target.machine,
-                                                 delivery: delivery, requestID: requestID)
+                                                 delivery: delivery, requestID: UUID().uuidString)
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
-            savedSteer = saved
-            return .saved(saved)
+            receipt = .saved(saved)
+        } catch let error as ServerError where error.mayHaveHappened {
+            receipt = .unconfirmed(text)
+        } catch {
+            receipt = previous
+            store.notices.post(Notice(error.localizedDescription))
+            return
         }
         // Keep a newer drop if it arrived while this draft was being sent.
-        if !restore, self.draftTarget == draftTarget {
-            if draft == text { clear() }
-            else if draft.hasPrefix(text + "\n\n") { edit(String(draft.dropFirst(text.count + 2)), to: draftTarget) }
-        }
+        guard draftTarget == target else { return }
+        if draft == text { clear() }
+        else if draft.hasPrefix(text + "\n\n") { edit(String(draft.dropFirst(text.count + 2)), to: target) }
     }
 
     func trackSteer(_ id: String, from store: WorkStore) async {
         do {
             for try await update in await store.observeSteer(id, on: steerMachine) {
-                guard !Task.isCancelled, savedSteer?.steerID == id else { return }
-                send.update(update)
+                guard !Task.isCancelled, steerID == id else { return }
+                if update.id == id { receipt = .steer(update) }
             }
         } catch {
             if !Task.isCancelled { store.notices.post(Notice(error.localizedDescription)) }
@@ -229,8 +247,8 @@ struct WorkSessionComposerView: View {
                     }
                 }
             }
-            .task(id: composer.savedSteer?.steerID) {
-                if let id = composer.savedSteer?.steerID { await composer.trackSteer(id, from: store) }
+            .task(id: composer.steerID) {
+                if let id = composer.steerID { await composer.trackSteer(id, from: store) }
             }
         }
     }
@@ -317,7 +335,7 @@ struct WorkSessionComposerView: View {
 }
 
 struct WorkSteerReceiptView: View {
-    let receipt: ReplySend.Receipt
+    let receipt: WorkComposer.Receipt
     let canRetract: Bool
     let retract: () -> Void
     @Environment(\.palette) private var palette
@@ -342,8 +360,6 @@ struct WorkSteerReceiptView: View {
                     Text("\(delivery.session) · \(delivery.sentence)")
                         .textSelection(.enabled)
                 }
-            case .checkpoint, .recorded, .noLongerWaiting:
-                EmptyView()
             }
         }
         .font(Typography.meta)

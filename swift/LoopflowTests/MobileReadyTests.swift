@@ -23,7 +23,7 @@ struct MobileReadyTests {
 
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .live(value: state))])
         #expect(feed.canReply(to: target))
-        #expect(feed.readyTarget(for: execution.workId)?.matches(target) == true)
+        #expect(feed.readyTarget(for: execution.workId)?.id == target.id)
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: state.observedAt, value: state))])
         #expect(feed.reports[machine]?.stateReach == .cached(at: state.observedAt))
         #expect(!feed.canReply(to: target))

@@ -100,10 +100,7 @@ private struct WaitingPopover: View {
                 CheckpointCard(title: store.projection.title(for: .work(item.work)),
                                question: item.sentence, detail: detail) {
                     presented = false
-                    switch item {
-                    case .stop(let stop): store.openCheckpoint(stop)
-                    case .landing: store.openWaiting(item)
-                    }
+                    store.openWaiting(item)
                 }
             }
         }

@@ -273,14 +273,13 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/DesktopPreferencesStore.swift` | Window & Work preference persistence | `non-view` |
 | `Work/DesktopSnapshotCache.swift` | Cached Work tree & Machine report disk store | `non-view` |
 | `Work/LiveWorkTransport.swift` | Live `work.ls` / `machines.state` / RPC transport | `non-view` |
-| `Work/MultiplexerStore.swift` | Split layout & pane focus state store | `non-view` |
 | `Work/WorkActions.swift` | Per-window key monitor, window configuration & commands | `non-view` |
 | `Work/WorkCheckoutBrowser.swift` | Workspace file/diff browse state store | `non-view` |
 | `Work/WorkCheckoutBrowserView.swift` | Sheet for browsing files and changes | `not yet` |
 | `Work/WorkDetailView.swift` | Brief pane body with `PaneHeader`, `MetaLine`, `DataTable`, and `CheckpointCard(.pointer)` | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
 | `Work/WorkOutlinerView.swift` | Place (`All Work` outliner on `DataTable`, `InputField`, and `InlineCallout`) | `framed` |
-| `Work/WorkPanes.swift` | Session split host and window occlusion adapter | `not yet` |
+| `Work/WorkPanes.swift` | Retained Session pair, split host and window occlusion adapter | `not yet` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposer.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |

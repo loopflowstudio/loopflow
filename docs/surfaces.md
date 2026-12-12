@@ -58,7 +58,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Where you work | `lf page show` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server`; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in your browser, and renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat** | Notes, choices, and answers from the card or the full page go with your next message |
+| Loopflow Desktop | Opens the page in your browser, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and displays full pages in the companion pane beside the conversation (from **Open full page** or the **Review pages** menu) | Notes, choices, and answers from the card or the full page go with your next message |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
@@ -97,9 +97,9 @@ On the page:
   queue only on success (even when a headless Graph worker built the page,
   `steer.send` reaches the Task's active work or primary interactive Session).
   In Desktop, the browser dock stays hidden so Desktop's comments strip and
-  conversation input remain the single queue; drafts survive switching to code
-  files
-  and clear when sent. Side-by-side HTML diffs in **Diff** stay read-only.
+  conversation input remain the single queue; drafts survive switching companion
+  views (**Page**, **Changes**, **Files**) and clear when sent. Side-by-side
+  HTML diffs in **Diff** stay read-only.
 - **Direct action buttons.** A button wired to a Loopflow operation (for
   example, **File Task now**) is separate from the reply queue. Clicking it
   shows the operation kind and fields inline in the browser or in a native
@@ -149,19 +149,19 @@ the strip once every Machine is live and healthy.
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────┐
 │                                                        3 waiting · 2 moving · mini │
-│ Search                ⌘K    ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ Waiting 3  Working 2        │ Wire server  Act▾ Chat│TUI … │ │ All Work/Delivery │ │
-│                             ├──────────────────────────────┤ │ Wire server       │ │
-│ ▾ platform                  │ Added retry backoff and ran  │ │ Brief             │ │
-│                             │ the transport suite.         │ │ ▸ Proof-of-work   │ │
-│ ▾ platform                  │ ▸ Checkout changes · 3 files │ │   receipts · 4    │ │
-│   ● wire-server     mini    │                              │ │                   │ │
-│     Wire server transport   │                              │ │ Run, Workspace,   │ │
-│   ● delivery                ├──────────────────────────────┤ │ Sessions,         │ │
-│     Ship PR landing         │ Waiting│Working  1/3     › ⌃ │ │ Settings & Spend  │ │
-│ ▸ billing                   │ Message …                    │ │                   │ │
-│                             │ [+]     Claude · opus ▾  [↩] │ │                   │ │
-│ Recent ⌃⇥ · Next waiting    └──────────────────────────────┘ └───────────────────┘ │
+│ Search              ⌘K    ┌──────────────────────────────┐ ┌─────────────────────┐ │
+│ Waiting 3  Working 2      │ Wire server  Act▾ Chat│TUI … │ │ Page│Changes│Files …│ │
+│                           ├──────────────────────────────┤ ├─────────────────────┤ │
+│ ▾ platform                │ Added retry backoff and ran  │ │ All Work / Delivery │ │
+│                           │ the transport suite.         │ │ Wire server         │ │
+│ ▾ platform                │ ▸ Checkout changes · 3 files │ │ Brief               │ │
+│   ● wire-server     mini  │                              │ │ ▸ Proof-of-work     │ │
+│     Wire server transport │                              │ │   receipts · 4      │ │
+│   ● delivery              ├──────────────────────────────┤ │                     │ │
+│     Ship PR landing       │ Waiting│Working  1/3     › ⌃ │ │ Run, Workspace,     │ │
+│ ▸ billing                 │ Message …                    │ │ Sessions,           │ │
+│                           │ [+]     Claude · opus ▾  [↩] │ │ Settings & Spend    │ │
+│ Recent ⌃⇥ · Next waiting  └──────────────────────────────┘ └─────────────────────┘ │
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -230,20 +230,43 @@ the strip once every Machine is live and healthy.
   when no editable Chat is visible. Choose **Open** in the confirmation to see
   the draft. File and image references point to this Mac. Text and web links
   work on any Machine.
-- **Work Pages.** A Page shows the brief, children, Runs, Checkpoints,
-  Workspaces, and Sessions. Executable Work also shows **Proof-of-work
-  receipts**, which refresh when execution changes. Open **Memory** from the
-  Work Page header to search, edit, promote, or retire local and inherited
-  [work memory](work.md#memory). Expand **Settings & Routing** to see which
-  scope selected a Skill’s Agent and how much it cost. Unpriced spend appears
-  as `—`.
-- **Checkout files and changes.** In a placed Work’s **Workspace** section,
-  choose **Files** to browse folders and read source or **Changes** to review
-  the checkout against the Work’s base. Select a changed path for its patch,
-  then choose **Whole file** to read the current source. The sheet reads from
-  the Machine named in its header. Use **Refresh** to see newer edits.
+- **Work Pages.** A Page shows the breadcrumb trail above its title, followed by
+  the brief, children, Runs, Checkpoints, Workspaces, and Sessions. Executable
+  Work also shows **Proof-of-work receipts**, which refresh when execution
+  changes. Open **Memory** from the companion header to search, edit, promote,
+  or retire local and inherited [work memory](work.md#memory). Expand
+  **Settings & Routing** to see which scope selected a Skill’s Agent and how
+  much it cost. Unpriced spend appears as `—`.
+- **Companion pane (Page, Changes, Files, and Review pages).** In a Work with a
+  live checkout, the right-hand companion header switches between **Page**,
+  **Changes**, and **Files**, plus a **Review pages** menu whenever built
+  `.lf/scratch/*.html` pages exist (raw `.page.html` sources are omitted; narrow
+  panes collapse the switch and menu into one view picker so **Attend**,
+  **Memory**, and `…` stay clear). For example, click **Open in Changes** on a
+  Chat turn-diff card: the companion opens beside the conversation—revealing
+  itself if hidden and widening to at least 420 pt when the window allows—while
+  leaving keyboard focus in the composer. Shift-click two lines to pin a note,
+  type a reply, and send; the note travels with the message, the diff stays
+  open, and sent line notes show **Sent HH:MM** inline.
+  - **Changes** reviews either the full branch against the Work’s parent base
+    (including working-tree edits) or a single turn’s snapshot range (with
+    **Whole branch** to widen back). Panes at least 560 pt wide show a file list
+    rail beside the diff stream; narrower panes fold the list into an **N
+    files** menu. Binary files, renames, 1 MiB truncation caps, and per-file
+    errors appear inline with **Retry**.
+  - **Files** browses directories and reads files on the Work’s checkout Machine
+    (read-only), side by side at 560 pt or wider and drilled with a back row
+    when narrower.
+  - **Review pages** opens any built `.lf/scratch/*.html` page offline in the
+    companion pane—either from a Chat card’s **Open full page** or from the
+    header menu—without covering the composer. The active page appears as one
+    closable header segment; closing it returns to the view you were on before.
+  - Areas, Repositories, unstarted Works, and unbound Workspaces have no live
+    checkout and show **Page** alone. Leaving a Work and returning restores its
+    companion layout (**Page + Session**, **Session**, or **Page**), active
+    view, split width, and scroll positions.
 - **Session panes.** Sessions open in [**Chat**](#chat-and-tui-in-a-session-pane)
-  beside the sidebar, with the Work Page companion on the right when both are
+  beside the sidebar, with the companion pane on the right when both are
   shown. Only the focused pane lifts onto the lit stage sheet. The pane strip
   holds the **Activity ▾** menu (activity mode and **Live tail**), a single **Chat │ TUI** switch, and `…` to choose
   **Page + Session**, **Session**, or **Page**, inspect viewers, or open a
@@ -422,25 +445,28 @@ pointer or scrolling dismisses the hint immediately.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
-  beside **Open full page** (opening an offline review sheet in the primary
-  Desktop window and on iPhone, or **Files** in a repository window). Picking an
-  option adds the same pending note to your next message and syncs selection
-  state with the full page.
+  beside **Open full page** (opening the offline page in the companion pane
+  beside Chat in the primary Desktop window, in an offline review sheet on
+  iPhone, or in **Files** in a repository window). Picking an option adds the
+  same pending note to your next message and syncs selection state with the full
+  page.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N
   files · +A −D** (intervals without a matching turn appear in time order;
   empty intervals show no card; changes are never attributed to a specific agent
   because the checkout is shared). Expand the card to inspect hunks with
-  token-level intraline highlights. Select a line, then Shift-click a second
-  line on Mac or touch and hold it on iPhone and choose **Extend range**.
-  Write a note and choose **Pin note**. It joins the pending notes from
-  **Diff** and review pages. After the Machine saves the message, the note
-  shows **Sent HH:MM**. If a snapshot was skipped (non-Git directory, missing checkout,
-  or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Sessions without a Task checkout show the summary header only. In the
-  primary Desktop window, this also applies to companion Sessions on a
-  Machine other than the Work’s checkout Machine.
+  token-level intraline highlights, or choose **Open in Changes** in the primary
+  Desktop window to open that turn’s diff in the companion pane while keeping
+  focus in the composer. Select a line, then Shift-click a second line on Mac or
+  touch and hold it on iPhone and choose **Extend range**. Write a note and
+  choose **Pin note**. It joins the pending notes from **Changes** and review
+  pages. After the Machine saves the message, the note shows **Sent HH:MM**. If
+  a snapshot was skipped (non-Git directory, missing checkout, or untracked
+  budget exceeded), the card reads **Snapshot skipped: \<reason\>**. Sessions
+  without a Task checkout show the summary header only. In the primary Desktop
+  window, this also applies to companion Sessions on a Machine other than the
+  Work’s checkout Machine (which also omit **Open in Changes**).
 - **Fork a turn.** An expanded card with a captured end snapshot offers
   **Fork**. It files a child Work of the Session's Work, starts its checkout at
   the HEAD the turn was captured on, and restores the captured tree there as

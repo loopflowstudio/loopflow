@@ -4,11 +4,14 @@
 
 ```bash
 uv run python scripts/loopflow-dev.py screenshots
+uv run python scripts/loopflow-dev.py screenshots --catalog
 ```
 
 The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
 
 Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build.
+
+Open `.lf/scratch/screenshots/catalog/index.html` to compare healthy and two-low-disk-Machine Work windows at both sizes, with the sidebar expanded and collapsed. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 

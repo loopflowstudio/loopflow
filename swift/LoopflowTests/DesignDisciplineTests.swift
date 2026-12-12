@@ -7,6 +7,8 @@ struct DesignDisciplineTests {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
 
+    private static let catalog = "LoopflowTests/DesignCatalog"
+
     private typealias Rule = (pattern: String, reason: String, outsideDesignOnly: Bool)
 
     /// Every line of Swift under `directories` that matches a rule, comments aside.
@@ -45,7 +47,7 @@ struct DesignDisciplineTests {
 
     @Test("Shared and app views set every font from the ramp")
     func everyFontComesFromTheRamp() throws {
-        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS"], [
+        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
             (#"(Font)?\.custom\("#, "a face chosen outside Design/", true),
             (#"\.system\("#, "a system font outside the design ramp's fallback", true),
             (#"\.font\(\.(largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2)\b"#, "a system text style", false),
@@ -64,7 +66,7 @@ struct DesignDisciplineTests {
 
     @Test("Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system")
     func everyMeasureIsNamed() throws {
-        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac"], [
+        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", Self.catalog], [
             (#"\b(size|fixedSize): *[0-9]"#, "a font size outside the ramp", true),
             (#"\.padding\(([^)]*, *)?-?[0-9]"#, "a padding outside Spacing", false),
             (#"spacing: *[1-9]"#, "a spacing outside Spacing", false),
@@ -75,7 +77,7 @@ struct DesignDisciplineTests {
 
     @Test("Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle")
     func noStockBorderedButtons() throws {
-        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS"], [
+        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
             (#"\.buttonStyle\(\.(bordered|borderedProminent)\b"#, "a stock bordered button; use LoopflowButtonStyle", true),
         ])
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
@@ -83,13 +85,32 @@ struct DesignDisciplineTests {
 
     @Test("Desktop Work views compose strictly from shared Design controls")
     func workUsesSharedControls() throws {
-        let violations = try Self.violations(in: ["LoopflowMac/Work"], [
+        let violations = try Self.violations(in: ["LoopflowMac/Work", Self.catalog], [
             (#"\.buttonStyle\(\.borderless\b"#, "a raw borderless button; use LoopflowButtonStyle(.quiet)", false),
             (#"\.menuStyle\(\.borderlessButton\b"#, "a stock accent dropdown; use DropdownMenu or LoopflowButtonStyle(.quiet)", false),
             (#"\.textFieldStyle\(\.(roundedBorder|squareBorder)\b"#, "a stock text field bezel; use InputField", false),
             (#"\.pickerStyle\(\.segmented\b"#, "a stock segmented picker; use SegmentedSwitch", false),
         ])
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
+    @Test("Work frame composition uses the scaffold and framed panes")
+    func noRetiredFrameParts() throws {
+        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
+            (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape)\b|\bpaneStage\s*\("#,
+             "a retired Work frame API", false),
+        ])
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
+    @Test("Ghostty routes terminal focus through GhosttyMetalView.requestFocus")
+    func terminalHasOneAppKitFocusSite() throws {
+        let calls = try Self.violations(in: ["LoopflowMac/Services/Ghostty"], [
+            (#"\bmakeFirstResponder\s*\((?!\s*(?:field|nil)\s*\))"#, "terminal first-responder call", false),
+        ])
+        let site = try #require(calls.count == 1 ? calls.first : nil, "\(calls.joined(separator: "\n"))")
+        #expect(site.hasPrefix("LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift:"))
+        #expect(site.contains("window.makeFirstResponder(self)"))
     }
 
     /// `spacing: 0` passes: it says "no gap", which is not a step on the scale.

@@ -244,35 +244,48 @@ Delete in the same change — do not maintain:
 
 ## Review targets
 
-From the plan-stage concept review (`.lf/scratch/concept-review.html`). Each is
-checkable in the built diff.
-
-1. One checkout type and one resolver: `WorkCheckoutFiles`,
-   `WorkSessionPane.checkoutFiles`, and `WorkReviewPageSheet.Page` are gone;
-   `grep -rn "WorkCheckoutFiles" swift` is empty; Chat actions and the companion
-   both call `WorkTreeProjection.checkout(for:)`; a test shows focusing another
-   Chat pane does not change the companion's checkout.
-2. No sentinel revision: `grep -rn '"working tree"' swift` is empty; a note on a
-   branch diff's added line reaches the composer as `` `path:Ln` (working file) ``
-   with non-empty anchor text.
-3. No open-page list: `WorkCompanion` has no `openPages`; closing a review page
-   returns to the view shown before it, not always to Page.
-4. One arrangement owner: `WorkPage` holds no `@State` `layout` or `splitRatio`;
-   leaving a Work with the companion hidden and returning keeps it hidden.
+None open. The built concept review at `464c0f0912`
+(`.lf/scratch/concept-review.html`) found all four plan-review targets met: one
+checkout type and resolver, no sentinel revision, no open-page list, one
+arrangement owner. Each has a test (`WorkCompanionTests`, `WorkDesktopTests`,
+`ChatTurnDiffTests`).
 
 ## Deferred findings
 
+For `ship-review`.
+
+- **Working-file notes do not follow the file.** A note pinned on a branch
+  diff (`ReviewSelection.Source.file(draft: false)`) keeps its line number after
+  the agent edits the file; the pending highlight, the "Sent HH:MM" receipt and
+  the outgoing `path:Ln` then point at other code. `ReviewComments.reconcile(path:text:)`,
+  `reconcile(path:revision:file:)`, `ReviewComment.anchored(in:)` and the
+  "· lines since changed" wording exist for this and have had no caller since
+  #2177. Fix (small): call `reconcile` from `WorkChangesReading.readPatch` when
+  `after == nil`, draw from `note.selection` instead of `note.original` in
+  `ReviewFileView.diffLine`, hide a receipt whose text is gone. Or delete the
+  unused re-anchoring. Question 15.
+- **The selected comparison is stored twice**: `WorkCompanionView.changes(WorkChangeRange)`
+  and `WorkChangesReading.range`, kept in step by `show`, `follow` and
+  `WorkCompanionPane.baseItems`. A plain `.changes` case removes the copy.
+- **Three things named checkout** in `WorkSessionPane.chatActions` (`files`:
+  `WorkCheckout`, `self.checkout`: `Workspace`, local `checkout`:
+  `WorkspaceIdentity`); `WorkCheckoutBrowser` is now the Files reading only.
+  Rename only.
 - "Page" names four things in the header (Work Page, layout option, companion
-  segment, review pages). Increment 1 titles the menu `Review pages` and leaves
-  the layout labels; see questions 11–13.
+  segment, review pages). The layout menu's `Page` option shows a diff or file
+  when one is open; see question 11.
 - `Task*` DTO and view names (`TaskDiffSnapshot`, `TaskChangesSnapshot`,
   `TaskFileInventory`, `TaskHTMLView`, wire `task_id` / `issue_identifier`)
-  under `work.*` / `workspace.*` operations: a wire rename, separate outcome.
+  under `work.*` / `workspace.*` operations: a wire rename, separate outcome
+  (question 14).
 - Scratch files are listed by three wire fields (`TaskFileInventory.scratch`,
   `TaskChangesSnapshot.scratch`, `workspace.files.ls`); the companion reads the
   first via `find(limit: 0)`.
 - `WorkTreeProjection.machine(for:)` and `checkpoint(for:)` also choose "the
-  first Machine reporting"; same family as target 1, outside this area.
+  first Machine reporting"; outside this area.
+- Companion arrangement is per page selection and lasts for the app run; Back
+  and Forward do not restore which companion view a visit showed. With layout
+  `Page`, Changes has no composer showing, so lines take no notes (check in QA).
 
 ## Follow-ups (intent only)
 

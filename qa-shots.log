@@ -1,0 +1,126 @@
+[0/1] Planning build
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Emitting module LoopflowMac
+[3/4] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:126:13: warning: no calls to throwing functions occur within 'try' expression
+124 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+125 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+126 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+127 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+128 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:131:13: warning: no calls to throwing functions occur within 'try' expression
+129 |         }
+130 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+131 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+132 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+133 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:204:13: warning: no calls to throwing functions occur within 'try' expression
+202 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+203 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+204 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+205 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+206 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/swift/LoopflowTests/TerminalFeedbackTests.swift:209:13: warning: no calls to throwing functions occur within 'try' expression
+207 |         }
+208 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+209 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+210 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+211 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+Build complete! (4.83s)
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+✔ Test captureRequestedSnapshots() passed after 17.739 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 17.739 seconds.
+✔ Test run with 1 test in 1 suite passed after 17.740 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-branch-changes-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-branch-changes-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-branch-changes-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-branch-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-branch-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-branch-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-chat-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-chat-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-chat-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-chat-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-checkpoint-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-checkpoint-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-files-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-files-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-files-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-pinned-diff-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-pinned-diff-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-provenance-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-provenance-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-review-page-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-review-page-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-review-page-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-review-page-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-review-page-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-review-page-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-shortcuts-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-shortcuts-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-switcher-popover-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-switcher-popover-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-turn-changes-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-turn-changes-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-turn-changes-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-turn-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-turn-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-turn-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-area-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-area-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/desktop-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-chat-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-chat-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-checkpoint-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-checkpoint-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-pinned-diff-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-pinned-diff-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-provenance-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-provenance-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-switcher-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-switcher-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-task-rows-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/mobile-task-rows-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/503101-explore-loopflow-desktop/.lf/scratch/screenshots/manifest.json
+uv run python scripts/loopflow-dev.py screenshots  14.33s user 1.30s system 64% cpu 24.414 total

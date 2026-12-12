@@ -1,123 +1,133 @@
-<h1>Concept review · Work-window companion pane</h1>
+<h1>Concept review · Work-window companion pane (built)</h1>
 
-<p>Area: the right-hand side of a Loopflow Desktop Work window (Page, Changes, Files, review pages) and the checkout it reads, for one laptop running Desktop plus one always-on Machine that runs most Work. This is a plan review: the branch has no code yet, so the clear fixes below are already written into <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: the right-hand side of a Loopflow Desktop Work window (Page, Changes, Files, review pages), the checkout it reads, and the notes that leave it, for one laptop running Desktop plus one always-on Machine that runs most Work. This is a built review of Increment 1 at <code>464c0f0912</code> against base <code>c777cc5592</code>.</p>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section yet, so there was nothing to mark met or unmet. The four fixes marked <em>this work</em> now sit there as targets for the first built review.</p>
+<p><strong>Decision: advance.</strong> All four review targets from the plan review hold in the code and each has a test. One new mismatch was found (notes on the working file never follow the file). It does not stop the Increment 1 demo, so it is recorded under Deferred findings for <code>ship-review</code> with a sized fix.</p>
 
-<h2>Where the code already matches the domain</h2>
+<h2>Review targets</h2>
+
+<table class="lf-kv">
+  <tr><th>Target</th><th>Verdict</th><th>Evidence</th></tr>
+  <tr>
+    <td>1. One checkout type and one resolver</td>
+    <td>Met</td>
+    <td><code>grep -rn "WorkCheckoutFiles\|checkoutFiles(\|WorkReviewPageSheet" swift</code> is empty. <code>WorkPage</code>, <code>openCompanion</code> and <code>WorkSessionPane.chatActions</code> all call <code>projection.checkout(for: selection)</code> with the page's selection, never a pane's. <code>WorkCompanionTests.resolvesTheCheckoutFromThePageAndIgnoresCachedReports</code> covers the three rules; <code>WorkDesktopTests</code> focuses another Chat pane and expects <code>companion.checkout == checkout</code>.</td>
+  </tr>
+  <tr>
+    <td>2. No sentinel revision</td>
+    <td>Met</td>
+    <td><code>grep -rn '"working tree"' swift</code> is empty. <code>ReviewSelection.Source.comparison(side:before:after:)</code> returns <code>.file(draft: false)</code> when <code>after</code> is nil. <code>ChatTurnDiffTests</code> sends <code>`main.swift:L7-8` (working file) Use one scope</code> with a two-line anchor.</td>
+  </tr>
+  <tr>
+    <td>3. No open-page list</td>
+    <td>Met</td>
+    <td><code>grep -rn openPages swift</code> is empty. <code>WorkCompanion.show</code> records <code>previous</code> only when no review page is showing, and <code>closePage()</code> returns to it. Exercised in <code>WorkCompanionTests</code> and the AppKit test in <code>WorkDesktopTests</code>.</td>
+  </tr>
+  <tr>
+    <td>4. One arrangement owner</td>
+    <td>Met</td>
+    <td><code>WorkPage</code> keeps no <code>@State</code> <code>layout</code> or <code>splitRatio</code>; both live on <code>WorkCompanion</code>, kept per page selection by <code>WorkSessionDeckStore</code>. <code>retainsLayoutComparisonAndViewportForEachPage</code> and the AppKit test (hide the companion, leave, step back) expect <code>layout == .session</code> on return.</td>
+  </tr>
+</table>
+
+<p>The resolver as built:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="296-314"></lf-diff>
+
+<h2>Where the code matches the domain</h2>
 
 <table class="lf-kv">
   <tr><th>Domain concept</th><th>Code</th><th>Verdict</th></tr>
-  <tr><td>Files belong to a Work's checkout on one Machine</td><td><code>workspace.files.ls</code>, <code>workspace.file.read</code>, <code>workspace.files.find</code> run <code>OnMachine</code>; <code>workspace::task_of</code> refuses a Workspace bound to no Work</td><td>Match. The plan's "no companion views on unbound Workspaces" follows the server rule.</td></tr>
-  <tr><td>Changes belong to the Work, read where it runs</td><td><code>work.changes</code> and <code>work.diff</code> run <code>OnWork</code>; a named Machine pins the route</td><td>Match.</td></tr>
-  <tr><td>A turn's diff belongs to the Session that took the snapshots</td><td><code>session.turn_diffs</code> runs <code>OnSession</code>; Chat offers <code>readPatch</code> only when the Session shares the Work's checkout</td><td>Match, as long as the companion opens a turn on that same checkout (finding 1).</td></tr>
-  <tr><td>Notes belong to the Work and leave with the next message</td><td><code>ReviewComments</code> is kept per <code>WorkId</code>; any Chat composer of that Work drains it</td><td>Match. A note pinned in Changes needs no Session of its own.</td></tr>
-  <tr><td>One diff renderer</td><td>The plan lifts <code>ChatTurnDiffFile</code> into a shared <code>ReviewFileView</code></td><td>Match. Chat cards and Changes cannot drift apart.</td></tr>
-  <tr><td>Both modal sheets go</td><td><code>WorkReviewPageSheet</code> and the checkout browser sheet are deleted in the same change</td><td>Match.</td></tr>
+  <tr><td>A Work window reads one checkout: the Work's live Workspace on one Machine</td><td><code>WorkCheckout</code> holds identity only (Machine, Workspace, Work); branch, path and remoteness are read from the projection when drawn</td><td>Match.</td></tr>
+  <tr><td>A turn's commits exist only where the Session ran</td><td><code>turnCheckout</code> offers <code>readPatch</code> and <code>openChanges</code> only when the Session's Workspace is the page's checkout, and both re-check the resolver before opening</td><td>Match. A card cannot open a turn on a checkout that lacks its commits.</td></tr>
+  <tr><td>Notes belong to the Work and leave with the next message</td><td>One <code>ReviewComments</code> per <code>WorkId</code>, shared by Changes, review pages and every Chat composer of the Work; <code>canNote</code> is false when no composer is showing</td><td>Match.</td></tr>
+  <tr><td>One diff renderer</td><td><code>ReviewFileView</code> draws both Chat turn cards and Changes</td><td>Match.</td></tr>
+  <tr><td>Built files are the list of review pages</td><td><code>availablePages</code> is a reading of <code>.lf/scratch/*.html</code>; HTML and scroll are caches keyed by path</td><td>Match.</td></tr>
+  <tr><td>A failed read is not an empty one</td><td><code>Reading</code> keeps loading, available and unavailable apart in Changes, Files, review pages and discovery; every late reply is checked against (checkout, target, revision)</td><td>Match.</td></tr>
+  <tr><td>Both modal sheets are gone</td><td><code>WorkReviewPageSheet</code> and <code>WorkCheckoutBrowserView</code> deleted in the same diff</td><td>Match.</td></tr>
 </table>
 
-<h2>Biggest mismatch: one checkout, five spellings, three ways to pick it</h2>
+<h2>Biggest mismatch: a note on the working file is pinned to a line number, and the file moves</h2>
 
-<p>The domain has one idea here: <strong>the checkout a Work window reads is the Work's live Workspace on one Machine</strong>. Its identity is the pair (Machine, Workspace). Everything else (branch, path, repository, whether it is remote) is a fact about that Workspace.</p>
+<p>Target 2 made a branch-diff note a note on the <em>working file</em>. That is the right concept, and it is the one source in this model with no revision to hold it still. The usual reason to pin such a note is to have the agent change that file. After it does, the line number points at different code.</p>
 
-<p>The code spells that idea five ways and resolves it in three places that can disagree. The plan as written added a sixth type and a fourth resolver that follows whichever Chat pane has focus.</p>
+<p>The model already knows this. A note keeps its original line text, can find where that text now sits, and the outgoing message has wording for when it cannot:</p>
+<lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="127-139"></lf-file>
+<lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="236-247"></lf-file>
+
+<p>Nothing calls either <code>reconcile</code>. Their callers were removed with the old repository window in #2177, before this branch. This branch is the first Desktop surface since then to create working-file notes, and it draws them from the original position:</p>
+<lf-diff path="swift/Loopflow/Views/ReviewFileView.swift" lines="116-133"></lf-diff>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Today, plus the plan as written</strong></p>
-    <p>Chat picks a checkout per Session pane:</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="619-629"></lf-file>
-    <p>The Work page picks one per Workspace facet, with its own buttons:</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="291-302"></lf-file>
-    <p>The review sheet carries a third copy of the same facts:</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="760-767"></lf-file>
-    <p>The plan added <code>WorkCheckout</code> with seven stored fields (<code>workspace, work, machine, branch, path, remote, repository</code>) beside <code>WorkCheckoutFiles</code>, resolved from "<code>states[work]</code>, <code>workspace(selection)</code>, focused Session's <code>reading.workspaceId</code>".</p>
-    <p>What a person would see: clicking a different Chat pane can swap the companion's checkout and drop the open diff, pages and scroll. A Chat card can preview a page from one checkout and open it from another. A PR phase change that touches a stored field resets every reading.</p>
+    <p><strong>Built</strong></p>
+    <ol>
+      <li>Pin a note on lines 7–8 of the branch diff and send it. A receipt reads "Sent 4:12" under line 8.</li>
+      <li>The agent edits the file above line 7. Press Refresh in Changes.</li>
+      <li>The highlight and receipt still sit on lines 7–8, now over unrelated code.</li>
+    </ol>
+    <p>A note pinned but not yet sent has the same problem one step earlier: the message says <code>`path:L7-8` (working file)</code> for lines that have since moved, and never says "lines since changed".</p>
+    <p>Turn diffs are unaffected: both sides are commits.</p>
   </div>
   <div slot="after">
-    <p><strong>Proposed (now in plan.md)</strong></p>
-    <pre><code>// Replaces WorkCheckoutFiles everywhere. Identity only.
-struct WorkCheckout: Hashable {
-    let machine: String
-    let workspace: WorkspaceId
-    let work: WorkId
-}
-
-extension WorkTreeProjection {
-    /// The one checkout a selection reads. Never depends on pane focus.
-    func checkout(for selection: WorkPageSelection) -> WorkCheckout?
-}</code></pre>
-    <p>Resolution, in order:</p>
+    <p><strong>Proposed (not built)</strong></p>
+    <p>When <code>WorkChangesReading</code> receives a patch whose <code>after</code> is nil, call <code>comments.reconcile</code> for that path with the patch's new-side lines. <code>ReviewFileView</code> draws pending notes and receipts from the note's current <code>selection</code>, and hides a receipt whose text is no longer in the file.</p>
     <ol>
-      <li>A Workspace page: that Workspace, when it is live and bound to a Work.</li>
-      <li>A Work page: the live Workspace on the Machine the Work runs on (<code>work.owner?.machineId</code>), else the first live one reported.</li>
-      <li>A Session page: its Work's checkout by rule 2.</li>
+      <li>Same steps. After Refresh the receipt sits on the lines it was written about, or is gone if the agent rewrote them.</li>
+      <li>An unsent note whose lines changed goes out as <code>`path:L7-8` (working file) · lines since changed</code>, wording the model already has.</li>
     </ol>
-    <p>Branch, path, repository and "remote" are read from the projection when drawn. <code>WorkSessionPane.checkoutFiles</code>, <code>WorkReviewPageSheet.Page</code> and the seven-field struct all go; Chat's <code>readPage</code>, <code>openPage</code>, <code>readPatch</code> and the new <code>openChanges</code> take the same resolver's answer.</p>
-    <p>What a person would see: the companion stays put while they move between Chat panes, and a card always opens the page it previewed.</p>
+    <p>If this is not wanted, the other consistent choice is to delete both <code>reconcile</code> functions, <code>anchored(in:)</code>, <code>start</code> and <code>detached</code>, and accept drifting numbers.</p>
   </div>
 </lf-component>
-
-<p>Real case checked before asking about copies across Machines: on this Machine today, 87 Works report exactly one live Workspace and none report two (<code>lf machine state --json</code>). Rule 2's tie-break is therefore a note, not a design question. If two Machines ever report live Workspaces for one Work, the companion shows the owner Machine's.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. One checkout type and one resolver" recommendation="Fix here">
-  <p><em>This work.</em> Described above. Cost: small, and it removes code (<code>WorkCheckoutFiles</code>, <code>checkoutFiles(_:)</code>, <code>WorkReviewPageSheet.Page</code>). Applied to the plan's core types and Pass 1.</p>
+<lf-component name="decision" id="b1" title="1. Working-file notes do not follow the file" recommendation="File Task">
+  <p><em>Separate outcome, or a ship-review fix.</em> Described above. Cost: small. One call in <code>WorkChangesReading.readPatch</code>, three reads of <code>original</code> in <code>ReviewFileView.diffLine</code> changed to the current selection, one test. A diff patch only carries lines near changes, so a note whose lines fall outside every hunk reads as detached; reading the whole file for exact re-anchoring belongs with line notes in Files (Increment 3). Not blocking: pin, send and inline receipt work as the demo describes until the file changes.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. A note on a branch diff's new side is a note on the working file" recommendation="Fix here">
-  <p><em>This work.</em> For a whole-branch diff the server returns no head commit, because the head is the working tree. The plan passed the string <code>"working tree"</code> where a commit goes so that lines would accept notes:</p>
-  <lf-file path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift" lines="202-208"></lf-file>
-  <p>The model already has the right word for this:</p>
-  <lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="7-16"></lf-file>
-  <p>Proposed: when <code>after</code> is nil, new-side and context lines select with <code>.file(draft: false)</code>. The agent reads <code>`path:L3-5` (working file)</code> instead of <code>(after, working tree)</code>, and a note pinned in Changes is the same note Files will pin in the reading-depth increment. It needs one small change: <code>ReviewSelection.numbered(in:)</code> returns new-side lines for a file source so the note keeps its anchor text. Removed lines keep <code>.diff(side: .old, revision: baseCommit)</code>, which works today.</p>
+<lf-component name="decision" id="b2" title="2. The selected comparison is stored twice" recommendation="Fix here">
+  <p><em>This work, at ship-review; small.</em> The range lives in <code>WorkCompanionView.changes(WorkChangeRange)</code> and again in <code>WorkChangesReading.range</code>. <code>show</code>, <code>follow</code> and the header's <code>baseItems</code> each keep the two in step by hand:</p>
+  <lf-diff path="swift/LoopflowMac/Work/WorkCompanion.swift" lines="47-73"></lf-diff>
+  <p>They agree today. Making the view case a plain <code>.changes</code> and leaving the range with <code>WorkChangesReading</code> removes the second copy and the <code>.changes(companion.changes.range)</code> spelling in the header. Nothing a person sees changes.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. &quot;Open pages&quot; is a lifecycle the file list already covers" recommendation="Fix here">
-  <p><em>This work.</em> The plan kept three collections for review pages: <code>openPages</code> (closable chips), <code>availablePages</code> (menu) and the Chat cards, with a three-tier header fallback whose second tier already merged the first two. The chosen vision said a page "appears as a tab only while a page is open and closes back to where you were"; the plan closed back to Page instead.</p>
-  <p>Proposed: built pages in <code>.lf/scratch/</code> are the only list, shown in one menu. The page being shown is one extra segment with a close button, and closing returns to the view that was showing before. Cached HTML and scroll stay keyed by path as a cache with no open or closed state. Removes <code>openPages</code>, the chips and one header tier.</p>
-  <p>What changes for a person: opening three pages shows one page segment, not three chips; the other two are one click away in the menu.</p>
+<lf-component name="decision" id="b3" title="3. Three things named checkout in one function" recommendation="Fix here">
+  <p><em>This work, at ship-review; rename only.</em> In <code>WorkSessionPane.chatActions</code>, <code>files</code> is the page's <code>WorkCheckout</code>, <code>self.checkout</code> is the Session's <code>Workspace</code>, and a local <code>checkout</code> shadows it with a <code>WorkspaceIdentity</code>:</p>
+  <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="517-527"></lf-diff>
+  <p>The same drift shows in type names: <code>WorkCheckoutBrowser</code> is now the Files reading only and sits beside <code>WorkChangesReading</code>.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. One owner for how a Work window is arranged" recommendation="Fix here">
-  <p><em>This work.</em> Arrangement state would live in four places: <code>WorkPage</code>'s <code>@State</code> (<code>layout</code>, <code>splitRatio</code>), <code>WorkPanes</code> (conversation split tree), <code>WorkVisitLog</code> (focus and Page scroll, saved to disk), and the new <code>WorkCompanion</code> (view, split ratio, scroll per view). The outcome promises that returning to a Work restores the companion, but <code>layout</code> stayed in view state and Page scroll had two owners.</p>
-  <p>Proposed: <code>WorkCompanion</code> owns <code>layout</code>, <code>splitRatio</code>, the shown view and scroll for Changes, Files and review pages. Page-view scroll stays with <code>WorkVisitLog</code>, which already saves it and drives Back and Forward. <code>WorkPanes</code> keeps the conversation tree.</p>
+<lf-component name="decision" id="b4" title="4. &quot;Page&quot; still means four things in one header" recommendation="File Task">
+  <p><em>Clash with existing names; needs a person (question 11).</em> Unchanged from the plan review and now visible in the build: the layout menu's <code>Page</code> option shows the whole companion, which may be a diff or a file, and its accessibility label is "Page layout".</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="324-328"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. &quot;Page&quot; means four things in one header" recommendation="File Task">
-  <p><em>Clash with existing names; needs a person.</em> After this change one header strip reads <code>Page | Changes | Files</code> beside a <code>Pages</code> menu, and the layout menu offers <code>Page + Session / Session / Page</code>, where "Page" would now show a diff. The four meanings: the Work Page (what a sidebar selection opens), the layout option, the companion segment, and <code>lf page</code> review pages.</p>
-  <p>Taken for Increment 1 (reversible copy): the menu is titled <code>Review pages</code>, matching existing copy such as "Review page unavailable"; the segment stays <code>Page</code>; layout labels are unchanged. The layout labels are the part that reads wrong and are question 11 below.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. Task-named types on a Work-addressed wire" recommendation="File Task">
-  <p><em>Separate outcome; wire names, so not reversible casually.</em> <code>TaskDiffSnapshot</code>, <code>TaskChangesSnapshot</code>, <code>TaskFileInventory</code>, <code>TaskHTMLView</code> and wire fields <code>task_id</code> and <code>issue_identifier</code> survive under <code>work.*</code> and <code>workspace.*</code> operations. The plan reuses them unchanged, which is right for a no-protocol increment. Cost of renaming: medium (Rust DTOs, Swift mirrors, <code>tests/fixtures/dto/</code>, one protocol revision).</p>
+<lf-component name="decision" id="b5" title="5. Task-named types on a Work-addressed wire" recommendation="File Task">
+  <p><em>Separate outcome; wire names, not casually reversible (question 14).</em> Unchanged. This branch adds no new <code>Task*</code> wire shapes; it reuses <code>TaskChangedFile</code>, <code>TaskDirectory</code>, <code>TaskFileSnapshot</code> and <code>TaskHTMLView</code>.</p>
 </lf-component>
 
 <h2>Notes (speculative or out of area)</h2>
 <ul>
-  <li>Three wire fields list scratch files: <code>TaskFileInventory.scratch</code>, <code>TaskChangesSnapshot.scratch</code> and a plain <code>workspace.files.ls</code> of <code>.lf/scratch</code>. The plan reads the first through a find with <code>limit: 0</code>. It works and was verified against a missing directory; it is an odd spelling to revisit if a fourth reader appears.</li>
-  <li><code>WorkTreeProjection.machine(for:)</code> and <code>checkpoint(for:)</code> also pick "the first Machine reporting". Same family as finding 1, outside this area.</li>
-  <li>A Workspace page and its Work page keep separate companions over the same checkout while sharing notes. Harmless; merging them would mean keying the companion by checkout.</li>
+  <li>The companion is kept per page selection, so a Work page, its Workspace page and a Session page hold separate arrangements over the same checkout while sharing notes. Harmless. Arrangement lasts for the app run only; Back and Forward restore focus and Page scroll but not which companion view was showing at that visit.</li>
+  <li>With the layout set to <code>Page</code>, Changes fills the window and no composer shows, so lines cannot take notes. Consistent with "a note needs a composer to leave through"; worth a look in QA for whether it reads as broken.</li>
+  <li>Two Machines reporting a live Workspace for one Work: still no real case on this Machine. The resolver prefers the owner Machine and a test covers the tie-break.</li>
+  <li><code>WorkTreeProjection.machine(for:)</code> and <code>checkpoint(for:)</code> still pick "the first Machine reporting". Outside this area.</li>
+  <li>Scratch files are still listed by three wire fields; discovery reads one through a find with <code>limit: 0</code>.</li>
 </ul>
 
 <h2>Open questions</h2>
 
+<div data-choice="q-anchor" data-label="15. Working-file notes after the file changes">
+  <p>A note pinned on a branch diff keeps its line number when the agent edits the file. What should happen?</p>
+  <button data-value="follow">Follow the text; say "lines since changed" when it is gone (recommended)</button>
+  <button data-value="drift">Keep the number and delete the unused re-anchoring code</button>
+</div>
+
 <div data-choice="q11" data-label="11. Layout menu labels">
-  <p>The layout menu's "Page" option shows the whole companion, which may be a diff or a file. What should the three options say?</p>
-  <button data-value="keep">Keep "Page + Session / Session / Page" for now</button>
+  <p>The layout menu's "Page" option shows the whole companion, which may be a diff or a file.</p>
+  <button data-value="keep">Keep "Page + Session / Session / Page" (built)</button>
   <button data-value="rename">Rename to "Both / Conversation / Companion"</button>
   <button data-value="drop">Drop the menu; hide the companion with a single toggle</button>
 </div>
 
-<div data-choice="q12" data-label="12. Review pages menu title">
-  <p>The menu that lists built pages sits next to a segment called "Page".</p>
-  <button data-value="review-pages">"Review pages" (taken)</button>
-  <button data-value="pages">"Pages" as first planned</button>
-</div>
-
-<div data-choice="q13" data-label="13. One page segment or a chip per opened page">
-  <p>With three review pages opened in one Work, what sits in the header?</p>
-  <button data-value="one">One segment for the page showing; the rest in the menu (taken)</button>
-  <button data-value="chips">A closable chip for every page opened</button>
-</div>
+<p>Questions 12 and 13 from the plan review are built as taken (<code>Review pages</code> menu title; one closable segment for the page showing) and are retired here. Question 14 (renaming <code>Task*</code> wire names) stays open in <code>.lf/scratch/questions.md</code>.</p>

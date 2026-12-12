@@ -47,6 +47,15 @@ uses unless someone says otherwise.
     Work is a protocol revision. Not assumed; needs a decision before anyone
     starts it.
 
+## Raised by the built concept review
+
+15. A note pinned on a branch diff's working file keeps its line number after
+    the agent edits the file. Assumed for Increment 1: left as built.
+    Recommended: follow the note's text using the existing
+    `ReviewComments.reconcile`, and send "lines since changed" when the text is
+    gone. Alternative: keep the number and delete the unused re-anchoring code.
+    Questions 12 and 13 are built as assumed.
+
 ## Assumptions taken
 
 - The branch was not actually on `c777cc5592` when design started; it was

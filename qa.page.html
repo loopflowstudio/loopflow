@@ -1,0 +1,21 @@
+<h1>QA: Work companion pane</h1>
+<p>Scope: headless rendered screenshots (Dark, Light, Terracotta; narrow and wide) and focused Swift suites. The live Dev app was not launched, so interaction journeys were not driven by hand.</p>
+<h2>Worked</h2>
+<ul>
+<li>Screenshots written for Changes (branch, turn), Files (wide, drilled), Review Page. Inspected Dark wide Changes, Light wide Files, Terracotta narrow turn Changes, Terracotta wide Review Page.</li>
+<li>One header strip per pane; view switch, Review pages menu and close affordance sit in it; narrow width collapses to a single Changes dropdown with a file-count menu.</li>
+<li>WorkCompanionTests (7), WorkCheckoutBrowserTests (3), ChatTurnDiffTests (5) pass.</li>
+</ul>
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Not reached</h2>
+<ul>
+<li>Live composer focus when opening a diff from Chat, shift-click note pinning, layout restore on leaving and returning to a Work (need the Dev app against a disposable LF_HOME).</li>
+<li>Two live Workspaces on different Machines for one Work.</li>
+<li>The full <code>scripts/test.py swift</code> suite was not run.</li>
+</ul>
+<h2>Rough edges (worst first)</h2>
+<ol>
+<li>Review page in Terracotta renders on a neutral dark grey page background that doesn't follow the theme; the empty bordered field below the button looks unfinished (likely fixture HTML).</li>
+<li>Files reader clips long lines at the pane edge ("Connectior"); confirm it scrolls horizontally.</li>
+<li>Selected note lines in the dark diff take a maroon tint over added lines, so they read like removals.</li>
+</ol>

@@ -8,6 +8,13 @@ public struct ReviewSelection: Equatable, Sendable {
         case file(draft: Bool)
         case diff(side: Side, revision: String)
 
+        static func comparison(side: Side, before: String, after: String?) -> Self {
+            switch side {
+            case .old: .diff(side: .old, revision: before)
+            case .new: after.map { .diff(side: .new, revision: $0) } ?? .file(draft: false)
+            }
+        }
+
         public var label: String {
             switch self {
             case .file(let draft): draft ? "unsaved draft" : "working file"
@@ -39,7 +46,10 @@ public struct ReviewSelection: Equatable, Sendable {
     public var reference: String { "`\(path):\(range)` (\(source.label)) " }
 
     public func numbered(in file: ReviewFile) -> [Int: String] {
-        guard case .diff(let side, _) = source else { return [:] }
+        let side: Side = switch source {
+        case .file: .new
+        case .diff(let side, _): side
+        }
         var lines: [Int: String] = [:]
         for line in file.lines {
             if let number = side == .old ? line.old : line.new { lines[number] = line.text }

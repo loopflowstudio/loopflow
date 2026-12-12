@@ -313,6 +313,10 @@ final class WorkStore {
         if canvas == self.canvas { scrollOffsetY = offset }
     }
 
+    func scrollOffset(on canvas: WorkCanvas) -> Double {
+        canvas == self.canvas ? scrollOffsetY : 0
+    }
+
     func saveViewport() { preferences.visits = capturedVisits }
 
     func canStep(_ direction: WorkHistoryDirection) -> Bool {

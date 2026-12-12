@@ -4,7 +4,7 @@ import Loopflow
 import SwiftUI
 import WebKit
 
-/// Connects an interactive review page (`TaskFileReadingView`) to Swift's
+/// Connects an interactive review page to Swift's
 /// `ReviewComments` store and `ServerClient` without exposing any bridge to
 /// read-only Diff views (`ReviewRenderedView`).
 @MainActor
@@ -118,11 +118,13 @@ struct TaskHTMLView: View {
     let baseURL: URL?
     var bridge: TaskHTMLBridge? = nil
     var onOpenDeepLink: (@MainActor (URL) -> Void)?
+    var initialOffset: CGPoint = .zero
+    var onScrollOffsetChange: (CGPoint) -> Void = { _ in }
 
     @State private var page: WebPage?
     @State private var rulesUnavailable = false
     @State private var position = ScrollPosition()
-    @State private var offset = CGPoint.zero
+    @State private var offset: CGPoint?
     /// Offsets during a load are the page settling, not the person scrolling.
     @State private var loading = false
     @State private var loadToken = 0
@@ -133,7 +135,9 @@ struct TaskHTMLView: View {
                 WebView(page)
                     .webViewScrollPosition($position)
                     .webViewOnScrollGeometryChange(for: CGPoint.self, of: \.contentOffset) { _, new in
-                        if !loading { offset = new }
+                        guard !loading else { return }
+                        offset = new
+                        onScrollOffsetChange(new)
                     }
             } else if rulesUnavailable {
                 Text("Page unavailable: network blocking could not be set up.")
@@ -174,11 +178,11 @@ struct TaskHTMLView: View {
             page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
         }
         guard let page else { return }
-        let restore = offset
+        let restore = offset ?? initialOffset
         loading = true
         defer { if loadToken == token { loading = false } }
         guard await Self.load(page, html: html, baseURL: baseURL), !Task.isCancelled else { return }
-        position.scrollTo(point: restore)
+        if restore != .zero { position.scrollTo(point: restore) }
     }
 
     /// Whether the page finished loading; a superseded or failed load reports false.

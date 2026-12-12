@@ -1,6 +1,8 @@
 #if os(macOS)
+import AppKit
 import Foundation
 import Testing
+import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -8,27 +10,27 @@ import Testing
 struct WorkCheckoutBrowserTests {
     @Test func browsesPagedFoldersAndReadsSourceFromTheReportedMachine() async throws {
         let calls = CheckoutReadLog()
-        let browser = CheckoutBrowserFixture.browser(.files, query: CheckoutBrowserFixture.query { await calls.append($0) })
-        await browser.read(browser.listingRequest)
-        guard case .value(.files(let root)) = browser.listing else { Issue.record("Expected root directory"); return }
+        let browser = CheckoutBrowserFixture.companion(.files, query: CheckoutBrowserFixture.query { await calls.append($0) }).files
+        await browser.readDirectory(try #require(browser.listingRequest))
+        let root = try #require(browser.listing.current)
         #expect(root.entries.map(\.path) == ["Sources", "README.md"])
         let next = try #require(root.nextCursor)
         browser.requestMore(next)
-        await browser.readMore(next)
-        guard case .value(.files(let more)) = browser.listing else { Issue.record("Expected more files"); return }
+        await browser.readMore(next, for: try #require(browser.listingRequest))
+        let more = try #require(browser.listing.current)
         #expect(more.entries.map(\.path) == ["Sources", "README.md", "Package.swift"])
         #expect(more.nextCursor == nil)
 
         browser.open(root.entries[0])
-        await browser.read(browser.listingRequest)
-        guard case .value(.files(let folder)) = browser.listing else { Issue.record("Expected Sources"); return }
+        await browser.readDirectory(try #require(browser.listingRequest))
+        let folder = try #require(browser.listing.current)
         browser.open(try #require(folder.entries.first))
-        await browser.read(try #require(browser.previewRequest))
-        guard case .value(.file(let file)) = browser.content else { Issue.record("Expected source"); return }
+        await browser.readFile(try #require(browser.previewRequest))
+        let file = try #require(browser.content.current)
         #expect(file.content == CheckoutBrowserFixture.source)
         browser.up()
         #expect(browser.directory.isEmpty)
-        #expect(browser.preview == nil)
+        #expect(browser.file == nil)
         #expect(await calls.reads == [
             .workspaceFilesLs(CheckoutBrowserFixture.workspace, machine: CheckoutBrowserFixture.machine,
                               path: ".", cursor: nil, showIgnored: false),
@@ -41,72 +43,65 @@ struct WorkCheckoutBrowserTests {
         ])
     }
 
-    @Test func changesLoadsTheSelectedPatchAndWholeFileFromTheSameMachine() async throws {
-        let calls = CheckoutReadLog()
-        let browser = CheckoutBrowserFixture.browser(.changes, query: CheckoutBrowserFixture.query { await calls.append($0) })
-        await browser.read(browser.listingRequest)
-        guard case .value(.changes(let changes)) = browser.listing else { Issue.record("Expected changes"); return }
-        #expect(changes.files.map(\.path) == [CheckoutBrowserFixture.path, "README.md"])
-        let file = try #require(changes.files.first)
-        browser.select(preview: .diff(file.path))
-        await browser.read(try #require(browser.previewRequest))
-        guard case .value(.diff(_, let lines)) = browser.content else { Issue.record("Expected patch"); return }
-        #expect(lines.filter { $0.kind == .added }.count == 2)
-        #expect(lines.filter { $0.kind == .removed }.count == 1)
-
-        browser.select(preview: .file(file.path))
-        await browser.read(try #require(browser.previewRequest))
-        guard case .value(.file(let source)) = browser.content else { Issue.record("Expected whole file"); return }
-        #expect(source.content == CheckoutBrowserFixture.source)
-
-        #expect(await calls.reads == [
-            .workChanges(work: CheckoutBrowserFixture.work, base: "parent", head: nil,
-                         machine: CheckoutBrowserFixture.machine),
-            .workDiff(work: CheckoutBrowserFixture.work, path: file.path, base: "parent", head: nil, draft: nil,
-                      machine: CheckoutBrowserFixture.machine),
-            .workspaceFileRead(CheckoutBrowserFixture.workspace, machine: CheckoutBrowserFixture.machine,
-                               path: file.path, at: nil, maxBytes: nil)
-        ])
-    }
-
-    @Test func ignoresALateFileAfterSwitchingToChangesAndRefreshesAFailedRead() async throws {
+    @Test func dropsALateReadWhenReturningToTheSamePath() async throws {
         let (started, signal) = AsyncStream.makeStream(of: Void.self)
         let (released, release) = AsyncStream.makeStream(of: Void.self)
         let query = CheckoutBrowserFixture.query { read in
-            switch read {
-            case .workspaceFileRead:
+            if case .workspaceFileRead = read {
                 signal.yield(())
                 for await _ in released { break }
-            case .workChanges:
-                throw RegistryQueryError("Machine disconnected")
-            default: break
             }
         }
-        let browser = CheckoutBrowserFixture.browser(.files, query: query)
-        browser.select(preview: .file(CheckoutBrowserFixture.path))
+        let browser = CheckoutBrowserFixture.companion(.files, query: query).files
+        browser.openFile(CheckoutBrowserFixture.path)
         let oldRequest = try #require(browser.previewRequest)
-        let oldRead = Task { await browser.read(oldRequest) }
+        let oldRead = Task { await browser.readFile(oldRequest) }
         defer { oldRead.cancel(); signal.finish(); release.finish() }
         for await _ in started { break }
 
-        browser.select(tab: .changes)
-        let changesRequest = browser.listingRequest
-        await browser.read(changesRequest)
-        guard case .failed(let reason) = browser.listing else { Issue.record("Expected failure"); return }
-        #expect(reason == "Machine disconnected")
-
+        browser.openFile("README.md")
+        browser.openFile(CheckoutBrowserFixture.path)
         release.yield(())
         await oldRead.value
-        #expect(browser.preview == nil)
-        guard case .loading = browser.content else { Issue.record("Stale file escaped into Changes"); return }
+        #expect(browser.previewRequest != oldRequest)
+        #expect(browser.content.isLoading)
+    }
 
+    @Test func openingASourcePathKeepsTheParentAndRestoresBothScrollPositions() throws {
+        let fixture = CheckoutBrowserFixture.self
+        let companion = fixture.companion(.changes(.branch))
+        let browser = companion.files
+        browser.openFile(fixture.path)
+        companion.show(.files)
+        #expect(browser.directory == "Sources")
+        #expect(browser.file == fixture.path)
+        let directory = try #require(browser.listingRequest)
+        let file = try #require(browser.previewRequest)
+        let offset = CGPoint(x: 70, y: 150)
+        browser.noteDirectoryScroll(200, for: directory)
+        browser.noteFileScroll(offset, for: file)
+
+        companion.show(.changes(.branch))
+        companion.show(.files)
         browser.reload()
-        #expect(browser.listingRequest != changesRequest)
-        guard case .loading = browser.listing else { Issue.record("Expected a fresh read"); return }
+        browser.noteDirectoryScroll(0, for: directory)
+        browser.noteFileScroll(.zero, for: file)
+        #expect(browser.directoryOffset == 200)
+        #expect(browser.fileOffset == offset)
+        #expect(browser.previewRequest?.path == fixture.path)
+
+        browser.closeFile()
+        #expect(browser.directory == "Sources")
+        #expect(browser.file == nil)
+        #expect(browser.directoryOffset == 200)
+        companion.follow(nil)
+        #expect(companion.view == .page)
+        #expect(browser.directoryOffset == 0)
+        #expect(browser.fileOffset == .zero)
     }
 }
 
-private actor CheckoutReadLog {
+actor CheckoutReadLog {
     private(set) var reads: [ServedRead] = []
     func append(_ read: ServedRead) { reads.append(read) }
 }
@@ -126,16 +121,77 @@ enum CheckoutBrowserFixture {
         }
         """
 
-    @MainActor
-    static func browser(_ tab: WorkCheckoutBrowser.Tab, query: RegistryQuery = query()) -> WorkCheckoutBrowser {
-        WorkCheckoutBrowser(workspace: workspace, work: work, machine: machine, machineLabel: "Studio",
-                            branch: "fix-transport", tab: tab, query: query)
+    static let checkout = WorkCheckout(machine: machine, workspace: workspace, work: work)
+    static let reviewPath = ".lf/scratch/ship-review.html"
+    static let secondReviewPath = ".lf/scratch/tech-map.HTML"
+
+    static func reviewHTML(_ path: String) -> String {
+        """
+        <!doctype html>
+        <title>\(path)</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+        :root { color-scheme: light dark; font: 16px system-ui; }
+        body { padding: 20px; margin: 0; min-height: 1800px; }
+        h1 { font: 30px Georgia, serif; margin: 0 0 12px; }
+        button, input { font: inherit; }
+        </style>
+        \(ReviewPageBridge.stamp)
+        {"path":"\(path)","build_id":"review","controls":[{"kind":"choice","id":"delivery",
+         "label":"What should happen after this review?","reference":"\(path) Delivery: ",
+         "options":[{"value":"keep","label":"Keep this change","reply":"Keep this change"}]}]}
+        </script>
+        <h1>Ship review</h1>
+        <p>Check the reconnect before merging.</p>
+        <button onclick="choose()">Keep this change</button>
+        <p><input autofocus aria-label="Review note"></p>
+        <script>
+        const bridge = window.webkit?.messageHandlers?.loopflow;
+        document.querySelector('input').focus();
+        async function choose() {
+          await bridge.postMessage({type:'sync', build_id:'review',
+            state:{choices:{delivery:{value:'keep'}}},
+            items:['\(path) Delivery: Keep this change']});
+        }
+        bridge?.postMessage({type:'ready', build_id:'review'});
+        </script>
+        """
     }
 
-    static func query(willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in }) -> RegistryQuery {
+    @MainActor
+    static func reviewWebView(in root: NSView) -> WKWebView? {
+        (root as? WKWebView) ?? root.subviews.lazy.compactMap { reviewWebView(in: $0) }.first
+    }
+
+    @MainActor
+    static func companion(_ view: WorkCompanionView, query: RegistryQuery = query()) -> WorkCompanion {
+        let companion = WorkCompanion(query: query)
+        companion.follow(checkout)
+        companion.show(view)
+        return companion
+    }
+
+    static func query(willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
+                      turnDiffSession: String? = nil,
+                      subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
+                      change: @escaping @Sendable (ServedWrite, String) async throws -> ServerAnswer = { _, _ in
+                          throw RegistryQueryError("Unexpected write")
+                      }) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
+            case .sessionTranscript(let session, _, _, _) where session == turnDiffSession:
+                return ReadOutput(#"""
+                    {"session_id":"\#(session)","session":{"interactive":true,"title":"Record one Run","skill":null,
+                      "ended_at":null,"harness":"codex","model":null,"model_switch":null},"conversation":null}
+                    """#)
+            case .sessionTurnDiffs(let session, _, _) where session == turnDiffSession:
+                return ReadOutput("""
+                    [{"before_oid":"abc","after_oid":"def","recorded_at":1796507000,
+                      "files":2,"added":3,"removed":1,"missed_reason":null,"turn":null}]
+                    """)
+            case .sessionTurnDiffs:
+                return ReadOutput("[]")
             case .workspaceFilesLs(_, _, ".", nil, _):
                 return ReadOutput("""
                     {"path":"","next_cursor":"next","entries":[{"path":"Sources","kind":"directory"},
@@ -151,10 +207,17 @@ enum CheckoutBrowserFixture {
                     {"path":"Sources","next_cursor":null,"entries":[{"path":"Sources/Transport.swift","kind":"file"},
                     {"path":"Sources/Welcome.swift","kind":"file"}]}
                     """)
-            case .workspaceFileRead(_, _, path, _, _):
+            case .workspaceFilesFind(_, _, nil, 0):
+                return ReadOutput("""
+                    {"paths":[],"scratch":[".lf/scratch/notes.md",".lf/scratch/ship-review.page.html",
+                        "\(reviewPath)","\(secondReviewPath)",".lf/scratch/source.PAGE.HTML"],
+                     "latest_scratch_page":"\(reviewPath)","truncated":true}
+                    """)
+            case .workspaceFileRead(_, _, let path, _, _):
+                let content = [reviewPath, secondReviewPath].contains(path) ? reviewHTML(path) : source
                 let file: [String: Any] = [
                     "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
-                    "content": source, "state": "text", "recoveries": [], "size_bytes": source.utf8.count
+                    "content": content, "state": "text", "recoveries": [], "size_bytes": content.utf8.count
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workChanges:
@@ -166,29 +229,43 @@ enum CheckoutBrowserFixture {
                     {"path":"README.md","old_path":null,"committed":false,"staged":false,
                     "unstaged":true,"untracked":false,"changes":1,"lines":{"added":1,"removed":0}}]}
                     """)
-            case .workDiff(_, let path, _, _, _, _):
-                let patch = """
-                    diff --git a/Sources/Transport.swift b/Sources/Transport.swift
-                    --- a/Sources/Transport.swift
-                    +++ b/Sources/Transport.swift
+            case .workDiff(_, let path, let base, let head, _, _):
+                let name = path ?? Self.path
+                let patch = if name == "README.md" {
+                    """
+                    diff --git a/README.md b/README.md
+                    --- a/README.md
+                    +++ b/README.md
+                    @@ -1,2 +1,3 @@
+                     # Transport
+                    +
+                     Connections resume after a handshake.
+                    """
+                } else {
+                    """
+                    diff --git a/\(name) b/\(name)
+                    --- a/\(name)
+                    +++ b/\(name)
                     @@ -1,5 +1,6 @@
                      import Foundation
-
+                    \u{20}
                      func reconnect(to machine: Machine) async throws -> Connection {
                     -    try await machine.connect()
                     +    let connection = try await machine.connect()
                     +    return try await connection.handshake()
                      }
                     """
-                let diff: [String: Any] = [
+                }
+                var diff: [String: Any] = [
                     "path": path ?? "", "issue_identifier": "Review", "task_id": work.rawValue,
-                    "base_commit": "abc", "patch": patch, "binary": false, "truncated": false
+                    "base_commit": base == "parent" ? "abc" : base, "patch": patch, "binary": false, "truncated": false
                 ]
+                diff["head_commit"] = head
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: diff), as: UTF8.self))
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }
-        })
+        }, change: change, subscribeRead: subscribeRead)
     }
 }
 #endif

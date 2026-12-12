@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import ViewInspector
+import WebKit
 
 @testable import Loopflow
 @testable import LoopflowMac
@@ -28,12 +29,18 @@ struct WorkDesktopTests {
             #expect(store.selectedAttendedWork == nil)
             _ = try sidebar.inspect().find(text: "Nothing attended.")
 
-            let taskPage = WorkDetailView(store: store, selection: .work(task.id))
+            let deck = WorkSessionDeckStore()
+            @MainActor func pane(_ selection: WorkPageSelection) -> WorkCompanionPane {
+                let companion = deck.companion(for: selection)
+                return WorkCompanionPane(store: store, selection: selection, companion: companion,
+                                         deck: deck, open: companion.show)
+            }
+            let taskPage = pane(.work(task.id))
             _ = try taskPage.inspect().find(text: "Land the checked head?")
             _ = try taskPage.inspect().find(text: "Stacked on delivery")
             try taskPage.inspect().find(button: "Delivery").tap()
             #expect(store.canvas == .page(.work(area.id)))
-            let areaPage = WorkDetailView(store: store, selection: .work(area.id))
+            let areaPage = pane(.work(area.id))
             _ = try areaPage.inspect().find(text: "Children")
             try areaPage.inspect().find(button: "Attend").tap()
             _ = try areaPage.inspect().find(text: "Reporting here")
@@ -64,6 +71,187 @@ struct WorkDesktopTests {
             _ = try ready.inspect().find(text: sentence)
             WorkAction.allWork.perform(store)
             #expect(store.canvas == .allWork)
+        }
+    }
+
+    @Test func openingChangesAndReviewPagesKeepsTheComposerAndSharesNotes() async throws {
+        try await withLiveFixture { store, _ in
+            let work = try #require(store.projection.ready.keys.first)
+            let selection = WorkPageSelection.work(work)
+            let checkout = try #require(store.projection.checkout(for: selection))
+            let address = try #require(store.projection.chatSessions(for: selection).first { $0.machine == checkout.machine })
+            let range = WorkChangeRange.turn(before: "abc", after: "def")
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let query = CheckoutBrowserFixture.query(turnDiffSession: address.id, change: { write, _ in
+                guard case .steerSend(let target, let body, _, let workID, _) = write else {
+                    throw RegistryQueryError("Unexpected write: \(write)")
+                }
+                #expect(target == .session(sessionId: address.id))
+                #expect(workID == work.rawValue)
+                #expect(body.contains("Check the reconnect."))
+                #expect(body.contains("`Sources/Transport.swift:L4-5` (after, def) Keep the handshake here."))
+                return ServerAnswer(result: RawJSON(Data("""
+                    {"identifier":null,"steer_id":"saved-note","delivery":
+                      {"reached":"here","runs_on":null,"sentence":"Saved","sessions":[]}}
+                    """.utf8)), revisions: nil)
+            })
+            let deck = WorkSessionDeckStore(query: query, transcripts: SessionTranscriptRegistry(directory: directory))
+            let companion = deck.companion(for: selection)
+            companion.layout = .session
+            let presentation = try #require(deck.presentation(for: address, reading: nil, in: store.projection))
+            let transcript = await deck.transcripts.open(presentation.key, query: query)
+            // The linked transcript can publish its live page while the test window is offscreen.
+            let transcriptHost = UUID()
+            transcript.activate(transcriptHost, as: .terminal)
+            defer { transcript.deactivate(transcriptHost) }
+            let model = transcript.model
+            try await awaitWorkChange { model.lastReadSucceeded }
+            model.steerInstead(of: store.projection.checkpoint(for: work)?.value)
+            store.show(.page(selection))
+
+            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+            let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 720),
+                                  styleMask: .titled, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+
+            @MainActor func waitFor(_ label: String) async throws -> NSObject {
+                try await eventually(label, timeout: .seconds(5)) {
+                    window.layoutIfNeeded()
+                    host.displayIfNeeded()
+                    return self.axElement(label, in: host) != nil
+                }
+                return try #require(axElement(label, in: host))
+            }
+            @MainActor func press(_ element: NSObject) throws {
+                let selector = NSSelectorFromString("accessibilityPerformPress")
+                try #require(element.responds(to: selector))
+                element.perform(selector)
+            }
+
+            let button = try await waitFor("Open in Changes")
+            model.focusComposer()
+            try await eventually("native focus in the Chat editor", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                return SessionChatModel.isComposerResponder(window.firstResponder)
+            }
+            let editor = try #require(window.firstResponder as? NSTextView)
+            try press(button)
+            _ = try await waitFor(CheckoutBrowserFixture.path)
+            #expect(window.firstResponder === editor)
+            #expect(companion.layout == .both)
+            #expect(companion.view == .changes(range))
+            #expect(companion.checkout == checkout)
+
+            let path = CheckoutBrowserFixture.path
+            let comments = deck.reviewComments(for: work)
+            let source = ReviewSelection.Source.diff(side: .new, revision: "def")
+            comments.select(path: path, source: source, line: 4, extend: false)
+            comments.select(path: path, source: source, line: 5, extend: true)
+            comments.draft = "Keep the handshake here."
+            try press(try await waitFor("Pin note"))
+            #expect(comments.items.first?.anchor.count == 2)
+
+            editor.insertText("Check the reconnect.", replacementRange: NSRange(location: 0, length: 0))
+            editor.keyDown(with: try terminalKeyEvent("\r", 36))
+            try await eventually("saved line note", timeout: .seconds(5), showing: {
+                "fresh transcript: \(model.lastReadSucceeded), submission: \(String(describing: model.submissions.last?.state))"
+            }) { model.sentLineNotes.count == 1 }
+            let saved = try #require(model.sentLineNotes.first?.1)
+            _ = try await waitFor("Sent \(saved.formatted(date: .omitted, time: .shortened))")
+            #expect(comments.items.isEmpty)
+            #expect(companion.view == .changes(range))
+            try press(try await waitFor("Whole branch"))
+            _ = try await waitFor("Branch changes")
+            #expect(companion.view == .changes(.branch))
+
+            let pagePath = CheckoutBrowserFixture.reviewPath
+            let command = ChatItem(key: .init(sourceGen: "review", recordLocator: "1", partOrdinal: 0),
+                content: .tool(name: "exec", effect: .runs, status: .completed,
+                    subject: .init(kind: .command, text: "lf page show \(pagePath)"),
+                    input: nil, output: nil, duration: nil))
+            let turn = ChatTurn(key: command.key, conversation: .init(harness: "codex", agentSessionID: "review"),
+                                state: .ended, items: [command])
+            model.apply(.available(ChatTranscript(source: .read, session: model.session, turns: [turn])))
+            let openPage = try await waitFor("Open full page")
+            model.focusComposer()
+            try await eventually("composer focus before opening the review page", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                return window.firstResponder === editor
+            }
+            try press(openPage)
+            @MainActor func waitForPage(_ path: String) async throws -> WKWebView {
+                try await eventually("HTML document \(path)", timeout: .seconds(5)) {
+                    window.layoutIfNeeded()
+                    let web = CheckoutBrowserFixture.reviewWebView(in: host)
+                    return web?.title == path && web?.isLoading == false
+                }
+                return try #require(CheckoutBrowserFixture.reviewWebView(in: host))
+            }
+            let web = try await waitForPage(pagePath)
+            #expect(window.firstResponder === editor)
+            #expect(window.attachedSheet == nil)
+            #expect(companion.view == .reviewPage(path: pagePath))
+            _ = try await web.callAsyncJavaScript("await choose()", arguments: [:], in: nil, contentWorld: .page)
+            #expect(comments.items.first?.isPage(pagePath) == true)
+            #expect(comments.items.count == 1)
+            let scrolled = try await web.evaluateJavaScript("window.scrollTo(0, 240); window.scrollY") as? Double ?? 0
+            try #require(scrolled >= 200)
+            // Unordered WebViews can scroll the DOM without publishing native geometry.
+            // Record the observed offset to exercise companion retention across remount.
+            companion.noteScroll(CGPoint(x: 0, y: scrolled), for: try #require(companion.pageRequest))
+
+            let secondPath = CheckoutBrowserFixture.secondReviewPath
+            #expect(axElement("Review pages", in: host) != nil || axElement("Companion views", in: host) != nil)
+            // AppKit presents the picker in a separate window. Exercise its checkout read
+            // and selection here while keeping the Work window offscreen.
+            await companion.discoverPages(for: checkout)
+            #expect(companion.availablePages.current?.contains(secondPath) == true)
+            companion.show(.reviewPage(path: secondPath))
+            let second = try await waitForPage(secondPath)
+            #expect(second !== web)
+            _ = try await second.callAsyncJavaScript("await choose()", arguments: [:], in: nil, contentWorld: .page)
+            #expect(comments.items.contains { $0.isPage(secondPath) })
+            try press(try await waitFor("Close tech-map.HTML"))
+            _ = try await waitFor("Branch changes")
+            #expect(companion.view == .changes(.branch))
+
+            try press(try await waitFor("Open full page"))
+            let reopened = try await waitForPage(pagePath)
+            #expect(reopened !== web)
+            let reopenedPage = try #require(companion.pageRequest?.identity)
+            #expect(abs(companion.savedOffset(for: reopenedPage).y - scrolled) < 1)
+            companion.closePage()
+
+            window.setContentSize(NSSize(width: 840, height: 720))
+            try press(try await waitFor("Whole file"))
+            _ = try await waitFor(path)
+            try await eventually("source from the Work checkout", timeout: .seconds(5)) {
+                companion.files.content.current?.content == CheckoutBrowserFixture.source
+            }
+            #expect(companion.view == .files)
+            #expect(companion.files.file == path)
+            #expect(window.attachedSheet == nil)
+            try press(try await waitFor("Back to folder"))
+            try press(try await waitFor("Transport.swift"))
+            _ = try await waitFor(path)
+            window.setContentSize(NSSize(width: 1440, height: 720))
+            _ = try await waitFor("Welcome.swift")
+            try press(try await waitFor("Changes"))
+            _ = try await waitFor("Branch changes")
+
+            let panes = try #require(deck.existingPanes(for: selection))
+            let other = try #require(panes.multiplexer.layout.paneIds.first { $0 != panes.multiplexer.focusedPaneId })
+            panes.multiplexer.setFocusedPane(other)
+            #expect(companion.checkout == checkout)
+            companion.layout = .session
+            store.show(.allWork)
+            store.step(.back)
+            _ = try await waitFor("Open full page")
+            #expect(companion.layout == .session)
+            #expect(axElement("Branch changes", in: host) == nil)
         }
     }
 
@@ -610,12 +798,16 @@ struct WorkDesktopTests {
     }
 
     private func showsAXText(_ label: String, in element: NSObject) -> Bool {
+        axElement(label, in: element) != nil
+    }
+
+    private func axElement(_ label: String, in element: NSObject) -> NSObject? {
         for name in ["accessibilityLabel", "accessibilityValue"] where element.responds(to: NSSelectorFromString(name)) {
-            if element.value(forKey: name) as? String == label { return true }
+            if element.value(forKey: name) as? String == label { return element }
         }
         guard element.responds(to: NSSelectorFromString("accessibilityChildren")),
-              let children = element.value(forKey: "accessibilityChildren") as? [NSObject] else { return false }
-        return children.contains { showsAXText(label, in: $0) }
+              let children = element.value(forKey: "accessibilityChildren") as? [NSObject] else { return nil }
+        return children.lazy.compactMap { axElement(label, in: $0) }.first
     }
 
     @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {

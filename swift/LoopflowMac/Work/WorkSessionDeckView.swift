@@ -21,6 +21,7 @@ final class WorkSessionDeckStore {
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: WorkTerminalAttachment] = [:]
     @ObservationIgnored private var comments: [WorkId: ReviewComments] = [:]
+    @ObservationIgnored private var companions: [WorkPageSelection: WorkCompanion] = [:]
 
     init(query: RegistryQuery = RegistryQueryLocal.shared, transcripts: SessionTranscriptRegistry = .shared) {
         self.query = query
@@ -32,6 +33,13 @@ final class WorkSessionDeckStore {
         let review = ReviewComments()
         comments[work] = review
         return review
+    }
+
+    func companion(for selection: WorkPageSelection) -> WorkCompanion {
+        if let existing = companions[selection] { return existing }
+        let companion = WorkCompanion(query: query)
+        companions[selection] = companion
+        return companion
     }
 
     func presentation(for address: WorkTreeProjection.SessionAddress, reading: Session?,
@@ -141,18 +149,21 @@ struct WorkPage: View {
     let selection: WorkPageSelection
     let deck: WorkSessionDeckStore
     @Environment(\.palette) private var palette
+    @Environment(\.stateTitleUsesSerif) private var stateTitleUsesSerif
 
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
-    @State private var layout: WorkPageLayout = .both
-    @State private var splitRatio = 0.62
+    @State private var splitWidth: CGFloat = 0
     @State private var pendingTerminalFocus: Address?
     @State private var stageFocus: WorkStageFocus = .session
     @State private var dropHost = UUID()
 
     private var workspace: WorkPanes? { deck.existingPanes(for: selection) }
+    private var companion: WorkCompanion { deck.companion(for: selection) }
 
     var body: some View {
+        let layout = companion.layout
+        let checkout = store.projection.checkout(for: selection)
         let candidates = store.projection.chatSessions(for: selection)
         let panes = candidates.compactMap { address -> WorkSessionPresentation? in
             let reading = readings[address]
@@ -161,18 +172,12 @@ struct WorkPage: View {
         }
         let sessions = panes.map(\.address)
         let multiplexer = workspace?.multiplexer
-        let visibleTerminals = Set(panes.compactMap { pane -> Address? in
-            guard layout != .page, pane.showsTerminal else { return nil }
-            guard let multiplexer else { return pane.address }
-            return multiplexer.isVisible(pane.address.paneId)
-                ? pane.address : nil
-        })
+        let visible = panes.filter { pane in
+            layout != .page && (multiplexer?.isVisible(pane.address.paneId) ?? true)
+        }
+        let visibleTerminals = Set(visible.filter(\.showsTerminal).map(\.address))
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
-        let editable = panes.filter { pane in
-            guard layout != .page, pane.ownsChatComposer else { return false }
-            guard let multiplexer else { return true }
-            return multiplexer.isVisible(pane.address.paneId)
-        }.map(\.address)
+        let editable = visible.filter(\.ownsChatComposer).map(\.address)
         let composer = store.composer(for: selection)
         let preferredChat = editable.first { $0 == focused } ?? editable.first
         let dropPane = composer.pendingDrop.flatMap { drop in
@@ -195,24 +200,19 @@ struct WorkPage: View {
                     .padding(.horizontal, Spacing.xxl)
             }
             let detailFocused = sessions.isEmpty || layout == .page || stageFocus == .detail
-            let interactive = panes.contains { pane in
-                guard layout != .page, !pane.isEndedHeadless else { return false }
-                guard let multiplexer else { return true }
-                return multiplexer.isVisible(pane.address.paneId)
-            }
-            let showsInputBar = !interactive || composer.receipt != nil
-            let detail = WorkDetailView(store: store, selection: selection,
-                layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
-                didFocus: { stageFocus = .detail }, query: deck.query)
+            let showsInputBar = visible.allSatisfy(\.isEndedHeadless) || composer.receipt != nil
+            let inputBar = WorkInputLineView(store: store, selection: selection,
+                workspaceSession: focused.flatMap { address in
+                    store.projection.liveSession(at: address).map { (address, $0.title) }
+                })
+            let detail = WorkCompanionPane(store: store, selection: selection, companion: companion, deck: deck,
+                hasSessions: !sessions.isEmpty, focused: detailFocused,
+                didFocus: { stageFocus = .detail },
+                canNote: !editable.isEmpty, open: openCompanion, openDeepLink: openDeepLink)
             if sessions.isEmpty || layout == .page {
                 VStack(alignment: .leading, spacing: 0) {
                     detail
-                    if showsInputBar {
-                        WorkInputLineView(store: store, selection: selection,
-                            workspaceSession: focused.flatMap { address in
-                                store.projection.liveSession(at: address).map { (address, $0.title) }
-                            })
-                    }
+                    if showsInputBar { inputBar }
                 }
                 .paneStage(focused: true)
                 .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
@@ -223,21 +223,18 @@ struct WorkPage: View {
                 let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint,
                                            checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
                 VStack(alignment: .leading, spacing: 0) {
-                    if layout == .session {
-                        deckView
-                    } else {
-                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }) {
-                            deckView.environment(\.stateTitleUsesSerif, false)
-                        } second: { stagedDetail }
-                    }
-                    if showsInputBar {
-                        WorkInputLineView(store: store, selection: selection,
-                            workspaceSession: focused.flatMap { address in
-                                store.projection.liveSession(at: address).map { (address, $0.title) }
-                            })
-                    }
+                    // Keep the Chat subtree mounted when a card reveals the companion.
+                    RatioSplit(axis: .vertical, ratio: companion.splitRatio,
+                               update: { companion.splitRatio = $0 }, showsSecond: layout == .both) {
+                        deckView.environment(\.stateTitleUsesSerif, layout == .session && stateTitleUsesSerif)
+                    } second: { stagedDetail }
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { splitWidth = $0 }
+                    if showsInputBar { inputBar }
                 }
             }
+        }
+        .onChange(of: checkout, initial: true) { _, checkout in
+            companion.follow(checkout)
         }
         .background {
             ForEach(candidates, id: \.self) { address in
@@ -269,8 +266,7 @@ struct WorkPage: View {
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
             guard store.canvas.selection == selection else { return }
             let focus = store.restoringVisit.focus
-            stageFocus = focus == .page ? .detail : focus == .composer ? .composer : .session
-            if focus == .page, layout == .session { layout = .both }
+            stageFocus = focus == .page && layout != .session ? .detail : focus == .composer ? .composer : .session
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
                 restoreTerminalFocus(in: panes.first { $0.address == address })
@@ -280,13 +276,26 @@ struct WorkPage: View {
         }
     }
 
+    private func openCompanion(_ view: WorkCompanionView) {
+        companion.follow(store.projection.checkout(for: selection))
+        companion.open(view, splitWidth: splitWidth)
+    }
+
+    private func openDeepLink(_ url: URL) {
+        Task {
+            do { try await store.openChatLink(url, using: deck.query) }
+            catch is CancellationError { }
+            catch { store.notices.post(Notice(error.localizedDescription)) }
+        }
+    }
+
     private func restoreTerminalFocus(in pane: WorkSessionPresentation?) {
         guard let pane, let workspace else { return }
         let address = pane.address
         guard pendingTerminalFocus == address,
               store.restoringVisit.focus == .terminal(address),
               workspace.multiplexer.layout.paneIds.contains(address.paneId) else { return }
-        if layout == .page { layout = .both }
+        guard companion.layout != .page else { return }
         workspace.multiplexer.setFocusedPane(address.paneId)
         pendingTerminalFocus = nil
         if pane.showsTerminal {
@@ -331,6 +340,7 @@ struct WorkPageLayoutPicker: View {
 private extension WorkPage {
     func sessionDeck(_ workspace: WorkPanes, panes: [WorkSessionPresentation], checkpoint: WorkTreeProjection.Report<Checkpoint>?,
                      checkpointPane: Address?, dropPane: Address?, composerFocus: Address?) -> some View {
+        @Bindable var companion = companion
         let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
         return VStack(spacing: 0) {
             let collapsed = workspace.multiplexer.collapsedPaneIds
@@ -349,11 +359,12 @@ private extension WorkPage {
                     let address = presentation.address
                     WorkSessionPane(store: store, deck: deck, workspace: workspace,
                         presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
-                        work: store.projection.workID(for: selection),
-                        dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
+                        selection: selection, work: store.projection.workID(for: selection),
+                        dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $companion.layout,
                         focused: focused, terminalFocused: focused && stageFocus == .session,
                         composerFocus: address == composerFocus ? store.navigationGeneration : nil,
-                        focus: { terminal in focus(address, terminal: terminal, in: workspace) })
+                        focus: { terminal in focus(address, terminal: terminal, in: workspace) },
+                        openCompanion: openCompanion, openDeepLink: openDeepLink)
                 }
             }
         }
@@ -376,6 +387,7 @@ private struct WorkSessionPane: View {
     let workspace: WorkPanes
     let presentation: WorkSessionPresentation
     let checkpoint: WorkTreeProjection.Report<Checkpoint>?
+    let selection: WorkPageSelection
     let work: WorkId?
     let dropComposer: WorkComposer?
     @Binding var layout: WorkPageLayout
@@ -383,6 +395,8 @@ private struct WorkSessionPane: View {
     let terminalFocused: Bool
     let composerFocus: Int?
     let focus: (Bool) -> Void
+    let openCompanion: (WorkCompanionView) -> Void
+    let openDeepLink: @MainActor (URL) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.paneWindowVisible) private var windowVisible
     @State private var chatHost = UUID()
@@ -391,7 +405,6 @@ private struct WorkSessionPane: View {
     @State private var readingAttachment = true
     @State private var message: String?
     @State private var completions = SessionChatCompletions()
-    @State private var reviewPage: WorkReviewPageSheet.Page?
 
     private var address: Address { presentation.address }
     private var remote: Bool { address.machine != store.localMachineId }
@@ -471,14 +484,6 @@ private struct WorkSessionPane: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             transcript?.wake()
         }
-        .sheet(item: $reviewPage) { page in
-            WorkReviewPageSheet(page: page, query: deck.query, comments: deck.reviewComments(for: page.work),
-                baseURL: localDirectory.map { URL(fileURLWithPath: $0).appending(path: page.path) },
-                openDeepLink: { url in
-                    reviewPage = nil
-                    openDeepLink(url)
-                })
-        }
     }
 
     private var switcher: SessionChatActions.ModelSwitcher {
@@ -512,15 +517,11 @@ private struct WorkSessionPane: View {
     private func chatActions(for transcript: SessionTranscriptStore) -> SessionChatActions {
         let query = deck.query
         let key = presentation.key
-        // Task-file reads follow the Work's checkout. A companion Session's
-        // transcript and turn snapshots still belong to its reporting Machine.
-        let filesWork: WorkId? = if key.machineId == nil || (!remote && checkout?.workId == work
-            && work.flatMap({ store.projection.work($0)?.owner }) == nil) {
-            key.task.map(WorkId.init)
-        } else {
-            nil
+        let files = store.projection.checkout(for: selection)
+        // Turn commits live in the Session's checkout and may be absent on other Machines.
+        let turnCheckout = files.flatMap { files in
+            files.machine == address.machine && files.workspace == self.checkout?.id ? files : nil
         }
-        let files = filesWork.flatMap(checkoutFiles)
         let directory = localDirectory
         let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
         let attachImage: SessionChatActions.AttachImage = { payload in
@@ -553,23 +554,30 @@ private struct WorkSessionPane: View {
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
             openDeepLink: openDeepLink,
-            reviewComments: filesWork.map(deck.reviewComments),
+            reviewComments: work.map(deck.reviewComments),
             readPage: files.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
                 }
             },
-            openPage: files.flatMap { files in filesWork.map { work in
+            openPage: files.map { files in
                 { path in
-                    reviewPage = .init(work: work, files: files, path: path, remote: remote, repository: repository)
+                    guard store.projection.checkout(for: selection) == files else { return }
+                    openCompanion(.reviewPage(path: path))
                 }
-            } },
+            },
             readTurnDiffs: {
                 try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
             },
-            readPatch: filesWork.map { work in
+            readPatch: turnCheckout.map { checkout in
                 { before, after in
-                    try await query.workDiff(work: work, base: before, head: after)
+                    try await query.workDiff(work: checkout.work, base: before, head: after, machine: checkout.machine)
+                }
+            },
+            openChanges: turnCheckout.map { checkout in
+                { before, after in
+                    guard store.projection.checkout(for: selection) == checkout else { return }
+                    openCompanion(.changes(.turn(before: before, after: after)))
                 }
             },
             completions: { trigger in
@@ -616,18 +624,6 @@ private struct WorkSessionPane: View {
         return report.value
     }
 
-    /// The checkout whose files this Work reads: the Session's own when it is
-    /// the Work's, else the first one a Machine reports for the Work.
-    private func checkoutFiles(_ work: WorkId) -> WorkCheckoutFiles? {
-        if let checkout, checkout.workId == work {
-            return WorkCheckoutFiles(workspace: checkout.id, machine: address.machine)
-        }
-        return (store.projection.states[work] ?? []).lazy.compactMap { report in
-            report.value.workspaces.first { $0.endedAt == nil }
-                .map { WorkCheckoutFiles(workspace: $0.id, machine: report.machine) }
-        }.first
-    }
-
     private var repository: WorkId? {
         checkout?.repository ?? work.flatMap { id in
             if store.projection.work(id)?.isRepository == true { return id }
@@ -641,14 +637,6 @@ private struct WorkSessionPane: View {
         var directory = ObjCBool(false)
         guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), directory.boolValue else { return nil }
         return path
-    }
-
-    private func openDeepLink(_ url: URL) {
-        Task {
-            do { try await store.openChatLink(url, using: deck.query) }
-            catch is CancellationError { }
-            catch { store.notices.post(Notice(error.localizedDescription)) }
-        }
     }
 
     private func openTerminalLink(_ link: TerminalHyperlink) {
@@ -754,76 +742,6 @@ private struct WorkSessionPane: View {
         }
         .onDisappear { message = nil }
     }
-}
-
-private struct WorkReviewPageSheet: View {
-    struct Page: Hashable, Identifiable {
-        let work: WorkId
-        let files: WorkCheckoutFiles
-        let path: String
-        let remote: Bool
-        let repository: WorkId?
-        var id: Self { self }
-    }
-
-    let page: Page
-    let query: RegistryQuery
-    let comments: ReviewComments
-    let baseURL: URL?
-    let openDeepLink: @MainActor (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.palette) private var palette
-    @State private var html: String?
-    @State private var failure: String?
-    @State private var attempt = 0
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(verbatim: (page.path as NSString).lastPathComponent).font(Typography.textStrong)
-                Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            .padding(Spacing.sm)
-            Divider()
-            if let html {
-                let bridge = html.contains(ReviewPageBridge.stamp)
-                    ? TaskHTMLBridge(comments: comments, path: page.path, localDirectoryOverride: {
-                        guard page.remote else { return nil }
-                        guard let repository = page.repository else {
-                            throw RegistryQueryError("This operation needs a local repository checkout.")
-                        }
-                        return try await query.repositoryPath(repository.rawValue)
-                    }) : nil
-                TaskHTMLView(html: html, baseURL: baseURL, bridge: bridge, onOpenDeepLink: openDeepLink)
-            } else if let failure {
-                StateView("Review page unavailable", sentence: failure) {
-                    Button("Retry") { attempt += 1 }
-                }
-            } else {
-                ProgressView("Reading review page…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(minWidth: 640, idealWidth: 960, minHeight: 460, idealHeight: 700)
-        .background(palette.stage)
-        .task(id: attempt) {
-            failure = nil
-            do {
-                let snapshot = try await query.workspaceFile(page.files.workspace, machine: page.files.machine,
-                                                             path: page.path)
-                try Task.checkCancellation()
-                guard let content = snapshot.content else { throw RegistryQueryError("The page has no readable HTML.") }
-                html = content
-            } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
-            }
-        }
-    }
-}
-
-struct WorkCheckoutFiles: Hashable {
-    let workspace: WorkspaceId
-    let machine: String
 }
 
 struct WorkTerminalStrip: View {

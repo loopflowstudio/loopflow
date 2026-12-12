@@ -54,6 +54,12 @@ final class SessionTranscriptRegistry {
 
     func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { stores[key] }
 
+    func sentLineNotes(for work: WorkId) -> [(ReviewComment, Date)] {
+        stores.filter { $0.key.task == work.rawValue }
+            .flatMap { $0.value.model.sentLineNotes }
+            .sorted { $0.1 < $1.1 }
+    }
+
     @discardableResult
     func open(_ key: SessionTranscriptKey, query: RegistryQuery) async -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }

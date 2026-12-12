@@ -151,46 +151,57 @@ struct WorkRunRead<Content: View>: View {
     }
 }
 
-private struct WorkVisitScroll: ViewModifier {
+struct WorkScrollOffset: ViewModifier {
     private struct Extent: Equatable {
-        let offset: Double
-        let maximum: Double
+        let offset: CGPoint
+        let maximum: CGPoint
     }
 
-    let store: WorkStore
-    let canvas: WorkCanvas
+    let noteScroll: (CGPoint) -> Void
     @State private var position: ScrollPosition
-    @State private var restoringOffset: Double?
+    @State private var restoringOffset: CGPoint?
 
-    init(store: WorkStore, canvas: WorkCanvas) {
-        self.store = store
-        self.canvas = canvas
-        let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
-        _position = State(initialValue: ScrollPosition(y: offset))
-        _restoringOffset = State(initialValue: offset > 0 ? offset : nil)
+    init(offset: Double, noteScroll: @escaping (Double) -> Void) {
+        self.init(point: CGPoint(x: 0, y: offset)) { noteScroll($0.y) }
+    }
+
+    init(point: CGPoint, noteScroll: @escaping (CGPoint) -> Void) {
+        self.noteScroll = noteScroll
+        _position = State(initialValue: ScrollPosition(point: point))
+        _restoringOffset = State(initialValue: point == .zero ? nil : point)
+    }
+
+    private static func offset(in geometry: ScrollGeometry) -> CGPoint {
+        CGPoint(x: max(0, geometry.contentOffset.x + geometry.contentInsets.leading),
+                y: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
     }
 
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
             .onScrollGeometryChange(for: Extent.self) { geometry in
-                Extent(offset: max(0, geometry.contentOffset.y + geometry.contentInsets.top),
-                       maximum: geometry.contentSize.height + geometry.contentInsets.top
-                           + geometry.contentInsets.bottom - geometry.containerSize.height)
+                let insets = geometry.contentInsets
+                return Extent(offset: Self.offset(in: geometry),
+                              maximum: CGPoint(x: max(0, geometry.contentSize.width + insets.leading
+                                  + insets.trailing - geometry.containerSize.width),
+                                  y: max(0, geometry.contentSize.height + insets.top
+                                      + insets.bottom - geometry.containerSize.height)))
             } action: { _, extent in
                 // Detail content can arrive after the Page's first layout.
-                if let offset = restoringOffset, abs(extent.offset - offset) > 0.5 {
-                    if extent.maximum >= offset { position.scrollTo(y: offset) }
+                if let offset = restoringOffset,
+                   abs(extent.offset.x - offset.x) > 0.5 || abs(extent.offset.y - offset.y) > 0.5 {
+                    if extent.maximum.x >= offset.x, extent.maximum.y >= offset.y {
+                        position.scrollTo(point: offset)
+                    }
                     return
                 }
                 restoringOffset = nil
-                store.noteScroll(extent.offset, on: canvas)
+                noteScroll(extent.offset)
             }
             .onScrollPhaseChange { _, phase, context in
                 if phase == .tracking || phase == .interacting {
                     restoringOffset = nil
-                    let geometry = context.geometry
-                    store.noteScroll(max(0, geometry.contentOffset.y + geometry.contentInsets.top), on: canvas)
+                    noteScroll(Self.offset(in: context.geometry))
                 }
             }
     }
@@ -198,6 +209,6 @@ private struct WorkVisitScroll: ViewModifier {
 
 extension View {
     func workVisitScroll(_ store: WorkStore, canvas: WorkCanvas) -> some View {
-        modifier(WorkVisitScroll(store: store, canvas: canvas))
+        modifier(WorkScrollOffset(offset: store.scrollOffset(on: canvas)) { store.noteScroll($0, on: canvas) })
     }
 }

@@ -3,82 +3,45 @@ import Loopflow
 import Observation
 
 @MainActor @Observable
-final class WorkCheckoutBrowser: Identifiable {
-    enum Tab: String, CaseIterable {
-        case files = "Files"
-        case changes = "Changes"
-    }
-
-    enum Reading<Value> {
-        case loading
-        case value(Value)
-        case failed(String)
-    }
-
-    enum Listing {
-        case files(TaskDirectory)
-        case changes(TaskChangesSnapshot)
-    }
-
-    enum Preview: Hashable {
-        case file(String)
-        case diff(String)
-
-        var path: String {
-            switch self {
-            case .file(let path), .diff(let path): path
-            }
-        }
-    }
-
-    enum Content {
-        case file(TaskFileSnapshot)
-        case diff(TaskDiffSnapshot, lines: [(text: Substring, kind: PatchLineKind)])
-    }
-
-    struct ListingRequest: Hashable {
-        let tab: Tab
-        let directory: String
+final class WorkCheckoutBrowser {
+    struct Request: Hashable {
+        let checkout: WorkCheckout
+        let path: String
         let revision: Int
     }
 
-    struct PreviewRequest: Hashable {
-        let preview: Preview
-        let revision: Int
-    }
-
-    let branch: String
-    let machineLabel: String
-    private let files: WorkCheckoutFiles
-    private let work: WorkId
     private let query: RegistryQuery
-
-    private(set) var tab: Tab
+    private(set) var checkout: WorkCheckout?
     private(set) var directory = ""
-    private(set) var preview: Preview?
-    private(set) var listing: Reading<Listing> = .loading
-    private(set) var content: Reading<Content> = .loading
+    private(set) var file: String?
+    private(set) var listing: Reading<TaskDirectory> = .loading
+    private(set) var content: Reading<TaskFileSnapshot> = .loading
     private(set) var pageCursor: String?
     private(set) var pageError: String?
-    private var revision = 0
+    @ObservationIgnored private(set) var directoryOffset: Double = 0
+    @ObservationIgnored private(set) var fileOffset: CGPoint = .zero
+    private var directoryRevision = 0
+    private var fileRevision = 0
 
-    init(workspace: WorkspaceId, work: WorkId, machine: String, machineLabel: String,
-         branch: String, tab: Tab, query: RegistryQuery) {
-        files = WorkCheckoutFiles(workspace: workspace, machine: machine)
-        self.work = work
-        self.branch = branch
-        self.machineLabel = machineLabel
-        self.tab = tab
+    init(query: RegistryQuery) {
         self.query = query
     }
 
-    var listingRequest: ListingRequest { .init(tab: tab, directory: directory, revision: revision) }
-    var previewRequest: PreviewRequest? { preview.map { .init(preview: $0, revision: revision) } }
+    var listingRequest: Request? {
+        checkout.map { Request(checkout: $0, path: directory, revision: directoryRevision) }
+    }
 
-    func select(tab: Tab) {
-        guard self.tab != tab else { return }
-        self.tab = tab
-        select(preview: nil)
+    var previewRequest: Request? {
+        guard let checkout, let file else { return nil }
+        return Request(checkout: checkout, path: file, revision: fileRevision)
+    }
+
+    func follow(_ checkout: WorkCheckout?) {
+        guard self.checkout != checkout else { return }
+        self.checkout = checkout
+        directory = ""
+        directoryOffset = 0
+        closeFile()
         reload()
     }
 
@@ -86,7 +49,7 @@ final class WorkCheckoutBrowser: Identifiable {
         if entry.kind == .directory {
             browse(entry.path)
         } else {
-            select(preview: .file(entry.path))
+            openFile(entry.path)
         }
     }
 
@@ -97,22 +60,49 @@ final class WorkCheckoutBrowser: Identifiable {
     private func browse(_ path: String) {
         guard directory != path else { return }
         directory = path
-        select(preview: nil)
-        reload()
+        directoryOffset = 0
+        closeFile()
+        reloadDirectory()
     }
 
-    func select(preview: Preview?) {
-        guard self.preview != preview else { return }
-        self.preview = preview
-        content = .loading
+    func openFile(_ path: String) {
+        browse((path as NSString).deletingLastPathComponent)
+        guard file != path else { return }
+        file = path
+        fileOffset = .zero
+        reloadFile()
+    }
+
+    func closeFile() {
+        guard file != nil else { return }
+        file = nil
+        fileOffset = .zero
+        reloadFile()
     }
 
     func reload() {
-        revision += 1
+        reloadDirectory()
+        reloadFile()
+    }
+
+    func reloadDirectory() {
+        directoryRevision += 1
         listing = .loading
-        content = .loading
         pageCursor = nil
         pageError = nil
+    }
+
+    func reloadFile() {
+        fileRevision += 1
+        content = .loading
+    }
+
+    func noteDirectoryScroll(_ offset: Double, for request: Request) {
+        if request == listingRequest { directoryOffset = offset }
+    }
+
+    func noteFileScroll(_ offset: CGPoint, for request: Request) {
+        if request == previewRequest { fileOffset = offset }
     }
 
     func requestMore(_ cursor: String) {
@@ -120,33 +110,28 @@ final class WorkCheckoutBrowser: Identifiable {
         pageCursor = cursor
     }
 
-    func read(_ request: ListingRequest) async {
-        let result: Reading<Listing>
+    func readDirectory(_ request: Request) async {
+        guard listingRequest == request, listing.isLoading else { return }
+        let result: Reading<TaskDirectory>
         do {
-            switch request.tab {
-            case .files:
-                let page = try await query.workspaceFiles(files.workspace, machine: files.machine,
-                                                          directory: request.directory)
-                result = .value(.files(page))
-            case .changes:
-                result = .value(.changes(try await query.workChanges(work: work, machine: files.machine)))
-            }
+            let page = try await query.workspaceFiles(request.checkout.workspace, machine: request.checkout.machine,
+                                                      directory: request.path)
+            result = .available(page)
         } catch {
-            result = .failed(error.localizedDescription)
+            result = .unavailable(lastGood: nil, reason: error.localizedDescription)
         }
         if !Task.isCancelled, listingRequest == request { listing = result }
     }
 
-    func readMore(_ cursor: String) async {
-        guard pageCursor == cursor, case .value(.files(let current)) = listing else { return }
-        let request = listingRequest
+    func readMore(_ cursor: String, for request: Request) async {
+        guard listingRequest == request, pageCursor == cursor, let current = listing.current else { return }
         do {
-            let page = try await query.workspaceFiles(files.workspace, machine: files.machine,
-                                                      directory: request.directory, cursor: cursor)
+            let page = try await query.workspaceFiles(request.checkout.workspace, machine: request.checkout.machine,
+                                                      directory: request.path, cursor: cursor)
             guard !Task.isCancelled, listingRequest == request, pageCursor == cursor else { return }
             var paths = Set(current.entries.map(\.path))
             let entries = current.entries + page.entries.filter { paths.insert($0.path).inserted }
-            listing = .value(.files(TaskDirectory(path: current.path, entries: entries, nextCursor: page.nextCursor)))
+            listing = .available(TaskDirectory(path: current.path, entries: entries, nextCursor: page.nextCursor))
         } catch {
             guard !Task.isCancelled, listingRequest == request, pageCursor == cursor else { return }
             pageError = error.localizedDescription
@@ -154,23 +139,15 @@ final class WorkCheckoutBrowser: Identifiable {
         pageCursor = nil
     }
 
-    func read(_ request: PreviewRequest) async {
-        let result: Reading<Content>
+    func readFile(_ request: Request) async {
+        guard previewRequest == request, content.isLoading else { return }
+        let result: Reading<TaskFileSnapshot>
         do {
-            switch request.preview {
-            case .file(let path):
-                let file = try await query.workspaceFile(files.workspace, machine: files.machine, path: path)
-                result = .value(.file(file))
-            case .diff(let path):
-                let diff = try await query.workDiff(work: work, path: path, machine: files.machine)
-                var inHunk = false
-                let lines = diff.patch.split(separator: "\n", omittingEmptySubsequences: false).map {
-                    ($0, PatchLineKind.next($0, inHunk: &inHunk))
-                }
-                result = .value(.diff(diff, lines: lines))
-            }
+            let file = try await query.workspaceFile(request.checkout.workspace, machine: request.checkout.machine,
+                                                     path: request.path)
+            result = .available(file)
         } catch {
-            result = .failed(error.localizedDescription)
+            result = .unavailable(lastGood: nil, reason: error.localizedDescription)
         }
         if !Task.isCancelled, previewRequest == request { content = result }
     }

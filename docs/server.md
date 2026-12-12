@@ -14,23 +14,25 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 32 (`x-revision: 32`, `x-min-revision: 32`) is an
-exact-match cutover that unifies client RPCs under `<noun>.<verb>` names
+Server protocol revision 33 (`x-revision: 33`, `x-min-revision: 33`) uses one
+four-state `WorkExecution.status` (`waiting`, `working`, `stopped`, `idle`)
+paired with required `failed: bool`, and filters `lf ready` with
+`status: ["waiting"]`. It builds on the unified `<noun>.<verb>` RPC catalog
 matching the CLI (`work.*`, `workspace.*`, `run.*`, `session.*`, `steer.*`,
 `flow.*`, `skill.*`, `memory.*`, `machine.*`, `config.*`, `server.*`, and
-`server.mobile.*`) and removes all legacy RPCs. Client `request` and
-`subscribe` frames carry a clean envelope without `select` or `sender`
-(SSH peer forwarding uses dedicated `peer_request` / `peer_subscribe` frames;
-CLI `--select` filters at the output edge). Every operation uses typed IDs
-(`work_id`, `workspace_id`, `run_id`, `session_id`, `steer_id`) with zero
-client `directory` parameters, separates frame `id`, envelope `idempotency_key`,
-and body `creation_id` with explicit per-operation replay rules, exposes
-`WorkExecution.attended` and `MachineState.read_at` owner fences, and publishes
-every operation's authority and routing metadata (`x-effect`, `x-subscribable`,
-`x-callers`, `x-audience`, `x-replay`, `x-runs`) from a single checked catalog
-in `lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
-servers on the Machines you connect to together so they speak revision 32
-(clients on revision 31 or earlier receive `incompatible`).
+`server.mobile.*`). Client `request` and `subscribe` frames carry a clean
+envelope without `select` or `sender` (SSH peer forwarding uses dedicated
+`peer_request` / `peer_subscribe` frames; CLI `--select` filters at the output
+edge). Every operation uses typed IDs (`work_id`, `workspace_id`, `run_id`,
+`session_id`, `steer_id`) with zero client `directory` parameters, separates
+frame `id`, envelope `idempotency_key`, and body `creation_id` with explicit
+per-operation replay rules, exposes `WorkExecution.attended` and
+`MachineState.read_at` owner fences, and publishes every operation's authority
+and routing metadata (`x-effect`, `x-subscribable`, `x-callers`, `x-audience`,
+`x-replay`, `x-runs`) from a single checked catalog in
+`lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
+servers on the Machines you connect to together so they speak revision 33
+(clients on revision 32 or earlier receive `incompatible`).
 
 ## Pick the right command
 
@@ -48,7 +50,7 @@ conversations on this Machine, and the Tasks that run on your other Machines:
 it opens a Task's files, changes, shells and Sessions on the Machine that owns
 it, over SSH connections it keeps open for a minute after use. Work trees and the board read this Machine's store (`work.ls`);
 `machines.state` (`lf machine state`, and `lf ready` with
-`status: ["ready"]`) combines this Machine with every live registered Machine.
+`status: ["waiting"]`) combines this Machine with every live registered Machine.
 Ordinary CLI commands work without the server; opening a Task or Wave
 conversation is the exception because the server starts its held agent.
 
@@ -111,7 +113,7 @@ Desktop, iPhone, and browser review pages use the same execution reads and
 writes as the CLI. For example, Laptop can show a checkpoint on mini and
 forward the reply.
 
-On iPhone, **Ready** subscribes to `machines.state` with `status: ["ready"]`
+On iPhone, **Ready** subscribes to `machines.state` with `status: ["waiting"]`
 over the paired Machine's existing connection. It keeps the last report from
 each offline Machine and enables answers only when that Machine reports live.
 The phone sends `run.answer` with `work_id`, the reporting `machine`,
@@ -146,7 +148,8 @@ $ lf ready --json
           {
             "work_id": "task_00000000000040008000000000000012",
             "attended": true,
-            "status": "ready",
+            "status": "waiting",
+            "failed": false,
             "primary_run": { "...": "..." },
             "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
             "workspaces": [],
@@ -197,7 +200,7 @@ $ lf run run_00000000000000000000000000000015@1 --json
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
 | `work.changes`, `work.diff`, `work.proof` | `work.changes` (`{ work_id, base, head, machine }`) lists changed files without full diff patches; `work.diff` returns checkout diff hunks for `{ work_id, machine, ... }`. `work.proof` takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. |
-| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["ready"]`. |
+| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state` (`waiting`, `working`, `stopped`, `idle`). `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs; `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, with `generation` optional). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
@@ -284,7 +287,8 @@ owning Machine's revisions so clients can fence against that owner's next
     "execution": {
       "work_id": "task_00000000000040008000000000000015",
       "attended": true,
-      "status": "ready",
+      "status": "waiting",
+      "failed": false,
       "primary_run": null,
       "checkpoints": [],
       "workspaces": [],
@@ -351,13 +355,23 @@ An unknown ticket and a ticket issued to another admission both return
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
 
-Rust derives `WorkExecution.status` in order of precedence. A local pause gives
-`held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked
-PR landing on one of the Work's live Workspaces gives `ready`, including when
-you are attending that Work; `WorkExecution.sentence` states the cause
-(`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
-or both joined with `"; "`). A running or waiting primary Run gives `running` or
-`waiting`. Everything else is `idle`.
+Rust derives `WorkExecution.status` and `WorkExecution.failed` in order of
+precedence (first match wins):
+
+1. **`stopped` (`failed: false`):** a local hold (`"Held here."`).
+2. **`waiting` (`failed: false`):** an unanswered checkpoint addressed to you or
+   a blocked PR landing on an active Workspace, including when you are attending
+   that Work; `WorkExecution.sentence` states the cause
+   (`"Waiting for your reply at <question>."`,
+   `"Landing blocked: <landing.sentence>"`, or both joined with `"; "`).
+3. **`working` (`failed: false`):** a primary Run in `Running` or non-person
+   `Waiting` (waiting on an agent or external step, not you).
+4. **`stopped`:** a primary Run in `Failed` or `Interrupted`, or an active
+   Workspace with a CI incident. `failed` is `true` for a `Failed` Run or CI
+   incident and `false` for `Interrupted`.
+5. **`idle` (`failed: false`):** every other live row.
+
+Unreachable or absent Machine reports never synthesize `idle`.
 
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
 Machine when pinning the reply to a specific owner (or `null` to follow `work_id`
@@ -445,7 +459,7 @@ excluded from Git across the clone.
 
 Completing or abandoning Work closes any waiting stop, ends its live
 primary Run, and clears `attended` on its Machine, so its waiting checkpoints
-leave `lf ready` (`machines.state` with `status: ["ready"]`) immediately.
+leave `lf ready` (`machines.state` with `status: ["waiting"]`) immediately.
 Reopening restores a paused Run by opening a fresh waiting step with a new
 `run_step_id`, so a delayed reply naming the pre-completion step returns
 `conflict`. A Workspace or Session can still keep it in `machine.state` /

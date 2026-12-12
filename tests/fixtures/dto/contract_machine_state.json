@@ -84,7 +84,8 @@
       "sentence": "Waiting for review.",
       "attended": false,
       "auto": false,
-      "status": "ready"
+      "failed": false,
+      "status": "waiting"
     }
   ],
   "unbound_workspaces": [

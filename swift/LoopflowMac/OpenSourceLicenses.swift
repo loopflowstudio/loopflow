@@ -52,7 +52,7 @@ struct OpenSourceLicensesView: View {
             if let text = try? OpenSourceLicenses.text(in: OpenSourceLicenses.resourceBundle) {
                 LicenseTextView(text: text)
             } else {
-                EmptyState(title: "Licenses could not be loaded",
+                StateView("Licenses could not be loaded",
                            sentence: "This app is missing its bundled license notices. Reinstall Loopflow to restore them.")
             }
         }

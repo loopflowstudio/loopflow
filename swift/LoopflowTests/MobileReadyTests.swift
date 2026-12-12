@@ -12,18 +12,18 @@ struct MobileReadyTests {
         var checkpoints = try #require(works[0]["checkpoints"] as? [[String: Any]])
         checkpoints[0]["addressee"] = ["kind": "person"]
         works[0]["checkpoints"] = checkpoints
-        works[0]["status"] = "ready"
+        works[0]["status"] = "waiting"
         body["works"] = works
         let state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
         let execution = try #require(state.works.first)
         let stop = try #require(execution.checkpoints.first)
         let feed = MobileReadyFeed()
         let machine = "mini"
-        let target = ReadyCheckpointTarget(machine: machine, work: execution.workId, checkpoint: stop)
+        let target = WaitingStop(machine: machine, work: execution.workId, checkpoint: stop)
 
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .live(value: state))])
         #expect(feed.canReply(to: target))
-        #expect(feed.readyTarget(for: execution.workId)?.matches(target) == true)
+        #expect(feed.readyTarget(for: execution.workId)?.id == target.id)
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: state.observedAt, value: state))])
         #expect(feed.reports[machine]?.stateReach == .cached(at: state.observedAt))
         #expect(!feed.canReply(to: target))

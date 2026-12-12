@@ -2,7 +2,29 @@ import Foundation
 import Loopflow
 
 enum WorkCanvas: Codable, Hashable {
-    case allWork, ready, page(WorkPageSelection)
+    case allWork, page(WorkPageSelection)
+
+    private enum Key: String, CodingKey { case allWork, ready, page }
+    private enum PageKey: String, CodingKey { case _0 }
+
+    init(from decoder: Decoder) throws {
+        guard let fields = try? decoder.container(keyedBy: Key.self) else {
+            let legacy = try decoder.singleValueContainer()
+            guard try legacy.decode(String.self) == "ready" else {
+                throw DecodingError.dataCorruptedError(in: legacy, debugDescription: "Unknown Work canvas")
+            }
+            self = .allWork
+            return
+        }
+        if fields.contains(.page) {
+            let page = try fields.nestedContainer(keyedBy: PageKey.self, forKey: .page)
+            self = .page(try page.decode(WorkPageSelection.self, forKey: ._0))
+        } else if fields.contains(.allWork) || fields.contains(.ready) {
+            self = .allWork
+        } else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown Work canvas"))
+        }
+    }
 
     var selection: WorkPageSelection? {
         if case .page(let selection) = self { selection } else { nil }
@@ -13,6 +35,7 @@ struct WorkVisit: Codable, Equatable, Identifiable {
     enum Focus: Codable, Equatable {
         case page
         case composer
+        case checkpoint
         case terminal(WorkTreeProjection.SessionAddress)
     }
 

@@ -11,6 +11,7 @@ import Testing
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
+        case allWork = "LoopflowMac.WorkWindowView · All Work"
         case workArea = "LoopflowMac.WorkWindowView · Area"
         case chat = "Loopflow.SessionChatView"
         case picker = "Loopflow.HarnessModelPicker"
@@ -19,6 +20,7 @@ struct OffscreenSnapshotHarnessTests {
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
+        case settings = "LoopflowMac.SettingsWindow"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
         case files = "LoopflowMac.WorkCheckoutBrowserView · Files"
         case changes = "LoopflowMac.WorkCheckoutBrowserView · Changes"
@@ -38,6 +40,8 @@ struct OffscreenSnapshotHarnessTests {
                                    viewports: WorkWindowViewport.allCases.map(\.dimensions))
         static let workArea = Surface(group: "desktop", name: "work-area", scene: .workArea,
                                        viewports: [WorkWindowViewport.wide.dimensions])
+        static let settings = Surface(group: "desktop", name: "settings", scene: .settings,
+                                      viewports: [("window", 960, 620)])
         static let checkout = [
             Surface(group: "desktop", name: "checkout-files", scene: .files, viewports: [("sheet", 920, 620)]),
             Surface(group: "desktop", name: "checkout-changes", scene: .changes, viewports: [("sheet", 920, 620)]),
@@ -52,6 +56,9 @@ struct OffscreenSnapshotHarnessTests {
         static let all = [
             work,
             workArea,
+            settings,
+            Surface(group: "desktop", name: "all-work", scene: .allWork,
+                    viewports: [WorkWindowViewport.wide.dimensions]),
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
@@ -72,7 +79,7 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [Surface.mobileChat, Surface.work] + Surface.checkout + Surface.cards)
+    @Test(.timeLimit(.minutes(1)), arguments: [Surface.mobileChat, Surface.work, Surface.settings] + Surface.checkout + Surface.cards)
     private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -106,7 +113,7 @@ struct OffscreenSnapshotHarnessTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let scenes = surfaces.map(\.scene)
         try await WorkWindowSnapshotFixture.use(
-            includePage: scenes.contains(.work), includeArea: scenes.contains(.workArea)
+            includePage: scenes.contains(.work), includeArea: scenes.contains(.workArea), includeAllWork: scenes.contains(.allWork)
         ) { fixture in
             var snapshots: [OffscreenSnapshot] = []
             for surface in surfaces {
@@ -206,8 +213,12 @@ struct OffscreenSnapshotHarnessTests {
             switch scene {
             case .work: WorkWindowView(store: try #require(fixture.page), deck: fixture.deck)
             case .workArea: WorkWindowView(store: try #require(fixture.area), deck: fixture.deck)
+            case .allWork: WorkWindowView(store: try #require(fixture.allWork), deck: fixture.deck)
             case .chat: try chat()
             case .picker: try picker()
+            case .settings:
+                SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
+                               appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: nil)
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
             case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes: EmptyView()
@@ -243,10 +254,14 @@ struct OffscreenSnapshotHarnessTests {
                     },
                     openPage: { _ in },
                     readTurnDiffs: interval.map { interval in { [interval] } },
-                    readPatch: patch.map { patch in { _, _ in patch } },
-                    checkpointReply: { _, _ in throw CancellationError() }
+                    readPatch: patch.map { patch in { _, _ in patch } }
                 )
-                return CardFixture(view: SessionChatView(model: model, actions: actions, checkpoint: checkpoint),
+                let dock = checkpoint.map { checkpoint in
+                    AnyView(CheckpointCard(question: checkpoint.question, detail: "", answer: .init(
+                        options: checkpoint.options.map(\.label), select: { _ in }, steer: model.focusComposer
+                    )))
+                }
+                return CardFixture(view: SessionChatView(model: model, actions: actions, composerHeader: dock),
                                    press: press, visible: visible)
             }
 
@@ -407,9 +422,9 @@ struct OffscreenSnapshotHarnessTests {
         private func mobileTaskRows() -> some View {
             VStack(alignment: .leading, spacing: Spacing.lg) {
                 TaskRow(id: "running", title: "Show why a Task is waiting", identifier: "LOO-1",
-                        status: .execution(.running, sentence: nil), auto: true)
+                        status: .execution(.working, sentence: nil), auto: true)
                 TaskRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
-                        identifier: "LOO-2", status: .execution(.ready, sentence: nil))
+                        identifier: "LOO-2", status: .execution(.waiting, sentence: nil))
                 TaskRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
                         status: .unavailable(["Its Machine is unreachable"]))
                 Divider()
@@ -442,6 +457,7 @@ final class WorkWindowSnapshotFixture {
     private var readers: [Task<Void, Never>] = []
     private(set) var page: WorkStore?
     private(set) var area: WorkStore?
+    private(set) var allWork: WorkStore?
     lazy var deck = WorkSessionDeckStore(
         query: RegistryQuery(subscribeRead: { _ in
             // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
@@ -451,19 +467,21 @@ final class WorkWindowSnapshotFixture {
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
 
-    private func seed(includePage: Bool, includeArea: Bool, lowDisk: Bool,
+    private func seed(includePage: Bool, includeArea: Bool, includeAllWork: Bool, lowDisk: Bool,
                       workListFailure: String?) async throws {
-        guard includePage || includeArea else { return }
-        let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure)
+        guard includePage || includeArea || includeAllWork else { return }
+        let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure, providerLimited: false)
         let seed = await transport.snapshot()
         let delivery = try #require(seed.work?.works.first { $0.title == "Delivery" })
         let task = try #require(seed.work?.works.first { $0.parentId == delivery.id })
-        for work in [delivery, task] {
-            _ = try await transport.attendWork(work.id, attended: true, requestID: UUID().uuidString)
+        let working = try #require(seed.machines.values.lazy.flatMap { $0.state?.works ?? [] }
+            .first { $0.status == .working })
+        for work in [delivery.id, task.id, working.workId] {
+            _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
         if includePage {
-            let store = try await open(transport, places: [delivery.id, task.id], failure: workListFailure)
+            let store = try await open(transport, places: [.allWork, .page(.work(delivery.id)), .page(.work(task.id))], failure: workListFailure)
             page = store
             let selection = WorkPageSelection.work(task.id)
             _ = deck.panes(for: selection, sessions: store.projection.chatSessions(for: selection))
@@ -478,27 +496,33 @@ final class WorkWindowSnapshotFixture {
             }
         }
         if includeArea {
-            area = try await open(transport, places: [delivery.id], failure: workListFailure)
+            area = try await open(transport, places: [.allWork, .page(.work(delivery.id))], failure: workListFailure)
+        }
+        if includeAllWork {
+            allWork = try await open(transport, places: [.allWork], failure: workListFailure)
         }
     }
 
-    private func open(_ transport: WorkFixtureTransport, places: [WorkId], failure: String?) async throws -> WorkStore {
+    private func open(_ transport: WorkFixtureTransport, places: [WorkCanvas], failure: String?) async throws -> WorkStore {
         let store = WorkStore(transport: transport, directory: directory)
-        for id in places { store.show(.page(.work(id))) }
+        for place in places { store.show(place) }
         readers.append(Task { await store.observe() })
         try await awaitWorkChange {
             store.localMachineId != nil && store.machines.count == 2
                 && store.machines.keys.allSatisfy(store.isLive) && store.workListError == failure
         }
+        for position in store.projection.liveRunPositions {
+            await store.readRun(at: position)
+        }
         return store
     }
 
-    static func use(includePage: Bool = true, includeArea: Bool = false, lowDisk: Bool = true,
-                    workListFailure: String? = nil,
+    static func use(includePage: Bool = true, includeArea: Bool = false, includeAllWork: Bool = false,
+                    lowDisk: Bool = false, workListFailure: String? = nil,
                     _ body: (WorkWindowSnapshotFixture) async throws -> Void) async throws {
         let fixture = Self()
         do {
-            try await fixture.seed(includePage: includePage, includeArea: includeArea,
+            try await fixture.seed(includePage: includePage, includeArea: includeArea, includeAllWork: includeAllWork,
                                    lowDisk: lowDisk, workListFailure: workListFailure)
             try await body(fixture)
         } catch {
@@ -513,6 +537,7 @@ final class WorkWindowSnapshotFixture {
         for reader in readers { await reader.value }
         await page?.flushPreferences()
         await area?.flushPreferences()
+        await allWork?.flushPreferences()
         try? FileManager.default.removeItem(at: directory)
     }
 }

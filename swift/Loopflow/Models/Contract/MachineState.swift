@@ -66,6 +66,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let attended: Bool
     public let auto: Bool
     public var status: WorkExecutionStatus
+    public var failed: Bool
     public let primaryRun: RunStatus?
     public let checkpoints: [Checkpoint]
     public let workspaces: [Workspace]
@@ -75,7 +76,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case workspaces, sessions, sentence, attended, auto, status
+        case workspaces, sessions, sentence, attended, auto, status, failed
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
@@ -88,6 +89,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         attended = try fields.decode(Bool.self, forKey: .attended)
         auto = try fields.decode(Bool.self, forKey: .auto)
         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
+        failed = try fields.decode(Bool.self, forKey: .failed)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
         workspaces = try fields.decode([Workspace].self, forKey: .workspaces)
@@ -102,6 +104,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         try fields.encode(attended, forKey: .attended)
         try fields.encode(auto, forKey: .auto)
         try fields.encode(status, forKey: .status)
+        try fields.encode(failed, forKey: .failed)
         try fields.encode(primaryRun, forKey: .primaryRun)
         try fields.encode(checkpoints, forKey: .checkpoints)
         try fields.encode(workspaces, forKey: .workspaces)
@@ -109,10 +112,21 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         try fields.encode(primarySessionId, forKey: .primarySessionId)
         try fields.encode(sentence, forKey: .sentence)
     }
+
+    /// When several live Machines report a Work, prefer the most urgent reading.
+    public var statusPriority: Int {
+        switch status {
+        case .waiting: 4
+        case .stopped where failed: 3
+        case .working: 2
+        case .stopped: 1
+        case .idle: 0
+        }
+    }
 }
 
 public enum WorkExecutionStatus: String, Codable, Equatable, Sendable {
-    case running, ready, waiting, held, idle
+    case waiting, working, stopped, idle
 }
 
 public struct ProviderLimit: Codable, Equatable, Sendable {

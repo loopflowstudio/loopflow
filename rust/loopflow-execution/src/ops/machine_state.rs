@@ -204,60 +204,44 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
         .into_iter()
         .map(super::workspace::project)
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let person_checkpoint = facts
-        .checkpoints
-        .iter()
-        .find(|checkpoint| checkpoint.addressee == CheckpointParty::Person);
+    let person_checkpoint = facts.checkpoints.iter().find(|checkpoint| {
+        checkpoint.addressee == CheckpointParty::Person && checkpoint.answer.is_none()
+    });
     let blocked_landing = workspaces
         .iter()
+        .filter(|workspace| workspace.ended_at.is_none())
         .filter_map(|workspace| workspace.landing.as_ref())
         .find(|landing| landing.state == PrLandingState::Blocked);
-    let (status, sentence) = match (facts.held, person_checkpoint, blocked_landing) {
-        (true, _, _) => (WorkExecutionStatus::Held, "Held here.".into()),
-        (false, Some(checkpoint), Some(landing)) => (
-            WorkExecutionStatus::Ready,
-            format!(
-                "Waiting for your reply at {}; landing blocked: {}",
-                checkpoint.question, landing.sentence
-            ),
+    let (status, failed) = work_status(
+        facts.held,
+        person_checkpoint.is_some() || blocked_landing.is_some(),
+        primary_run.as_ref().map(|(run, _)| run.state),
+        workspaces
+            .iter()
+            .any(|workspace| workspace.ended_at.is_none() && workspace.ci_incident.is_some()),
+    );
+    let sentence = match (facts.held, person_checkpoint, blocked_landing) {
+        (true, _, _) => "Held here.".into(),
+        (false, Some(checkpoint), Some(landing)) => format!(
+            "Waiting for your reply at {}; landing blocked: {}",
+            checkpoint.question, landing.sentence
         ),
-        (false, Some(checkpoint), None) => (
-            WorkExecutionStatus::Ready,
-            format!(
-                "Waiting for your reply at {}{}",
-                checkpoint.question,
-                if checkpoint.question.ends_with('?') {
-                    ""
-                } else {
-                    "."
-                }
-            ),
+        (false, Some(checkpoint), None) => format!(
+            "Waiting for your reply at {}{}",
+            checkpoint.question,
+            if checkpoint.question.ends_with('?') {
+                ""
+            } else {
+                "."
+            }
         ),
-        (false, None, Some(landing)) => (
-            WorkExecutionStatus::Ready,
-            format!("Landing blocked: {}", landing.sentence),
-        ),
+        (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
         (false, None, None) => match (&primary_run, workspaces.first()) {
-            (Some((run, sentence)), _) => {
-                let status = match run.state {
-                    RunState::Running => WorkExecutionStatus::Running,
-                    RunState::Waiting => WorkExecutionStatus::Waiting,
-                    _ => WorkExecutionStatus::Idle,
-                };
-                (status, sentence.clone())
-            }
-            (None, Some(workspace)) => (
-                WorkExecutionStatus::Idle,
-                format!("Checked out at {}.", workspace.path),
-            ),
-            (None, None) if !sessions.is_empty() => {
-                (WorkExecutionStatus::Idle, "A Session is here.".into())
-            }
-            (None, None) if facts.open => (
-                WorkExecutionStatus::Idle,
-                "Attending here with nothing running.".into(),
-            ),
-            (None, None) => (WorkExecutionStatus::Idle, "Idle here.".into()),
+            (Some((_, sentence)), _) => sentence.clone(),
+            (None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
+            (None, None) if !sessions.is_empty() => "A Session is here.".into(),
+            (None, None) if facts.open => "Attending here with nothing running.".into(),
+            (None, None) => "Idle here.".into(),
         },
     };
     Ok(WorkExecution {
@@ -265,6 +249,7 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
         attended: facts.open,
         auto: facts.auto,
         status,
+        failed,
         primary_run: primary_run.map(|(status, _)| status),
         checkpoints: facts.checkpoints,
         workspaces,
@@ -272,6 +257,24 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
         primary_session_id: facts.primary_session,
         sentence,
     })
+}
+
+fn work_status(
+    held: bool,
+    waiting_for_person: bool,
+    run: Option<RunState>,
+    ci_failed: bool,
+) -> (WorkExecutionStatus, bool) {
+    use WorkExecutionStatus::*;
+    match run {
+        _ if held => (Stopped, false),
+        _ if waiting_for_person => (Waiting, false),
+        Some(RunState::Running | RunState::Waiting) => (Working, false),
+        Some(RunState::Failed) => (Stopped, true),
+        _ if ci_failed => (Stopped, true),
+        Some(RunState::Interrupted) => (Stopped, false),
+        _ => (Idle, false),
+    }
 }
 
 #[cfg(test)]
@@ -283,6 +286,49 @@ mod tests {
         AgentProcessId, AttachmentToken, LfProcessId, TerminalId, WorkspaceId,
     };
     use rusqlite::Connection;
+
+    #[test]
+    fn work_status_distinguishes_holds_failures_and_person_waits() {
+        use WorkExecutionStatus::*;
+        for (held, waiting, run, ci_failed, expected) in [
+            (true, true, Some(RunState::Failed), true, (Stopped, false)),
+            (false, true, Some(RunState::Running), true, (Waiting, false)),
+            (
+                false,
+                false,
+                Some(RunState::Running),
+                true,
+                (Working, false),
+            ),
+            (
+                false,
+                false,
+                Some(RunState::Waiting),
+                false,
+                (Working, false),
+            ),
+            (false, false, Some(RunState::Failed), false, (Stopped, true)),
+            (
+                false,
+                false,
+                Some(RunState::Interrupted),
+                false,
+                (Stopped, false),
+            ),
+            (
+                false,
+                false,
+                Some(RunState::Interrupted),
+                true,
+                (Stopped, true),
+            ),
+            (false, false, Some(RunState::Ended), true, (Stopped, true)),
+            (false, false, Some(RunState::Ended), false, (Idle, false)),
+            (false, false, None, false, (Idle, false)),
+        ] {
+            assert_eq!(work_status(held, waiting, run, ci_failed), expected);
+        }
+    }
 
     #[test]
     fn machine_and_work_read_only_sessions_that_may_still_be_here() {
@@ -459,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn ready_work_names_the_checkpoint_and_the_blocked_landing() {
+    fn waiting_work_names_the_checkpoint_and_the_blocked_landing() {
         let (home, store, task) = loopflow_storage::test_fixture::unowned_task();
         let work = WorkId::parse(task.as_str()).unwrap();
         let workspace = WorkspaceId::new();
@@ -476,13 +522,14 @@ mod tests {
              VALUES('landing_00000000000000000000000000000001','/repo',7,'/work','topic','{task}',
                   'abc','abc','blocked',1,'Branch protection requires review.',1,1,'{workspace}');"
         )).unwrap();
-        let read_ready = || {
+        let read_waiting = || {
             let row = execution(&store, &work).unwrap();
-            assert_eq!(row.status, WorkExecutionStatus::Ready);
+            assert_eq!(row.status, WorkExecutionStatus::Waiting);
+            assert!(!row.failed);
             row.sentence
         };
         assert_eq!(
-            read_ready(),
+            read_waiting(),
             "Landing blocked: Branch protection requires review."
         );
 
@@ -508,7 +555,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            read_ready(),
+            read_waiting(),
             "Waiting for your reply at Review?; landing blocked: Branch protection requires review."
         );
 
@@ -517,6 +564,6 @@ mod tests {
             [workspace.as_str()],
         )
         .unwrap();
-        assert_eq!(read_ready(), "Waiting for your reply at Review?");
+        assert_eq!(read_waiting(), "Waiting for your reply at Review?");
     }
 }

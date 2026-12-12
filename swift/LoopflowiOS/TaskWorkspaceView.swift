@@ -333,7 +333,7 @@ struct TaskWorkspaceView: View {
     }
 
     /// Answers the checkpoint the Task waits at, as the chat's card does.
-    private func answer(_ target: ReadyCheckpointTarget, issue: String) {
+    private func answer(_ target: WaitingStop, issue: String) {
         guard let option = target.checkpoint.options.first else { return }
         feed.change(.run(task: issue), issue: issue, verb: "continued",
                     write: .runAnswer(work: target.work,
@@ -430,7 +430,7 @@ struct TaskWorkspaceView: View {
             Button("Pause") { pause(row, stop: false) }.disabled(pending)
                 .accessibilityIdentifier("task-workflow-primary")
         } else {
-            Button(row.state == .held ? "Continue" : "Run") { run(row, from: nil) }.disabled(pending)
+            Button(row.state == .stopped ? "Continue" : "Run") { run(row, from: nil) }.disabled(pending)
                 .accessibilityIdentifier("task-workflow-primary")
         }
         Button(row.auto ? "Turn Auto off" : "Turn Auto on") {

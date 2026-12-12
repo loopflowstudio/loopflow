@@ -11,7 +11,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 285)
+            case .controls: CGSize(width: 720, height: 700)
             case .themes: CGSize(width: 1000, height: 690)
             }
         }
@@ -30,6 +30,12 @@ struct DesignCatalogView: View {
         case chat = "Chat", tui = "TUI"
 
         static var items: [SegmentedSwitch<Self>.Item] { allCases.map { .init($0, $0.rawValue) } }
+    }
+
+    private struct Checkout: Identifiable {
+        let id: String
+        let branch: String
+        let pullRequest: String?
     }
 
     let page: Page
@@ -77,7 +83,7 @@ struct DesignCatalogView: View {
 
     private var chrome: some View {
         VStack(spacing: Spacing.lg) {
-            frame(location: .runningHead([.init("all", "All Work"), .init("delivery", "Delivery")]))
+            frame(location: .runningHead([.init("all", "All Work"), .init("delivery", "Delivery")], title: "Record one Run"))
             frame(location: .alert("Work list unavailable · Stream closed."))
         }
     }
@@ -85,8 +91,8 @@ struct DesignCatalogView: View {
     private func frame(location: WindowHeaderLocation<String>) -> some View {
         WindowScaffold(sidebarVisible: false, header: WindowHeader(location: location,
             navigation: .init(sidebarCollapsed: true, canGoBack: true, canGoForward: false),
-            waiting: 1, working: 2, machineLabel: "This Mac", perform: { _ in }, openCrumb: { _ in }) {
-                Chip("Disk low · 2", tone: .warning) {}
+            perform: { _ in }, openCrumb: { _ in }) {
+                StatusDot(.filled(.warning))
             }) {
             EmptyView()
         } canvas: {
@@ -127,7 +133,39 @@ struct DesignCatalogView: View {
                 SegmentedSwitch(items: Mode.items, selection: .chat, select: { _ in })
                 InputField("Search Work", text: .constant(""), leadingIcon: "magnifyingglass", trailingHint: "⌘K")
                     .frame(width: 200)
+                RexIconButton("gearshape", "Settings (⌘,)") {}
             }
+            SettingRow("Live tail", description: "Follow new conversation output.") {
+                Toggle("Live tail", isOn: .constant(true))
+                    .toggleStyle(LoopflowToggleStyle())
+                    .labelsHidden()
+                    .fixedSize()
+            }
+            TreeRow("Release notes", depth: 1, expanded: nil, selected: true, select: {}, disclose: {}) {
+                StatusDot(.hollow)
+            } facts: {
+                MetaLine([.init("Working"), .init("Studio Mac")]).fixedSize()
+            } actions: { _ in EmptyView() }
+            DataTable([Checkout(id: "Loopflow", branch: "main", pullRequest: nil)],
+                      columns: [.init("checkout", "Checkout"), .init("branch", "Branch"), .init("pr", "Pull request")]) { checkout, field in
+                switch field {
+                case "checkout": Text(verbatim: checkout.id)
+                case "branch": Text(verbatim: checkout.branch)
+                default: Text(verbatim: checkout.pullRequest ?? "")
+                }
+            }
+            Composer {
+                HStack(spacing: Spacing.xs) {
+                    InputField("Steer Release notes", text: .constant(""))
+                    RexIconButton("arrow.up", "Send") {}
+                }
+                .padding(Spacing.sm)
+            }
+            CheckpointCard(title: "Release notes", question: "Publish the release notes?", detail: "Review · Desktop") {}
+            InlineCallout("Connection unavailable", machine: "Stream closed.") {
+                Button("Retry") {}
+            }
+            StateView("No matching Work", compact: true)
         }
     }
 

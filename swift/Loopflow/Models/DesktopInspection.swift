@@ -15,9 +15,6 @@ public struct DesktopOpening: Codable, Sendable, Equatable {
 
 public enum DesktopActionScope: String, Codable, Sendable { case window, pane }
 
-/// Children retain first/second order; a pane has no children. Values are copied
-/// from MultiplexerStore at inspection, never written back as layout authority.
-/// A shell tab carries its own occurrence and surface; a browser tab shares its pane's.
 /// A shell surface's commands as its shell integration reports them: lines `run`
 /// submitted, commands finished, and the last one's exit status. `lf desktop wait` reads it.
 public struct DesktopCommandStatus: Codable, Sendable, Equatable {

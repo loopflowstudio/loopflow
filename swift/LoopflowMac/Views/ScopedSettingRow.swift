@@ -45,8 +45,9 @@ struct ScopedSettingRow: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             control.help(definition.description)
             if let editError {
-                Text(editError.message).foregroundStyle(.secondary).textSelection(.enabled)
-                if editError.recovery == .refresh { Button("Refresh") { refreshRow() } }
+                InlineCallout("Setting could not be saved", machine: editError.message) {
+                    if editError.recovery == .refresh { Button("Refresh") { refreshRow() } }
+                }
             }
             if declaration.owner != .personalGlobal, definition.section != .policy,
                declared != .absent || effective.candidates.contains(where: { $0.source != "builtin" }) {
@@ -106,7 +107,7 @@ struct ScopedSettingRow: View {
                 Text(change.path).textSelection(.enabled)
                 Text(change.patch).font(Typography.mono).textSelection(.enabled)
             }
-            LabeledContent("In effect after move", value: definition.displayText(for: moveReview.effective.value))
+            SettingRow("In effect after move") { Text(definition.displayText(for: moveReview.effective.value)) }
             HStack {
                 Button("Cancel") { self.moveReview = nil }
                 Button("Confirm move") { promote(.confirm(moveReview)) }
@@ -159,7 +160,12 @@ struct ScopedSettingRow: View {
             ScopedBooleanToggle(model: model, definition: definition, effective: effective,
                                 declaration: declaration, notices: notices, manager: manager)
         case .choices(let choices):
-            Picker(definition.title, selection: Binding(get: { declared }, set: { selection in
+            let value = switch declared {
+            case .absent: unsetText
+            case .present(.null): "Explicit null"
+            case .present(let value): definition.displayText(for: value)
+            }
+            SettingsPicker(title: definition.title, value: value, selection: Binding(get: { declared }, set: { selection in
                 save(definition.change(to: selection.value, in: declaration), to: declaration)
             })) {
                 if declared == .absent {
@@ -176,11 +182,15 @@ struct ScopedSettingRow: View {
                 await model.apply(.set(JSONValue.array(values.map(JSONValue.string)).settingsYAML), to: declaration, notices: notices, manager: manager)
             })
         case .text, .integer:
-            TextField(definition.title, text: input, prompt: Text(declared == .present(.null) ? "Explicit null" : unsetText))
-                .focused($focused)
-                .onSubmit { commitText() }
+            SettingRow(definition.title) {
+                InputField(declared == .present(.null) ? "Explicit null" : unsetText, text: input, focus: $focused) {
+                    commitText()
+                }
+                .frame(maxWidth: 280)
+                .accessibilityLabel(definition.title)
                 .onChange(of: focused) { _, focused in if !focused { commitText() } }
                 .onExitCommand { draft = nil }
+            }
         case .yaml:
             DisclosureGroup(definition.title) {
                 TextEditor(text: input).font(Typography.mono).frame(minHeight: 65)
@@ -189,8 +199,9 @@ struct ScopedSettingRow: View {
                     Button("Apply") { commitText() }.disabled(preview.current == nil)
                 }.disabled(draft?.text == nil)
                 if let failure = preview.failure {
-                    Text(failure).foregroundStyle(.secondary)
-                    Button("Refresh") { refreshRow() }
+                    InlineCallout("Preview unavailable", machine: failure) {
+                        Button("Refresh") { refreshRow() }
+                    }
                 } else if let patch = preview.current { Text(patch).font(Typography.mono).textSelection(.enabled) }
             }
         }
@@ -250,7 +261,6 @@ struct ScopedBooleanToggle: View {
                 Task { await model.apply(change, to: declaration, notices: notices, manager: manager) }
             }
         ))
-        .toggleStyle(.switch)
         .disabled(model.editsDisabled)
     }
 }
@@ -286,12 +296,12 @@ private struct OrderedSetting: View {
                 }
             }
             HStack {
-                TextField("New entry", text: $addition).onSubmit { add() }.onExitCommand { addition = "" }
+                InputField("New entry", text: $addition, onSubmit: add).onExitCommand { addition = "" }
                 Button("Add") { add() }.disabled(addition.isEmpty)
             }
             if canClearInherited && value != .array([]) { Button("Save empty list") { Task { _ = await save([]) } } }
         } label: {
-            LabeledContent(title, value: value?.settingsText ?? unsetText).lineLimit(1)
+            SettingRow(title) { Text(value?.settingsText ?? unsetText).lineLimit(1) }
         }
     }
 
@@ -328,7 +338,7 @@ struct SettingProvenance: View {
                 }
             }
         } label: {
-            LabeledContent(title, value: value).lineLimit(2)
+            SettingRow(title) { Text(value).lineLimit(2) }
         }
     }
 }

@@ -59,7 +59,7 @@ actor HeldServer: ServerCarrier {
                                        kind: "project"))
             }
             executions.append(Self.execution(
-                number, status: paused ? "held" : number == 1 ? "running" : "idle",
+                number, status: paused ? "stopped" : number == 1 ? "working" : "idle",
                 session: number < 3 ? "session_fixture_\(number)" : nil,
                 workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)", sentence: number == 1 ? "review" : "Idle."))
             if number == 1 { executions[0]["attended"] = attended }
@@ -93,8 +93,8 @@ actor HeldServer: ServerCarrier {
               "stack_parent_work_id": NSNull(), "stack_parent_branch": NSNull(), "pull_request": NSNull(),
               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
-        return ["work_id": task(number), "attended": false, "auto": false, "status": status, "primary_run": NSNull(),
-                "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
+        return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
+                "primary_run": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
                 "primary_session_id": NSNull(), "sentence": sentence]
     }
 
@@ -338,10 +338,10 @@ final class TaskFeedTests: XCTestCase {
                     write: .runContinue(work: WorkId(HeldServer.task(2))))
         XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
-        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .held)
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .stopped)
         try await until { feed.notices.current != nil }
         XCTAssertEqual(feed.shownRepositories().first?.tasks[1].workingGroup, .active)
-        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Held")
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Stopped")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 

@@ -11,15 +11,15 @@ struct KeyboardShortcutsView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Form {
-            Section("Desktop") {
+        Group {
+            SettingsGroup("Desktop") {
                 rows(WorkAction.all.map(\.shortcut))
             }
-            Section("Built-in") {
-                LabeledContent("Settings", value: DesktopKeyBinding.settings.display)
+            SettingsGroup("Built-in") {
+                SettingRow("Settings") { Keycap(DesktopKeyBinding.settings.display) }
             }
         }
-        .settingsForm(highlighted: highlightedKey)
+        .settingsContent(highlighted: highlightedKey)
         .frame(minWidth: 380, minHeight: 400)
         .background {
             if let capturing {
@@ -48,12 +48,17 @@ struct KeyboardShortcutsView: View {
             let store = DesktopShortcutStore.shared
             let key = store.key(for: shortcut)
             let editing = capturing?.id == shortcut.id
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                LabeledContent {
-                    Button(editing ? "Press a shortcut…" : key.display) {
+            let title = ([shortcut.title] + shortcut.id.args.sorted { $0.key < $1.key }.map { $0.value.capitalized })
+                .joined(separator: " · ")
+            SettingRow(title) {
+                HStack(spacing: Spacing.xs) {
+                    Button {
                         captureError = nil
                         capturing = editing ? nil : shortcut
+                    } label: {
+                        if editing { Text("Press a shortcut…") } else { Keycap(key.display) }
                     }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
                     .accessibilityLabel("Change \(shortcut.title) shortcut")
                     .accessibilityValue(editing ? "Listening" : key.display)
                     if store.hasOverride(shortcut) {
@@ -63,10 +68,8 @@ struct KeyboardShortcutsView: View {
                         }
                         .accessibilityLabel("Reset \(shortcut.title) shortcut")
                     }
-                } label: {
-                    Text(verbatim: ([shortcut.title] + shortcut.id.args.sorted { $0.key < $1.key }.map { $0.value.capitalized })
-                        .joined(separator: " · "))
                 }
+            } details: {
                 if editing, let captureError {
                     Text(captureError).font(Typography.meta).foregroundStyle(palette.warning)
                 }

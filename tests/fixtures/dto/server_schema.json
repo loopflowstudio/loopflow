@@ -7584,6 +7584,7 @@
                     "work_id": "00000000-0000-4000-8000-000000000004"
                   }
                 ],
+                "failed": false,
                 "primary_run": {
                   "current_step_id": "step_00000000000000000000000000000001",
                   "id": "run_00000000000000000000000000000001",
@@ -7599,7 +7600,7 @@
                     "title": "Record one Run"
                   }
                 ],
-                "status": "ready",
+                "status": "waiting",
                 "work_id": "00000000-0000-4000-8000-000000000004",
                 "workspaces": [
                   {
@@ -18663,6 +18664,10 @@
           },
           "type": "array"
         },
+        "failed": {
+          "description": "A stopped Run failed or an active Workspace has a CI incident.",
+          "type": "boolean"
+        },
         "primary_run": {
           "anyOf": [
             {
@@ -18711,6 +18716,7 @@
         "attended",
         "auto",
         "status",
+        "failed",
         "primary_run",
         "checkpoints",
         "workspaces",
@@ -18722,10 +18728,9 @@
     },
     "WorkExecutionStatus": {
       "enum": [
-        "running",
-        "ready",
         "waiting",
-        "held",
+        "working",
+        "stopped",
         "idle"
       ],
       "type": "string"
@@ -20242,6 +20247,7 @@
               "attended": true,
               "auto": false,
               "checkpoints": [],
+              "failed": false,
               "primary_run": null,
               "primary_session_id": null,
               "sentence": "Watching here with nothing running.",
@@ -20321,6 +20327,7 @@
               "attended": false,
               "auto": false,
               "checkpoints": [],
+              "failed": false,
               "primary_run": null,
               "primary_session_id": null,
               "sentence": "Nothing running.",
@@ -21641,8 +21648,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 32,
-  "x-revision": 32,
+  "x-min-revision": 33,
+  "x-revision": 33,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

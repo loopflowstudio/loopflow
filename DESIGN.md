@@ -2,7 +2,7 @@
 
 One design system for **Loopflow Desktop** (macOS 26), **Loopflow Mobile** (iOS 18), and the **Loopflow Website** (`website/static/style.css`; web editorial pages share the same voice, materials, and restraint without desktop pane geometry).
 
-Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow`, the controls in `TaskWorkflowControls.swift`, and `StatusMark(status:)`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, frame, and module-boundary hygiene.
+Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow`, the controls in `TaskWorkflowControls.swift`, and `StatusMark(status:)`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `DesignRatchetTests.swift`, `ChromaBudgetTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, chroma, ratchet, frame, and module-boundary hygiene.
 
 ## Framing a Desktop window
 
@@ -11,6 +11,7 @@ import LoopflowDesign
 
 WindowScaffold(
     sidebarVisible: !store.preferences.sidebarCollapsed,
+    sidebarHeader: sidebarToggle,
     header: WorkTopBarView(store: store)
 ) {
     WorkSidebarView(store: store)
@@ -25,7 +26,7 @@ WindowScaffold(
 .measuredWindowMetrics()
 ```
 
-At both tested window sizes (1440×900 and 900×720), the sidebar search field starts level with the top row of panes. A Machine warning appears in the running head and preserves that alignment.
+At both tested window sizes (1440×900 and 900×720), the sidebar search trigger starts level with the top row of panes (`sidebarFirstControl.minY == topRowStage.minY`). A Machine warning indicator appears in the running head and preserves that alignment.
 
 ## Visual principles
 
@@ -49,7 +50,7 @@ Editorial warmth and developer minimalism share one instrument by owning distinc
 
 | Content | Bundled Typeface | Exact Uses |
 |---|---|---|
-| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Strictly standalone/full-canvas editorial views (`26 pt`, ligatures off, `-3%` tracking, intrinsic multiline height, set in `emphasisInk`). In a docked right-hand Companion/`Brief` pane beside a Session, keep the Work title quiet (`15–17 pt` semibold `Atkinson` in primary `text` ink so it does not pull visual dominance away from the Session). Never narrow right-hand companion panes, `All Work`, `StateView`, empty states, errors, or product prompts such as `"What do you want?"`. |
+| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Reserved for full-width reading pages, About, Licenses, and the website (`26 pt`, ligatures off, `-3%` tracking, intrinsic multiline height, set in `emphasisInk`). In the Work window, the active Work title sits once in the `32 pt` `WindowHeader` in `14.5 pt` semibold `Atkinson` (`Typography.headerTitle`, `text` ink) and the docked right-hand `Brief` pane opens with a quiet `MetaLine` rather than repeating the title in serif. Never narrow right-hand companion panes, `All Work`, `StateView`, empty states, errors, or product prompts such as `"What do you want?"`. |
 | **Interface & counts** | `Atkinson Hyperlegible Next` (Regular `400` / SemiBold `600`) | Every Loopflow label, heading, state sentence, button, `StateView` title, and UI count. Numeric counts and aligned columns apply `.monospacedDigit()` (Atkinson defaults to proportional figures; `.monospacedDigit()` equalizes digit advances on both macOS and iOS). |
 | **Machine bytes** | `Spline Sans Mono` (Regular `400` / Bold `700`) | Terminal-pasteable bytes only: paths, IDs, SHAs, commands, diffs, code, terminal cells, and verbatim machine errors. |
 
@@ -81,7 +82,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 
 | Tone | Meaning | Restraint |
 |---|---|---|
-| `warning` | Human decision needed (**Waiting**, checkpoints); also disk-warning severity on a Machine status `Chip` | Never used on healthy or idle rows |
+| `warning` | Human decision needed (**Waiting**, checkpoints); also disk-warning / unreachable severity on the `WindowHeader` Machine health indicator | Never used on healthy or idle rows |
 | `failure` | Genuine Run failure / error, destructive verbs, diff deletions (`−`) | Never links; distinct from normal stopped-without-error |
 | `success` | Landed / completed state, diff additions (`+`) | Never `"Undo"` notice actions (use neutral text ink) |
 | `working` | Executing step indicator inside `Run` | **Never on sidebar or Work index rows.** Working rows carry a hollow `6 pt` neutral dot in `textSecondary` plus the word so amber Waiting stays the sole resting attention hue (with genuine failure as the only other semantic exception). |
@@ -93,7 +94,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 - **One accent control per active interaction scope.** `accent` + `accentText` (never hardcoded burgundy and white) marks at most one highest-consequence action in the active scope (a sheet covers its window as the active scope). When a checkpoint has no declared default option, render neutral ordered choices with no speculative accent.
 - **Hue is never alone.** Waiting = filled amber dot + word; Stopped/failed = filled failure dot + word; Working = hollow neutral dot + word; Idle = blank mark column. Because several themes have tight warning-to-text or failure-to-link hue angles, shape and wording always accompany color.
 - **Links.** Underlined primary text ink in neutral themes (accent ink where clearly separated from failure ink, as in Terracotta) so links never read as errors.
-- **`loopflow-titlebar`.** Bundled theme files still declare `loopflow-titlebar` for theme compatibility, while the Work window draws its running head directly on `desk` rather than painting a title-bar band.
+- **`loopflow-titlebar` retired.** `loopflow-titlebar` is removed from all 24 bundled themes, the theme catalogue generator, and the Theme Editor; the Work window draws its running head directly on `desk`. Older personal theme files declaring `loopflow-titlebar` continue to import with an explicit diagnostic (`Line N: loopflow-titlebar was retired; not applied.`) and omit the key on export.
 
 ## Typography, grid & density
 
@@ -101,9 +102,10 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 
 | Step | Size | Face | Uses |
 |---|---|---|---|
-| `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Standalone/full-canvas editorial views only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking); docked right-hand Companion/`Brief` panes beside a Session use `lede`/`heading` (`15–17 pt` `Atkinson 600` in primary `text` ink) |
+| `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Standalone/full-canvas editorial views only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking) |
 | `lede` | 17 pt | `Atkinson 600` | Markdown H1, New Work prompt, `StateView` title |
 | `heading` | 15 pt | `Atkinson 600` (`-1%` tracking) | Markdown H2, sheet title |
+| `headerTitle` | 14.5 pt | `Atkinson 600` (`-1.5%` tracking) | Active Work title in the `32 pt` `WindowHeader` (`text` ink) |
 | `text` | 13 pt | `Atkinson 400` (`600` in prose emphasis only; never on row selection) | Body prose (`1.5` leading, `66ch` measure), rows, body buttons |
 | `mono` | 12 pt | `Spline Sans Mono 400` | Code, diffs, paths, SHAs, commands, verbatim machine errors |
 | `meta` | 11 pt | `Atkinson 400` (`1.35` leading, `.monospacedDigit()` on counts) | `WindowHeader`, `PaneHeader`, chips, timestamps, header buttons, facts |
@@ -122,28 +124,46 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 
 ### Frame (`swift/LoopflowDesign/Frame/`)
 
-- `WindowScaffold` places the full-height sidebar beside the canvas, with the header directly above the panes. It owns the outer gutters, which show only `desk`.
+- `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle clears the traffic lights while the first sidebar control stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
 - `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots inject fixed measurements (32 pt header, 69 pt clearance, 16 pt radius).
-- `WindowHeader` keeps navigation, counts, Machine label and optional `Chip` visible in both states. The `.runningHead` breadcrumb drops distant ancestors first. A window-wide `.alert` occupies the breadcrumb slot at the same height.
-- `Pane` draws the focused or unfocused sheet and publishes its frame anchor. `PaneHeader` takes a label or mode switch and up to three trailing controls. Brief and Session use `PaneOptionsMenu` for their trailing ellipsis.
-- `RatioSplit` arranges the Session and Brief side by side. It shares `SplitSizing`, the 6 pt gutter and the draggable `SplitDivider` with the nested Session panes.
+- `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
+- `Pane` draws the focused or unfocused sheet and publishes its frame anchor. `PaneHeader` takes a label or mode switch and up to three trailing controls. Brief and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `palette.desk` sidebar beside a framed `Pane` on `palette.stage`.
+- `RatioSplit` arranges the Session and Brief side by side. It shares `SplitSizing`, the 6 pt gutter and the draggable `SplitDivider` with optional horizontal Session splits (`"Open beside"`).
 
 ### Signals (`swift/LoopflowDesign/Signals/`)
 
 Signals render inside the declared slot of the smallest scope containing their cause — never as floating strips between `WindowHeader` and the canvas:
 
-- **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover; Retry only when the store can restart the ended stream).
-- **Machine health / freshness:** Trailing `Chip` in `WindowHeader` (`Disk low · N`, `Disk unknown · N`, `Cached · N`, `Unreachable · N`) opening a popover with each Machine's name, verbatim sentence, and `as of` evidence.
-- **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, selectable verbatim mono error bytes when present, concrete next-step buttons — no serif, no centered icon over title).
-- **Status marks:** `StatusMark` renders a phrase and can draw a dot beside it. A standalone dot needs a name alongside it and an accessible status label.
+- **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover and **Retry** restarting fleet and work-list observation).
+- **Machine health / freshness:** Trailing compact warning icon + count in `WindowHeader` (`.warning` for disk warning/unreachable, `.neutral` for cached/disk unknown) opening `MachineHealthPopover` with each Machine's name, verbatim sentence, `as of` timestamp, and **Retry**.
+- **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
+- **Retained-content read / provider notices:** `InlineCallout` (three-part error anatomy: sentence in tone ink + optional verbatim selectable `mono` machine error + optional action button on `CornerRadius.container` with `1 pt` border and zero left stripe).
+- **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).
+- **Status marks:** `StatusDot` (`6 pt` mark inside an `8 pt` slot: `.filled(WorkTone)` for Waiting/failed, `.hollow` `1.5 pt` neutral stroke for Working, `.muted` for non-failed Stopped, `.none` for Idle) and `StatusMark` (phrase plus optional dot). A standalone dot needs a name alongside it and an accessible status label.
+
+### Data (`swift/LoopflowDesign/Data/`)
+
+- **`MetaLine`:** Priority-ordered inline `Fact`s evaluated in a single $O(n)$ SwiftUI `Layout` that drops lowest-priority facts whole when constrained, joins with tertiary `·`, tail-truncates only the last surviving fact, and exposes the full comma list to VoiceOver.
+- **`TreeRow`:** `[indent 12/level][disclosure 16][mark 8][title][facts][hover/focus actions]` with `selectionFill` + crisp ink, zero left stripe, and zero font-weight shift on selection or parent rows.
+- **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.
+- **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI.
 
 ### Controls (`swift/LoopflowDesign/Controls/`)
 
-- **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome fill + border ring, no bottom spine, tabular count).
-- **Buttons (`LoopflowButtonStyle`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`.
+- **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
+- **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
-- **Switches, menus & inputs (`SegmentedSwitch`, `DropdownMenu`, `InputField`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); borderless input wells with `1 pt` border and focus ring (never `.roundedBorder`).
+- **Switches, menus, inputs & settings (`SegmentedSwitch`, `DropdownMenu`, `InputField`, `InputField.trigger`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); borderless input wells and matching button-backed search triggers with `1 pt` border and focus ring (never `.roundedBorder`); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
+
+The chroma check samples rendered Work header and sidebar pixels in Loopflow Dark,
+Loopflow Light, and Terracotta. Its neutral range comes from each theme's ground,
+ink, and fills. The check excludes individual semantic marks with a one-device-pixel
+margin, and an injected stripe verifies that excess color fails.
+
+When a shared control replaces app-local styling, update the affected target's
+count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
+`DesignRatchetTests` rejects increases and stale counts.
 
 ## Motion, haptics & copy
 

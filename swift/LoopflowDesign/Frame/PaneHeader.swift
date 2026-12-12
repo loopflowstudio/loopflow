@@ -9,15 +9,17 @@ public struct PaneHeader<Mode: Hashable & Sendable, Trailing: View>: View {
     private let leading: Leading
     private let focused: Bool
     private let select: @MainActor (Mode) -> Void
+    private let titleControl: AnyView?
     private let trailing: Trailing
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
-    public init(leading: Leading, focused: Bool, select: @escaping @MainActor (Mode) -> Void,
+    public init(leading: Leading, focused: Bool, titleControl: AnyView? = nil, select: @escaping @MainActor (Mode) -> Void,
                 @ViewBuilder trailing: () -> Trailing) {
         self.leading = leading
         self.focused = focused
         self.select = select
+        self.titleControl = titleControl
         self.trailing = trailing()
     }
 
@@ -50,11 +52,14 @@ public struct PaneHeader<Mode: Hashable & Sendable, Trailing: View>: View {
         }
     }
 
-    private func label(_ title: String) -> some View {
-        Text(verbatim: title)
-            .foregroundStyle(focused ? palette.text : palette.textSecondary)
-            .lineLimit(1)
-            .help(title)
+    @ViewBuilder private func label(_ title: String) -> some View {
+        if let titleControl { titleControl.help(title) }
+        else {
+            Text(verbatim: title)
+                .foregroundStyle(focused ? palette.text : palette.textSecondary)
+                .lineLimit(1)
+                .help(title)
+        }
     }
 }
 

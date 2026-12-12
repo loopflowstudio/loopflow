@@ -1,48 +1,66 @@
 import Foundation
 import Loopflow
 
-enum WorkFilter: Hashable {
-    case all, ready, active, notStarted
+enum WorkStatusFilter: String, CaseIterable, Codable, Sendable {
+    case all, waiting, working, stopped, idle, done
+
+    var title: String { rawValue.capitalized }
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        let spelling = try value.decode(String.self)
+        switch spelling {
+        case "any": self = .all
+        case "running": self = .working
+        default:
+            guard let filter = Self(rawValue: spelling) else {
+                throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown Work status filter")
+            }
+            self = filter
+        }
+    }
 }
 
-enum WorkAttention: Hashable, Sendable {
-    case reply(sentence: String)
-    case stopped(sentence: String)
+enum WaitingItem: Identifiable, Sendable {
+    case stop(WaitingStop)
+    case landing(work: WorkId, machine: String, workspace: WorkspaceId, sentence: String)
 
-    var sentence: String {
+    enum ID: Hashable, Sendable {
+        case stop(WaitingStop.ID)
+        case landing(machine: String, workspace: WorkspaceId)
+    }
+
+    var id: ID {
         switch self {
-        case .reply(let sentence), .stopped(let sentence): sentence
+        case .stop(let stop): .stop(stop.id)
+        case .landing(_, let machine, let workspace, _): .landing(machine: machine, workspace: workspace)
         }
     }
 
-    // Jump to the lowest rank first. A collapsed row shows the highest rank.
-    var rank: Int {
+    var work: WorkId {
         switch self {
-        case .reply: 0
-        case .stopped: 1
+        case .stop(let stop): stop.work
+        case .landing(let work, _, _, _): work
+        }
+    }
+
+    var machine: String {
+        switch self {
+        case .stop(let stop): stop.machine
+        case .landing(_, let machine, _, _): machine
+        }
+    }
+
+    var sentence: String {
+        switch self {
+        case .stop(let stop): stop.checkpoint.question
+        case .landing(_, _, _, let sentence): sentence
         }
     }
 }
 
 struct WorkSidebarFilter: Codable, Equatable, Sendable {
-    enum Run: String, CaseIterable, Codable, Sendable {
-        case any, running, waiting, stopped, idle, done
-
-        var title: String { rawValue.capitalized }
-
-        func matches(_ state: RunState?) -> Bool {
-            switch self {
-            case .any: true
-            case .running: state == .running
-            case .waiting: state == .waiting
-            case .stopped: state == .failed || state == .interrupted
-            case .idle: state == nil || state == .ended
-            case .done: false // Done comes from planning, not a Run.
-            }
-        }
-    }
-
-    var run = Run.any
+    var run = WorkStatusFilter.all
     var machine: String?
 }
 
@@ -82,22 +100,20 @@ struct WorkTreeProjection: Sendable {
         let hasChildren: Bool
         let collapsed: Bool
         let hidesActive: Bool
-        let attention: Report<WorkAttention>?
-        let running: Report<WorkExecution>?
+        let execution: Report<WorkExecution>?
         let machine: String?
         var id: WorkId { work.id }
     }
 
     private struct SidebarBranch {
-        var attention: Report<WorkAttention>? = nil
-        var running: Report<WorkExecution>? = nil
+        var execution: Report<WorkExecution>?
         var containsActive = false
 
         mutating func include(_ child: Self) {
-            if let candidate = child.attention, attention.map({ $0.value.rank < candidate.value.rank }) ?? true {
-                attention = candidate
+            if let candidate = child.execution,
+               execution.map({ $0.value.statusPriority < candidate.value.statusPriority }) ?? true {
+                execution = candidate
             }
-            running = running ?? child.running
             containsActive = containsActive || child.containsActive
         }
     }
@@ -108,8 +124,7 @@ struct WorkTreeProjection: Sendable {
     }
 
     private struct EntryKey: Hashable {
-        let filter: WorkFilter
-        let attended: Set<WorkId>
+        let filter: WorkStatusFilter
         let search: String
     }
 
@@ -168,9 +183,8 @@ struct WorkTreeProjection: Sendable {
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
     private(set) var attendedOwners: [WorkId: Set<String>] = [:]
-    private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
-    private(set) var attentionOrder: [WorkId] = []
-    private(set) var attention: [WorkId: [Report<WorkAttention>]] = [:]
+    private(set) var waiting: [WaitingItem] = []
+    private var waitingRanges: [WorkId: Range<Int>] = [:]
     /// Live, unended Work that is running and asks nothing of the person, in tree order.
     private(set) var workingOrder: [WorkId] = []
     private(set) var providerLimits: [Report<ProviderLimit>] = []
@@ -216,23 +230,6 @@ struct WorkTreeProjection: Sendable {
                     liveRunPositions.insert(RunPosition(machine: id, status: status))
                 }
                 if work.attended { attendedOwners[work.workId, default: []].insert(id) }
-                let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
-                if work.status == .ready {
-                    ready[work.workId, default: []].append(report)
-                    if countsForAttention {
-                        attention[work.workId, default: []].append(report.withValue(.reply(sentence: work.sentence)))
-                    }
-                }
-                if countsForAttention && work.status != .held {
-                    if work.primaryRun?.state == .failed || work.primaryRun?.state == .interrupted {
-                        attention[work.workId, default: []].append(report.withValue(.stopped(sentence: work.sentence)))
-                    }
-                    for incident in work.workspaces.filter({ $0.endedAt == nil }).compactMap(\.ciIncident) {
-                        let checks = incident.failingChecks.joined(separator: ", ")
-                        let sentence = checks.isEmpty ? "CI checks failed." : "Failing checks · \(checks)"
-                        attention[work.workId, default: []].append(report.withValue(.stopped(sentence: sentence)))
-                    }
-                }
                 for session in work.sessions {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
@@ -250,14 +247,38 @@ struct WorkTreeProjection: Sendable {
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
         }
-        // Stable sort preserves tree order for Work with the same best signal.
-        attentionOrder = entries(.all).compactMap { entry in
-            attention[entry.id]?.map(\.value.rank).min().map { (entry.id, $0) }
-        }.sorted { $0.1 < $1.1 }.map(\.0)
-        workingOrder = entries(.all).map(\.id).filter { id in
-            attention[id] == nil && self.works[id]?.ended == nil
-                && (states[id] ?? []).contains { $0.cachedAt == nil && ($0.value.status == .running || $0.value.primaryRun?.state == .running) }
+        var seen: Set<WaitingItem.ID> = []
+        for entry in entries(.all) where entry.work.ended == nil {
+            let start = waiting.count
+            for report in states[entry.id] ?? [] where report.cachedAt == nil && report.value.status == .waiting {
+                for stop in report.value.waitingStops(on: report.machine) {
+                    let item = WaitingItem.stop(stop)
+                    if seen.insert(item.id).inserted { waiting.append(item) }
+                }
+                for workspace in report.value.workspaces where workspace.endedAt == nil {
+                    guard let landing = workspace.landing, landing.state == .blocked else { continue }
+                    let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
+                                                  sentence: landing.sentence)
+                    if seen.insert(item.id).inserted { waiting.append(item) }
+                }
+            }
+            if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
+            if status(for: entry.id)?.status == .working { workingOrder.append(entry.id) }
         }
+    }
+
+    func waitingItems(for work: WorkId) -> ArraySlice<WaitingItem> {
+        waitingRanges[work].map { waiting[$0] } ?? []
+    }
+
+    func status(for id: WorkId) -> WorkExecution? {
+        execution(for: id, machine: nil)?.value
+    }
+
+    private func execution(for id: WorkId, machine: String?) -> Report<WorkExecution>? {
+        guard let work = works[id], work.ended == nil else { return nil }
+        return states[id]?.lazy.filter { $0.cachedAt == nil && (machine == nil || $0.machine == machine) }
+            .max { $0.value.statusPriority < $1.value.statusPriority }
     }
 
     func work(_ id: WorkId) -> Work? { works[id] }
@@ -274,7 +295,6 @@ struct WorkTreeProjection: Sendable {
     func session(_ selection: WorkPageSelection) -> Report<SessionStatus>? {
         guard case .session(let machine, let id) = selection else { return nil }
         return sessionStatuses[SessionAddress(machine: machine, id: id)]
-            ?? unboundSessions.first { $0.machine == machine && $0.value.id == id }
     }
 
     func workID(for selection: WorkPageSelection) -> WorkId? {
@@ -317,34 +337,25 @@ struct WorkTreeProjection: Sendable {
         return result
     }
 
-    /// One walk per filter and search in this projection, with the attended set
-    /// also part of the query for the Active filter.
-    func entries(_ filter: WorkFilter, attended: Set<WorkId> = [], search: String = "") -> [Entry] {
-        memo.entries(EntryKey(filter: filter, attended: filter == .active ? attended : [], search: search)) {
-            computeEntries(filter, attended: attended, search: search)
+    func entries(_ filter: WorkStatusFilter, search: String = "") -> [Entry] {
+        memo.entries(EntryKey(filter: filter, search: search)) {
+            computeEntries(filter, search: search)
         }
     }
 
     /// Entry-list walks since this projection was built; tests read it.
     var entryWalks: Int { memo.walks }
 
-    private func computeEntries(_ filter: WorkFilter, attended: Set<WorkId>, search: String) -> [Entry] {
-        let matches: [WorkId]
-        switch filter {
-        case .notStarted: return []
-        case .all: matches = []
-        case .ready: matches = Array(ready.keys)
-        case .active:
-            matches = Array(attended) + states.compactMap { id, reports in
-                reports.contains { report in
-                    report.cachedAt == nil && (
-                        report.value.primaryRun?.state == .running ||
-                        report.value.primaryRun?.state == .waiting ||
-                        report.value.sessions.contains(where: Self.isAttachable)
-                    )
-                } ? id : nil
-            }
+    private func computeEntries(_ filter: WorkStatusFilter, search: String) -> [Entry] {
+        let matches: [WorkId] = switch filter {
+        case .all: []
+        case .waiting: Array(waitingRanges.keys)
+        case .working: workingOrder
+        case .stopped: states.keys.filter { status(for: $0)?.status == .stopped }
+        case .idle: states.keys.filter { status(for: $0)?.status == .idle }
+        case .done: works.values.filter { $0.ended != nil }.map(\.id)
         }
+        let matching = Set(matches)
         var visible: Set<WorkId> = []
         for id in matches {
             var next: WorkId? = id
@@ -360,8 +371,11 @@ struct WorkTreeProjection: Sendable {
             let index = result.count
             result.append(Entry(work: work, depth: depth))
             for child in childIds[id] ?? [] { collect(child, at: depth + 1, ancestorMatches: matches) }
-            if result.count == index + 1, !matches, !id.rawValue.localizedStandardContains(search) {
-                result.removeLast()
+            if result.count == index + 1 {
+                let matchesSearch = matches || id.rawValue.localizedStandardContains(search)
+                if !matchesSearch || (filter != .all && !matching.contains(id)) {
+                    result.removeLast()
+                }
             }
         }
         for root in rootIds { collect(root, at: 0, ancestorMatches: search.isEmpty) }
@@ -385,42 +399,32 @@ struct WorkTreeProjection: Sendable {
         func collect(_ id: WorkId, depth: Int, hidden: Bool) -> SidebarBranch? {
             guard let work = works[id] else { return nil }
             let reports = (states[id] ?? []).filter { machinesMatch($0.machine) }
-            let signals = (attention[id] ?? []).filter { machinesMatch($0.machine) }
-            let runReports = reports.filter { $0.cachedAt == nil && filter.run.matches($0.value.primaryRun?.state) }
+            let state = execution(for: id, machine: filter.machine)
             let machineMatches = filter.machine == nil || !reports.isEmpty
                 || work.owner?.machineId.map(machinesMatch) == true
-            let runMachines = Set(runReports.map(\.machine))
-            let matchingSignals = (filter.run == .any || filter.run == .waiting)
-                ? signals
-                : signals.filter { runMachines.contains($0.machine) }
             let matches: Bool
             switch filter.run {
             case .done:
                 matches = machineMatches && work.ended != nil
             case .waiting:
-                matches = machineMatches && work.ended == nil && !signals.isEmpty
-            case .running:
-                // A Run that also waits on you is Waiting, as in `workingOrder`.
-                matches = machineMatches && work.ended == nil && signals.isEmpty && !runReports.isEmpty
+                matches = waitingItems(for: id).contains { machinesMatch($0.machine) }
+            case .working:
+                matches = state?.value.status == .working
             case .stopped:
-                matches = machineMatches && work.ended == nil && !runReports.isEmpty
-            case .any:
+                matches = state?.value.status == .stopped
+            case .all:
                 matches = machineMatches && work.ended == nil && attended.contains(id)
             case .idle:
-                matches = machineMatches && work.ended == nil && attended.contains(id) && !runReports.isEmpty
+                matches = attended.contains(id) && state?.value.status == .idle
             }
-            let direct = SidebarBranch(
-                attention: matches ? matchingSignals.max { $0.value.rank < $1.value.rank } : nil,
-                running: matches ? runReports.first { $0.value.primaryRun?.state == .running } : nil,
-                containsActive: id == active
-            )
+            let direct = SidebarBranch(execution: matches ? state : nil, containsActive: id == active)
             let isCollapsed = collapsed.contains(id)
             let index = result.count
             // Reserve the row before its descendants. A branch without any
             // match removes its own slot after its children remove theirs.
             if !hidden {
                 result.append(SidebarEntry(work: work, depth: depth, hasChildren: false, collapsed: false,
-                                           hidesActive: false, attention: nil, running: nil, machine: nil))
+                                           hidesActive: false, execution: nil, machine: nil))
             }
             var hasChildren = false
             var descendants = SidebarBranch()
@@ -440,11 +444,10 @@ struct WorkTreeProjection: Sendable {
             if !hidden {
                 let machine = work.owner?.machineId.flatMap { machinesMatch($0) ? $0 : nil }
                     ?? attendedOwners[id]?.sorted().first(where: machinesMatch)
-                    ?? direct.attention?.machine
-                    ?? direct.running?.machine
+                    ?? direct.execution?.machine
                 result[index] = SidebarEntry(work: work, depth: depth, hasChildren: hasChildren, collapsed: isCollapsed,
-                    hidesActive: isCollapsed && descendants.containsActive, attention: visible.attention,
-                    running: visible.running, machine: matches ? machine : nil)
+                    hidesActive: isCollapsed && descendants.containsActive, execution: visible.execution,
+                    machine: matches ? machine : nil)
             }
             return branch
         }
@@ -466,7 +469,13 @@ struct WorkTreeProjection: Sendable {
     }
 
     func chatSessions(for selection: WorkPageSelection) -> [SessionAddress] {
-        sessionAddresses(for: selection, includingCached: true) { _ in true }
+        let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }
+        guard case .work(let id) = selection else { return sessions }
+        let primary = (states[id] ?? []).filter { $0.cachedAt == nil }.compactMap { report in
+            report.value.primarySessionId.map { SessionAddress(machine: report.machine, id: $0) }
+        }.first(where: sessions.contains) ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
+        guard let primary else { return sessions }
+        return [primary] + sessions.filter { $0 != primary }
     }
 
     func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {
@@ -519,17 +528,18 @@ struct WorkTreeProjection: Sendable {
         sessionWork[address]
     }
 
-    func checkpoint(for work: WorkId) -> Report<Checkpoint>? {
-        let reports = states[work] ?? []
-        // Prefer a live current step over a cached one. Within the same
-        // freshness, Machine order is stable and the composer names its choice.
-        for cached in [false, true] {
-            for report in reports where (report.cachedAt != nil) == cached {
-                guard let step = report.value.primaryRun?.currentStepId,
-                      let checkpoint = report.value.checkpoints.first(where: {
-                          $0.runStepId == step && $0.answer == nil
-                      }) else { continue }
-                return report.withValue(checkpoint)
+    func answeringCheckpoint(for work: WorkId, selected: WaitingStop.ID? = nil) -> WaitingStop? {
+        for item in waitingItems(for: work) {
+            guard case .stop(let stop) = item, selected == nil || stop.id == selected else { continue }
+            return stop
+        }
+
+        // The existing answering surface can hold a reply while a Machine is
+        // offline. Cached evidence stays out of the live Waiting index.
+        guard let entry = works[work], entry.ended == nil else { return nil }
+        for report in states[work] ?? [] where report.cachedAt != nil {
+            if let stop = report.value.waitingStops(on: report.machine).first(where: { selected == nil || $0.id == selected }) {
+                return stop
             }
         }
         return nil

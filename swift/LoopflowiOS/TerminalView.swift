@@ -62,7 +62,7 @@ struct TerminalView: View {
     var body: some View {
         VStack(spacing: 0) {
             if case .unavailable(let reason) = link.state {
-                StateView("No Session here", sentence: reason) {
+                StateView("No conversation here", sentence: reason) {
                     Button("Changes", action: showChanges).buttonStyle(LoopflowButtonStyle(.accent))
                 }
             } else {

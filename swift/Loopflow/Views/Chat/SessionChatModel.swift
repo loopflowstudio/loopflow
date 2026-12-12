@@ -32,10 +32,6 @@ public final class SessionChatModel {
         case failure(String)
     }
 
-    struct HeldCheckpointAnswer {
-        let request: CheckpointReplyRequest
-        let label: String
-    }
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -79,12 +75,8 @@ public final class SessionChatModel {
     public private(set) var awaitingFirstLive: Date?
     @ObservationIgnored private var heldSteer: Steer?
     let checkpointNotices = NoticeCenter()
-    private(set) var checkpointSending = false
-    private var checkpointAttempt: CheckpointReplyRequest?
-    private(set) var mobileCheckpointReply: MobileCheckpointReply?
+    private(set) var checkpointReply: CheckpointReply?
     private var steerInsteadOf: Checkpoint?
-    private var pendingCheckpoint: (answer: HeldCheckpointAnswer, reply: SessionChatActions.CheckpointReply)?
-    var heldCheckpoint: HeldCheckpointAnswer? { pendingCheckpoint?.answer }
     private(set) var confirmedSubmissionID: String?
     var activity: ChatActivity = .grouped {
         didSet { if activity != oldValue { projectTimeline() } }
@@ -191,16 +183,6 @@ public final class SessionChatModel {
     /// Called only for a fresh answer from the Session's route, including an
     /// answer whose provider history is unreadable.
     public func machineAnswered(_ page: SessionTranscriptPage) {
-        if let pending = pendingCheckpoint {
-            cancelHeldCheckpoint()
-            if page.session.isEndedHeadless {
-                checkpointNotices.post(Notice("The Session ended before your held answer was sent."))
-            } else {
-                checkpointAttempt = pending.answer.request
-                checkpointSending = true
-                Task { await sendCheckpoint(pending.answer, held: true, using: pending.reply) }
-            }
-        }
         guard awaitingFirstLive != nil else { return }
         awaitingFirstLive = nil
         guard heldSteer != nil, let heldSubmission else { return }
@@ -213,34 +195,24 @@ public final class SessionChatModel {
         Task { [weak self] in await self?.sendHeld(id, busy: busy) }
     }
 
-    func openCheckpoint(_ checkpoint: Checkpoint?) -> Checkpoint? {
-        guard acceptsSubmission, let checkpoint, checkpoint.addressee == .person,
-              checkpoint.answer == nil else { return nil }
-        if checkpointAttempt?.runStepId == checkpoint.runStepId,
-           checkpointAttempt?.generation == checkpoint.generation, !checkpointSending {
-            return nil
-        }
-        return checkpoint
-    }
-
     func isSteeringInstead(of checkpoint: Checkpoint) -> Bool {
         steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
     }
 
-    func openReadyCheckpoint(_ target: ReadyCheckpointTarget?) -> Checkpoint? {
+    func openReadyCheckpoint(_ target: WaitingStop?) -> Checkpoint? {
         guard let target else { return nil }
-        if let reply = mobileCheckpointReply {
-            if reply.needsReadback || target.matches(reply.target) && reply.receipt != nil { return nil }
-            if case .sending = reply.receipt { return nil }
+        if let reply = checkpointReply {
+            if reply.isPending || (target.id == reply.target.id && reply.state != .ready) { return nil }
         }
-        return openCheckpoint(target.checkpoint)
+        guard acceptsSubmission, target.checkpoint.addressee == .person, target.checkpoint.answer == nil else { return nil }
+        return target.checkpoint
     }
 
-    func answerReadyCheckpoint(_ target: ReadyCheckpointTarget, option: CheckpointOption, connected: Bool,
-                               using submit: MobileCheckpointReply.Submit) async {
+    func answerReadyCheckpoint(_ target: WaitingStop, option: CheckpointOption, connected: Bool,
+                               using submit: CheckpointReply.Submit) async {
         guard connected, lastReadSucceeded, awaitingFirstLive == nil, openReadyCheckpoint(target) != nil else { return }
-        let reply = MobileCheckpointReply(target: target)
-        mobileCheckpointReply = reply
+        let reply = CheckpointReply(target: target)
+        checkpointReply = reply
         checkpointNotices.dismiss()
         await reply.submit(option.value, notices: checkpointNotices, reply: submit)
     }
@@ -249,62 +221,8 @@ public final class SessionChatModel {
         steerInsteadOf = checkpoint
     }
 
-    public func stageDraft(_ text: String, beside checkpoint: Checkpoint?) {
+    public func stageDraft(_ text: String) {
         if draft != text { draft = ChatDraft.join(draft, text) }
-        if let checkpoint, checkpoint.addressee == .person, checkpoint.answer == nil {
-            steerInstead(of: checkpoint)
-        }
-    }
-
-    func cancelHeldCheckpoint() {
-        pendingCheckpoint = nil
-    }
-
-    func answerCheckpoint(_ checkpoint: Checkpoint, option: CheckpointOption, connected: Bool,
-                          using reply: @escaping SessionChatActions.CheckpointReply) async {
-        guard openCheckpoint(checkpoint) != nil, pendingCheckpoint == nil, !checkpointSending,
-              checkpoint.options.contains(option) else { return }
-        checkpointNotices.dismiss()
-        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation,
-                                             value: option.value)
-        let answer = HeldCheckpointAnswer(request: request, label: option.label)
-        if !connected || awaitingFirstLive != nil {
-            pendingCheckpoint = (answer, reply)
-        } else {
-            checkpointAttempt = request
-            checkpointSending = true
-            await sendCheckpoint(answer, held: false, using: reply)
-        }
-    }
-
-    private func sendCheckpoint(_ answer: HeldCheckpointAnswer, held: Bool,
-                                using reply: SessionChatActions.CheckpointReply) async {
-        defer { checkpointSending = false }
-        let sender = ReplySend()
-        var stale = false
-        let refused = await sender.send(answer.label, notices: checkpointNotices) { requestID in
-            do {
-                return .checkpoint(try await reply(answer.request, requestID))
-            } catch let error as ServerError where held && (error.code == .conflict || error.code == .notFound) {
-                // A live Ready report can omit the Work once a checkpoint is
-                // settled. Only the CAS reading can name a winner.
-                stale = true
-                throw RegistryQueryError("Your held answer was not applied. Generation \(answer.request.generation) is no longer waiting.")
-            }
-        }
-        if case .checkpoint(.alreadyAnswered(let winner)) = sender.receipt,
-           winner.runStepId == answer.request.runStepId, winner.generation == answer.request.generation {
-            let lead = held ? "Your held answer was not applied. " : ""
-            let answerer = switch winner.answeredBy {
-            case .person: "A person"
-            case .session(let id): "Session \(id)"
-            }
-            checkpointNotices.post(Notice("\(lead)\(answerer) settled generation \(winner.generation) from \(winner.answeredFrom)."))
-        } else if case .unconfirmed = sender.receipt {
-            checkpointNotices.post(Notice("Reply unconfirmed · \(answer.label)"))
-        } else if refused && !stale {
-            checkpointAttempt = nil
-        }
     }
 
     private func sendHeld(_ id: String, busy: Bool) async {

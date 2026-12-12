@@ -119,23 +119,87 @@ extension SettingsNavigation {
     }
 }
 
-extension View {
-    func settingsForm(highlighted key: String?) -> some View {
-        ScrollViewReader { proxy in
-            self.formStyle(.grouped)
-                .task(id: key) {
-                    guard let key else { return }
-                    await Task.yield()
-                    if !Task.isCancelled { proxy.scrollTo(key, anchor: .center) }
-                }
-        }
+struct SettingsGroup<Content: View>: View {
+    var title: String?
+    @ViewBuilder let content: () -> Content
+
+    init(_ title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
     }
 
-    @ViewBuilder func settingsRow(_ key: String, highlighted: String?, scrollAnchor: Bool = true) -> some View {
-        let row = background(key == highlighted ? Color.accentColor.opacity(0.18) : .clear,
-                   in: RoundedRectangle(cornerRadius: CornerRadius.row))
-            .accessibilityAddTraits(key == highlighted ? .isSelected : [])
-        if scrollAnchor { row.id(key) } else { row }
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            if let title { SectionHeading(title) }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// SwiftUI still owns menu selection and the selected-item checkmark.
+struct SettingsPicker<Value: Hashable, Choices: View>: View {
+    let title: String
+    let value: String
+    @Binding var selection: Value
+    @ViewBuilder let choices: () -> Choices
+
+    var body: some View {
+        SettingRow(title) {
+            DropdownMenu(value, truncates: true) {
+                Picker(title, selection: $selection, content: choices)
+                    .pickerStyle(.inline)
+            }
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
+        }
+    }
+}
+
+struct SettingsRule: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Rectangle().fill(palette.border).frame(height: Mark.hairline)
+            .padding(.vertical, Spacing.xs)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func settingsContent(highlighted key: String?) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.lg) { self }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Spacing.lg)
+            }
+            .task(id: key) {
+                guard let key else { return }
+                await Task.yield()
+                if !Task.isCancelled { proxy.scrollTo(key, anchor: .center) }
+            }
+        }
+        .buttonStyle(LoopflowButtonStyle())
+        .toggleStyle(LoopflowToggleStyle())
+    }
+
+    func settingsRow(_ key: String, highlighted: String?, scrollAnchor: Bool = true) -> some View {
+        modifier(SettingHighlight(selected: key == highlighted, anchor: scrollAnchor ? key : nil))
+    }
+}
+
+private struct SettingHighlight: ViewModifier {
+    let selected: Bool
+    let anchor: String?
+    @Environment(\.palette) private var palette
+
+    @ViewBuilder func body(content: Content) -> some View {
+        let row = content.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.xs)
+            .background(selected ? palette.selectionFill : .clear, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        if let anchor { row.id(anchor) } else { row }
     }
 }
 
@@ -168,38 +232,29 @@ struct SettingsSearchRow: View {
 
     var body: some View {
         let toggle = booleanToggle
-        HStack {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(result.title)
-                    if case .setting(let definition, _) = result, definition.lifecycle == "inactive" {
-                        Text("Inactive").font(Typography.meta).foregroundStyle(.secondary)
-                    }
-                    if let declaration = toggle?.declaration {
-                        Text(destinationLabel(for: declaration))
-                            .font(Typography.meta).foregroundStyle(.secondary)
-                            .help(declaration.path)
-                        if let error = scope.errors[declaration.id] {
-                            Text(error.message).font(Typography.meta).foregroundStyle(.secondary)
-                        }
-                    } else if result.key != nil {
-                        Text(result.pane.rawValue).font(Typography.meta).foregroundStyle(.secondary)
+        let subtitle = if let declaration = toggle?.declaration { destinationLabel(for: declaration) }
+            else if result.key != nil { result.pane.rawValue }
+            else { String?.none }
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            HStack(spacing: Spacing.xxs) {
+                SidebarRow(title: result.title, subtitle: subtitle, selected: selected, action: open)
+                switch result {
+                case .mobileAccess:
+                    MobileAccessToggle(setup: mobile).labelsHidden().fixedSize()
+                        .disabled(mobile.status == nil || mobile.error != nil)
+                default:
+                    if let toggle {
+                        toggle.labelsHidden().fixedSize().accessibilityHint(toggle.declaration.path)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            switch result {
-            case .mobileAccess:
-                MobileAccessToggle(setup: mobile).labelsHidden()
-                    .disabled(mobile.status == nil || mobile.error != nil)
-            default:
-                if let toggle {
-                    toggle.labelsHidden().accessibilityHint(toggle.declaration.path)
-                }
+            if case .setting(let definition, _) = result, definition.lifecycle == "inactive" {
+                MetaLine([.init("Inactive")])
+            }
+            if let declaration = toggle?.declaration, let error = scope.errors[declaration.id] {
+                InlineCallout("Setting could not be saved", machine: error.message)
             }
         }
+        .toggleStyle(LoopflowToggleStyle())
     }
 }

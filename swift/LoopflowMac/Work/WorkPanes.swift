@@ -3,57 +3,114 @@ import AppKit
 import Loopflow
 import SwiftUI
 
-/// The panes of one Work and the native terminals they retain.
-@MainActor
-@Observable
+/// A Work keeps its chosen Sessions and divider position across page visits.
+@MainActor @Observable
 final class WorkPanes {
-    let multiplexer: MultiplexerStore
-    let surfaces: GhosttySurfacePool
+    typealias Address = WorkTreeProjection.SessionAddress
+
+    private(set) var open: [Address]
+    private(set) var focused: Address
+    private(set) var hidden: Address?
+    private var focusBeforeZoom: Address?
     let performanceOwner = UUID()
+    var ratio = 0.5
 
-    init(multiplexer: MultiplexerStore, surfaces: GhosttySurfacePool) {
-        self.multiplexer = multiplexer
-        self.surfaces = surfaces
+    init(_ primary: Address) {
+        open = [primary]
+        focused = primary
     }
 
-    func toggleFocus(_ paneId: String) {
-        Perf.begin(Perf.retainedWorkspaceAction, multiplexer.zoomedPaneId == nil ? "focus" : "restore", id: "workspace", owner: performanceOwner)
-        multiplexer.toggleZoom(paneId)
+    var zoomed: Bool { focusBeforeZoom != nil }
+    var canHide: Bool { open.count == 2 && hidden == nil }
+    var visible: [Address] { zoomed ? [focused] : open.filter { $0 != hidden } }
+
+    func reconcile(_ available: [Address]) {
+        guard let first = available.first else { return }
+        let surviving = open.filter(available.contains)
+        let next = surviving.isEmpty ? [first] : surviving
+        guard next != open else { return }
+        open = next
+        hidden = nil
+        focusBeforeZoom = nil
+        focused = next[0]
     }
 
-    func setCollapsed(paneId: String, collapsed: Bool) {
-        Perf.begin(Perf.retainedWorkspaceAction, collapsed ? "collapse" : "expand", id: "workspace", owner: performanceOwner)
-        multiplexer.setCollapsed(paneId: paneId, collapsed: collapsed)
+    func show(_ address: Address) {
+        if !open.contains(address), let index = open.firstIndex(of: focused) {
+            open[index] = address
+        }
+        focus(address)
+    }
+
+    func openBeside(_ address: Address, from primary: Address) {
+        guard address != primary else { return }
+        open = [primary, address]
+        hidden = nil
+        focusBeforeZoom = nil
+        focused = address
+        ratio = 0.5
+    }
+
+    func focus(_ address: Address) {
+        guard open.contains(address) else { return }
+        if hidden == address { hidden = nil }
+        focused = address
+    }
+
+    func hide(_ address: Address) {
+        guard canHide, open.contains(address), let other = open.first(where: { $0 != address }) else { return }
+        Perf.begin(Perf.retainedWorkspaceAction, "collapse", id: "workspace", owner: performanceOwner)
+        hidden = address
+        focusBeforeZoom = nil
+        focused = other
+    }
+
+    func toggleZoom(_ address: Address) {
+        Perf.begin(Perf.retainedWorkspaceAction, zoomed ? "restore" : "focus", id: "workspace", owner: performanceOwner)
+        if let previous = focusBeforeZoom, focused == address {
+            focusBeforeZoom = nil
+            if open.contains(previous) { focus(previous) }
+        } else {
+            focusBeforeZoom = focusBeforeZoom ?? focused
+            focus(address)
+        }
     }
 }
 
-/// The split tree, focus, and geometry are shared. The caller draws each leaf.
+/// Key each visible pane by its Session so a split or focus change keeps its native view.
 struct WorkspacePaneLayout<Pane: View>: View {
     @Environment(\.palette) private var palette
     @State private var windowVisible = true
     let panes: WorkPanes
     let isFocused: Bool
-    @ViewBuilder let paneContent: (String, Bool) -> Pane
+    @ViewBuilder let paneContent: (WorkPanes.Address, Bool) -> Pane
 
     var body: some View {
-        let store = panes.multiplexer
-        Group {
-            if let layout = store.zoomedPaneId.map(LayoutNode.leaf) ?? store.visibleLayout {
-                MultiplexerPaneViews(layout: layout,
-                    focusedPaneId: isFocused ? store.focusedPaneId : "",
-                    store: store, paneContent: paneContent)
-                    .accessibilityIdentifier("sessions-multiplexer")
-            } else {
-                EmptyState(title: "Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
-                    Button("Show pane") { store.setFocusedPane(store.focusedPaneId) }
+        let visible = panes.visible
+        GeometryReader { geometry in
+            let sizing = SplitSizing(extent: geometry.size.width)
+            let ratio = sizing.constrain(panes.ratio)
+            HStack(spacing: 0) {
+                ForEach(visible, id: \.self) { address in
+                    let leading = visible.count == 2 && address == visible.first
+                    paneContent(address, isFocused && address == panes.focused)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: leading ? sizing.leadingWidth(at: ratio) : nil)
+                        .clipped()
+                    if leading {
+                        SplitDivider(ratio: ratio, sizing: sizing) { panes.ratio = min(max($0, 0.1), 0.9) }
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transaction { $0.animation = nil }
         }
+        .accessibilityIdentifier("sessions-multiplexer")
         .environment(\.paneWindowVisible, windowVisible)
         .background(palette.desk)
         .background { PaneWindowVisibility(visible: $windowVisible) }
-        .onChange(of: store.zoomedPaneId) { _, _ in endWorkspaceAction() }
-        .onChange(of: store.collapsedPaneIds) { _, _ in endWorkspaceAction() }
+        .onChange(of: panes.zoomed) { _, _ in endWorkspaceAction() }
+        .onChange(of: panes.hidden) { _, _ in endWorkspaceAction() }
     }
 
     private func endWorkspaceAction() {
@@ -102,100 +159,6 @@ struct SessionOpeningView: View {
                     guard !Task.isCancelled else { return }
                     showsSpinner = true
                 }
-            }
-        }
-    }
-}
-
-private struct MultiplexerPaneViews<Pane: View>: View {
-    let layout: LayoutNode
-    let focusedPaneId: String
-    let store: MultiplexerStore
-    @ViewBuilder let paneContent: (String, Bool) -> Pane
-
-    var body: some View {
-        GeometryReader { geometry in
-            let frames = SplitFrames(layout, size: geometry.size)
-            ZStack {
-                // Pane identity stays flat when a split is pruned.
-                ForEach(frames.panes, id: \.id) { entry in
-                    paneContent(entry.id, entry.id == focusedPaneId)
-                        .frame(width: entry.frame.width, height: entry.frame.height)
-                        .clipped()
-                        .position(x: entry.frame.midX, y: entry.frame.midY)
-                        .transaction { $0.animation = nil }
-                        .transition(.identity)
-                }
-                ForEach(frames.dividers) { divider in
-                    SplitDivider(axis: divider.axis, ratio: divider.ratio, sizing: divider.sizing,
-                        update: { store.updateRatio(between: divider.id.first, and: divider.id.second, ratio: $0) })
-                        .frame(width: divider.frame.width, height: divider.frame.height)
-                        .position(x: divider.frame.midX, y: divider.frame.midY)
-                        .transition(.identity)
-                        .transaction { $0.animation = nil }
-                }
-            }
-            .clipped()
-        }
-    }
-}
-
-private struct SplitFrames {
-    struct Divider: Identifiable {
-        struct ID: Hashable {
-            let first: String
-            let second: String
-        }
-        let id: ID
-        let axis: SplitAxis
-        let ratio: Double
-        let sizing: SplitSizing
-        let frame: CGRect
-    }
-
-    private(set) var panes: [(id: String, frame: CGRect)] = []
-    private(set) var dividers: [Divider] = []
-
-    init(_ layout: LayoutNode, size: CGSize) {
-        place(layout, in: CGRect(origin: .zero, size: size))
-    }
-
-    private mutating func place(_ node: LayoutNode, in bounds: CGRect) {
-        switch node {
-        case .leaf(let id):
-            panes.append((id, bounds))
-        case .split(let axis, let first, let second, let ratio):
-            let vertical = axis == .vertical
-            let extent = vertical ? bounds.width : bounds.height
-            let firstSize = first.minimumPaneSize
-            let secondSize = second.minimumPaneSize
-            let sizing = SplitSizing(extent: extent,
-                firstMinimum: vertical ? firstSize.width : firstSize.height,
-                secondMinimum: vertical ? secondSize.width : secondSize.height)
-            let displayedRatio = sizing.constrain(ratio)
-            let firstExtent = max(0, extent * displayedRatio - sizing.divider / 2)
-            let edge: CGRectEdge = vertical ? .minXEdge : .minYEdge
-            let (firstFrame, rest) = bounds.divided(atDistance: firstExtent, from: edge)
-            let (divider, secondFrame) = rest.divided(atDistance: sizing.divider, from: edge)
-            dividers.append(Divider(id: .init(first: first.paneIds[0], second: second.paneIds[0]),
-                axis: axis, ratio: displayedRatio, sizing: sizing, frame: divider))
-            place(first, in: firstFrame)
-            place(second, in: secondFrame)
-        }
-    }
-}
-
-/// Minimums follow the visible split tree; short windows shrink them together.
-extension LayoutNode {
-    var minimumPaneSize: CGSize {
-        switch self {
-        case .leaf: return SplitSizing.minimumPaneSize
-        case .split(let axis, let first, let second, _):
-            let a = first.minimumPaneSize, b = second.minimumPaneSize
-            if axis == .vertical {
-                return CGSize(width: a.width + b.width + Spacing.gutter, height: max(a.height, b.height))
-            } else {
-                return CGSize(width: max(a.width, b.width), height: a.height + b.height + Spacing.gutter)
             }
         }
     }
@@ -257,21 +220,5 @@ struct PaneWindowVisibility: NSViewRepresentable {
             visible = nil
             NotificationCenter.default.removeObserver(self)
         }
-    }
-}
-
-/// A search input drawn as a field, so it never reads as another header row.
-struct SearchBox<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        HStack(spacing: Spacing.xs) {
-            Image(systemName: "magnifyingglass").foregroundStyle(palette.textSecondary)
-            content
-        }
-        .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xs)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-        .overlay(RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.borderStrong))
     }
 }

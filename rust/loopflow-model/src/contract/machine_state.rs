@@ -60,6 +60,8 @@ pub struct WorkExecution {
     /// Auto runs the Task through checkpoints and merges with nobody waited for.
     pub auto: bool,
     pub status: WorkExecutionStatus,
+    /// A stopped Run failed or an active Workspace has a CI incident.
+    pub failed: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
     pub checkpoints: Vec<Checkpoint>,
@@ -76,10 +78,9 @@ pub struct WorkExecution {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum WorkExecutionStatus {
-    Running,
-    Ready,
     Waiting,
-    Held,
+    Working,
+    Stopped,
     Idle,
 }
 

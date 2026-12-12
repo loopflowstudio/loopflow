@@ -15,9 +15,9 @@ struct WindowFrameInvariantTests {
             try await WorkWindowSnapshotFixture.use(lowDisk: lowDisk, workListFailure: failure) { fixture in
                 let store = try #require(fixture.page)
                 let health = WorkHealthSummary(machines: store.machines)
-                #expect(health.label == (lowDisk ? "Disk low · 2" : nil))
+                #expect(health.machineCount == (lowDisk ? 2 : 0))
                 switch WorkTopBarView(store: store).location {
-                case .runningHead(let crumbs):
+                case .runningHead(let crumbs, _):
                     #expect(failure == nil)
                     #expect(crumbs.first?.title == "All Work")
                 case .alert(let message):
@@ -56,12 +56,40 @@ struct WindowFrameInvariantTests {
                                 let sidebarGutter = CGRect(x: stage.minX - Spacing.gutter, y: firstStageY,
                                                            width: Spacing.gutter, height: stage.height)
                                 #expect(try frame.matchesDesk(in: sidebarGutter), "Sidebar: \(name)")
-                                #expect(frame.anchors[.sidebarToggle] == nil, "\(name)")
+                                let toggle = try frame.rect(.sidebarToggle)
+                                #expect(toggle.minX >= OffscreenSnapshot.windowMetrics.leadingControlsMaxX + Spacing.sm, "\(name)")
+                                #expect(toggle.maxX < header.minX && toggle.maxY <= header.maxY, "\(name)")
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    @Test func openBesideSharesTheSessionStageAndKeepsItsGutter() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let selection = try #require(store.canvas.selection)
+            let sessions = store.projection.chatSessions(for: selection)
+            let panes = try #require(fixture.deck.existingPanes(for: selection))
+            let other = try #require(sessions.first { $0 != panes.focused })
+            let window = WorkWindowView(store: store, deck: fixture.deck)
+            @MainActor func capture() throws -> FrameCapture {
+                try FrameCapture(window, size: WorkWindowViewport.wide.size, theme: .dark, density: .compact)
+            }
+            let single = try capture()
+            let resting = try #require(single.anchors[.stage]?.sorted { $0.minX < $1.minX })
+            try #require(resting.count == 2)
+            panes.openBeside(other, from: panes.focused)
+            let split = try capture()
+            let stages = try #require(split.anchors[.stage]?.sorted { $0.minX < $1.minX })
+            try #require(stages.count == 3)
+            #expect(stages[0].union(stages[1]) == resting[0])
+            #expect(abs(stages[0].width - stages[1].width) <= 1)
+            #expect(stages[1].minX - stages[0].maxX == Spacing.gutter)
+            #expect(stages[2] == resting[1])
         }
     }
 
@@ -92,9 +120,9 @@ private struct GutterSpecimen: View {
 
     var body: some View {
         WindowScaffold(sidebarVisible: false, header: WindowHeader(
-            location: .runningHead([.init("work", "Work")]),
+            location: .runningHead([.init("work", "Work")], title: "Record one Run"),
             navigation: .init(sidebarCollapsed: true, canGoBack: false, canGoForward: false),
-            waiting: 1, working: 2, machineLabel: "This Mac", perform: { _ in }, openCrumb: { _ in }) {
+            perform: { _ in }, openCrumb: { _ in }) {
                 EmptyView()
             }) {
             EmptyView()
@@ -112,7 +140,7 @@ private struct GutterSpecimen: View {
 
 // Resolves every published anchor in the render's top-left coordinate space.
 @MainActor
-private struct FrameCapture {
+struct FrameCapture {
     let anchors: [FrameAnchor: [CGRect]]
     let bitmap: NSBitmapImageRep
 

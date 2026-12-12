@@ -5,7 +5,7 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
-    private let workListFailure: String?
+    private var workListFailure: String?
     private let list: WorkList
     private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
@@ -31,11 +31,14 @@ actor WorkFixtureTransport: WorkTransport {
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
+    private var loseCheckpointResponse = false
+    private(set) var checkpointReads: [WaitingStop.ID] = []
+    private(set) var checkpointWrites: [CheckpointReplyRequest] = []
     private(set) var callCount = 0
     private(set) var runReadCount = 0
     private(set) var workTreeScopes: [Bool] = []
 
-    init(lowDisk: Bool = true, workListFailure: String? = nil) throws {
+    init(lowDisk: Bool = true, workListFailure: String? = nil, providerLimited: Bool = true) throws {
         self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
         var listObject: [String: Any] = try Self.cast(work["list"])
@@ -82,6 +85,7 @@ actor WorkFixtureTransport: WorkTransport {
         let overlay = try loadFixture("contract_machine_state.json")
         let laptopSeed: MachineState = try Self.decode(overlay)
         var laptopFields = overlay
+        if !providerLimited { laptopFields["provider_limits"] = [] }
         var laptopUnbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
         for index in laptopUnbound.indices { laptopUnbound[index]["pull_request"] = NSNull() }
         laptopFields["unbound_workspaces"] = laptopUnbound
@@ -104,6 +108,7 @@ actor WorkFixtureTransport: WorkTransport {
         let secondId = "home_00000000000000000000000000000001"
         let secondLabel = "Studio Mac"
         var second = overlay
+        if !providerLimited { second["provider_limits"] = [] }
         if !lowDisk { second["disk"] = NSNull() }
         second["unbound_sessions"] = []
         let primaryWorkId: String = try Self.cast(first["work_id"])
@@ -114,7 +119,7 @@ actor WorkFixtureTransport: WorkTransport {
             "state": "running",
             "current_step_id": "step_work_fixture",
         ]
-        running["status"] = "running"
+        running["status"] = "working"
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
@@ -127,7 +132,8 @@ actor WorkFixtureTransport: WorkTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
+            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "failed": false,
+            "primary_run": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
 
@@ -329,11 +335,7 @@ actor WorkFixtureTransport: WorkTransport {
         let index = Self.executionIndex(for: work, in: &rows)
         let attached: [[String: Any]] = try Self.cast(rows[index][collection])
         rows[index][collection] = attached + [bound]
-        if collection == "workspaces",
-           rows[index]["status"] as? String != "held",
-           (bound["landing"] as? [String: Any])?["state"] as? String == "blocked" {
-            rows[index]["status"] = "ready"
-        }
+        try Self.refreshExecutionStatus(&rows[index])
         object["works"] = rows
         let updated: MachineState = try Self.decode(object)
         publish(updated, on: machine)
@@ -342,7 +344,7 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "failed": false, "primary_run": NSNull(),
             "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
             "sentence": "No Run reported.",
         ])
@@ -360,6 +362,13 @@ actor WorkFixtureTransport: WorkTransport {
             Task { await self?.removeFeed(token) }
         }
         return stream
+    }
+
+    func restoreWorkList() { workListFailure = nil }
+
+    func closeFleet() {
+        for continuation in feeds.values { continuation.finish(throwing: FixtureError.offline) }
+        feeds.removeAll()
     }
 
     func disconnect(_ id: String) {
@@ -440,8 +449,35 @@ actor WorkFixtureTransport: WorkTransport {
 }
 
 extension WorkFixtureTransport {
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) throws -> CheckpointReplyResult {
+    func removeSessions(from work: WorkId) throws {
+        for (machine, report) in readings {
+            guard let state = report.state, let index = state.works.firstIndex(where: { $0.workId == work }) else { continue }
+            var fields = try Self.fields(state)
+            var rows: [[String: Any]] = try Self.cast(fields["works"])
+            rows[index]["sessions"] = []
+            rows[index]["primary_session_id"] = NSNull()
+            fields["works"] = rows
+            publish(try Self.decode(fields), on: machine)
+        }
+    }
+
+    func loseNextCheckpointResponse() { loseCheckpointResponse = true }
+
+    func checkpointOutcome(_ stop: WaitingStop) throws -> CheckpointOutcome {
+        checkpointReads.append(stop.id)
+        guard isAvailable(stop.machine) else { throw FixtureError.offline }
+        let checkpoints = readings[stop.machine]?.state?.works.first { $0.workId == stop.work }?.checkpoints ?? []
+        guard let checkpoint = checkpoints.first(where: { $0.runStepId == stop.id.runStepId }) else { return .notFound }
+        guard checkpoint.generation == stop.id.generation else { return .stale }
+        return checkpoint.answer.map { .answered(answer: $0) } ?? .waiting
+    }
+
+    func reply(_ value: String, to target: WaitingStop, requestID: String) throws -> CheckpointReplyResult {
         callCount += 1
+        let request = target.answerRequest(value)
+        let machine = target.machine
+        let work = target.work
+        checkpointWrites.append(request)
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in
             row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }
@@ -484,21 +520,19 @@ extension WorkFixtureTransport {
         var rows: [[String: Any]] = try Self.cast(fields["works"])
         rows[index]["primary_run"] = runFields["status"]
         rows[index]["sentence"] = runFields["sentence"]
-        if row.status != .held {
-            let hasOtherCheckpoint = row.checkpoints.contains {
-                $0.stopId != checkpoint.stopId && $0.answer == nil && $0.addressee == .person
-            }
-            let hasBlockedLanding = row.workspaces.contains { $0.landing?.state == .blocked }
-            rows[index]["status"] = hasOtherCheckpoint || hasBlockedLanding ? "ready" : "idle"
-        }
         rows[index]["checkpoints"] = try row.checkpoints.map {
             $0.stopId == checkpoint.stopId ? stop : try Self.fields($0)
         }
+        try Self.refreshExecutionStatus(&rows[index])
         fields["works"] = rows
         fields["observed_at"] = answer.answeredAt.rawValue
         let updatedState: MachineState = try Self.decode(fields)
         runs[machine]?[runId] = updatedRun
         publish(updatedState, on: machine)
+        if loseCheckpointResponse {
+            loseCheckpointResponse = false
+            throw ServerError(code: "outcome_unknown", message: "Reply lost.", data: .null)
+        }
         return .accepted(answer: answer)
     }
 
@@ -783,30 +817,39 @@ extension WorkFixtureTransport {
             var workspaces = row.workspaces.filter { $0.id != id }
             if let workspace, workspace.workId == row.workId { workspaces.append(workspace) }
             fields["workspaces"] = try workspaces.map(Self.fields)
-            fields["status"] = Self.statusAfterWorkspaceChange(row, workspaces: workspaces).rawValue
+            try Self.refreshExecutionStatus(&fields)
             return fields
         }
         if let workspace, let work = workspace.workId, !state.works.contains(where: { $0.workId == work }) {
             let index = Self.executionIndex(for: work, in: &rows)
             rows[index]["workspaces"] = [try Self.fields(workspace)]
-            if workspace.landing?.state == .blocked { rows[index]["status"] = "ready" }
+            try Self.refreshExecutionStatus(&rows[index])
         }
         fields["works"] = rows
         fields["observed_at"] = Int64(Date().timeIntervalSince1970)
         return try Self.decode(fields)
     }
 
-    private static func statusAfterWorkspaceChange(_ row: WorkExecution, workspaces: [Workspace]) -> WorkExecutionStatus {
-        guard row.status != .held else { return .held }
-        if workspaces.contains(where: { $0.landing?.state == .blocked }) { return .ready }
-        guard row.workspaces.contains(where: { $0.landing?.state == .blocked }),
-              !row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person }) else {
-            return row.status
+    private static func refreshExecutionStatus(_ fields: inout [String: Any]) throws {
+        let row: WorkExecution = try decode(fields)
+        let workspaces = row.workspaces.filter { $0.endedAt == nil }
+        let status: WorkExecutionStatus
+        let failed: Bool
+        if row.status == .stopped, row.sentence == "Held here." {
+            (status, failed) = (.stopped, false)
+        } else if row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person })
+                    || workspaces.contains(where: { $0.landing?.state == .blocked }) {
+            (status, failed) = (.waiting, false)
+        } else if row.primaryRun?.state == .running || row.primaryRun?.state == .waiting {
+            (status, failed) = (.working, false)
+        } else if row.primaryRun?.state == .failed || workspaces.contains(where: { $0.ciIncident != nil }) {
+            (status, failed) = (.stopped, true)
+        } else if row.primaryRun?.state == .interrupted {
+            (status, failed) = (.stopped, false)
+        } else {
+            (status, failed) = (.idle, false)
         }
-        switch row.primaryRun?.state {
-        case .running: return .running
-        case .waiting: return .waiting
-        default: return .idle
-        }
+        fields["status"] = status.rawValue
+        fields["failed"] = failed
     }
 }

@@ -42,7 +42,6 @@ loopflow-accent-hover = #f1b0cf
 loopflow-accent-pressed = #f3bdd7
 loopflow-accent-text = #1f1e31
 loopflow-accent-ink = #efa3c7
-loopflow-titlebar = #3a2e50
 loopflow-work-selected-fill = #4c4b65
 loopflow-work-selected-text = #e2e3f5
 loopflow-work-selected-secondary-text = #c4c5d8

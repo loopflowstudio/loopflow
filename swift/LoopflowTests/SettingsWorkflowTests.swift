@@ -16,19 +16,20 @@ struct SettingsWorkflowTests {
         let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                     appearance: appearance, checkout: nil)
-        let split = try window.inspect().find(ViewType.NavigationSplitView.self)
-        let sidebar = try split.sidebarView()
-        #expect(try sidebar.findAll(ViewType.Label.self).map { try $0.title().find(ViewType.Text.self).string() } ==
-            ["General", "Appearance", "Shortcuts", "Agents", "Machines", "Mobile", "Project & Wave Config"])
-        #expect(sidebar.findAll(ViewType.Divider.self).count == 2)
+        let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
+        for pane in SettingsPane.allCases {
+            _ = try sidebar.find(viewWithId: pane).find(text: pane.rawValue)
+        }
+        try sidebar.find(viewWithId: SettingsPane.agents).find(ViewType.Button.self).tap()
+        #expect(navigation.pane == .agents)
 
         navigation.search = "  CuTs "
-        let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+        let results = try window.inspect().find(viewWithId: "settings-sidebar")
         #expect(try results.find(text: "Shortcuts").string() == "Shortcuts")
         #expect(throws: (any Error).self) { try results.find(text: "Appearance") }
         try results.find(ViewType.TextField.self).callOnSubmit()
-        let detail = try window.inspect().find(ViewType.NavigationSplitView.self).detailView()
-        _ = try detail.find(KeyboardShortcutsView.self)
+        _ = try window.inspect().find(KeyboardShortcutsView.self)
+
         navigation.open(.mobile)
         _ = try window.inspect().find(MobileSettings.self)
         navigation.open(.machines)
@@ -54,15 +55,15 @@ struct SettingsWorkflowTests {
         ]
         for (query, result) in matches {
             navigation.search = query
-            let sidebar = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+            let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
             try sidebar.find(ViewType.TextField.self).callOnSubmit()
             #expect(navigation.pane == result.pane)
-            let detail = try window.inspect().find(ViewType.NavigationSplitView.self).detailView()
-            _ = try detail.find(viewWithId: result.id)
+            let detail = try window.inspect().find(viewWithId: "settings-detail")
+            try #require((try? detail.find(viewWithId: result.id)) != nil, "Missing setting for \(query) (\(result.id))")
         }
         navigation.search = "appear"
         navigation.move(1, in: navigation.matches(in: []))
-        let sidebar = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+        let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
         try sidebar.find(ViewType.TextField.self).callOnSubmit()
         #expect(navigation.highlightedKey == SettingsMatch.appearanceMode.id)
 
@@ -239,13 +240,13 @@ struct SettingsWorkflowTests {
             }
             #expect(try pane(.general).inspect().find(viewWithId: "logs").find(ViewType.Toggle.self).isOn())
             navigation.search = "yolo"
-            let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+            let results = try window.inspect().find(viewWithId: "settings-sidebar")
             let globalResult = try results.find(viewWithId: "yolo")
             _ = try globalResult.find(text: ConfigurationDestination.personalGlobal.title)
             try globalResult.find(ViewType.Button.self).tap()
             #expect(navigation.pane == .agents && navigation.highlightedKey == "yolo")
             navigation.search = "yolo"
-            try results.find(viewWithId: "project.yolo").find(ViewType.Button.self).tap()
+            try window.inspect().find(viewWithId: "settings-sidebar").find(viewWithId: "project.yolo").find(ViewType.Button.self).tap()
             #expect(navigation.pane == .project && navigation.highlightedKey == "yolo")
             #expect(model.file?.owner == .sharedRepository)
             let machines = try pane(.machines).inspect()
@@ -279,7 +280,7 @@ struct SettingsWorkflowTests {
             #expect(model.file?.slots["chrome"]?.declared == .absent)
 
             // An unset control shows the value in effect and where it comes from.
-                        _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "On (Default)")
+            _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "On (Default)")
             #expect(try pane(.general).inspect().find(viewWithId: "repo_root").find(ScopedSettingRow.self).actualView().unsetText == "~/src (Default)")
             let agentsPane = try pane(.agents)
             #expect(try agentsPane.inspect().find(viewWithId: "default_agent").find(ScopedSettingRow.self).actualView().unsetText == "First in fallback order (Default)")

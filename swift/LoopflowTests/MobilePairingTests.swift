@@ -19,7 +19,7 @@ struct MobilePairingTests {
         #expect(config.enabled && config.owner.node == "node-host")
     }
 
-    @Test func sidebarAndPairingCodeFollowTheSameFreshStatus() async throws {
+    @Test func pairingCodeFollowsTheSameFreshStatusAsThePane() async throws {
         let address = "https://machine.example.ts.net:8443"
         var available = true
         let setup = MobileSetup { _ in

@@ -173,9 +173,13 @@ struct LoopflowApp: App {
         Settings {
             SettingsWindow(navigation: $settings, appearance: appearance,
                            checkout: launchRepoURL?.path)
+                .environment(\.palette, appearance.effectiveTheme.palette)
+                .environment(\.theme, appearance.effectiveTheme)
+                .preferredColorScheme(appearance.effectiveTheme.colorScheme)
+                .persistedInterfaceDensity()
         }
         .defaultSize(width: 960, height: 620)
-        Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView() }
+        Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView().modifier(appAppearance) }
             .defaultSize(width: 540, height: 480)
 
         Window("Telemetry", id: "telemetry") {
@@ -306,7 +310,7 @@ private struct WorkspaceOpeningFeedback: View {
     var body: some View {
         VStack(alignment: .leading) {
             if let error {
-                FailureLine("Work did not open.", machine: error) {
+                InlineCallout("Work did not open.", machine: error) {
                     Button("OK") { self.error = nil; dismiss() }
                 }
             } else {

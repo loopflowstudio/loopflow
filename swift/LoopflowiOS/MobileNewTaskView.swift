@@ -32,7 +32,7 @@ struct MobileNewTaskView: View {
                     }
                     VStack(alignment: .leading, spacing: Spacing.md) {
                         Text("What do you want?")
-                            .serif(.display)
+                            .font(Typography.lede)
                             .accessibilityAddTraits(.isHeader)
                         Text("Type or use your keyboard’s microphone to dictate. You can edit before starting.")
                             .font(Typography.meta)

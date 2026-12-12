@@ -79,15 +79,18 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     /// The Run to pause, while one is running and not already held.
     public var runningRun: (machine: String, status: RunStatus)? {
-        guard !ended, state != .held, let run = primaryRun, run.status.state == .running else { return nil }
+        guard !ended, let run = primaryRun, run.status.state == .running,
+              placements.first(where: { $0.machine == run.machine })?.execution.status != .stopped
+        else { return nil }
         return run
     }
 
     /// The most pressing of the Machines' answers.
-    public var state: WorkExecutionStatus? {
-        let order: [WorkExecutionStatus] = [.ready, .running, .waiting, .held, .idle]
-        return order.first { state in placements.contains { $0.execution.status == state } }
+    private var execution: WorkExecution? {
+        ordered.map(\.execution).max { $0.statusPriority < $1.statusPriority }
     }
+
+    public var state: WorkExecutionStatus? { execution?.status }
 
     private var started: Bool {
         owned && (unread != nil || placements.contains { placement in
@@ -103,24 +106,25 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         case .started: started
         case .backlog: !started
         case .available:
-            state == .ready || placements.contains { $0.execution.sessions.contains { $0.availability == .available } }
-        case .busy: state == .running
+            state == .waiting || placements.contains { $0.execution.sessions.contains { $0.availability == .available } }
+        case .busy: state == .working
         case .done: false
         }
     }
 
-    public var workingGroup: WorkingGroup { auto && state != .held ? .shipping : .active }
+    public var workingGroup: WorkingGroup { auto && state != .stopped ? .shipping : .active }
 
     public var status: TaskRowStatus? {
         if let unread { return .unavailable([unread]) }
-        guard !ended, let state else { return nil }
-        return .execution(state, sentence: placements.first { $0.execution.status == state }?.execution.sentence)
+        guard !ended, let execution else { return nil }
+        return .execution(execution.status, failed: execution.failed, sentence: execution.sentence)
     }
 
     /// The Machine's sentence while something is happening or asked.
     public var context: String? {
-        guard !ended, let state, state != .idle, state != .held else { return nil }
-        return ordered.first { $0.execution.status == state }?.execution.sentence
+        guard !ended, let execution, execution.status != .idle,
+              execution.status != .stopped || execution.failed else { return nil }
+        return execution.sentence
     }
 }
 
@@ -232,7 +236,8 @@ extension PendingChanges {
                 case .attend(_, let on): rows[index].attended = on
                 case .pause:
                     for placement in rows[index].placements.indices {
-                        rows[index].placements[placement].execution.status = .held
+                        rows[index].placements[placement].execution.status = .stopped
+                        rows[index].placements[placement].execution.failed = false
                     }
                 case .run, .interrupt, .memory: break
                 }

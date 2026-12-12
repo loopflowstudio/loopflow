@@ -55,9 +55,14 @@ actor LiveWorkTransport: WorkTransport {
         _ = try await operation(.sessionDraftSet(session: session, task: work.rawValue, seat: seat, text: text, machine: machine))
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) async throws -> CheckpointReplyResult {
-        let change = ServedWrite.runAnswer(work: work, reply: request, machine: machine)
-        return try await ReplySend.checkpoint { [location] in
+    func checkpointOutcome(_ stop: WaitingStop) async throws -> CheckpointOutcome {
+        try await read(.checkpointGet(runStepId: stop.id.runStepId, generation: stop.id.generation,
+                                      work: stop.work, machine: stop.machine))
+    }
+
+    func reply(_ value: String, to target: WaitingStop, requestID: String) async throws -> CheckpointReplyResult {
+        let change = ServedWrite.runAnswer(work: target.work, reply: target.answerRequest(value), machine: target.machine)
+        return try await CheckpointReplyResult.read { [location] in
             try await ServerClient.change(change, requestID: requestID, location: location)
         }
     }

@@ -682,7 +682,7 @@ impl Read {
             } => diff_argv(work_id.as_str(), path, base, head, draft),
             // No command streams it; this is the read each revision repeats.
             Self::MachinesState { status }
-                if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
+                if status.as_deref() == Some(&[WorkExecutionStatus::Waiting]) =>
             {
                 words(&["ready", "--json"])
             }

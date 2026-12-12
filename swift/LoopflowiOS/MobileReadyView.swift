@@ -141,7 +141,7 @@ private struct ReadyCheckpointView: View {
     let ready: MobileReadyFeed
     let client: RemoteMobileClient
     let feed: TaskFeed
-    @State private var reply: MobileCheckpointReply
+    @State private var reply: CheckpointReply
     @Environment(\.palette) private var palette
 
     init(checkpoint: Checkpoint, entry: MobileReadyView.Entry, ready: MobileReadyFeed,
@@ -149,12 +149,12 @@ private struct ReadyCheckpointView: View {
         self.ready = ready
         self.client = client
         self.feed = feed
-        _reply = State(initialValue: MobileCheckpointReply(target: ReadyCheckpointTarget(
+        _reply = State(initialValue: CheckpointReply(target: WaitingStop(
             machine: entry.machine, work: entry.work.workId, checkpoint: checkpoint)))
     }
 
     var body: some View {
-        if reply.receipt != nil {
+        if reply.state != .ready {
             MobileCheckpointReceiptView(reply: reply, connected: feed.pendingChanges.link == .connected,
                                         notices: feed.notices, read: client.checkpointOutcome)
                 .accessibilityIdentifier("ready-checkpoint-receipt")

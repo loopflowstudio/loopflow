@@ -10,17 +10,17 @@ struct MobileSettings: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Form {
-            Section {
+        Group {
+            SettingsGroup {
                 MobileAccessToggle(setup: setup)
                     .settingsRow(SettingsMatch.mobileAccess.id, highlighted: highlightedKey)
                 Text("Sign in to the same Tailscale account on this Machine and your iPhone.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.textSecondary)
             }
-            Section {
+            SettingsGroup {
                 if let configuration = setup.configuration, configuration.enabled {
-                    Label(setup.ready ? "Ready to connect" : "Mobile connection unavailable",
-                          systemImage: setup.ready ? "network" : "network.slash")
+                    SectionHeading(setup.ready ? "Ready to connect" : "Mobile connection unavailable")
+                        .accessibilityIdentifier(setup.ready ? "mobile-ready" : "mobile-unavailable")
                     if let image = setup.image {
                         Image(nsImage: image).interpolation(.none).resizable()
                             .frame(width: 256, height: 256)
@@ -51,12 +51,12 @@ struct MobileSettings: View {
                 }
                 if let activity = setup.activity { ProgressView(activity).controlSize(.small) }
                 if let error = setup.error ?? setup.status?.error {
-                    Text(error).foregroundStyle(palette.failure).textSelection(.enabled)
+                    InlineCallout("Mobile access needs attention", machine: error)
                 }
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await setup.refresh() } }.disabled(setup.busy)
             }
         }
-        .settingsForm(highlighted: highlightedKey)
+        .settingsContent(highlighted: highlightedKey)
     }
 }
 
@@ -67,7 +67,6 @@ struct MobileAccessToggle: View {
         Toggle(SettingsMatch.mobileAccess.title, isOn: Binding(get: { setup.configuration?.enabled == true }, set: { enabled in
             Task { await setup.change(enabled: enabled) }
         }))
-        .toggleStyle(.switch)
         .disabled(setup.busy)
     }
 }

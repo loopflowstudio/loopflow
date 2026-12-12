@@ -8,11 +8,15 @@ struct WorkWindowView: View {
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @FocusState private var filterFocused: Bool
+    @State private var sidebarFocused = false
 
     var body: some View {
         WindowScaffold(sidebarVisible: !store.preferences.sidebarCollapsed, header: WorkTopBarView(store: store)) {
-            WorkSidebarView(store: store)
+            WorkSidebarHeader(store: store)
+        } sidebar: {
+            WorkSidebarView(store: store, keyboardFocusChanged: { sidebarFocused = $0 })
                 .frame(width: density == .compact ? 244 : 268)
+                .frameAnchor(.sidebar)
         } canvas: {
             canvas
         }
@@ -21,7 +25,7 @@ struct WorkWindowView: View {
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
-        .background { WorkKeyMonitor(store: store).frame(width: 0, height: 0) }
+        .background { WorkKeyMonitor(store: store, sidebarFocused: sidebarFocused).frame(width: 0, height: 0) }
         .overlay {
             if store.switcher.mode != nil {
                 Rectangle().fill(.black.opacity(0.12))
@@ -46,11 +50,7 @@ struct WorkWindowView: View {
         switch store.canvas {
         case .allWork:
             Pane(isFocused: true) {
-                WorkOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
-            }
-        case .ready:
-            Pane(isFocused: true) {
-                WorkOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
+                WorkOutlinerView(store: store, filterFocused: $filterFocused)
             }
         case .page(let selection):
             WorkPage(store: store, selection: selection, deck: deck)

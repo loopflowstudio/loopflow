@@ -60,7 +60,7 @@ public struct KeycapButton: View {
     }
 }
 
-/// Monochrome filter toggle chip with a 2 pt bottom selection spine.
+/// Monochrome filter toggle with a border when selected.
 public struct FilterChip: View {
     let title: String
     let count: Int?
@@ -97,11 +97,8 @@ public struct FilterChip: View {
             .lineLimit(1)
             .padding(.horizontal, Spacing.sm)
             .frame(height: density.slipHeight)
-            .background(selected ? palette.selectionFill : (hovering ? palette.hoverFill : .clear))
-            .overlay(alignment: .bottom) {
-                if selected { Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine) }
-            }
-            .clipShape(shape)
+            .background(selected ? palette.selectionFill : (hovering ? palette.hoverFill : .clear), in: shape)
+            .overlay { if selected { shape.strokeBorder(palette.borderStrong, lineWidth: Mark.hairline) } }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -115,15 +112,17 @@ public struct FilterChip: View {
 public struct DropdownMenu<Content: View>: View {
     let title: String
     let active: Bool
+    let truncates: Bool
     @ViewBuilder let content: () -> Content
     @Environment(\.palette) private var palette
     @Environment(\.paneHeaderControls) private var paneHeaderControls
     @Environment(\.interfaceDensity) private var density
     @State private var hovering = false
 
-    public init(_ title: String, active: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+    public init(_ title: String, active: Bool = false, truncates: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.active = active
+        self.truncates = truncates
         self.content = content
     }
 
@@ -150,7 +149,7 @@ public struct DropdownMenu<Content: View>: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .fixedSize()
+        .fixedSize(horizontal: !truncates, vertical: true)
         .onHover { hovering = $0 }
     }
 }
@@ -224,41 +223,85 @@ public struct InputField: View {
     let leadingIcon: String?
     let trailingHint: String?
     let onSubmit: (() -> Void)?
+    let focus: FocusState<Bool>.Binding?
     @Environment(\.palette) private var palette
-    @Environment(\.interfaceDensity) private var density
     @FocusState private var isFocused: Bool
 
     public init(_ placeholder: String, text: Binding<String>, leadingIcon: String? = nil,
-                trailingHint: String? = nil, onSubmit: (() -> Void)? = nil) {
+                trailingHint: String? = nil, focus: FocusState<Bool>.Binding? = nil,
+                onSubmit: (() -> Void)? = nil) {
         self.placeholder = placeholder
         self._text = text
         self.leadingIcon = leadingIcon
         self.trailingHint = trailingHint
+        self.focus = focus
         self.onSubmit = onSubmit
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
         HStack(spacing: Spacing.xs) {
             if let leadingIcon {
                 Image(systemName: leadingIcon)
                     .font(Typography.meta)
-                    .foregroundStyle(palette.textTertiary)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityHidden(true)
             }
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(Typography.text)
                 .foregroundStyle(palette.text)
-                .focused($isFocused)
+                .focused(focus ?? $isFocused)
                 .onSubmit { onSubmit?() }
-            if let trailingHint, text.isEmpty {
-                Keycap(trailingHint)
-            }
+            if let trailingHint, text.isEmpty { Keycap(trailingHint) }
         }
-        .padding(.horizontal, Spacing.sm)
-        .frame(height: density.controlHeight)
-        .background(palette.codeWell, in: shape)
-        .overlay(shape.strokeBorder(isFocused ? palette.keyboardFocus : palette.border, lineWidth: Mark.hairline))
+        .modifier(InputWell(focused: focus?.wrappedValue ?? isFocused))
+    }
+
+    public static func trigger(_ title: String, leadingIcon: String, shortcut: String,
+                               action: @escaping () -> Void) -> some View {
+        InputTrigger(title: title, leadingIcon: leadingIcon, shortcut: shortcut, action: action)
+    }
+}
+
+private struct InputTrigger: View {
+    let title: String
+    let leadingIcon: String
+    let shortcut: String
+    let action: () -> Void
+    @Environment(\.palette) private var palette
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.xs) {
+                Image(systemName: leadingIcon).accessibilityHidden(true)
+                Text(verbatim: title)
+                Spacer(minLength: 0)
+                Keycap(shortcut)
+            }
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            .modifier(InputWell(focused: focused))
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .help("\(title) (\(shortcut))")
+    }
+}
+
+private struct InputWell: ViewModifier {
+    let focused: Bool
+    @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        content
+            .padding(.horizontal, Spacing.sm)
+            .frame(height: density.controlHeight)
+            .background(palette.codeWell, in: shape)
+            .overlay { shape.strokeBorder(focused ? palette.keyboardFocus : palette.border, lineWidth: Mark.hairline) }
+            .contentShape(shape)
     }
 }
 
@@ -300,7 +343,7 @@ public struct SidebarRow<Leading: View, Trailing: View>: View {
                 leading()
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: title)
-                        .font(selected ? Typography.textStrong : Typography.text)
+                        .font(Typography.text)
                         .foregroundStyle(palette.text)
                         .lineLimit(1)
                     if let subtitle, !subtitle.isEmpty {

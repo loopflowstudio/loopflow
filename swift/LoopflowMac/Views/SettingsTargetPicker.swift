@@ -1,3 +1,4 @@
+import LoopflowDesign
 import Loopflow
 import SwiftUI
 
@@ -35,19 +36,19 @@ struct SettingsTargetPicker: View {
 
     var body: some View {
         DisclosureGroup("Skill or Graph step", isExpanded: $expanded) {
-            Menu("Inspect Skill") {
+            DropdownMenu("Inspect Skill") {
                 ForEach(entries.filter { $0.kind == "skill" }, id: \.name) { entry in
                     Button(entry.name) { model.work.target = .skill(entry.name) }
                 }
             }
-            Picker("Graph", selection: $graph) {
+            SettingsPicker(title: "Graph", value: graph ?? "Choose Graph", selection: $graph) {
                 Text("Choose Graph").tag(String?.none)
                 ForEach(entries.filter { $0.kind == "graph" }, id: \.name) { entry in
                     Text(entry.name).tag(Optional(entry.name))
                 }
             }
             if graph != nil {
-                Menu("Inspect Graph step") {
+                DropdownMenu("Inspect Graph step") {
                     ForEach(Array(steps.enumerated()), id: \.offset) { _, inspection in
                         if let choice = inspection.choice {
                             Button(choice.title) { model.work.target = choice.target }
@@ -55,7 +56,7 @@ struct SettingsTargetPicker: View {
                     }
                 }
             }
-            if let error { Text(error) }
+            if let error { InlineCallout("Launch targets unavailable", machine: error) }
         }
         .task(id: expanded ? checkout : nil) {
             guard expanded else { return }

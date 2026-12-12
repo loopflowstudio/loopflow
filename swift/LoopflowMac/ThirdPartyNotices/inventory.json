@@ -34,7 +34,7 @@
     "swift/LoopflowMac/GhosttyResources/share/terminfo/78/xterm-ghostty": "7b9448b1abe6f0f36410f424fd269da67116e31aea600dfbbfca863d09a5bc20",
     "swift/LoopflowMac/GhosttyResources/share/terminfo/ghostty.terminfo": "e5e9cc4e9fddf6aab3088b40ec42fafe8309ef1ae5d3764d0bbf2fc44105ccf0",
     "swift/Package.resolved": "6e04c515e398ca9f2c9d79043cd7d10a7c97f49070958ad2c738b981df17114a",
-    "swift/Package.swift": "011d8c75f3c85d603c9f38db554a988204ee2d83f475cb446b959637b2bd37cb",
+    "swift/Package.swift": "ea71a961dc4d6681a2a8ce2ccbb25098fda7bb9e02c963aa773d3cdfa509b2bc",
     "third_party/README.md": "8e9c8ae7416e651ea7c3abd4e4435d8b0d23586d36ddb03ffe2d4efe48efa5d2",
     "third_party/manifest.json": "897c34f4393be43d58d914dce7aaecd9a7fe1badce17eeac413347901980b61b",
     "third_party/notices/app-fonts.txt": "2e5e411aa76126bd1cfa09c005c22cbfd1e55ae0c89f47e13d5b54275017a0ca",

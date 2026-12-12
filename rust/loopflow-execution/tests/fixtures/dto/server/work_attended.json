@@ -8,6 +8,7 @@
       "work_id": "task_00000000000040008000000000000001",
       "attended": true,
       "auto": false,
+      "failed": false,
       "status": "idle",
       "primary_run": null,
       "checkpoints": [],

@@ -14,16 +14,29 @@ struct WorkspaceActionsView: View {
     var body: some View {
         if let report = store.projection.workspace(selection) {
             let live = store.canOperateWorkspace(selection)
-            HStack(spacing: Spacing.sm) {
+            let publication = HStack(spacing: Spacing.sm) {
                 Button(pending == .sync ? "Syncing…" : "Sync") { perform(.sync) }
                 Button(pending == .publish ? "Publishing…" : "Publish") { perform(.publish) }
                     .disabled(report.value.pullRequest?.phase == .publishing)
+            }
+            let delivery = HStack(spacing: Spacing.sm) {
                 Button("Land…") {
                     if let head = report.value.pullRequest?.headSha { confirmation = .land(head) }
                 }
                     .disabled(report.value.pullRequest?.phase != .open || report.value.pullRequest?.headSha == nil)
                 Button("Move…") { confirmation = .move }
                     .disabled(store.workspaceDestinations(from: selection).isEmpty)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.sm) {
+                    publication
+                    delivery
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    publication
+                    delivery
+                }
             }
             .buttonStyle(LoopflowButtonStyle())
             .disabled(!live || pending != nil)
@@ -92,7 +105,7 @@ private struct WorkspaceActionSheet: View {
     var body: some View {
         let moving: Bool = if case .move = confirmation { true } else { false }
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text(moving ? "Move Workspace" : "Request landing").serif(.title)
+            Text(moving ? "Move Workspace" : "Request landing").font(Typography.lede)
             Text(workspace.branch).font(Typography.mono)
             switch confirmation {
             case .move:

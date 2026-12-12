@@ -66,72 +66,27 @@ struct SettingsWindow: View {
     @State var project = ScopedSettingsModel()
     @State private var projects = SettingsProjects()
     @State private var notices = NoticeCenter()
+    @Environment(\.palette) private var palette
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
-        NavigationSplitView {
-            VStack(spacing: 0) {
-                let matches = navigation.matches(in: personal.catalogue)
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search settings", text: $navigation.search)
-                        .textFieldStyle(.plain)
-                        .onKeyPress(.downArrow) { move(1, in: matches) }
-                        .onKeyPress(.upArrow) { move(-1, in: matches) }
-                        .onExitCommand { navigation.search = "" }
-                        .onSubmit {
-                            if let match = navigation.selection(in: matches) { open(match) }
-                        }
-                    if !navigation.search.isEmpty {
-                        Button { navigation.search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).accessibilityLabel("Clear search")
-                    }
+        HStack(spacing: Spacing.xs) {
+            sidebar
+                .frame(width: 218)
+            Pane(isFocused: true) {
+                VStack(spacing: 0) {
+                    PaneHeader(label: navigation.pane.rawValue, focused: true) { EmptyView() }
+                    detail
                 }
-                .padding(.horizontal, Spacing.md)
-                .padding(.vertical, Spacing.sm)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(.separator) }
-                .padding(Spacing.sm)
-                if navigation.isSearching {
-                    searchResults(matches)
-                } else {
-                    List(selection: Binding<SettingsPane?>(
-                        get: { navigation.pane },
-                        set: { if let pane = $0 { navigation.open(pane) } }
-                    )) {
-                        // Separate rows, so selecting a pane never highlights the divider above it.
-                        ForEach([SettingsPane.general, .appearance, .shortcuts]) { sidebarRow($0) }
-                        Divider().selectionDisabled().accessibilityHidden(true)
-                        ForEach([SettingsPane.agents, .machines, .mobile]) { sidebarRow($0) }
-                        Divider().selectionDisabled().accessibilityHidden(true)
-                        sidebarRow(.project)
-                    }
-                    .listStyle(.sidebar)
-                }
+                .overlay(alignment: .bottom) { NoticeView(center: notices) }
             }
-            .frame(minWidth: 210)
-            .toolbar(removing: .sidebarToggle)
-            .navigationSplitViewColumnWidth(min: 210, ideal: 220, max: 280)
-        } detail: {
-            Group {
-                switch navigation.pane {
-                case .general, .agents, .machines, .project:
-                    ScopedSettings(model: model(for: navigation.pane), pane: navigation.pane,
-                        checkouts: Array(Set(projects.checkouts + [checkout, project.work.checkout].compactMap { $0 })).sorted(),
-                        projects: projects, notices: notices, highlightedKey: scrollTarget)
-                case .appearance: ThemeChooser(appearance: appearance, notices: notices, highlightedKey: scrollTarget)
-                case .shortcuts: KeyboardShortcutsView(highlightedKey: scrollTarget)
-                case .mobile: MobileSettings(setup: mobile, highlightedKey: scrollTarget)
-                }
-            }
-            .task(id: scrollTarget) {
-                guard let key = scrollTarget else { return }
-                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-                if navigation.highlightedKey == key { navigation.highlightedKey = nil }
-            }
-            .navigationTitle(navigation.pane.rawValue)
-            .overlay(alignment: .bottom) { NoticeView(center: notices) }
+            .id("settings-detail")
         }
+        .padding(Spacing.xs)
+        .background(palette.desk)
+        .font(Typography.text)
+        .foregroundStyle(palette.text)
+        .buttonStyle(LoopflowButtonStyle())
         .task(id: personal.observation) { await personal.observe() }
         .onChange(of: checkout ?? projects.checkouts.first, initial: true) { _, path in
             if project.work.checkout == nil { project.select(checkout: path) }
@@ -145,10 +100,60 @@ struct SettingsWindow: View {
             projects = (try? await SettingsProjects.load(location: project.location)) ?? projects
         }
         .frame(minWidth: 760, minHeight: 560)
-        .environment(\.palette, appearance.effectiveTheme.palette)
-        .environment(\.theme, appearance.effectiveTheme)
-        .preferredColorScheme(appearance.effectiveTheme.colorScheme)
-        .persistedInterfaceDensity()
+    }
+
+    private var sidebar: some View {
+        let matches = navigation.matches(in: personal.catalogue)
+        return VStack(spacing: Spacing.sm) {
+            HStack(spacing: Spacing.xs) {
+                InputField("Search settings", text: $navigation.search, leadingIcon: "magnifyingglass") {
+                    if let match = navigation.selection(in: matches) { open(match) }
+                }
+                .onKeyPress(.downArrow) { move(1, in: matches) }
+                .onKeyPress(.upArrow) { move(-1, in: matches) }
+                .onExitCommand { navigation.search = "" }
+                if !navigation.search.isEmpty {
+                    RexIconButton("xmark", "Clear search") { navigation.search = "" }
+                }
+            }
+            if navigation.isSearching {
+                searchResults(matches)
+            } else {
+                ScrollView {
+                    VStack(spacing: Spacing.xxs) {
+                        ForEach([SettingsPane.general, .appearance, .shortcuts], content: sidebarRow)
+                        SettingsRule()
+                        ForEach([SettingsPane.agents, .machines, .mobile], content: sidebarRow)
+                        SettingsRule()
+                        sidebarRow(.project)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, Spacing.sm)
+        .padding(.top, Spacing.sm)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .id("settings-sidebar")
+    }
+
+    private var detail: some View {
+        Group {
+            switch navigation.pane {
+            case .general, .agents, .machines, .project:
+                ScopedSettings(model: model(for: navigation.pane), pane: navigation.pane,
+                    checkouts: Array(Set(projects.checkouts + [checkout, project.work.checkout].compactMap { $0 })).sorted(),
+                    projects: projects, notices: notices, highlightedKey: scrollTarget)
+            case .appearance: ThemeChooser(appearance: appearance, notices: notices, highlightedKey: scrollTarget)
+            case .shortcuts: KeyboardShortcutsView(highlightedKey: scrollTarget)
+            case .mobile: MobileSettings(setup: mobile, highlightedKey: scrollTarget)
+            }
+        }
+        .id(navigation.pane)
+        .task(id: scrollTarget) {
+            guard let key = scrollTarget else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            if navigation.highlightedKey == key { navigation.highlightedKey = nil }
+        }
     }
 
     private var scrollTarget: String? {
@@ -180,54 +185,46 @@ struct SettingsWindow: View {
     private func searchResults(_ matches: [SettingsMatch]) -> some View {
         let selection = navigation.selection(in: matches)?.id
         return ScrollViewReader { proxy in
-            List {
-                let failures = [personal, project].compactMap { $0.reading.failure }
-                ForEach(Array(Set(failures)).sorted(), id: \.self) { error in
-                    Text(error).foregroundStyle(.secondary)
-                    Button("Refresh settings") {
-                        for scope in [personal, project] where scope.reading.failure == error { scope.refresh() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    let failures = [personal, project].compactMap { $0.reading.failure }
+                    ForEach(Array(Set(failures)).sorted(), id: \.self) { error in
+                        InlineCallout("Settings unavailable", machine: error) {
+                            Button("Refresh settings") {
+                                for scope in [personal, project] where scope.reading.failure == error { scope.refresh() }
+                            }
+                        }
                     }
-                }
-                ForEach(matches) { result in
-                    SettingsSearchRow(result: result, scope: model(for: result.pane), mobile: mobile, notices: notices,
-                                      manager: undoManager, selected: result.id == selection) {
-                        open(result)
+                    ForEach(matches) { result in
+                        SettingsSearchRow(result: result, scope: model(for: result.pane), mobile: mobile, notices: notices,
+                                          manager: undoManager, selected: result.id == selection) {
+                            open(result)
+                        }
+                        .id(result.id)
                     }
-                    .id(result.id)
-                    .listRowBackground(result.id == selection ? Color.accentColor.opacity(0.18) : .clear)
-                }
-                if personal.catalogue.isEmpty && personal.reading.isLoading {
-                    ProgressView("Loading settings").controlSize(.small)
-                } else if matches.isEmpty {
-                    EmptyState(title: "No matching settings").environment(\.compactPanes, true)
+                    if personal.catalogue.isEmpty && personal.reading.isLoading {
+                        ProgressView("Loading settings").controlSize(.small)
+                    } else if matches.isEmpty {
+                        StateView("No matching settings", compact: true)
+                    }
                 }
             }
-            .listStyle(.sidebar)
             .onChange(of: selection) { _, id in if let id { proxy.scrollTo(id) } }
         }
     }
 
     private func sidebarRow(_ pane: SettingsPane) -> some View {
-        Label {
-            HStack {
-                Text(pane.rawValue)
-                if pane == .mobile && mobile.ready {
-                    Spacer()
-                    Circle().fill(.green).frame(width: 7, height: 7)
-                        .accessibilityLabel("Ready to connect")
-                        .accessibilityIdentifier("mobile-ready")
-                }
-                if pane == .project && project.file?.hasOverrides == true {
-                    Spacer()
-                    Circle().fill(.secondary).frame(width: 7, height: 7)
-                        .accessibilityLabel("Settings saved in this file")
-                }
-            }
-        } icon: {
-            Image(systemName: pane.symbol)
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(.primary)
+        SidebarRow(title: pane.rawValue, selected: navigation.pane == pane, action: { navigation.open(pane) }) {
+            Image(systemName: pane.symbol).frame(width: HitTarget.minimum)
+                .accessibilityHidden(true)
         }
-        .tag(pane)
+        .id(pane)
+        .accessibilityHint(sidebarHint(for: pane))
+    }
+
+    private func sidebarHint(for pane: SettingsPane) -> String {
+        if pane == .mobile && mobile.ready { return "Ready to connect" }
+        if pane == .project && project.file?.hasOverrides == true { return "Settings saved in this file" }
+        return ""
     }
 }

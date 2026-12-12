@@ -85,7 +85,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     func observeReady() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {
-        ServerLink.watchReadings(.machinesState(status: [.ready]), as: [MachineReading<MachineState>].self,
+        ServerLink.watchReadings(.machinesState(status: [.waiting]), as: [MachineReading<MachineState>].self,
                                  retry: .persistent()) { [self] in try await connection() }
     }
 
@@ -366,18 +366,16 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await connection().write(change, requestID: requestID).revisions
     }
 
-    public func reply(_ value: String, to target: ReadyCheckpointTarget,
+    public func reply(_ value: String, to target: WaitingStop,
                       requestID: String) async throws -> CheckpointReplyResult {
-        let checkpoint = target.checkpoint
-        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
-        let write = ServedWrite.runAnswer(work: target.work, reply: request, machine: target.machine)
+        let write = ServedWrite.runAnswer(work: target.work, reply: target.answerRequest(value), machine: target.machine)
         let link = try await connection()
-        return try await ReplySend.checkpoint {
+        return try await CheckpointReplyResult.read {
             try await link.write(write, requestID: requestID)
         }
     }
 
-    public func checkpointOutcome(_ target: ReadyCheckpointTarget) async throws -> CheckpointOutcome {
+    public func checkpointOutcome(_ target: WaitingStop) async throws -> CheckpointOutcome {
         try await connection().read(.checkpointGet(runStepId: target.checkpoint.runStepId, generation: target.checkpoint.generation,
                                                    work: target.work, machine: target.machine),
                                     deadline: ServerLink.readDeadline).decode(CheckpointOutcome.self)

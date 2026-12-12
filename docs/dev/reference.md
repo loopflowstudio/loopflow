@@ -151,7 +151,7 @@ earlier attribution. The transitional joins are listed in the cutover status. No
 credential or signal authority. UI grouping is cached presentation, not another
 attribution store.
 
-`lf ready` reads `machines.state` with `status: ["ready"]`. Rust
+`lf ready` reads `machines.state` with `status: ["waiting"]`. Rust
 derives `WorkExecution.status` from local holds, checkpoints, PR landings, and
 the primary Run. `run.show` (`lf run show`) reads the
 Run's frozen definition and steps. `run.answer` (a fenced

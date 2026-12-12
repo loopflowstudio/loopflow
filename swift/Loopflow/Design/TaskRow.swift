@@ -35,14 +35,15 @@ public struct TaskRowStatus: Equatable, Sendable {
         TaskRowStatus(source: .lifecycle, word: state.label.capitalized, tone: nil, detail: nil, ask: nil)
     }
 
-    /// What the Machine running the Task says of it; `sentence` is its own.
-    public static func execution(_ state: WorkExecutionStatus, sentence: String?) -> TaskRowStatus {
-        let tone: WorkTone? = switch state {
-        case .running: .running
-        case .ready, .held: .warning
-        case .waiting, .idle: nil
+    /// What the Machine running the Task says of it.
+    public static func execution(_ status: WorkExecutionStatus, failed: Bool = false, sentence: String?) -> TaskRowStatus {
+        let tone: WorkTone? = switch status {
+        case .waiting: .warning
+        case .stopped where failed: .failure
+        case .working, .stopped, .idle: nil
         }
-        return TaskRowStatus(source: .condition, word: state.rawValue.capitalized, tone: tone, detail: sentence, ask: nil)
+        return TaskRowStatus(source: .condition, word: status.rawValue.capitalized,
+                             tone: tone, detail: sentence, ask: nil)
     }
 
     /// The Task's reading says it cannot be opened; `reasons` say why.

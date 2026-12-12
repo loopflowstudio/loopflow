@@ -78,7 +78,7 @@ struct WorkAction: Identifiable {
         $0.switcher.cycle(-1, recent: $0.recent, current: $0.canvas.selection)
     }
     static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
-                                  enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
+                                  enabled: { !$0.projection.waiting.isEmpty }) { $0.jumpToNextWaiting() }
     static let unattend = Self(id: "unattend", title: "Unattend Work", defaultKey: .init(.character("w"), .command),
                             enabled: { store in !store.triaging && store.selectedAttendedWork.map { store.canSetAttended($0) } == true }) {
         if let work = $0.selectedAttendedWork { $0.unattend(work) }
@@ -107,6 +107,7 @@ struct WorkAction: Identifiable {
 
 struct WorkKeyMonitor: NSViewRepresentable {
     let store: WorkStore
+    let sidebarFocused: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
@@ -116,7 +117,9 @@ struct WorkKeyMonitor: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.sidebarFocused = sidebarFocused
+    }
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.uninstall() }
 
@@ -148,6 +151,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
         private weak var view: NSView?
         private var monitor: Any?
         private var heldModifier: NSEvent.ModifierFlags = []
+        var sidebarFocused = false
 
         init(store: WorkStore) { self.store = store }
 
@@ -208,7 +212,8 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 let binding = action.key
                 guard binding.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
                                       specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
-                if action.id == WorkAction.allWork.id, binding.modifiers.isEmpty, Self.acceptsTyping(responder) { continue }
+                if action.id == WorkAction.allWork.id, binding.modifiers.isEmpty,
+                   sidebarFocused || Self.acceptsTyping(responder) { continue }
                 if action.id == WorkAction.undo.id,
                    store.switcher.mode != nil || Self.acceptsTyping(responder) { continue }
                 guard action.perform(store) else { continue }

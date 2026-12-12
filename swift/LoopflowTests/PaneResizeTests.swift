@@ -1,6 +1,6 @@
 #if os(macOS)
 import Foundation
-import LoopflowDesign
+@testable import LoopflowDesign
 import Testing
 @testable import Loopflow
 @testable import LoopflowMac
@@ -11,10 +11,10 @@ struct PaneResizeTests {
     @Test("Drag snaps near either golden proportion and moves freely elsewhere")
     func goldenSnapping() {
         let sizing = SplitSizing(extent: 1000, firstMinimum: 240, secondMinimum: 240)
-        #expect(sizing.snapped(0.625) == SplitSizing.goldenRatio)
-        #expect(sizing.snapped(0.375) == 1 - SplitSizing.goldenRatio)
-        #expect(sizing.snapped(0.65) == 0.65)
-        #expect(sizing.snapped(0.5) == 0.5)
+        #expect(sizing.snapTarget(for: 0.625) == SplitSizing.goldenRatio)
+        #expect(sizing.snapTarget(for: 0.375) == 1 - SplitSizing.goldenRatio)
+        #expect(sizing.snapTarget(for: 0.65) == nil)
+        #expect(sizing.snapTarget(for: 0.5) == nil)
     }
 
     @Test("Both sides keep their minimum size; snapping cannot override it")
@@ -22,8 +22,8 @@ struct PaneResizeTests {
         let sizing = SplitSizing(extent: 1000, firstMinimum: 400, secondMinimum: 300)
         #expect(abs(sizing.constrain(-1) * 1000 - 3 - 400) < 0.001)
         #expect(abs((1 - sizing.constrain(2)) * 1000 - 3 - 300) < 0.001)
-        #expect(sizing.snapped(0.382) == sizing.constrain(0.382))
-        #expect(sizing.snapped(0.382) > 0.382)
+        #expect(sizing.snapTarget(for: sizing.constrain(0.382)) == nil)
+        #expect(sizing.constrain(0.382) > 0.382)
     }
 
     @Test("Nested panes contribute minimum size and small windows shrink both sides to fit")

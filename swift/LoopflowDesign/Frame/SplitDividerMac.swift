@@ -60,18 +60,15 @@ public struct SplitDivider: View {
     }
 }
 
-/// Two views split by a divider that drags, as Task pane dividers do.
-/// `vertical` places them side by side; `ratio` is the first one's share.
+/// Two side-by-side panes with a draggable divider. The ratio is the leading pane's share.
 public struct RatioSplit<First: View, Second: View>: View {
-    let axis: SplitAxis
     let ratio: Double
     let update: (Double) -> Void
-    @ViewBuilder let first: First
-    @ViewBuilder let second: Second
+    let first: First
+    let second: Second
 
-    public init(axis: SplitAxis, ratio: Double, update: @escaping (Double) -> Void,
+    public init(ratio: Double, update: @escaping (Double) -> Void,
                 @ViewBuilder first: () -> First, @ViewBuilder second: () -> Second) {
-        self.axis = axis
         self.ratio = ratio
         self.update = update
         self.first = first()
@@ -80,18 +77,15 @@ public struct RatioSplit<First: View, Second: View>: View {
 
     public var body: some View {
         GeometryReader { geometry in
-            let vertical = axis == .vertical
-            let extent = vertical ? geometry.size.width : geometry.size.height
-            let minimum: CGFloat = vertical ? 240 : 140
-            let sizing = SplitSizing(extent: extent, firstMinimum: minimum, secondMinimum: minimum)
+            let width = geometry.size.width
+            let minimum = SplitSizing.minimumPaneSize.width
+            let sizing = SplitSizing(extent: width, firstMinimum: minimum, secondMinimum: minimum)
             let shown = sizing.constrain(ratio)
-            let firstExtent = max(0, extent * shown - sizing.divider / 2)
-            let secondExtent = max(0, extent - firstExtent - sizing.divider)
-            let stack = vertical ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            stack {
-                first.frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent).clipped()
-                SplitDivider(axis: axis, ratio: shown, sizing: sizing, update: update)
-                second.frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent).clipped()
+            let leading = max(0, width * shown - sizing.divider / 2)
+            HStack(spacing: 0) {
+                first.frame(width: leading).clipped()
+                SplitDivider(axis: .vertical, ratio: shown, sizing: sizing, update: update)
+                second.frame(width: max(0, width - leading - sizing.divider)).clipped()
             }
         }
     }

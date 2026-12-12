@@ -205,7 +205,6 @@ public struct TypographyScale: Equatable, Sendable {
     public var paneTitle: Font {
         rampFont(Typography.sansStrongFace, mac: paneTitleSize, iPhone: 17, .headline)
     }
-    public var paneTitleTracking: CGFloat { -0.01 * paneTitleSize }
     public var content: Font {
         rampFont(Typography.sansFace, mac: CGFloat(contentSize), iPhone: Typography.iPhoneTextSize, .body)
     }
@@ -240,16 +239,7 @@ private struct ScaledDesktopFont: ViewModifier {
     func body(content: Content) -> some View { content.font(scale[keyPath: key]) }
 }
 
-private struct ScaledPaneTitle: ViewModifier {
-    @Environment(\.typographyScale) private var scale
-
-    func body(content: Content) -> some View {
-        content.font(scale.paneTitle).tracking(scale.paneTitleTracking)
-    }
-}
-
 public extension View {
-    func scaledPaneTitle() -> some View { modifier(ScaledPaneTitle()) }
     func persistedTypographyScale() -> some View { modifier(PersistedTypographyScale()) }
     func contentFont() -> some View { modifier(ScaledDesktopFont(key: \.content)) }
     func contentStrongFont() -> some View { modifier(ScaledDesktopFont(key: \.contentStrong)) }

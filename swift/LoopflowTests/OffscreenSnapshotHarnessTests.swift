@@ -451,39 +451,34 @@ final class WorkWindowSnapshotFixture {
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
 
-    private init(includePage: Bool, includeArea: Bool, lowDisk: Bool,
-                 workListFailure: String?) async throws {
+    private func seed(includePage: Bool, includeArea: Bool, lowDisk: Bool,
+                      workListFailure: String?) async throws {
         guard includePage || includeArea else { return }
-        do {
-            let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure)
-            let seed = await transport.snapshot()
-            let delivery = try #require(seed.work?.works.first { $0.title == "Delivery" })
-            let task = try #require(seed.work?.works.first { $0.parentId == delivery.id })
-            for work in [delivery, task] {
-                _ = try await transport.attendWork(work.id, attended: true, requestID: UUID().uuidString)
+        let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure)
+        let seed = await transport.snapshot()
+        let delivery = try #require(seed.work?.works.first { $0.title == "Delivery" })
+        let task = try #require(seed.work?.works.first { $0.parentId == delivery.id })
+        for work in [delivery, task] {
+            _ = try await transport.attendWork(work.id, attended: true, requestID: UUID().uuidString)
+        }
+        try seedWorkCache(await transport.snapshot(), in: directory)
+        if includePage {
+            let store = try await open(transport, places: [delivery.id, task.id], failure: workListFailure)
+            page = store
+            let selection = WorkPageSelection.work(task.id)
+            _ = deck.panes(for: selection, sessions: store.projection.chatSessions(for: selection))
+            // The detached view samples Session panes before their SwiftUI tasks run.
+            for address in store.projection.retainedSessions {
+                let work = store.projection.work(for: address)
+                let owner = work.flatMap { store.projection.work($0)?.owner?.machineId }
+                let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
+                                               sessionId: address.id, task: work?.rawValue)
+                let transcript = OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
+                await deck.transcripts.open(key, query: deck.query).model.apply(.available(transcript))
             }
-            try seedWorkCache(await transport.snapshot(), in: directory)
-            if includePage {
-                let store = try await open(transport, places: [delivery.id, task.id], failure: workListFailure)
-                page = store
-                let selection = WorkPageSelection.work(task.id)
-                _ = deck.panes(for: selection, sessions: store.projection.chatSessions(for: selection))
-                // The detached view samples Session panes before their SwiftUI tasks run.
-                for address in store.projection.retainedSessions {
-                    let work = store.projection.work(for: address)
-                    let owner = work.flatMap { store.projection.work($0)?.owner?.machineId }
-                    let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                                   sessionId: address.id, task: work?.rawValue)
-                    let transcript = OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
-                    await deck.transcripts.open(key, query: deck.query).model.apply(.available(transcript))
-                }
-            }
-            if includeArea {
-                area = try await open(transport, places: [delivery.id], failure: workListFailure)
-            }
-        } catch {
-            await close()
-            throw error
+        }
+        if includeArea {
+            area = try await open(transport, places: [delivery.id], failure: workListFailure)
         }
     }
 
@@ -501,9 +496,10 @@ final class WorkWindowSnapshotFixture {
     static func use(includePage: Bool = true, includeArea: Bool = false, lowDisk: Bool = true,
                     workListFailure: String? = nil,
                     _ body: (WorkWindowSnapshotFixture) async throws -> Void) async throws {
-        let fixture = try await Self(includePage: includePage, includeArea: includeArea,
-                                     lowDisk: lowDisk, workListFailure: workListFailure)
+        let fixture = Self()
         do {
+            try await fixture.seed(includePage: includePage, includeArea: includeArea,
+                                   lowDisk: lowDisk, workListFailure: workListFailure)
             try await body(fixture)
         } catch {
             await fixture.close()

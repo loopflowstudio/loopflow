@@ -8,6 +8,7 @@ public enum SplitAxis: Sendable, Equatable {
 
 public struct SplitSizing {
     public static let goldenRatio = 0.618
+    public static let minimumPaneSize = CGSize(width: 240, height: 140)
 
     public let extent: CGFloat
     let firstMinimum: CGFloat
@@ -27,11 +28,6 @@ public struct SplitSizing {
         let lower = (firstMinimum * scale + divider / 2) / extent
         let upper = 1 - (secondMinimum * scale + divider / 2) / extent
         return min(max(ratio, lower), max(lower, upper))
-    }
-
-    public func snapped(_ ratio: Double) -> Double {
-        let bounded = constrain(ratio)
-        return snapTarget(for: bounded) ?? bounded
     }
 
     func snapTarget(for ratio: Double) -> Double? {

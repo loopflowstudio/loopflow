@@ -189,7 +189,7 @@ private struct SplitFrames {
 extension LayoutNode {
     var minimumPaneSize: CGSize {
         switch self {
-        case .leaf: return CGSize(width: 240, height: 140)
+        case .leaf: return SplitSizing.minimumPaneSize
         case .split(let axis, let first, let second, _):
             let a = first.minimumPaneSize, b = second.minimumPaneSize
             if axis == .vertical {

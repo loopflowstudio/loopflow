@@ -4,9 +4,7 @@ One design system for **Loopflow Desktop** (macOS 26), **Loopflow Mobile** (iOS 
 
 Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow`, `TaskWorkflowControls`, `StatusMark(status:)`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, frame, and module-boundary hygiene.
 
-## Example: framing a Desktop window
-
-Views outside `swift/LoopflowDesign/` compose from the framed scaffold rather than hand-rolling title-bar spacers, floating notice strips, or bare panes on `desk`:
+## Framing a Desktop window
 
 ```swift
 import LoopflowDesign
@@ -18,16 +16,16 @@ WindowScaffold(
     WorkSidebarView(store: store)
 } canvas: {
     Pane(isFocused: detailFocused) {
-        PaneHeader(label: "Brief", focused: detailFocused) {
-            briefActions
+        VStack(alignment: .leading, spacing: 0) {
+            PaneHeader(label: "Brief", focused: detailFocused) { briefActions }
+            briefBody
         }
-        briefBody
     }
 }
 .measuredWindowMetrics()
 ```
 
-**Result:** At both `1440×900` and `900×720`, the sidebar runs full-height while its first control (`Search ⌘K`) aligns on the exact horizontal line as every top-row framed pane (`sidebarFirstControl.minY == topRowStage.minY`). Zero vertical gap separates `WindowHeader` from the canvas, `6 pt` gutters stay pure `desk` with corner-registered seam ticks, and Machine disk or staleness notices appear in the trailing `Chip` (or window-wide stream errors in `.alert`) at the exact same header height without shifting panes.
+At both tested window sizes (1440×900 and 900×720), the sidebar search field starts level with the top row of panes. A Machine warning appears in the running head and preserves that alignment.
 
 ## Visual principles
 
@@ -125,10 +123,11 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 
 ### Frame (`swift/LoopflowDesign/Frame/`)
 
-- **`WindowScaffold` & `WindowMetrics`:** Full-height sidebar beside the canvas column, zero vertical gap between `WindowHeader` and top-row panes, named `6 pt` gutter token, and corner-registered seam ticks (`HairlineDivider` and `DeskSeamTicks` stay `internal` to `LoopflowDesign`). `WindowMetrics` is a non-optional environment value measuring `topInset` (with a `32 pt` unattached floor so borderless/fullscreen/detached views never collapse), `leadingControlsMaxX` from the window's zoom button, `bottomTrailingCornerRadius`, and `isMergedTitleBar`. Mac roots attach `.measuredWindowMetrics()`; offscreen snapshots inject `.detachedFixture` (`32 / 69 / 16`, merged).
-- **`WindowHeader`:** Data-typed canvas running head at exact `metrics.topInset` height. Supports `.runningHead` (collapsed-sidebar toggle clearing `leadingControlsMaxX + Spacing.sm`, Back/Forward, left-dropping crumb trail, Atkinson `.monospacedDigit()` waiting/working counts, Machine label, optional trailing `Chip`) and `.alert`. `.alert` replaces **only the crumb slot** at the same height so navigation, counts, Machine label, and any Machine `Chip` stay visible.
-- **`Pane` & `PaneHeader`:** `Pane` owns stage fill (`stage` / `stageUnfocused`), clip, `1 pt` border, focus transition, and `FrameAnchorKey` (`Anchor<CGRect>` in `WindowScaffoldSpace`). `PaneHeader` owns the single header bar per pane (`.label` or `.modes` leading slot, shared `Pane.inset`, max 3 trailing controls including `⋯`).
-- **Splits (`SplitAxis`, `SplitSizing`, `SplitDivider`, `RatioSplit`):** Gutter-aligned split seams reading the single `6 pt` gutter token.
+- `WindowScaffold` places the full-height sidebar beside the canvas, with the header directly above the panes. It owns the outer gutters and their seam ticks.
+- `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots use `.detachedFixture` (32 pt header, 69 pt clearance, 16 pt radius).
+- `WindowHeader` keeps navigation, counts, Machine label and optional `Chip` visible in both states. The `.runningHead` breadcrumb drops distant ancestors first. A window-wide `.alert` occupies the breadcrumb slot at the same height.
+- `Pane` draws the focused or unfocused sheet and publishes its frame anchor. `PaneHeader` takes a label or mode switch and up to three trailing controls, including `⋯`.
+- `RatioSplit` arranges the Session and Brief side by side. It shares `SplitSizing`, the 6 pt gutter and the draggable `SplitDivider` with the nested Session panes.
 
 ### Signals (`swift/LoopflowDesign/Signals/`)
 

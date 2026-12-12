@@ -141,7 +141,6 @@ struct WorkPage: View {
     let store: WorkStore
     let selection: WorkPageSelection
     let deck: WorkSessionDeckStore
-    @Environment(\.palette) private var palette
 
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
@@ -162,18 +161,12 @@ struct WorkPage: View {
         }
         let sessions = panes.map(\.address)
         let multiplexer = workspace?.multiplexer
-        let visibleTerminals = Set(panes.compactMap { pane -> Address? in
-            guard layout != .page, pane.showsTerminal else { return nil }
-            guard let multiplexer else { return pane.address }
-            return multiplexer.isVisible(pane.address.paneId)
-                ? pane.address : nil
-        })
+        let visiblePanes = panes.filter { pane in
+            layout != .page && (multiplexer?.isVisible(pane.address.paneId) ?? true)
+        }
+        let visibleTerminals = Set(visiblePanes.filter(\.showsTerminal).map(\.address))
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
-        let editable = panes.filter { pane in
-            guard layout != .page, pane.ownsChatComposer else { return false }
-            guard let multiplexer else { return true }
-            return multiplexer.isVisible(pane.address.paneId)
-        }.map(\.address)
+        let editable = visiblePanes.filter(\.ownsChatComposer).map(\.address)
         let composer = store.composer(for: selection)
         let preferredChat = editable.first { $0 == focused } ?? editable.first
         let dropPane = composer.pendingDrop.flatMap { drop in
@@ -188,54 +181,42 @@ struct WorkPage: View {
         let composerFocus = store.restoringVisit.focus == .composer && composer.receipt == nil
             ? checkpointPane ?? preferredChat : nil
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
-        let failedReads = candidates.filter { errors[$0] != nil && store.projection.hasWakeableSession($0) }
-        let sessionNotices = failedReads.compactMap { address in
-            errors[address].map { "Session \(address.id) unavailable · \($0)" }
+        let sessionNotices = candidates.compactMap { address -> String? in
+            guard let error = errors[address], store.projection.hasWakeableSession(address) else { return nil }
+            return "Session \(address.id) unavailable · \(error)"
         }
+        let pageOnly = sessions.isEmpty || layout == .page
         VStack(alignment: .leading, spacing: 0) {
-            let detailFocused = sessions.isEmpty || layout == .page || stageFocus == .detail
-            let interactive = panes.contains { pane in
-                guard layout != .page, !pane.isEndedHeadless else { return false }
-                guard let multiplexer else { return true }
-                return multiplexer.isVisible(pane.address.paneId)
-            }
-            let showsInputBar = !interactive || composer.receipt != nil
-            let detail = WorkDetailView(store: store, selection: selection,
-                layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
-                sessionNotices: sessions.isEmpty || layout == .page ? sessionNotices : [],
-                didFocus: { stageFocus = .detail }, query: deck.query)
-            if sessions.isEmpty || layout == .page {
-                Pane(isFocused: true) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        detail
-                        if showsInputBar {
-                            WorkInputLineView(store: store, selection: selection,
-                                workspaceSession: focused.flatMap { address in
-                                    store.projection.liveSession(at: address).map { (address, $0.title) }
-                                })
-                        }
-                    }
+            let detailFocused = pageOnly || stageFocus == .detail
+            let showsInputBar = visiblePanes.allSatisfy(\.isEndedHeadless) || composer.receipt != nil
+            let input = WorkInputLineView(store: store, selection: selection,
+                workspaceSession: focused.flatMap { address in
+                    store.projection.liveSession(at: address).map { (address, $0.title) }
+                })
+            let detail = Pane(isFocused: detailFocused) {
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkDetailView(store: store, selection: selection,
+                        layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
+                        sessionNotices: pageOnly ? sessionNotices : [],
+                        didFocus: { stageFocus = .detail }, query: deck.query)
+                    if pageOnly { input }
                 }
-                .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
+            }
+            .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
+            if pageOnly {
+                detail
             } else if let workspace {
-                let stagedDetail = Pane(isFocused: detailFocused) { detail }
-                    .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
                 let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint, checkpointPane: checkpointPane,
                     dropPane: dropPane, composerFocus: composerFocus, sessionNotices: sessionNotices)
                 VStack(alignment: .leading, spacing: 0) {
                     if layout == .session {
                         deckView
                     } else {
-                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }) {
+                        RatioSplit(ratio: splitRatio, update: { splitRatio = $0 }) {
                             deckView.environment(\.stateTitleUsesSerif, false)
-                        } second: { stagedDetail }
+                        } second: { detail }
                     }
-                    if showsInputBar {
-                        WorkInputLineView(store: store, selection: selection,
-                            workspaceSession: focused.flatMap { address in
-                                store.projection.liveSession(at: address).map { (address, $0.title) }
-                            })
-                    }
+                    if showsInputBar { input }
                 }
             }
         }

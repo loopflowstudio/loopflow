@@ -4,31 +4,20 @@ Closed UI architecture for **Loopflow Desktop** (macOS 26) and **Loopflow Mobile
 
 Every surface belongs to one of **five typed UI kinds** (`Place`, `Pane`, `Mode`, `Layer`, `Signal`) mounted inside a fixed **`WindowScaffold`** frame (on Desktop) or **`Deck`** frame (on Mobile). Making invalid combinations unspellable in `LoopflowDesign` prevents floating notice strips, duplicate headers, unframed text on `desk`, and terminal teardown on resize.
 
-## Example: one Work window with two low-disk Machines
+## A Work window with two low-disk Machines
 
 ```text
- x=0          244  250                                                  W-6  W
- ┌─────────────┬──┬──────────────────────────────────────────────────────┬──┐ y=0
- │ ● ● ●   [+] │  │ ‹ ›  All Work / Delivery / Record one Run            │  │
- │             │  │                 1 waiting · 2 working · mini [Disk low · 2] │
- ├─────────────┤  ├────────────────────────────────┬──┬──────────────────┤  │ y=topInset
- │ Search   ⌘K │  │ Chat │ TUI  [Session ▾]     ⋯  │  │ Attend  Memory ⋯ │  │ ← ONE top line:
- │ Waiting 1 … │  ├────────────────────────────────┤  ├──────────────────┤  │   sidebarFirstControl.minY
- │ ▾ Studio    │  │                                │  │                  │  │   == topRowStage.minY
- │   ▾ Delivery│  │  Session Pane (focused stage)  │  │ Companion Pane   │  │
- │   ● Record… │  │  [CheckpointCard]              │  │ (stageUnfocused  │  │
- │             │  │  [Composer (Chat only)]        │  │  + 1pt border)   │  │
- │             │  ├────────────────────────────────┴──┴──────────────────┤  │
- │             │  │ Shell Dock (full width, on demand via ⌘J)            │  │
- └─────────────┴──┴──────────────────────────────────────────────────────┴──┘ y=H-6
+ Sidebar            WindowHeader
+                    ‹ ›  All Work / Delivery      1 waiting · This Mac  [Disk low · 2]
+ ─────────────────  ┌──────────────────────────────┐  ┌─────────────────────────────┐
+ Search         ⌘K  │ Session     Chat | TUI     ⋯ │  │ Brief       Attend Memory ⋯ │
+ Waiting · 1        │                              │  │                             │
+ ▾ Studio           │                              │  │                             │
+   ▾ Delivery       │                              │  │                             │
+                    └──────────────────────────────┘  └─────────────────────────────┘
 ```
 
-- **Place:** `Work(id)` (the window's single current destination, joined to Back/Forward history).
-- **Fixed frame:** Full-height `Sidebar` on the left; `WindowHeader` running head above the canvas column at measured `metrics.topInset` with zero vertical gap beneath it.
-- **Panes & Modes:** Focused `Session` pane in `Chat` mode beside an unfocused `Companion` pane (framed on `stageUnfocused` with `1 pt border`), plus an optional `Shell` dock. Location appears once in `WindowHeader` rather than repeating inside the Detail/Companion pane header.
-- **Signals:** Two low-disk Machines surface as one trailing `Chip` (`Disk low · 2`) inside `WindowHeader`. Clicking the chip opens a **Layer** (popover) listing each Machine's name, verbatim sentence, and `as of` timestamp. `sidebarFirstControl.minY` stays level with `topRowStage.minY` whether zero or five Machines report warnings.
-
----
+The **Place** is the selected Work. Its **Panes** show the Session and Brief. Switching the Session's **Mode** between Chat and TUI keeps the current history entry. The disk **Signal** opens a popover **Layer** with each Machine's name, sentence and observation time. The search field and panes share their top edge in both healthy and low-disk windows.
 
 ## 1. The five typed kinds and fixed frame parts
 
@@ -94,6 +83,8 @@ Cross-platform state predicates belong in Rust on the wire so CLI, Desktop, and 
 5. **Location is said once:** The crumb trail renders once in `WindowHeader` (left ancestors drop first via `ViewThatFits` so the nearest crumb survives); `PaneHeader` never repeats the crumb trail.
 
 ### Closed Hybrid B + A canvas grammar
+
+The current Work window pairs Session panes with Brief. The grammar below specifies the planned Companion, Shell dock and narrow layout.
 
 ```text
 Canvas := single(Pane)                                     // AllWork, narrow (<840pt canvas), or zoomed (⇧⌘↩)

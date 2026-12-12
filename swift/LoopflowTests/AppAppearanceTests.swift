@@ -1,4 +1,5 @@
 #if os(macOS)
+import LoopflowDesign
 import AppKit
 import SwiftUI
 import Synchronization

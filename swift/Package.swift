@@ -10,6 +10,7 @@ let package = Package(
         .iOS(.v18),
     ],
     products: [
+        .library(name: "LoopflowDesign", targets: ["LoopflowDesign"]),
         .library(name: "Loopflow", targets: ["Loopflow"]),
         .library(name: "LoopflowMobile", targets: ["LoopflowMobile"]),
         .executable(name: "LoopflowMac", targets: ["LoopflowMac"]),
@@ -20,16 +21,15 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "Loopflow",
-            dependencies: [],
-            path: "Loopflow",
-            exclude: ["Info.plist"],
+            name: "LoopflowDesign",
+            path: "LoopflowDesign",
             resources: [
                 .copy("Fonts"),
                 .copy("Themes")
             ]
         ),
-        .target(name: "LoopflowMobile", dependencies: ["Loopflow"], path: "LoopflowMobile"),
+        .target(name: "Loopflow", dependencies: ["LoopflowDesign"], path: "Loopflow", exclude: ["Info.plist"]),
+        .target(name: "LoopflowMobile", dependencies: ["Loopflow", "LoopflowDesign"], path: "LoopflowMobile"),
         .binaryTarget(
             name: "GhosttyKit",
             url: "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf8.xcframework.zip",
@@ -39,6 +39,7 @@ let package = Package(
             name: "LoopflowMac",
             dependencies: [
                 "Loopflow",
+                "LoopflowDesign",
                 .target(name: "GhosttyKit", condition: .when(platforms: [.macOS])),
                 .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
             ],
@@ -67,7 +68,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LoopflowTests",
-            dependencies: ["LoopflowMac", "Loopflow", "LoopflowMobile", "ViewInspector"],
+            dependencies: ["LoopflowMac", "Loopflow", "LoopflowDesign", "LoopflowMobile", "ViewInspector"],
             path: "LoopflowTests"
         ),
     ]

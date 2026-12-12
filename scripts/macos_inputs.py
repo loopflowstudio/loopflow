@@ -44,6 +44,7 @@ _PROTOCOL_INPUTS = (
 )
 IOS_INPUTS = (
     "swift/Loopflow/",
+    "swift/LoopflowDesign/",
     "swift/LoopflowMobile/",
     "swift/LoopflowiOS",
     "swift/ios.yml",

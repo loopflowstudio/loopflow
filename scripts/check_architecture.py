@@ -172,6 +172,7 @@ SCAN_ROOTS = (
     Path("rust/loopflow-execution"),
     Path("rust/loopflow-storage"),
     Path("swift/Loopflow"),
+    Path("swift/LoopflowDesign"),
     Path("swift/LoopflowMac"),
     Path("swift/README.md"),
     Path("website"),

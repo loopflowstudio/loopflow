@@ -28,7 +28,7 @@ public struct HoverRevealed<Content: View>: View {
         self.init(when: { flag.isHovered == whileHovered }, animate: true, content: content)
     }
 
-    init(when isShown: @escaping () -> Bool, animate: Bool = false, @ViewBuilder content: () -> Content) {
+    public init(when isShown: @escaping () -> Bool, animate: Bool = false, @ViewBuilder content: () -> Content) {
         self.isShown = isShown
         self.animate = animate
         self.content = content()

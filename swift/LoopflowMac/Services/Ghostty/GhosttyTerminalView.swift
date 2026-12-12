@@ -1,6 +1,7 @@
 // SwiftUI view for embedding Ghostty terminal.
 // Uses NSViewRepresentable to bridge the Metal-rendered terminal surface.
 
+import LoopflowDesign
 import SwiftUI
 import AppKit
 import OSLog

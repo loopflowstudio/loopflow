@@ -1,4 +1,5 @@
 #if os(macOS)
+import LoopflowDesign
 import AppKit
 import SwiftUI
 import Testing
@@ -127,7 +128,7 @@ struct OffscreenSnapshotHarnessTests {
 
     private func capture(in directory: URL, themes: [ThemeDefinition], density: InterfaceDensity,
                          surfaces: [Surface] = Surface.all) async throws {
-        bootstrapLoopflowApp()
+        LoopflowDesign.bootstrapLoopflowApp()
         let fixtures = try await Fixtures()
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: cache) }

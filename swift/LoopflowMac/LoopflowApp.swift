@@ -1,3 +1,4 @@
+import LoopflowDesign
 import SwiftUI
 import AppKit
 import Loopflow
@@ -96,7 +97,7 @@ struct LoopflowApp: App {
             DesktopVitals.home.start()
             AppUpdates.adoptIfUpdated()
         }
-        bootstrapLoopflowApp()
+        LoopflowDesign.bootstrapLoopflowApp()
         // Enrich our own process PATH before any children spawn, so tools launched
         // by Wave launchers can find git and agent CLIs that live in
         // Homebrew or ~/.local/bin.

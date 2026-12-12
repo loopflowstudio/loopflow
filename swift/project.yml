@@ -22,21 +22,34 @@ packages:
     from: 2.7.0
 
 targets:
+  LoopflowDesign:
+    type: framework
+    supportedDestinations: [macOS, iOS]
+    sources:
+      - path: LoopflowDesign
+        excludes:
+          - Fonts
+          - Themes
+      - path: LoopflowDesign/Fonts
+        buildPhase: resources
+        type: folder
+      - path: LoopflowDesign/Themes
+        buildPhase: resources
+        type: folder
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.loopflow.design.framework
+        DEFINES_MODULE: YES
   Loopflow:
     type: framework
     supportedDestinations: [macOS, iOS]
     sources:
       - path: Loopflow
-        excludes:
-          - Info.plist
-          - Fonts
-          - Themes
-      - path: Loopflow/Fonts
-        buildPhase: resources
-        type: folder
-      - path: Loopflow/Themes
-        buildPhase: resources
-        type: folder
+        excludes: [Info.plist]
+    dependencies:
+      - target: LoopflowDesign
+        embed: false
     settings:
       base:
         INFOPLIST_FILE: Loopflow/Info.plist
@@ -48,6 +61,8 @@ targets:
     sources: [LoopflowMobile]
     dependencies:
       - target: Loopflow
+        embed: false
+      - target: LoopflowDesign
         embed: false
     settings:
       base:
@@ -70,6 +85,8 @@ targets:
         type: folder
     dependencies:
       - target: Loopflow
+      - target: LoopflowDesign
+        embed: true
       - package: Sparkle
     postBuildScripts:
       - name: Stamp app build identity
@@ -122,6 +139,8 @@ targets:
       - path: LoopflowTests
     dependencies:
       - target: LoopflowMac
+      - target: LoopflowDesign
+        embed: false
       - target: LoopflowMobile
         embed: true
       - package: ViewInspector

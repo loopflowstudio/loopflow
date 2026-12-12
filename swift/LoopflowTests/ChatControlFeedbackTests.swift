@@ -1,3 +1,4 @@
+@testable import LoopflowDesign
 import AppKit
 import Testing
 @testable import Loopflow

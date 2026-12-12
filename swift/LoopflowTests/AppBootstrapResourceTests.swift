@@ -1,10 +1,21 @@
+@testable import LoopflowDesign
 import CoreText
 import Foundation
 import Testing
-@testable import Loopflow
+import Loopflow
 
 @Suite("App Bootstrap Resources")
 struct AppBootstrapResourceTests {
+    @Test("The Design bundle owns nine font faces and 24 catalogue themes")
+    func resourceCounts() throws {
+        let bundle = Bundle.loopflowDesignResources
+        let fonts = bundle.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? []
+        let catalogue = try #require(bundle.url(forResource: "Catalogue", withExtension: nil, subdirectory: "Themes"))
+        #expect(fonts.count == 9)
+        #expect(try ThemeFile.directory(catalogue).count == 24)
+        #expect(ThemeDefinition.builtins.count == 24)
+    }
+
     @Test("The New Task title and workflow labels have glyphs in their bundled faces")
     func newTaskGlyphs() throws {
         for (face, text) in [(Typography.serifFace, "What do you want?"),
@@ -24,7 +35,7 @@ struct AppBootstrapResourceTests {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let resources = root.appendingPathComponent("Contents/Resources", isDirectory: true)
         let resourceBundle = resources.appendingPathComponent(
-            "LoopflowSwift_Loopflow.bundle",
+            "LoopflowSwift_LoopflowDesign.bundle",
             isDirectory: true
         )
         try FileManager.default.createDirectory(
@@ -33,14 +44,14 @@ struct AppBootstrapResourceTests {
         )
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let resolved = Bundle.packagedLoopflowResources(at: resources)
+        let resolved = Bundle.packagedLoopflowDesignResources(at: resources)
 
         #expect(resolved?.bundleURL.standardizedFileURL == resourceBundle.standardizedFileURL)
     }
 
     @Test("every ramp face is a bundled font, and the mono has real bold and italic faces")
     func rampFacesAreBundled() {
-        bootstrapLoopflowApp()
+        Loopflow.bootstrapLoopflowApp()
         for face in [Typography.serifFace, Typography.sansFace, Typography.sansStrongFace, Typography.monoFace] {
             let font = CTFontCreateWithName(face as CFString, 13, nil)
             #expect(CTFontCopyPostScriptName(font) as String == face)

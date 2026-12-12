@@ -1,6 +1,7 @@
 // Manager for the embedded Ghostty terminal.
 // Wraps the libghostty C API for terminal embedding in Loopflow.
 
+import LoopflowDesign
 import Foundation
 import Loopflow
 import SwiftUI

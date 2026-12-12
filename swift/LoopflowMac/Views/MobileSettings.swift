@@ -1,3 +1,4 @@
+import LoopflowDesign
 import AppKit
 import CoreImage.CIFilterBuiltins
 import Loopflow

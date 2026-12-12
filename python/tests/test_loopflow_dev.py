@@ -62,8 +62,8 @@ def test_dev_app_runs_under_its_own_executable_name(
     swift = tmp_path / "swift"
     (swift / ".build/debug").mkdir(parents=True)
     (swift / ".build/debug/LoopflowMac").write_bytes(b"fresh")
-    fonts = Path("LoopflowSwift_Loopflow.bundle/Fonts")
-    font_source = Path(__file__).resolve().parents[2] / "swift/Loopflow/Fonts"
+    fonts = Path("LoopflowSwift_LoopflowDesign.bundle/Fonts")
+    font_source = Path(__file__).resolve().parents[2] / "swift/LoopflowDesign/Fonts"
     bundled_fonts = swift / ".build/debug" / fonts
     bundled_fonts.mkdir(parents=True)
     faces = ["OldStandard-Regular.ttf", "AtkinsonHyperlegibleNext-Regular.ttf"]

@@ -1,4 +1,4 @@
-// Written by scripts/theme_catalogue.py from swift/Loopflow/Themes/Catalogue; do not edit.
+// Written by scripts/theme_catalogue.py from swift/LoopflowDesign/Themes/Catalogue; do not edit.
 var THEMES = {
 "Loopflow Light": {
 "_mode": "light",

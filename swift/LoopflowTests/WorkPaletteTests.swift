@@ -1,4 +1,5 @@
 #if os(macOS)
+import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector

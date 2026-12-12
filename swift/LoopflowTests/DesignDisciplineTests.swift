@@ -19,7 +19,7 @@ struct DesignDisciplineTests {
                 .filter { $0.pathExtension == "swift" } ?? []
             for file in files {
                 let relative = String(file.path.dropFirst(swiftRoot.path.count + 1))
-                let inDesign = relative.contains("/Design/")
+                let inDesign = relative.hasPrefix("LoopflowDesign/") || relative.contains("/Design/")
                 let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
                 for (index, line) in lines.enumerated() {
                     let code = line.components(separatedBy: "//").first ?? line
@@ -34,9 +34,18 @@ struct DesignDisciplineTests {
         return violations
     }
 
-    @Test("Loopflow, LoopflowMac and LoopflowiOS set every font from the ramp")
+    @Test("The design module owns visuals independently of app and renderer modules")
+    func designHasNoAppImports() throws {
+        let violations = try Self.violations(in: ["LoopflowDesign"], [
+            (#"\bimport\s+(?:\w+\s+)?(Loopflow|LoopflowMac|LoopflowMobile|LoopflowiOS|GhosttyKit|Sparkle)\b"#,
+             "an app or renderer import in LoopflowDesign", false),
+        ])
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
+    @Test("Shared and app views set every font from the ramp")
     func everyFontComesFromTheRamp() throws {
-        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS"], [
+        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS"], [
             (#"(Font)?\.custom\("#, "a face chosen outside Design/", true),
             (#"\.system\("#, "a system font outside the design ramp's fallback", true),
             (#"\.font\(\.(largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2)\b"#, "a system text style", false),
@@ -55,7 +64,7 @@ struct DesignDisciplineTests {
 
     @Test("Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system")
     func everyMeasureIsNamed() throws {
-        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac"], [
+        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac"], [
             (#"\b(size|fixedSize): *[0-9]"#, "a font size outside the ramp", true),
             (#"\.padding\(([^)]*, *)?-?[0-9]"#, "a padding outside Spacing", false),
             (#"spacing: *[1-9]"#, "a spacing outside Spacing", false),

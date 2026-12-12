@@ -1,3 +1,4 @@
+import LoopflowDesign
 import SwiftUI
 
 struct ChatComposerView: View {

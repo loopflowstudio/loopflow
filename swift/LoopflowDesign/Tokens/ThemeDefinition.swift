@@ -96,7 +96,7 @@ public struct ThemeDefinition: Identifiable, Hashable, Sendable {
     /// The fixed catalogue: Loopflow's own pair first, then the families by name. Every family's
     /// themes start with its name, so both appearances list the families in one order.
     public static let builtins: [Self] = {
-        guard let directory = Bundle.loopflowResources.url(forResource: "Themes", withExtension: nil)?
+        guard let directory = Bundle.loopflowDesignResources.url(forResource: "Themes", withExtension: nil)?
             .appendingPathComponent("Catalogue", isDirectory: true) else {
             preconditionFailure("Bundled themes are missing")
         }

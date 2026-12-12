@@ -55,7 +55,7 @@ public enum InterfaceDensity: String, CaseIterable, Sendable {
     case compact, comfortable
 
     public static let columnMax: CGFloat = 720
-    static let composerWritingHeight: CGFloat = 40
+    public static let composerWritingHeight: CGFloat = 40
     public var title: String { rawValue.capitalized }
     public var stripHeight: CGFloat { self == .compact ? 32 : 38 }
     public var columnInset: CGFloat { self == .compact ? Spacing.lg : Spacing.xl }
@@ -163,7 +163,7 @@ public enum Typography {
     /// The Mac text step in points for AppKit fields.
     public static let textSize: CGFloat = 13
     /// The iPhone body step before Dynamic Type scaling in UIKit fields.
-    static let iPhoneTextSize: CGFloat = 17
+    public static let iPhoneTextSize: CGFloat = 17
     /// Ghostty's `font-size` default; the person's configuration replaces it on the Mac.
     #if os(iOS)
     public static let terminalSize: CGFloat = 12

@@ -64,7 +64,7 @@ cargo fmt
 - Drop preconditions rather than adding guards or allowlists.
 - Mock side effects, not internal wiring; never add factory traits or test-only production parameters (use closures or `#[cfg(test)]`).
 - Fix root causes of flaky tests instead of retrying or widening timeouts.
-- Swift UI changes run on the `desktop` or `mobile` flow (never plain `code`), compose strictly from `swift/Loopflow/Design/` controls (see `DESIGN.md`), and require inspecting rendered screenshots (`uv run python scripts/loopflow-dev.py screenshots` / Simulator) before publishing.
+- Swift UI changes run on the `desktop` or `mobile` flow (never plain `code`), compose strictly from `swift/LoopflowDesign/` controls (see `DESIGN.md`), and require inspecting rendered screenshots (`uv run python scripts/loopflow-dev.py screenshots` / Simulator) before publishing.
 - Commit messages explain what changed and why in one sentence to one paragraph; no AI attribution footers.
 
 ## Voice

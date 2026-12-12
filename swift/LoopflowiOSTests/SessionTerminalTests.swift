@@ -1,4 +1,5 @@
 import GhosttyKit
+import LoopflowDesign
 import Loopflow
 import XCTest
 import UIKit

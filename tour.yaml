@@ -1,0 +1,16 @@
+at: 464c0f09122682b801cf7afe9abe9dd01c11861b
+first:
+  - path: docs/surfaces.md
+    why: companion pane behavior and outcome
+  - path: swift/LoopflowMac/Work/WorkCompanion.swift
+    why: companion state model
+  - path: swift/LoopflowMac/Work/WorkCompanionPane.swift
+    why: pane view and switching
+  - path: swift/LoopflowMac/Work/WorkChangesReading.swift
+  - path: swift/LoopflowMac/Work/WorkChangesView.swift
+  - path: swift/LoopflowMac/Work/WorkFilesView.swift
+  - path: swift/Loopflow/Views/ReviewFileView.swift
+    why: shared diff rendering
+  - path: swift/Loopflow/Models/DiffPatch.swift
+  - path: swift/LoopflowTests/
+    why: tests

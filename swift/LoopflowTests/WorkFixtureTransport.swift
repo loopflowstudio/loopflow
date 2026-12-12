@@ -31,6 +31,9 @@ actor WorkFixtureTransport: WorkTransport {
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
+    private var loseCheckpointResponse = false
+    private(set) var checkpointReads: [WaitingStop.ID] = []
+    private(set) var checkpointWrites: [CheckpointReplyRequest] = []
     private(set) var callCount = 0
     private(set) var runReadCount = 0
     private(set) var workTreeScopes: [Bool] = []
@@ -444,8 +447,32 @@ actor WorkFixtureTransport: WorkTransport {
 }
 
 extension WorkFixtureTransport {
+    func removeSessions(from work: WorkId) throws {
+        for (machine, report) in readings {
+            guard let state = report.state, let index = state.works.firstIndex(where: { $0.workId == work }) else { continue }
+            var fields = try Self.fields(state)
+            var rows: [[String: Any]] = try Self.cast(fields["works"])
+            rows[index]["sessions"] = []
+            rows[index]["primary_session_id"] = NSNull()
+            fields["works"] = rows
+            publish(try Self.decode(fields), on: machine)
+        }
+    }
+
+    func loseNextCheckpointResponse() { loseCheckpointResponse = true }
+
+    func checkpointOutcome(_ stop: WaitingStop) throws -> CheckpointOutcome {
+        checkpointReads.append(stop.id)
+        guard isAvailable(stop.machine) else { throw FixtureError.offline }
+        let checkpoints = readings[stop.machine]?.state?.works.first { $0.workId == stop.work }?.checkpoints ?? []
+        guard let checkpoint = checkpoints.first(where: { $0.runStepId == stop.id.runStepId }) else { return .notFound }
+        guard checkpoint.generation == stop.id.generation else { return .stale }
+        return checkpoint.answer.map { .answered(answer: $0) } ?? .waiting
+    }
+
     func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) throws -> CheckpointReplyResult {
         callCount += 1
+        checkpointWrites.append(request)
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in
             row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }
@@ -497,6 +524,10 @@ extension WorkFixtureTransport {
         let updatedState: MachineState = try Self.decode(fields)
         runs[machine]?[runId] = updatedRun
         publish(updatedState, on: machine)
+        if loseCheckpointResponse {
+            loseCheckpointResponse = false
+            throw ServerError(code: "outcome_unknown", message: "Reply lost.", data: .null)
+        }
         return .accepted(answer: answer)
     }
 

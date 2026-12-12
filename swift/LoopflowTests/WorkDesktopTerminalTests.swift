@@ -12,6 +12,7 @@ extension WorkDesktopTests {
         let firstPage = WorkPageSelection.work(WorkId("first"))
         let secondPage = WorkPageSelection.work(WorkId("second"))
         let original = try #require(deck.panes(for: firstPage, sessions: [first, second]))
+        original.multiplexer.openBeside("\(second.machine)/\(second.id)", from: original.multiplexer.focusedPaneId)
         let terminal = TerminalIdentity.session(first.id, machineId: first.machine)
         let view = original.surfaces.view(for: terminal)
         let shared = TerminalIdentity.session(second.id, machineId: second.machine)

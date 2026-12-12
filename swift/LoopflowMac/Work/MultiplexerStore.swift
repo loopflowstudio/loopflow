@@ -27,16 +27,6 @@ indirect enum LayoutNode: Sendable, Equatable {
         }
     }
 
-    func splitting(_ paneId: String, axis: SplitAxis, adding newPane: String) -> LayoutNode {
-        switch self {
-        case .leaf(let id):
-            id == paneId ? .split(axis, first: self, second: .leaf(newPane), ratio: 0.5) : self
-        case .split(let current, let first, let second, let ratio):
-            .split(current, first: first.splitting(paneId, axis: axis, adding: newPane),
-                second: second.splitting(paneId, axis: axis, adding: newPane), ratio: ratio)
-        }
-    }
-
     /// Updates the one split whose opposing subtrees contain the two panes,
     /// named in layout order.
     func updatingRatio(between first: String, and second: String, ratio: Double) -> LayoutNode {
@@ -77,24 +67,43 @@ final class MultiplexerStore {
             && (zoomedPaneId == nil || zoomedPaneId == paneId)
     }
 
-    /// Live Sessions join and leave independently of the layout. Keep surviving
-    /// leaves, split ratios and focus when that inventory changes.
+    /// Inventory changes may close panes. Opening a second pane is explicit.
     func reconcile(_ paneIds: [String]) {
         guard let first = paneIds.first else { return }
-        let ids = Set(paneIds)
-        var next = layout.removing(Set(layout.paneIds).subtracting(ids)) ?? .leaf(first)
-        for id in paneIds where !next.paneIds.contains(id) {
-            let existing = next.paneIds
-            let axis: SplitAxis = existing.count.isMultiple(of: 2) ? .vertical : .horizontal
-            next = next.splitting(existing.last ?? first, axis: axis, adding: id)
-        }
+        let available = Set(paneIds)
+        let next = layout.removing(Set(layout.paneIds).subtracting(available)) ?? .leaf(first)
         if next != layout { layout = next }
-        if let zoomedPaneId, !ids.contains(zoomedPaneId) { self.zoomedPaneId = nil }
-        let collapsed = collapsedPaneIds.intersection(ids)
+        let open = Set(next.paneIds)
+        if let zoomedPaneId, !open.contains(zoomedPaneId) { self.zoomedPaneId = nil }
+        let collapsed = collapsedPaneIds.intersection(open)
         if collapsed != collapsedPaneIds { collapsedPaneIds = collapsed }
-        if !ids.contains(focusedPaneId) {
-            setFocusedPane((visibleLayout ?? next).paneIds[0])
+        if !open.contains(focusedPaneId) {
+            setFocusedPane(next.paneIds.first { !collapsed.contains($0) } ?? next.paneIds[0])
         }
+    }
+
+    func show(_ paneId: String) {
+        if !layout.paneIds.contains(paneId) {
+            let next: LayoutNode = if case .split(let axis, let first, let second, let ratio) = layout {
+                .split(axis, first: first.paneIds.contains(focusedPaneId) ? .leaf(paneId) : first,
+                       second: second.paneIds.contains(focusedPaneId) ? .leaf(paneId) : second, ratio: ratio)
+            } else {
+                .leaf(paneId)
+            }
+            if zoomedPaneId == focusedPaneId { zoomedPaneId = paneId }
+            collapsedPaneIds.remove(focusedPaneId)
+            layout = next
+        }
+        setFocusedPane(paneId)
+    }
+
+    func openBeside(_ paneId: String, from primary: String) {
+        guard paneId != primary else { return }
+        layout = .split(.vertical, first: .leaf(primary), second: .leaf(paneId), ratio: 0.5)
+        collapsedPaneIds.removeAll()
+        zoomedPaneId = nil
+        focusBeforeZoom = nil
+        setFocusedPane(paneId)
     }
 
     func setCollapsed(paneId: String, collapsed: Bool) {

@@ -7,7 +7,6 @@ struct ChatComposerView: View {
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
-    var checkpoint: Checkpoint?
     var readyCheckpoint: WaitingStop?
     var checkpointShortcuts = true
     var stageFocused = true
@@ -24,22 +23,11 @@ struct ChatComposerView: View {
                                        connected: canSend && model.awaitingFirstLive == nil, compact: compactSwitcher)
     }
 
-    private enum OpenCheckpoint {
-        case ready(WaitingStop, Checkpoint, CheckpointReply.Submit)
-        case local(Checkpoint, SessionChatActions.ReplyCheckpoint)
-    }
-
-    private var openCheckpoint: OpenCheckpoint? {
-        guard !isReadOnly else { return nil }
-        if canSend, let target = readyCheckpoint, let mobile = actions.mobileCheckpoint,
-           let checkpoint = model.openReadyCheckpoint(target), !model.isSteeringInstead(of: checkpoint) {
-            return .ready(target, checkpoint, mobile.submit)
-        }
-        if let checkpoint = model.openCheckpoint(checkpoint), let reply = actions.checkpointReply,
-           !model.isSteeringInstead(of: checkpoint) {
-            return .local(checkpoint, reply)
-        }
-        return nil
+    private var openCheckpoint: Checkpoint? {
+        guard !isReadOnly, canSend, actions.mobileCheckpoint != nil,
+              let checkpoint = model.openReadyCheckpoint(readyCheckpoint),
+              !model.isSteeringInstead(of: checkpoint) else { return nil }
+        return checkpoint
     }
 
     var body: some View {
@@ -53,7 +41,7 @@ struct ChatComposerView: View {
 
     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
-        let hasMobileReceipt = model.mobileCheckpointReply != nil && actions.mobileCheckpoint != nil
+        let hasMobileReceipt = model.checkpointReply != nil && actions.mobileCheckpoint != nil
         let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
             || model.checkpointNotices.current != nil || hasMobileReceipt || isReadOnly
             || openCheckpoint != nil || hasComposerAnnex
@@ -81,7 +69,7 @@ struct ChatComposerView: View {
                     .foregroundStyle(palette.textSecondary)
                     .padding(.horizontal, Spacing.sm)
                 }
-                if let reply = model.mobileCheckpointReply, let mobile = actions.mobileCheckpoint {
+                if let reply = model.checkpointReply, let mobile = actions.mobileCheckpoint {
                     MobileCheckpointReceiptView(reply: reply, connected: canSend, notices: model.checkpointNotices, read: mobile.read)
                         .padding(.horizontal, Spacing.sm)
                 }
@@ -89,18 +77,10 @@ struct ChatComposerView: View {
                     Text("Ended · read-only")
                         .font(Typography.meta)
                         .foregroundStyle(palette.textSecondary)
-                } else if let open = openCheckpoint {
-                    switch open {
-                    case .ready(let target, let checkpoint, let submit):
-                        ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: model.lastReadSucceeded,
-                                           shortcuts: checkpointShortcuts && !model.hasReadingOverlay, allowOfflineHold: false) { option in
-                            await model.answerReadyCheckpoint(target, option: option, connected: canSend, using: submit)
-                        }
-                    case .local(let checkpoint, let reply):
-                        ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
-                                           shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
-                            await model.answerCheckpoint(checkpoint, option: option, connected: canSend && model.lastReadSucceeded, using: reply)
-                        }
+                } else if let checkpoint = openCheckpoint, let target = readyCheckpoint, let mobile = actions.mobileCheckpoint {
+                    ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: model.lastReadSucceeded,
+                                       shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
+                        await model.answerReadyCheckpoint(target, option: option, connected: canSend, using: mobile.submit)
                     }
                 } else {
                     composerAnnex
@@ -115,15 +95,12 @@ struct ChatComposerView: View {
 
     private var hasComposerAnnex: Bool {
         guard !isReadOnly, openCheckpoint == nil else { return false }
-        return model.heldCheckpoint != nil || !(actions.reviewComments?.items.isEmpty ?? true)
+        return !(actions.reviewComments?.items.isEmpty ?? true)
             || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
     }
 
     /// Things that ride with the next message sit on the Stage, above the Command Bar hairline.
     @ViewBuilder private var composerAnnex: some View {
-        if let held = model.heldCheckpoint {
-            HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
-        }
         if let comments = actions.reviewComments, !comments.items.isEmpty {
             Text(verbatim: ReviewComment.message(comments.items))
                 .lineLimit(2)
@@ -159,10 +136,7 @@ struct ChatComposerView: View {
     }
 
     private var canReturnToCheckpoint: Bool {
-        if canSend, actions.mobileCheckpoint != nil, let checkpoint = model.openReadyCheckpoint(readyCheckpoint) {
-            return model.isSteeringInstead(of: checkpoint)
-        }
-        guard actions.checkpointReply != nil, let checkpoint = model.openCheckpoint(checkpoint) else { return false }
+        guard canSend, actions.mobileCheckpoint != nil, let checkpoint = model.openReadyCheckpoint(readyCheckpoint) else { return false }
         return model.isSteeringInstead(of: checkpoint)
     }
 

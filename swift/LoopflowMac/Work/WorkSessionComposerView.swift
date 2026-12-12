@@ -2,9 +2,16 @@ import LoopflowDesign
 import Loopflow
 import SwiftUI
 
-enum WorkInputTarget: Equatable {
-    case checkpoint(work: WorkId, machine: String, stop: Checkpoint)
-    case steer(SteerTarget, title: String, machine: String?)
+struct WorkSteerTarget: Equatable {
+    let destination: SteerTarget
+    let title: String
+    let machine: String?
+
+    init(_ destination: SteerTarget, title: String, machine: String?) {
+        self.destination = destination
+        self.title = title
+        self.machine = machine
+    }
 }
 
 @MainActor @Observable
@@ -15,12 +22,11 @@ final class WorkComposer {
     }
 
     private let send = ReplySend()
-    private(set) var draftTarget: WorkInputTarget?
+    private(set) var draftTarget: WorkSteerTarget?
     private(set) var draft = ""
     private(set) var savedSteer: SteerReceipt?
     private var steerMachine: String?
     private var retracting = false
-    private var heldReply: (text: String, target: WorkInputTarget)?
     private(set) var pendingDrop: PendingDrop?
     @ObservationIgnored private var chatHost: (id: UUID, session: WorkTreeProjection.SessionAddress)?
     var chatDropSession: WorkTreeProjection.SessionAddress? { chatHost?.session }
@@ -37,7 +43,8 @@ final class WorkComposer {
         return nil
     }
 
-    func edit(_ value: String, to target: WorkInputTarget) {
+    func edit(_ value: String, to target: WorkSteerTarget) {
+        guard value.utf8.count <= WorkDrop.textLimit else { return }
         if draftTarget == nil { draftTarget = target }
         draft = value
         if let pendingDrop { self.pendingDrop = PendingDrop(session: pendingDrop.session, text: value) }
@@ -53,33 +60,29 @@ final class WorkComposer {
     private func resetStagedDraft() {
         draftWriter = nil
         pendingDrop = nil
-        draft = heldReply?.text ?? ""
-        draftTarget = heldReply?.target
-        heldReply = nil
+        draft = ""
+        draftTarget = nil
     }
 
-    func stage(_ text: String, to target: WorkInputTarget, session: WorkTreeProjection.SessionAddress?,
+    func stage(_ text: String, to target: WorkSteerTarget, session: WorkTreeProjection.SessionAddress?,
                write: (@MainActor (String) async -> Void)?) throws {
-        let replacesReply: Bool = if case .checkpoint = draftTarget { true } else { false }
-        let staged = replacesReply || !hasDraft ? text : draft + "\n\n" + text
+        let staged = hasDraft ? draft + "\n\n" + text : text
         guard staged.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
-        if replacesReply, let draftTarget { heldReply = (draft, draftTarget) }
-        if replacesReply || draftTarget == nil { draftTarget = target }
+        if draftTarget == nil { draftTarget = target }
         draftWriter = draftWriter ?? write
         draft = staged
         pendingDrop = PendingDrop(session: pendingDrop?.session ?? session, text: staged)
         syncStagedDraft(staged, delay: .zero)
     }
 
-    func consumePendingDrop(into model: SessionChatModel, at address: WorkTreeProjection.SessionAddress,
-                            beside checkpoint: Checkpoint? = nil) async {
+    func consumePendingDrop(into model: SessionChatModel, at address: WorkTreeProjection.SessionAddress) async {
         guard let pendingDrop, pendingDrop.session == nil || pendingDrop.session == address, !busy else { return }
         // Finish a write already handed off before Chat continuity becomes the writer.
         await savingDraft?.value
         guard !Task.isCancelled, self.pendingDrop == pendingDrop, !busy else { return }
         scheduledDraft?.cancel()
         resetStagedDraft()
-        model.stageDraft(pendingDrop.text, beside: checkpoint)
+        model.stageDraft(pendingDrop.text)
     }
 
     func offerChatDropTarget(_ address: WorkTreeProjection.SessionAddress?, host: UUID) {
@@ -105,25 +108,16 @@ final class WorkComposer {
         let target = draftTarget
         let text = draft
         let restore = await send.send(text, notices: store.notices) { requestID in
-            switch target {
-            case .checkpoint(let work, let machine, let stop):
-                let request = CheckpointReplyRequest(runStepId: stop.runStepId, generation: stop.generation, value: text)
-                let answer = try await store.reply(request, work: work, machine: machine, requestID: requestID)
-                savedSteer = nil
-                return .checkpoint(answer)
-            case .steer(let target, _, let machine):
-                let saved = try await store.sendSteer(text, to: target, on: machine, delivery: delivery, requestID: requestID)
-                steerMachine = machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
-                savedSteer = saved
-                return .saved(saved)
-            }
+            let saved = try await store.sendSteer(text, to: target.destination, on: target.machine,
+                                                 delivery: delivery, requestID: requestID)
+            steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
+            savedSteer = saved
+            return .saved(saved)
         }
         // Keep a newer drop if it arrived while this draft was being sent.
         if !restore, self.draftTarget == draftTarget {
             if draft == text { clear() }
             else if draft.hasPrefix(text + "\n\n") { edit(String(draft.dropFirst(text.count + 2)), to: draftTarget) }
-        } else if !restore, heldReply?.target == draftTarget, heldReply?.text == text {
-            heldReply = nil
         }
     }
 
@@ -152,68 +146,59 @@ final class WorkComposer {
     }
 }
 
-struct WorkInputLineView: View {
+struct WorkSessionComposerView: View {
     let store: WorkStore
     let selection: WorkPageSelection
     var workspaceSession: (WorkTreeProjection.SessionAddress, String)? = nil
+    var focusRequest = 0
+    var showsField = true
 
     @Environment(\.palette) private var palette
     @FocusState private var composerFocused: Bool
-    @State private var steerOverride: WorkInputTarget?
+    @State private var queued = false
     @State private var preview: SteerReaders?
     @State private var previewedTarget: SteerTarget?
 
     private var composer: WorkComposer { store.composer(for: selection) }
 
     var body: some View {
-        let checkpoint = checkpointTarget
-        let steer = steerTarget
-        let defaultTarget = checkpoint.flatMap { $0 == steerOverride ? nil : $0 } ?? steer
-        let target = composer.draftTarget ?? defaultTarget
-        let previewScope = target.flatMap { target -> PreviewScope? in
-            guard case .steer(let destination, _, let machine) = target else { return nil }
-            return PreviewScope(target: destination, machine: machine, sessions: previewSessions(for: destination))
+        let target = showsField ? composer.draftTarget ?? steerTarget : nil
+        let previewScope = target.map {
+            PreviewScope(target: $0.destination, machine: $0.machine, sessions: previewSessions(for: $0.destination))
         }
         if target != nil || composer.receipt != nil {
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Rectangle().fill(palette.stageEdge).frame(height: 1)
+                Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     if let target {
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                             targetLine(target)
                             Spacer(minLength: 0)
-                            if let checkpoint, steer != nil, composer.draftTarget == nil {
-                                if case .checkpoint = target {
-                                    Button("Steer instead") { steerOverride = checkpoint }
-                                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                                } else {
-                                    Button("Answer Checkpoint") { steerOverride = nil }
-                                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                                }
-                            }
-                            if composer.draftTarget != nil, composer.draftTarget != defaultTarget {
+                            if composer.draftTarget != nil, composer.draftTarget != steerTarget {
                                 Button("Clear draft") { composer.clear() }
                                     .buttonStyle(LoopflowButtonStyle(.quiet))
                             }
                         }
                         .font(Typography.meta)
                         HStack(spacing: Spacing.sm) {
-                            field(for: target)
+                            let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })
+                            InputField("Write a Steer…", text: value) { submit(target) }
+                                .focused($composerFocused)
                                 .disabled(composer.busy)
-                            Button(actionLabel(target)) { Task { await composer.submit(to: store) } }
-                                .buttonStyle(LoopflowButtonStyle())
-                                .disabled(composer.busy || !composer.hasDraft || !canSend(target))
-                            if case .steer = target {
-                                Button("Queue") { Task { await composer.submit(to: store, delivery: .afterTurn) } }
-                                    .buttonStyle(LoopflowButtonStyle())
-                                    .keyboardShortcut(.return, modifiers: .command)
-                                    .help("Send to \(target.steerTitle) after its turn (⌘Enter)")
-                                    .disabled(composer.busy || !composer.hasDraft || !canSend(target))
+                            SegmentedSwitch(items: [.init(false, "Steer"), .init(true, "Queue")],
+                                            selection: queued, compact: true) { queued = $0 }
+                            Button { submit(target) } label: {
+                                Image(systemName: "arrow.up").frame(width: HitTarget.minimum, height: HitTarget.minimum)
                             }
+                            .buttonStyle(LoopflowButtonStyle(.accent))
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .help(queued ? "Queue to \(target.title) (⌘Enter)" : "Steer \(target.title) (⌘Enter)")
+                            .accessibilityLabel(queued ? "Queue" : "Steer")
+                            .disabled(composer.busy || !composer.hasDraft || !canSend(target))
                         }
                     }
                     if let receipt = composer.receipt {
-                        WorkInputReceiptView(receipt: receipt, canRetract: !composer.busy) {
+                        WorkSteerReceiptView(receipt: receipt, canRetract: !composer.busy) {
                             Task { await composer.retract(through: store) }
                         }
                     }
@@ -227,6 +212,7 @@ struct WorkInputLineView: View {
                     composerFocused = true
                 }
             }
+            .onChange(of: focusRequest) { _, _ in composerFocused = true }
             .onChange(of: composerFocused) { _, focused in
                 if focused { store.noteFocus(.composer, on: .page(selection)) }
             }
@@ -252,41 +238,34 @@ struct WorkInputLineView: View {
         }
     }
 
-    private var checkpointTarget: WorkInputTarget? {
-        guard case .work(let work) = selection, let report = store.answeringCheckpoint(for: work) else { return nil }
-        return .checkpoint(work: work, machine: report.machine, stop: report.value)
-    }
-
-    private var steerTarget: WorkInputTarget? {
+    private var steerTarget: WorkSteerTarget? {
         switch selection {
         case .work(let id):
             guard let work = store.projection.work(id) else { return nil }
-            return .steer(.work(workId: id), title: work.title, machine: nil)
+            return WorkSteerTarget(.work(workId: id), title: work.title, machine: nil)
         case .session(let machine, let id):
             return store.projection.session(selection).map {
-                .steer(.session(sessionId: id), title: $0.value.title, machine: machine)
+                WorkSteerTarget(.session(sessionId: id), title: $0.value.title, machine: machine)
             }
         case .workspace:
             return workspaceSession.map { (address, title) in
-                .steer(.session(sessionId: address.id), title: title, machine: address.machine)
+                WorkSteerTarget(.session(sessionId: address.id), title: title, machine: address.machine)
             }
         }
     }
 
-    private func canSend(_ target: WorkInputTarget) -> Bool {
-        switch target {
-        case .checkpoint(_, let machine, _): store.isLive(machine)
-        case .steer(let steer, _, let machine): store.canSteer(steer, on: machine)
-        }
+    private func canSend(_ target: WorkSteerTarget) -> Bool {
+        store.canSteer(target.destination, on: target.machine)
     }
 
-    @ViewBuilder private func targetLine(_ target: WorkInputTarget) -> some View {
-        switch target {
-        case .checkpoint(_, let machine, let stop):
-            Text("Checkpoint · \(stop.question)").font(Typography.textStrong)
-            Text("\(store.machineName(machine)) · \(store.machineFreshness(machine))")
-                .foregroundStyle(palette.textSecondary)
-        case .steer(.work(let id), let title, _):
+    private func submit(_ target: WorkSteerTarget) {
+        guard canSend(target) else { return }
+        Task { await composer.submit(to: store, delivery: queued ? .afterTurn : .immediate) }
+    }
+
+    @ViewBuilder private func targetLine(_ target: WorkSteerTarget) -> some View {
+        switch target.destination {
+        case .work(let id):
             let reach = store.projection.steerReach(for: id)
             let readers = previewedTarget == .work(workId: id) ? preview?.sessions : nil
             let sessions = readers.map { readers in reach.sessions.filter { report in readers.contains { $0.session == report.value.id } } }
@@ -296,7 +275,7 @@ struct WorkInputLineView: View {
                 "\(store.machineName(machine)) (\(sessions.count))"
             }.sorted()
             HStack(spacing: Spacing.xs) {
-                Text("Steer \(title)").font(Typography.meta).foregroundStyle(palette.textSecondary)
+                Text("Steer \(target.title)").font(Typography.meta).foregroundStyle(palette.textSecondary)
                 if !scope.isEmpty {
                     Text("·").font(Typography.meta).foregroundStyle(palette.textTertiary)
                     Text(scope.joined(separator: " · "))
@@ -314,46 +293,14 @@ struct WorkInputLineView: View {
                         .foregroundStyle(palette.textTertiary)
                 }
             }
-        case .steer(.session(let id), let title, let machine):
+        case .session(let id):
             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text("Steer · \(title)").font(Typography.textStrong)
-                if let machine {
+                Text("Steer · \(target.title)").font(Typography.textStrong)
+                if let machine = target.machine {
                     Text("\(store.machineName(machine)) · \(store.machineFreshness(machine))").help(id)
                 }
             }
             .foregroundStyle(palette.textSecondary)
-        }
-    }
-
-    @ViewBuilder private func field(for target: WorkInputTarget) -> some View {
-        let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })
-        if case .checkpoint(_, _, let stop) = target {
-            HStack(spacing: Spacing.xs) {
-                ForEach(Array(stop.options.enumerated()), id: \.element.value) { index, option in
-                    let key = checkpointOptionKey(at: index)
-                    let prefix = key.map { "\($0.character) " } ?? ""
-                    let button = Button {
-                        value.wrappedValue = option.value
-                    } label: {
-                        Text(prefix + option.label)
-                            .foregroundStyle(value.wrappedValue == option.value ? palette.accentInk : palette.text)
-                    }
-                    .buttonStyle(LoopflowButtonStyle())
-                    if let key, index == 0 {
-                        button.keyboardShortcut(key, modifiers: []).focused($composerFocused)
-                    } else if let key {
-                        button.keyboardShortcut(key, modifiers: [])
-                    } else {
-                        button
-                    }
-                }
-            }
-            .disabled(!canSend(target))
-        } else {
-            InputField("Write a Steer…", text: value) {
-                if canSend(target) { Task { await composer.submit(to: store) } }
-            }
-            .focused($composerFocused)
         }
     }
 
@@ -370,14 +317,9 @@ struct WorkInputLineView: View {
         case .session(let id): return [id]
         }
     }
-
-    private func actionLabel(_ target: WorkInputTarget) -> String {
-        if case .checkpoint = target { return "Answer" }
-        return "Steer"
-    }
 }
 
-struct WorkInputReceiptView: View {
+struct WorkSteerReceiptView: View {
     let receipt: ReplySend.Receipt
     let canRetract: Bool
     let retract: () -> Void
@@ -390,14 +332,6 @@ struct WorkInputReceiptView: View {
                 Text("Sending · \(text)").lineLimit(1)
             case .unconfirmed(let text):
                 Text("Outcome unconfirmed · \(text)").lineLimit(1)
-            case .checkpoint(.accepted(let answer)):
-                Text("Accepted · \(answer.answeredValue)")
-            case .checkpoint(.alreadyAnswered(let answer)):
-                Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
-            case .recorded(let answer):
-                Text("Recorded answer · \(answer.answeredValue)")
-            case .noLongerWaiting:
-                Text("This checkpoint is no longer waiting.")
             case .saved(let saved):
                 Text(saved.delivery.sentence)
             case .steer(let steer):
@@ -411,26 +345,11 @@ struct WorkInputReceiptView: View {
                     Text("\(delivery.session) · \(delivery.sentence)")
                         .textSelection(.enabled)
                 }
+            case .checkpoint, .recorded, .noLongerWaiting:
+                EmptyView()
             }
         }
         .font(Typography.meta)
         .foregroundStyle(palette.textSecondary)
-    }
-}
-
-private extension WorkInputTarget {
-    var steerTitle: String {
-        if case .steer(_, let title, _) = self { return title }
-        return ""
-    }
-}
-
-extension CheckpointParty {
-    /// Who answered, as the person reading it would say it.
-    var answerer: String {
-        switch self {
-        case .person: "you"
-        case let .session(sessionId): "Session \(sessionId)"
-        }
     }
 }

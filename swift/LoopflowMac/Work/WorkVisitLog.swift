@@ -13,6 +13,7 @@ struct WorkVisit: Codable, Equatable, Identifiable {
     enum Focus: Codable, Equatable {
         case page
         case composer
+        case checkpoint
         case terminal(WorkTreeProjection.SessionAddress)
     }
 

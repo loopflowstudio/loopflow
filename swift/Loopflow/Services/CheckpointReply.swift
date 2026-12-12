@@ -25,13 +25,14 @@ public struct WaitingStop: Identifiable, Sendable {
     }
 }
 
-/// Ready and Working Chat keep the target after it disappears from the feed.
+/// Keeps one exact target and its receipt after it disappears from the feed.
 @MainActor @Observable
 public final class CheckpointReply {
     public typealias Submit = @MainActor (_ value: String, _ target: WaitingStop, _ requestID: String) async throws -> CheckpointReplyResult
     public typealias Read = @MainActor (WaitingStop) async throws -> CheckpointOutcome
 
     public let target: WaitingStop
+    public private(set) var heldValue: String?
     private let sender = ReplySend()
     private let noticeKey = "checkpoint-status-\(UUID().uuidString)"
     public private(set) var isChecking = false
@@ -45,11 +46,23 @@ public final class CheckpointReply {
         self.target = target
     }
 
-    public func submit(_ value: String, notices: NoticeCenter, reply: Submit) async {
-        guard receipt == nil, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
+    public func submit(_ value: String, connected: Bool = true, notices: NoticeCenter, reply: Submit) async {
+        guard receipt == nil, heldValue == nil, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
+        guard connected else {
+            heldValue = value
+            return
+        }
         _ = await sender.send(value, notices: notices) { requestID in
             .checkpoint(try await reply(value, target, requestID))
         }
+    }
+
+    public func cancelHeldAnswer() { heldValue = nil }
+
+    public func sendHeldAnswer(notices: NoticeCenter, reply: Submit) async {
+        guard let value = heldValue else { return }
+        heldValue = nil
+        await submit(value, notices: notices, reply: reply)
     }
 
     public func checkStatus(notices: NoticeCenter, read: Read) async {
@@ -74,14 +87,29 @@ public final class CheckpointReply {
         func label(_ value: String) -> String {
             target.checkpoint.options.first { $0.value == value }?.label ?? value
         }
+        func winner(_ answer: CheckpointAnswer) -> String {
+            "\(label(answer.answeredValue)) · by \(answer.answeredBy.answerer) from \(answer.answeredFrom)"
+        }
+        if let heldValue {
+            return "Held for generation \(target.checkpoint.generation) until Machine answers · \(label(heldValue))"
+        }
         return switch receipt {
         case .sending(let value): "Sending · \(label(value))"
         case .checkpoint(.accepted(let answer)): "Answered · \(label(answer.answeredValue))"
-        case .checkpoint(.alreadyAnswered(let answer)): "Already answered · \(label(answer.answeredValue))"
+        case .checkpoint(.alreadyAnswered(let answer)): "Already answered · \(winner(answer))"
         case .unconfirmed(let value): "Reply unconfirmed · \(label(value))"
-        case .recorded(let answer): "Recorded answer · \(label(answer.answeredValue))"
+        case .recorded(let answer): "Recorded answer · \(winner(answer))"
         case .noLongerWaiting: "This checkpoint is no longer waiting."
         default: nil
+        }
+    }
+}
+
+extension CheckpointParty {
+    public var answerer: String {
+        switch self {
+        case .person: "you"
+        case .session(let id): "Session \(id)"
         }
     }
 }

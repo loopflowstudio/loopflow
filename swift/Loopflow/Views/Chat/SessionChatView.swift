@@ -22,7 +22,6 @@ public struct SessionChatActions {
     public typealias AttachImage = @MainActor (ChatImagePayload) async throws -> ChatAttachment
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
     public typealias ForkTurn = @MainActor (_ afterOID: String) async throws -> TurnFork
-    public typealias ReplyCheckpoint = @MainActor (CheckpointReplyRequest, String) async throws -> CheckpointReplyResult
 
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
 
@@ -45,7 +44,6 @@ public struct SessionChatActions {
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
-    let checkpointReply: ReplyCheckpoint?
     let mobileCheckpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)?
     let forkTurn: ForkTurn?
 
@@ -69,7 +67,6 @@ public struct SessionChatActions {
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil,
-        checkpointReply: ReplyCheckpoint? = nil,
         mobileCheckpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)? = nil,
         forkTurn: ForkTurn? = nil
     ) {
@@ -92,7 +89,6 @@ public struct SessionChatActions {
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
         self.modelSwitcher = modelSwitcher
-        self.checkpointReply = checkpointReply
         self.mobileCheckpoint = mobileCheckpoint
         self.forkTurn = forkTurn
     }
@@ -156,7 +152,7 @@ public struct SessionChatView: View {
     let hostSession: TranscriptSession?
     let link: PendingChanges.Link
     let showsComposer: Bool
-    let checkpoint: Checkpoint?
+    let composerHeader: AnyView?
     let readyCheckpoint: WaitingStop?
     let checkpointShortcuts: Bool
     let stageFocused: Bool
@@ -187,7 +183,7 @@ public struct SessionChatView: View {
         referencePrefixes: Set<String> = [],
         link: PendingChanges.Link = .connected,
         showsComposer: Bool = true,
-        checkpoint: Checkpoint? = nil,
+        composerHeader: AnyView? = nil,
         readyCheckpoint: WaitingStop? = nil,
         checkpointShortcuts: Bool = true,
         stageFocused: Bool = true
@@ -199,7 +195,7 @@ public struct SessionChatView: View {
         self.referencePrefixes = referencePrefixes
         self.link = link
         self.showsComposer = showsComposer
-        self.checkpoint = checkpoint
+        self.composerHeader = composerHeader
         self.readyCheckpoint = readyCheckpoint
         self.checkpointShortcuts = checkpointShortcuts
         self.stageFocused = stageFocused
@@ -231,10 +227,11 @@ public struct SessionChatView: View {
                         ChatFindBar(model: model, label: find.label)
                     }
                 }
+            composerHeader
             if showsComposer {
                 ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
-                                 checkpoint: checkpoint, readyCheckpoint: readyCheckpoint,
+                                 readyCheckpoint: readyCheckpoint,
                                  checkpointShortcuts: checkpointShortcuts,
                                  stageFocused: stageFocused)
             }

@@ -10,7 +10,7 @@ struct MultiplexerStoreTests {
     func hiding() {
         let store = MultiplexerStore(paneId: "a")
         #expect(!store.canHide)
-        store.reconcile(["a", "b"])
+        store.openBeside("b", from: "a")
         store.setCollapsed(paneId: "a", collapsed: true)
         #expect(store.focusedPaneId == "b")
         #expect(!store.canHide)
@@ -23,7 +23,8 @@ struct MultiplexerStoreTests {
     @Test("Zoom shows one pane and zooming out returns focus")
     func zoom() {
         let store = MultiplexerStore(paneId: "a")
-        store.reconcile(["a", "b"])
+        store.openBeside("b", from: "a")
+        store.setFocusedPane("a")
         store.toggleZoom("b")
         #expect(!store.isVisible("a"))
         #expect(store.focusedPaneId == "b")

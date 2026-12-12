@@ -394,7 +394,7 @@ struct WorkDesktopNavigationTests {
                 #expect(WorkAction.nextWaiting.perform(store))
                 #expect(store.canvas == .page(.work(reply.work)))
                 #expect(store.selectedWaitingItem == item.id)
-                #expect(store.restoringVisit.focus == (item.id == landing.id ? .page : .composer))
+                #expect(store.restoringVisit.focus == (item.id == landing.id ? .page : .checkpoint))
             }
             await fixture.disconnect(studio)
             try await awaitWorkChange { store.projection.waiting.map(\.id) == [reply.id] }
@@ -557,16 +557,10 @@ struct WorkDesktopNavigationTests {
             #expect(cleared.session == live.id && cleared.text.isEmpty)
 
             let waitingWork = try #require(store.projection.waiting.first?.work)
-            let waiting = try #require(store.answeringCheckpoint(for: waitingWork))
-            let reply = WorkInputTarget.checkpoint(work: waitingWork, machine: waiting.machine, stop: waiting.value)
             let answering = store.composer(for: .work(waitingWork))
-            answering.edit("An unsent answer", to: reply)
+            answering.edit("An unsent steer", to: WorkSteerTarget(.work(workId: waitingWork), title: "Review", machine: nil))
             try await store.stageDrop(.text("Steer with this"), onto: waitingWork)
-            #expect(answering.draft == "Steer with this")
-            #expect(answering.draftTarget != reply)
-            answering.clear()
-            #expect(answering.draft == "An unsent answer")
-            #expect(answering.draftTarget == reply)
+            #expect(answering.draft == "An unsent steer\n\nSteer with this")
         }
     }
 

@@ -467,7 +467,13 @@ struct WorkTreeProjection: Sendable {
     }
 
     func chatSessions(for selection: WorkPageSelection) -> [SessionAddress] {
-        sessionAddresses(for: selection, includingCached: true) { _ in true }
+        let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }
+        guard case .work(let id) = selection else { return sessions }
+        let primary = (states[id] ?? []).filter { $0.cachedAt == nil }.compactMap { report in
+            report.value.primarySessionId.map { SessionAddress(machine: report.machine, id: $0) }
+        }.first(where: sessions.contains) ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
+        guard let primary else { return sessions }
+        return [primary] + sessions.filter { $0 != primary }
     }
 
     func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {

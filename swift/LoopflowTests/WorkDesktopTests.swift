@@ -44,7 +44,7 @@ struct WorkDesktopTests {
             #expect(store.canvas == .page(.work(area.id)))
             let areaPage = WorkDetailView(store: store, selection: .work(area.id))
             _ = try areaPage.inspect().find(text: "Children")
-            try areaPage.inspect().find(button: "Attend").tap()
+            try areaPage.inspect().find(RexIconButton.self).button().tap()
             _ = try areaPage.inspect().find(text: "Reporting here")
             _ = try sidebar.inspect().find(text: "Delivery")
             _ = try sidebar.inspect().find(text: "Studio")
@@ -58,7 +58,7 @@ struct WorkDesktopTests {
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
             _ = try ready.inspect().find(text: sentence)
             try await awaitWorkChange { store.canSetAttended(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
-            try taskPage.inspect().find(button: "Unattend").tap()
+            try taskPage.inspect().find(RexIconButton.self).button().tap()
             #expect(store.canvas == .page(.work(area.id)))
             #expect(store.selectedAttendedWork == area.id)
             #expect(store.attendedWork == [area.id])
@@ -320,37 +320,42 @@ struct WorkDesktopTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func checkpointDraftKeepsItsGenerationAndNamesTheWinningAnswer() async throws {
-        try await withLiveFixture { store, _ in
-            let work = try #require(store.projection.waiting.first?.work)
-            let report = try #require(store.answeringCheckpoint(for: work))
-            let machine = report.machine
-            let line = WorkInputLineView(store: store, selection: .work(work))
-            _ = try line.inspect().find(text: "Checkpoint · Land the checked head?")
-            _ = try line.inspect().find(button: "Steer instead")
-
-            let winner = WorkComposer()
-            let losingDraft = WorkComposer()
-            let target = WorkInputTarget.checkpoint(work: work, machine: machine, stop: report.value)
-            winner.edit("hold", to: target)
-            losingDraft.edit("land", to: target)
-            await winner.submit(to: store)
-            let accepted = try #require(winner.receipt)
-            _ = try WorkInputReceiptView(receipt: accepted, canRetract: true, retract: {})
-                .inspect().find(text: "Accepted · hold")
-            try await awaitWorkChange { store.answeringCheckpoint(for: work) == nil && store.projection.waiting.count == 0 }
-            _ = try line.inspect().find(button: "Steer")
-
-            await losingDraft.submit(to: store)
-            let lost = try #require(losingDraft.receipt)
-            _ = try WorkInputReceiptView(receipt: lost, canRetract: true, retract: {})
-                .inspect().find(text: "Already answered · hold by you from \(machine)")
-            #expect(losingDraft.steer == nil)
-            #expect(losingDraft.draft == "land")
-            #expect(losingDraft.draftTarget == target)
-            let invalidGeneration = CheckpointReplyRequest(runStepId: report.value.runStepId,
-                generation: report.value.generation + 1, value: "land")
-            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work, machine: machine) }
+    func checkpointReceiptSurvivesNavigationAndReadsTheExactGeneration() async throws {
+        try await withLiveFixture { store, fixture in
+            let item = try #require(store.projection.waiting.first)
+            guard case .stop(let stop) = item else {
+                Issue.record("Expected a waiting checkpoint")
+                return
+            }
+            try await fixture.removeSessions(from: stop.work)
+            let selection = WorkPageSelection.work(stop.work)
+            try await awaitWorkChange { store.projection.chatSessions(for: selection).isEmpty }
+            store.openCheckpoint(stop)
+            let page = WorkPage(store: store, selection: selection, deck: WorkSessionDeckStore())
+            let dock = try page.inspect().find(WorkCheckpointDock.self)
+            let composer = store.composer(for: selection)
+            composer.edit("Keep this draft", to: WorkSteerTarget(.work(workId: stop.work), title: "Review", machine: nil))
+            await fixture.loseNextCheckpointResponse()
+            let options = dock.findAll(KeycapButton.self)
+            let label = try #require(stop.checkpoint.options.first { $0.value == "hold" }?.label)
+            let hold = try #require(options.first { (try? $0.find(text: label).string()) == label })
+            try hold.button().tap()
+            try await awaitWorkChange { store.checkpointReply(for: stop)?.needsReadback == true }
+            let reply = try #require(store.checkpointReply(for: stop))
+            try await awaitWorkChange { store.answeringCheckpoint(for: stop.work) == nil }
+            store.show(.allWork)
+            store.step(.back)
+            #expect(store.checkpointTarget(for: stop.work)?.id == stop.id)
+            try page.inspect().find(button: "Check status").tap()
+            try await awaitWorkChange { !reply.needsReadback }
+            guard case .recorded(let answer) = reply.receipt else {
+                Issue.record("Expected the recorded answer after readback")
+                return
+            }
+            #expect(answer.runStepId == stop.id.runStepId && answer.generation == stop.id.generation)
+            #expect(await fixture.checkpointReads == [stop.id])
+            #expect(await fixture.checkpointWrites == [.init(runStepId: stop.id.runStepId, generation: stop.id.generation, value: "hold")])
+            #expect(composer.draft == "Keep this draft")
         }
     }
 
@@ -372,34 +377,13 @@ struct WorkDesktopTests {
         var records = requests.makeAsyncIterator()
         #expect(try #require(await records.next()).isEmpty == false)
         let receipt = try #require(send.receipt)
-        _ = try WorkInputReceiptView(receipt: receipt, canRetract: false, retract: {})
+        _ = try WorkSteerReceiptView(receipt: receipt, canRetract: false, retract: {})
             .inspect().find(text: "Sending · hold")
         refuse.yield(ServerError(code: "conflict", message: "The Run moved on.", data: .null))
         #expect(await sending.value)
         #expect(!send.isSending)
         #expect(notices.current?.text == "The Run moved on.")
 
-        try await withLiveFixture { store, fixture in
-            let work = try #require(store.projection.waiting.first?.work)
-            let checkpoint = try #require(store.answeringCheckpoint(for: work))
-            let machine = checkpoint.machine
-            let target = WorkInputTarget.checkpoint(work: work, machine: machine, stop: checkpoint.value)
-            let selection = WorkPageSelection.work(work)
-            store.show(.page(selection))
-            let composer = store.composer(for: selection)
-            composer.edit("hold", to: target)
-            await fixture.disconnect(machine)
-            let submission = Task { await composer.submit(to: store) }
-            store.show(.ready)
-            await submission.value
-            #expect(store.canvas == .ready)
-            #expect(store.notices.current?.text.contains("offline") == true)
-            #expect(store.composer(for: .work(WorkId("other"))).draft.isEmpty)
-            store.show(.page(selection))
-            let restored = store.composer(for: selection)
-            #expect(restored.draft == "hold")
-            #expect(restored.draftTarget == target)
-        }
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -407,11 +391,11 @@ struct WorkDesktopTests {
         try await withLiveFixture { store, fixture in
             let work = try #require(store.projection.waiting.first?.work)
             let area = try #require(store.projection.ancestors(of: work).first)
-            let line = WorkInputLineView(store: store, selection: .work(area.id))
+            let line = WorkSessionComposerView(store: store, selection: .work(area.id))
             _ = try line.inspect().find(text: "Steer Delivery")
             _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
             let composer = WorkComposer()
-            composer.edit("Summarize the checked head.", to: .steer(.work(workId: area.id), title: area.title, machine: nil))
+            composer.edit("Summarize the checked head.", to: WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil))
             await composer.submit(to: store)
             let saved = try #require(composer.savedSteer)
             let observer = Task { await composer.trackSteer(saved.steerID, from: store) }
@@ -421,14 +405,14 @@ struct WorkDesktopTests {
             #expect(sent.deliveries.count == 3)
             #expect(sent.deliveries.allSatisfy { $0.sentence == "Saved for its next turn." })
             let receipt = try #require(composer.receipt)
-            let controls = WorkInputReceiptView(receipt: receipt, canRetract: true, retract: {})
+            let controls = WorkSteerReceiptView(receipt: receipt, canRetract: true, retract: {})
             #expect(try !controls.inspect().find(button: "Take it back").isDisabled())
             await composer.retract(through: store)
             try await awaitWorkChange { composer.steer?.retractedAt != nil }
             let retracted = try #require(composer.steer)
             #expect(retracted.retractedAt != nil)
             #expect(retracted.deliveries.allSatisfy { $0.sentence == "Taken back before its next turn." })
-            let now = WorkInputReceiptView(receipt: try #require(composer.receipt), canRetract: true, retract: {})
+            let now = WorkSteerReceiptView(receipt: try #require(composer.receipt), canRetract: true, retract: {})
             #expect(throws: (any Error).self) { try now.inspect().find(button: "Take it back") }
 
             let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
@@ -566,15 +550,18 @@ struct WorkDesktopTests {
                 Issue.record("Expected a waiting checkpoint")
                 return
             }
-            store.openCheckpoint(stop)
+            store.show(.page(.work(work)))
             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720),
                                   styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = host
             defer { window.contentView = nil }
             window.layoutIfNeeded()
+            store.focusCheckpoint(stop)
             try await awaitWorkChange { deck.mode(for: address) == .chat }
             #expect(store.selectedWaitingItem == .stop(stop.id))
+            #expect(store.restoringVisit.focus == .checkpoint)
+            #expect(deck.existingPanes(for: .work(work))?.multiplexer.layout.paneIds.count == 1)
         }
     }
 
@@ -589,12 +576,11 @@ struct WorkDesktopTests {
 
             #expect(deck.existingPanes(for: selection) == nil)
             #expect(deck.presentation(for: address, reading: nil, in: store.projection)?.transcript == nil)
-            #expect(throws: (any Error).self) { try page.inspect().find(WorkInputLineView.self) }
+            #expect(throws: (any Error).self) { try page.inspect().find(WorkSessionComposerView.self) }
 
             let workspace = try #require(deck.panes(for: selection, sessions: sessions))
-            #expect(throws: (any Error).self) { try page.inspect().find(WorkInputLineView.self) }
-            workspace.setCollapsed(paneId: workspace.multiplexer.focusedPaneId, collapsed: true)
-            _ = try page.inspect().find(WorkInputLineView.self)
+            #expect(throws: (any Error).self) { try page.inspect().find(WorkSessionComposerView.self) }
+            #expect(workspace.multiplexer.layout.paneIds.count == 1)
             #expect(await fixture.callCount == 0)
         }
     }
@@ -800,11 +786,12 @@ struct WorkDesktopTests {
         let first = "laptop/session-a", second = "studio/session-b", third = "studio/session-c"
         let layout = MultiplexerStore(paneId: first)
         layout.reconcile([first, second])
-        layout.setFocusedPane(second)
+        #expect(layout.layout == .leaf(first))
+        layout.openBeside(second, from: first)
         layout.updateRatio(between: first, and: second, ratio: 0.64)
         let split = layout.layout
         layout.reconcile([first, second, third])
-        #expect(layout.layout.paneIds.contains(second))
+        #expect(layout.layout.paneIds == [first, second])
         #expect(layout.focusedPaneId == second)
         layout.reconcile([first, second])
         #expect(layout.layout == split)

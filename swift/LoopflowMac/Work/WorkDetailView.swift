@@ -29,11 +29,9 @@ struct WorkDetailView: View {
             PaneHeader(label: "Brief", focused: focused) {
                 if let work {
                     let attended = store.isAttended(work.id)
-                    Button(attended ? "Unattend" : "Attend") {
+                    RexIconButton(attended ? "pin.slash" : "pin", attended ? "Unattend" : "Attend") {
                         if attended { store.unattend(work.id) } else { store.attend(work.id) }
                     }
-                    .buttonStyle(LoopflowButtonStyle(.quiet))
-                    .fixedSize()
                     .disabled(!store.canSetAttended(work.id))
                     .help(attended ? store.unattendHelp(work.id) : "Attend")
                     if let repository = work.isRepository
@@ -56,11 +54,11 @@ struct WorkDetailView: View {
                     if let work {
                         workFacets(work)
                     } else if let report = store.projection.workspace(selection) {
-                        heading(report.value.branch, workEvidence(report))
+                        Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                         workspaceFacet(report)
                         if report.value.workId == nil { bindFacet }
                     } else if let report = store.projection.session(selection) {
-                        heading(report.value.title, workEvidence(report))
+                        Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                         WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
                         if store.projection.workID(for: selection) == nil { bindFacet }
                     } else {
@@ -68,6 +66,7 @@ struct WorkDetailView: View {
                             .foregroundStyle(palette.textSecondary)
                     }
                 }
+                .font(Typography.text)
                 .padding(Spacing.lg)
                 .frame(maxWidth: 1024, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,7 +113,9 @@ struct WorkDetailView: View {
     }
 
     @ViewBuilder private func workFacets(_ work: Work) -> some View {
-        heading(work.title, work.shortName ?? work.repository?.remoteUrl)
+        if let reference = work.shortName ?? work.repository?.remoteUrl, reference != work.title {
+            Text(reference).font(Typography.meta).foregroundStyle(palette.textSecondary)
+        }
         if let detailError {
             Text("Page details unavailable · \(detailError)").foregroundStyle(palette.textSecondary)
         }
@@ -169,15 +170,6 @@ struct WorkDetailView: View {
         }
     }
 
-    private func heading(_ title: String, _ subtitle: String?) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(title).serif(.title)
-            if let subtitle, subtitle.caseInsensitiveCompare(title) != .orderedSame {
-                Text(subtitle).codeFont().foregroundStyle(palette.textSecondary)
-            }
-        }
-    }
-
     private func runFacet(_ report: WorkTreeProjection.Report<WorkExecution>) -> some View {
         WorkFacet("Run") {
             Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
@@ -200,19 +192,17 @@ struct WorkDetailView: View {
                 }
             }
             ForEach(report.value.checkpoints, id: \.stopId) { checkpoint in
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text("Checkpoint").font(Typography.meta).foregroundStyle(palette.accentInk)
-                    Text(checkpoint.question).contentStrongFont()
-                    if !checkpoint.options.isEmpty {
-                        Text(checkpoint.options.map(\.label).joined(separator: " · "))
-                            .font(Typography.meta).foregroundStyle(palette.textSecondary)
+                let stop = WaitingStop(machine: report.machine, work: report.value.workId, checkpoint: checkpoint)
+                if let answer = checkpoint.answer {
+                    Text("Answered \(answer.answeredValue) · by \(answer.answeredBy.answerer) · \(answer.answeredFrom)")
+                        .foregroundStyle(palette.textSecondary)
+                } else if store.projection.answeringCheckpoint(for: stop.work, selected: stop.id) != nil {
+                    CheckpointCard(title: "", question: checkpoint.question, detail: workEvidence(report)) {
+                        store.focusCheckpoint(stop)
                     }
-                    if let answer = checkpoint.answer {
-                        Text("Answered \(answer.answeredValue) · by \(answer.answeredBy.answerer) · \(answer.answeredFrom)")
-                            .font(Typography.meta).foregroundStyle(palette.textSecondary)
-                    }
+                } else {
+                    Text(checkpoint.question).foregroundStyle(palette.textSecondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

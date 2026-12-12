@@ -271,7 +271,7 @@ Machine is live and healthy.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Brief** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
-  sheet. When a Work has more than one Session, click the Session title in the
+  sheet. When a Work has more than one Session, open **Switch Session** in the
   pane header to switch Sessions or choose **Open beside** to split a second
   Session horizontally. The pane header also holds **Activity ▾** (activity
   mode and **Live tail**), the **Chat │ TUI** switch, and `…` to inspect
@@ -443,9 +443,10 @@ Checkpoint · ship-review                         Steer instead
   to you, the interactive Checkpoint card docks directly above the Session
   pane's composer with a clean top hairline (mounting a Session pane even when
   the Work has zero Sessions yet; in **TUI**, a compact one-row pointer switches
-  to **Chat** and focuses the card; ended headless Sessions show no Checkpoint
-  card). Press `1`–`9` (or click/tap an option) to answer the Machine's served
-  options in neutral order (never guessing a default) with the exact displayed
+  to **Chat** and focuses the card). When the selected Session has ended and is
+  read-only, the Work still answers through its dock below the transcript.
+  Press `1`–`9` (or click/tap an option) to answer the Machine's served options
+  in neutral order (never guessing a default) with the exact displayed
   generation—today `1` is **Continue**, and further options bind automatically
   when served. Choose **Steer instead** to focus the composer below without
   losing your draft. While offline or waking the Machine on Desktop, the option

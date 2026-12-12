@@ -243,10 +243,14 @@ struct OffscreenSnapshotHarnessTests {
                     },
                     openPage: { _ in },
                     readTurnDiffs: interval.map { interval in { [interval] } },
-                    readPatch: patch.map { patch in { _, _ in patch } },
-                    checkpointReply: { _, _ in throw CancellationError() }
+                    readPatch: patch.map { patch in { _, _ in patch } }
                 )
-                return CardFixture(view: SessionChatView(model: model, actions: actions, checkpoint: checkpoint),
+                let dock = checkpoint.map { checkpoint in
+                    AnyView(CheckpointCard(question: checkpoint.question, detail: "", answer: .init(
+                        options: checkpoint.options.map(\.label), select: { _ in }, steer: model.focusComposer
+                    )))
+                }
+                return CardFixture(view: SessionChatView(model: model, actions: actions, composerHeader: dock),
                                    press: press, visible: visible)
             }
 

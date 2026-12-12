@@ -49,7 +49,7 @@ Editorial warmth and developer minimalism share one instrument by owning distinc
 
 | Content | Bundled Typeface | Exact Uses |
 |---|---|---|
-| **Work title** | `Old Standard TT` (`OldStandardTT-Regular`) | Strictly the Work title in `Brief` (`26 pt`, ligatures off, `-3%` tracking, intrinsic multiline height, set in `emphasisInk`). Never `All Work`, `StateView`, empty states, errors, or product prompts such as `"What do you want?"`. |
+| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Strictly standalone/full-canvas editorial views (`26 pt`, ligatures off, `-3%` tracking, intrinsic multiline height, set in `emphasisInk`). In a docked right-hand Companion/`Brief` pane beside a Session, keep the Work title quiet (`15–17 pt` semibold `Atkinson` in primary `text` ink so it does not pull visual dominance away from the Session). Never narrow right-hand companion panes, `All Work`, `StateView`, empty states, errors, or product prompts such as `"What do you want?"`. |
 | **Interface & counts** | `Atkinson Hyperlegible Next` (Regular `400` / SemiBold `600`) | Every Loopflow label, heading, state sentence, button, `StateView` title, and UI count. Numeric counts and aligned columns apply `.monospacedDigit()` (Atkinson defaults to proportional figures; `.monospacedDigit()` equalizes digit advances on both macOS and iOS). |
 | **Machine bytes** | `Spline Sans Mono` (Regular `400` / Bold `700`) | Terminal-pasteable bytes only: paths, IDs, SHAs, commands, diffs, code, terminal cells, and verbatim machine errors. |
 
@@ -101,7 +101,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 
 | Step | Size | Face | Uses |
 |---|---|---|---|
-| `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Work title in `Brief` only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking) |
+| `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Standalone/full-canvas editorial views only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking); docked right-hand Companion/`Brief` panes beside a Session use `lede`/`heading` (`15–17 pt` `Atkinson 600` in primary `text` ink) |
 | `lede` | 17 pt | `Atkinson 600` | Markdown H1, New Work prompt, `StateView` title |
 | `heading` | 15 pt | `Atkinson 600` (`-1%` tracking) | Markdown H2, sheet title |
 | `text` | 13 pt | `Atkinson 400` (`600` in prose emphasis only; never on row selection) | Body prose (`1.5` leading, `66ch` measure), rows, body buttons |
@@ -193,7 +193,7 @@ Every rule below holds on Desktop and Mobile. `DesignDisciplineTests` enforces t
 - **Never** put tracked ALL-CAPS micro-labels/kickers above headings (only acronyms use caps).
 - **Never** color or italicize a single random word inside a headline for fake "editorial" emphasis.
 - **Never** use monospace for UI labels, tags, captions, buttons, or counts (mono is strictly for terminal-pasteable machine bytes; UI counts use sans `.monospacedDigit()`).
-- **Never** use default generic stacks (`Inter`, stock system styles), sub-11pt Desktop / sub-12px Web fine print, oversized serif headlines on empty/error states, or orphan single-word stub lines.
+- **Never** use default generic stacks (`Inter`, stock system styles), sub-11pt Desktop / sub-12px Web fine print, oversized serif headlines on narrow right-hand companion panes or empty/error states, or orphan single-word stub lines.
 
 ### Layout & Structural Clichés
 - **Never** default to identical 3-or-4-column icon + bold title + 2-line description feature card grids, hero-metric KPI card blocks, centered-everything heroes, cookie-cutter 3-tier pricing boxes, or cards flush against scroll edges with zero inset.

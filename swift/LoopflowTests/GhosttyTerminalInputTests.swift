@@ -81,7 +81,7 @@ struct GhosttyTerminalMountTests {
 
     @Test("A retired viewer cannot take focus back from its Refresh replacement")
     @MainActor
-    func retiredViewerCannotRegainFocus() throws {
+    func retiredViewerCannotRegainFocus() async throws {
         _ = NSApplication.shared
         let pool = GhosttySurfacePool()
         let identity = TerminalIdentity.session("retired-viewer", machineId: fixtureMachineId)
@@ -96,14 +96,62 @@ struct GhosttyTerminalMountTests {
         try #require(window.firstResponder === retired)
         pool.release(identity)
         let replacement = pool.view(for: identity)
-        root.addSubview(GhosttyTerminalMount(terminal: replacement))
-        replacement.updateFocus(isFocused: true, isEnabled: true)
+        let mount = GhosttyTerminalMount(terminal: replacement)
+        mount.frame = root.bounds
+        root.addSubview(mount)
+        mount.layoutSubtreeIfNeeded()
+        replacement.updateFocus(isFocused: false, isEnabled: true)
+        pool.focus(identity)
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        replacement.workingDirectory = NSTemporaryDirectory()
+        replacement.command = echoingSessionRelay
+        replacement.createSurface(manager: manager)
+        defer { replacement.destroySurface() }
+        try #require(replacement.surface != nil)
+        try await waitForTerminal(replacement, timeout: .seconds(5)) {
+            replacement.connectionReading?.acceptsInput == true
+        }
         try #require(window.firstResponder === replacement)
+
         // SwiftUI can update the outgoing representable after the replacement mounts.
         retired.updateFocus(isFocused: true, isEnabled: true)
-        #expect(window.firstResponder === replacement)
         #expect(retired.childExited)
-        #expect(!window.makeFirstResponder(retired))
+        #expect(!retired.requestFocus())
+        try #require(window.firstResponder === replacement)
+        try #require(!terminalViewport(replacement).split(separator: "\n").contains("x"))
+        window.sendEvent(try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
+        try await waitForTerminalLine("x", in: replacement, timeout: .seconds(5))
+    }
+
+    @Test("A pooled terminal cannot take focus while detached or hidden by its mount")
+    @MainActor
+    func detachedOrHiddenTerminalCannotTakeFocus() throws {
+        _ = NSApplication.shared
+        let pool = GhosttySurfacePool()
+        let activeID = TerminalIdentity.shell("active", machineId: fixtureMachineId)
+        let hiddenID = TerminalIdentity.shell("hidden", machineId: fixtureMachineId)
+        let active = pool.view(for: activeID)
+        let hidden = pool.view(for: hiddenID)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        let root = NSView(frame: window.contentLayoutRect)
+        window.contentView = root
+        defer { window.contentView = nil }
+        root.addSubview(GhosttyTerminalMount(terminal: active))
+        active.updateFocus(isFocused: true, isEnabled: true)
+        try #require(window.firstResponder === active)
+
+        hidden.updateFocus(isFocused: false, isEnabled: true)
+        #expect(!hidden.requestFocus())
+        let mount = GhosttyTerminalMount(terminal: hidden)
+        mount.isHidden = true
+        root.addSubview(mount)
+        pool.focus(hiddenID)
+        #expect(window.firstResponder === active)
+        mount.isHidden = false
+        pool.focus(hiddenID)
+        #expect(window.firstResponder === hidden)
     }
 
     @Test("An off-window representable cannot steal a displayed terminal")

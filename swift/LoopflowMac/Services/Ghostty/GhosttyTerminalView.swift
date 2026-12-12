@@ -470,8 +470,7 @@ final class GhosttySurfacePool {
     }
 
     func focus(_ id: TerminalIdentity) {
-        guard let view = views[id] else { return }
-        view.window?.makeFirstResponder(view)
+        views[id]?.requestFocus()
     }
 }
 
@@ -699,11 +698,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func restoreInputFocus() {
-        guard focusRequested, acceptsFirstResponder,
-              !isHiddenOrHasHiddenAncestor, retainedSearchBar?.isHidden != false,
+        guard focusRequested, retainedSearchBar?.isHidden != false,
               !hasMarkedText(), let window,
-              window.firstResponder == nil || window.firstResponder === window || window.firstResponder === self else { return }
-        if window.firstResponder !== self { window.makeFirstResponder(self) }
+              window.firstResponder == nil || window.firstResponder === window || window.firstResponder === self,
+              requestFocus() else { return }
         syncSurfaceFocus()
         recordInputReadiness()
     }
@@ -848,8 +846,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             updateSurfaceSize()
         }
         observeHoverModifiers()
-        if focusRequested, acceptsFirstResponder, retainedSearchBar?.isHidden != false, !hasMarkedText() {
-            window?.makeFirstResponder(self)
+        if focusRequested, retainedSearchBar?.isHidden != false, !hasMarkedText() {
+            requestFocus()
         }
     }
 
@@ -862,7 +860,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         if requested && changed {
             // Attachment handles a request made before the view has a window.
             // Later polls and resizes must leave the search field's focus alone.
-            window?.makeFirstResponder(self)
+            requestFocus()
         } else if !isEnabled || changed, window?.firstResponder === self {
             window?.makeFirstResponder(nil)
         }
@@ -1244,6 +1242,14 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     override var acceptsFirstResponder: Bool { inputEnabled && !childExited && !detaching }
+
+    @discardableResult
+    func requestFocus() -> Bool {
+        // AppKit can give focus to the window when the requested view refuses it.
+        guard acceptsFirstResponder, !isHiddenOrHasHiddenAncestor, let window else { return false }
+        if window.firstResponder !== self { window.makeFirstResponder(self) }
+        return window.firstResponder === self
+    }
 
     override func becomeFirstResponder() -> Bool {
         guard acceptsFirstResponder else { return false }
@@ -1903,7 +1909,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     private func focusForPointerInput() {
         onFocus()
-        window?.makeFirstResponder(self)
+        requestFocus()
     }
 
     private func pasteFromClipboard() -> Bool {

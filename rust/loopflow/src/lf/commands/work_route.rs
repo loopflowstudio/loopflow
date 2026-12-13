@@ -77,7 +77,7 @@ impl TaskPeer {
 
 /// Resolve an execution owner using the local registry first, then the hub
 /// for rentals. The returned rental route lives only in OpenSSH's config.
-pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
+pub(crate) fn owner_machine(id: &MachineId) -> Result<Machine> {
     if let Some(store) = read_registry()? {
         if let Some(machine) = loopflow_execution::store::machines::machine_by_id(&store, id)?
             .filter(|machine| !machine.route.is_empty())

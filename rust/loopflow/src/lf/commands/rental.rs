@@ -1083,12 +1083,13 @@ fn place_on_rental(
 }
 
 /// Whether the owner's plan has no such Task, so nothing can have started there.
-fn lacks_task(peer: &TaskPeer, repo: &Path, task: &Task) -> bool {
+fn lacks_task(peer: &TaskPeer, task: &Task) -> bool {
     let until = Some(TaskPeer::deadline());
     let asked = loopflow_model::id::WorkId::parse(task.id.as_str())
         .map_err(anyhow::Error::from)
         .and_then(|work_id| {
-            peer.connect(repo, task, until)?.query_until(
+            Connection::open_peer(&peer.machine()?, until)?.query_repository(
+                task.repository_id.clone(),
                 crate::server::wire::Operation::Read(super::read::Read::WorkShow { work_id }),
                 until,
             )
@@ -1130,7 +1131,7 @@ fn release(placed: &PlacedTask) -> anyhow::Result<()> {
             }
             TaskReading::Here => false,
         },
-        Err(_) => lacks_task(&peer, &placed.repo, &task),
+        Err(_) => lacks_task(&peer, &task),
         Ok(_) => false,
     };
     if !unstarted {

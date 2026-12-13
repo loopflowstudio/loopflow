@@ -10,6 +10,7 @@ use loopflow_model::contract::{
     ContinuitySeat, DraftText, ImageBase64, SessionContinuity, SessionDraftClaim,
     SessionImageSaved, TranscriptItemKey,
 };
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::LfSessionId;
 use loopflow_model::plan::{
     NotTakenRecord, PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
@@ -18,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 33 serves the four Work execution states and the failure bit.
-pub const REVISION: u32 = 33;
-pub const MIN_REVISION: u32 = 33;
+/// Revision 34 separates repository-scoped peer reads from write senders.
+pub const REVISION: u32 = 34;
+pub const MIN_REVISION: u32 = 34;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -71,8 +72,13 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         /// The last applied reading's opaque checkpoint; null starts fresh.
         resume: Option<String>,
     },
-    /// A request another Machine's `lf` makes for `sender`; only a `machine`
-    /// client over SSH sends one.
+    /// A repository-scoped read forwarded by another Machine over SSH.
+    PeerRead {
+        id: String,
+        operation: O,
+        repository: RepositoryId,
+    },
+    /// A write another Machine forwards for `sender` over SSH.
     PeerRequest {
         id: String,
         operation: O,
@@ -81,13 +87,13 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         #[serde(deserialize_with = "Option::deserialize")]
         idempotency_key: Option<String>,
     },
-    /// A subscription another Machine's `lf` holds for `sender`, admitted as
-    /// `peer_request` is.
+    /// A repository-scoped watch forwarded by another Machine over SSH.
     PeerSubscribe {
         id: String,
         operation: R,
+        #[serde(deserialize_with = "Option::deserialize")]
         resume: Option<String>,
-        sender: Sender,
+        repository: RepositoryId,
     },
     /// Ask the live subscription `id` for a reading now; the next reading's
     /// `answers` carries `mark` even when the reading is unchanged.
@@ -119,14 +125,29 @@ impl<O, R> ClientMessage<O, R> {
         }
     }
 
-    /// One subscription: `peer_subscribe` when it acts for `sender`.
-    pub fn watch(id: String, operation: R, sender: Option<Sender>, resume: Option<String>) -> Self {
-        match sender {
-            Some(sender) => Self::PeerSubscribe {
+    pub fn read(id: String, operation: O, repository: Option<RepositoryId>) -> Self {
+        match repository {
+            Some(repository) => Self::PeerRead {
+                id,
+                operation,
+                repository,
+            },
+            None => Self::call(id, operation, None, None),
+        }
+    }
+
+    pub fn watch(
+        id: String,
+        operation: R,
+        repository: Option<RepositoryId>,
+        resume: Option<String>,
+    ) -> Self {
+        match repository {
+            Some(repository) => Self::PeerSubscribe {
                 id,
                 operation,
                 resume,
-                sender,
+                repository,
             },
             None => Self::Subscribe {
                 id,

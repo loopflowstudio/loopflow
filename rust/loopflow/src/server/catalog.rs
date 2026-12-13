@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
 pub(crate) enum Effect {
     Read,
     Write,
-    /// A wrapper: effect, callers, replay and settings are the wrapped
+    /// A wrapper: effect, callers, replay and peer context are the wrapped
     /// operation's.
     Inner,
 }
@@ -68,15 +68,15 @@ pub(crate) enum Replay {
     Never,
 }
 
-/// Where another Machine's request runs when it names no sender.
+/// What another Machine must supply to run this operation here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Settings {
-    /// The request must carry its sender.
-    Sender,
-    /// This Machine's settings and credentials.
+pub(crate) enum PeerContext {
+    /// Uses this Machine's settings and credentials.
     Resident,
-    /// Admits a terminal or an upload, which needs no repository.
-    Unplaced,
+    /// A read scoped to this Machine's checkout of the named repository.
+    Repository,
+    /// A write carrying its sender's context.
+    Sender,
 }
 
 /// Whether a write must establish reachability before dispatch.
@@ -86,8 +86,8 @@ pub(crate) enum PeerPipe {
     Fresh,
 }
 
-/// Which Machine runs a kind, from the `work_id` and `machine` the request
-/// names. A request another Machine sent always runs where it arrived.
+/// The address fields that place a local request. A forwarded request
+/// always runs where it arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Runs {
@@ -99,7 +99,11 @@ pub(crate) enum Runs {
     OnMachine,
     /// The named `machine`, else wherever the Session's, Run's or Steer's
     /// Work runs.
+    OnMachineOrWork,
+    /// The named Machine, else the Work owner, else the recorded Session host.
     OnSession,
+    /// The named Machine, else the owner of the target's Work.
+    OnSteerTarget,
     /// Wherever the Work runs; a named `machine` pins that route. Without a
     /// Work, the named `machine`.
     OnWork,
@@ -118,7 +122,7 @@ pub(crate) struct OperationSpec {
     pub(crate) callers: Callers,
     pub(crate) audience: Audience,
     pub(crate) replay: Replay,
-    pub(crate) settings: Settings,
+    pub(crate) peer_context: PeerContext,
     pub(crate) runs: Runs,
     pub(crate) pipe: PeerPipe,
 }
@@ -129,11 +133,11 @@ impl OperationSpec {
         self
     }
     const fn resident(mut self) -> Self {
-        self.settings = Settings::Resident;
+        self.peer_context = PeerContext::Resident;
         self
     }
-    const fn unplaced(mut self) -> Self {
-        self.settings = Settings::Unplaced;
+    const fn repository(mut self) -> Self {
+        self.peer_context = PeerContext::Repository;
         self
     }
     const fn only(mut self, callers: Callers) -> Self {
@@ -162,7 +166,7 @@ const fn row(kind: &'static str, effect: Effect, replay: Replay) -> OperationSpe
         callers: Callers::CLIENT,
         audience: Audience::Public,
         replay,
-        settings: Settings::Sender,
+        peer_context: PeerContext::Resident,
         runs: Runs::Here,
         pipe: PeerPipe::Pooled,
     }
@@ -177,7 +181,9 @@ const fn read(kind: &'static str) -> OperationSpec {
 
 /// A shared write, whose answer the server remembers under its `idempotency_key`.
 const fn write(kind: &'static str) -> OperationSpec {
-    row(kind, Effect::Write, Replay::IdempotencyKey)
+    let mut spec = row(kind, Effect::Write, Replay::IdempotencyKey);
+    spec.peer_context = PeerContext::Sender;
+    spec
 }
 
 /// A server operation that changes something.
@@ -190,60 +196,59 @@ const fn answer(kind: &'static str) -> OperationSpec {
     row(kind, Effect::Read, Replay::Body)
 }
 
-use Runs::{AllMachines, OnHub, OnMachine, OnPinnedWork, OnSession, OnWork};
+use Runs::{
+    AllMachines, OnHub, OnMachine, OnMachineOrWork, OnPinnedWork, OnSession, OnSteerTarget, OnWork,
+};
 
 pub(crate) const CATALOG: &[OperationSpec] = &[
     // Shared reads.
-    read("harness.catalog")
-        .runs(OnSession)
-        .resident()
-        .internal(),
-    read("session.transcript").runs(OnSession).resident(),
-    read("session.transcript.chunk").runs(OnSession).resident(),
-    read("session.turn_diffs").runs(OnSession).resident(),
-    read("work.proof").runs(OnWork).resident(),
-    read("session.continuity").runs(OnSession).resident(),
-    read("session.live_tail").runs(OnSession).resident(),
-    read("session.show").runs(OnSession).resident(),
-    read("steer.get").runs(OnSession).resident(),
-    read("checkpoint.get").runs(OnMachine).resident(),
-    read("creation.get").runs(OnSession).resident(),
+    read("harness.catalog").runs(OnMachineOrWork).internal(),
+    read("session.transcript").runs(OnMachineOrWork),
+    read("session.transcript.chunk").runs(OnMachineOrWork),
+    read("session.turn_diffs").runs(OnMachineOrWork),
+    read("work.proof").runs(OnWork),
+    read("session.continuity").runs(OnMachineOrWork),
+    read("session.live_tail").runs(OnMachineOrWork),
+    read("session.show").runs(OnMachineOrWork),
+    read("steer.get").runs(OnMachineOrWork),
+    read("checkpoint.get").runs(OnMachine),
+    read("creation.get").runs(OnMachineOrWork),
     read("work.show"),
     read("work.ls"),
-    read("machine.state").resident(),
+    read("machine.state"),
     read("machines.state").runs(AllMachines),
-    read("workspace.ls").runs(OnWork).resident(),
-    read("workspace.file.read").runs(OnMachine).resident(),
-    read("workspace.files.ls").runs(OnMachine).resident(),
-    read("workspace.files.find").runs(OnMachine).resident(),
-    read("workspace.files.grep").runs(OnMachine).resident(),
-    read("workspace.files.symbols").runs(OnMachine).resident(),
-    read("workspace.files.watch").runs(OnMachine).resident(),
-    read("run.show").runs(OnSession).resident(),
+    read("workspace.ls").runs(OnWork),
+    read("workspace.file.read").runs(OnMachine),
+    read("workspace.files.ls").runs(OnMachine),
+    read("workspace.files.find").runs(OnMachine),
+    read("workspace.files.grep").runs(OnMachine),
+    read("workspace.files.symbols").runs(OnMachine),
+    read("workspace.files.watch").runs(OnMachine),
+    read("run.show").runs(OnMachineOrWork),
     read("run.ls").runs(OnWork),
-    read("session.ls").runs(OnWork).resident(),
+    read("session.ls").runs(OnWork),
     read("config.catalog"),
-    read("config.show"),
-    read("skill.show"),
-    read("flow.ls"),
-    read("flow.show"),
-    read("memory.budget"),
+    read("config.show").repository(),
+    read("skill.show").repository(),
+    read("flow.ls").repository(),
+    read("flow.show").repository(),
+    read("memory.budget").repository(),
     read("server.status"),
-    read("config.scope"),
+    read("config.scope").repository(),
     read("config.get"),
     read("usage.report"),
     read("config.explain"),
     read("machine.ls"),
-    read("repo.tracker"),
-    read("memory.ls"),
-    read("work.link.resolve"),
+    read("repo.tracker").repository(),
+    read("memory.ls").repository(),
+    read("work.link.resolve").repository(),
     read("work.link.ls"),
     read("work.diff").runs(OnWork),
     read("work.changes").runs(OnWork),
     read("repo.path"),
     read("machine.doctor"),
     read("repo.ci"),
-    read("skill.ls"),
+    read("skill.ls").repository(),
     // Shared writes.
     write("memory.add"),
     write("memory.edit"),
@@ -275,12 +280,12 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("work.link.sync"),
     write("run.pause").fresh_peer().runs(OnWork),
     write("run.continue").fresh_peer().runs(OnWork),
-    write("steer.send").runs(OnSession),
-    write("steer.retract").runs(OnSession).resident(),
-    write("session.turn_fork").runs(OnSession).resident(),
-    write("session.rename").runs(OnSession).resident(),
+    write("steer.send").runs(OnSteerTarget),
+    write("steer.retract").runs(OnMachineOrWork).resident(),
+    write("session.turn_fork").runs(OnMachineOrWork).resident(),
+    write("session.rename").runs(OnMachineOrWork).resident(),
     write("session.status").only(Callers::LOCAL).internal(),
-    write("session.bind").runs(OnSession).resident(),
+    write("session.bind").runs(OnMachineOrWork).resident(),
     write("flow.customize"),
     write("skill.customize"),
     write("workspace.commit").runs(OnMachine).resident(),
@@ -298,65 +303,43 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("config.promote"),
     write("config.theme"),
     // Server operations.
-    change("session.attach").runs(OnSession).unplaced(),
-    change("session.open").runs(OnSession).unplaced(),
-    change("session.restart").runs(OnSession).resident(),
-    change("session.image.save").runs(OnSession).resident(),
-    change("workspace.shell.start").runs(OnMachine).resident(),
-    change("workspace.shell.attach").runs(OnMachine).resident(),
-    change("workspace.shell.close").runs(OnMachine).resident(),
+    change("session.attach").runs(OnSession),
+    change("session.open").runs(OnSession),
+    change("session.restart").runs(OnSession),
+    change("session.image.save").runs(OnSession),
+    change("workspace.shell.start").runs(OnMachine),
+    change("workspace.shell.attach").runs(OnMachine),
+    change("workspace.shell.close").runs(OnMachine),
     answer("server.mobile.status").only(Callers::LOCAL),
     change("server.mobile.configure").only(Callers::LOCAL),
     answer("page.url").only(Callers::LOCAL).internal(),
-    answer("request.upload").unplaced().internal(),
+    answer("request.upload").internal(),
     change("session.boundary").only(Callers::LOCAL).internal(),
-    change("session.draft.set").runs(OnSession).resident(),
-    change("session.draft.claim").runs(OnSession).resident(),
-    change("session.reading.handoff").runs(OnSession).resident(),
-    answer("steer.preview").runs(OnSession).resident(),
-    answer("session.steers").runs(OnSession).resident(),
+    change("session.draft.set").runs(OnPinnedWork),
+    change("session.draft.claim").runs(OnPinnedWork),
+    change("session.reading.handoff").runs(OnPinnedWork),
+    answer("steer.preview").runs(OnSteerTarget),
+    answer("session.steers").runs(OnMachineOrWork),
     change("plan.sync").only(Callers::LOCAL).internal(),
-    change("plan.apply")
-        .resident()
-        .only(Callers::PEER)
-        .internal(),
-    answer("plan.changes")
-        .resident()
-        .only(Callers::PEER)
-        .internal(),
-    answer("plan.tracker")
-        .resident()
-        .only(Callers::PEER)
-        .internal(),
-    answer("plan.watch")
-        .resident()
-        .only(Callers::PEER)
-        .internal(),
-    change("plan.replica")
-        .resident()
-        .only(Callers::PEER)
-        .internal(),
-    change("repo.checkout")
-        .resident()
-        .only(Callers::PEER)
-        .internal(),
+    change("plan.apply").only(Callers::PEER).internal(),
+    answer("plan.changes").only(Callers::PEER).internal(),
+    answer("plan.tracker").only(Callers::PEER).internal(),
+    answer("plan.watch").only(Callers::PEER).internal(),
+    change("plan.replica").only(Callers::PEER).internal(),
+    change("repo.checkout").only(Callers::PEER).internal(),
     change("rental.rent")
-        .resident()
         .only(Callers::LOCAL_OR_PEER)
         .replay(Replay::Never)
         .internal(),
     change("rental.place")
-        .resident()
         .only(Callers::LOCAL_OR_PEER)
         .replay(Replay::Never)
         .internal(),
     change("rental.route")
-        .resident()
         .only(Callers::LOCAL_OR_PEER)
         .replay(Replay::Never)
         .internal(),
     change("rental.end")
-        .resident()
         .only(Callers::LOCAL_OR_PEER)
         .replay(Replay::Never)
         .internal(),
@@ -410,7 +393,14 @@ fn kind_of(operation: &impl Serialize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Callers, Effect, PeerPipe, Runs, CATALOG};
+    use super::{Callers, Effect, PeerContext, PeerPipe, Runs, CATALOG};
+
+    #[test]
+    fn reads_never_require_a_sender() {
+        for row in CATALOG.iter().filter(|row| row.effect == Effect::Read) {
+            assert_ne!(row.peer_context, PeerContext::Sender, "{}", row.kind);
+        }
+    }
 
     #[test]
     fn only_routed_writes_open_fresh_pipes() {

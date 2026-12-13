@@ -684,9 +684,13 @@ impl PlanConnection {
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<serde_json::Value> {
-        let answer = self
-            .open()?
-            .request_as(operation, None, None, disconnected, until);
+        let answer = self.open()?.request_as(
+            operation,
+            loopflow_execution::machine::client::PeerScope::Resident,
+            None,
+            disconnected,
+            until,
+        );
         // The request may already have read a watch answer into its pending
         // queue, even if the underlying descriptor is no longer readable.
         if let Some(wake) = &self.wake {

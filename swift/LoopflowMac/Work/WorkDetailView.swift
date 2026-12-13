@@ -167,9 +167,12 @@ struct WorkDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .workVisitScroll(store, canvas: selection)
-        .focusable()
-        .focusEffectDisabled()
-        .focused($detailFocused)
+        .background {
+            Color.clear
+                .focusable()
+                .focusEffectDisabled()
+                .focused($detailFocused)
+        }
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
             if store.canvas.selection == selection, store.visitFocus == .companion {
                 detailFocused = true

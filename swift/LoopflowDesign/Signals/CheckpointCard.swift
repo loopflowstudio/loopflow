@@ -119,8 +119,12 @@ public struct CheckpointCard: View {
             Rectangle().fill(palette.border).frame(height: Mark.hairline)
         }
         #if os(macOS)
-        .focusable()
-        .focused($focused)
+        .background {
+            Color.clear
+                .focusable()
+                .focusEffectDisabled()
+                .focused($focused)
+        }
         .onChange(of: answer.focusRequest, initial: true) { _, request in
             if request != nil { focused = true }
         }

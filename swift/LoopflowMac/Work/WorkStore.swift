@@ -28,6 +28,7 @@ final class WorkStore {
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
+    private var navigationRequests = 0
     private var observationGeneration = 0
     private var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
@@ -326,6 +327,7 @@ final class WorkStore {
     }
 
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
+        navigationRequests += 1
         let canvas = address.place
         let focus: PaneFocus? = address.target == nil ? focus : .companion
         guard canvas != self.canvas || focus != nil else { return }
@@ -354,6 +356,7 @@ final class WorkStore {
     func step(_ direction: WorkHistoryDirection) {
         var log = capturedVisits
         guard log.step(direction) else { return }
+        navigationRequests += 1
         navigationGeneration += 1
         waitingSelection = nil
         restore(log)
@@ -607,7 +610,7 @@ final class WorkStore {
             if let parent = attendedAncestor(of: id) { navigate(to: .init(place: .work(parent.id))) }
             else { navigate(to: .init(place: .allWork)) }
         }
-        let navigation = navigationGeneration
+        let navigation = navigationRequests
         return Task {
             do {
                 let receipt = try await transport.attendWork(id, attended: attended, requestID: change.requestID)
@@ -623,7 +626,8 @@ final class WorkStore {
                     pendingAttendance[id] = previousChange
                     // Its reading may have arrived while this change was in the way.
                     releaseAnswered(id, in: projection)
-                    if navigationGeneration == navigation && canvas != previousVisits.current.canvas {
+                    if navigationRequests == navigation && canvas != previousVisits.current.canvas {
+                        navigationRequests += 1
                         navigationGeneration += 1
                         restore(previousVisits)
                     }

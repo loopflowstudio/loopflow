@@ -227,7 +227,8 @@ struct WorkDesktopTests {
                 let workspaceMachine = workspace.machine
                 let resource = ViewAddress.Place.workspace(machineId: workspaceMachine, id: workspace.value.id)
                 let workspacePage = WorkDetailView(store: store, selection: resource)
-                _ = try workspacePage.inspect().find(text: workspace.value.path)
+                _ = try workspacePage.inspect().find(text: workspace.value.branch)
+                #expect(throws: (any Error).self) { try workspacePage.inspect().find(text: workspace.value.path) }
                 #expect(!store.canBind(resource))
                 #expect(throws: (any Error).self) { try workspacePage.inspect().find(button: "Bind to Work…") }
 

@@ -102,8 +102,7 @@ pub fn step<T>(name: &'static str, run: impl FnOnce() -> T) -> T {
 
 /// A created Task's receipt and, for a conversation-admitting `run`, its
 /// primary conversation's record read when answering, and the planning
-/// exchange its caller runs after answering. The application adds the Task's
-/// row to make `task.create`'s answer.
+/// exchange its caller runs after answering.
 #[derive(Debug)]
 pub struct Created {
     pub receipt: TaskCreateReceipt,

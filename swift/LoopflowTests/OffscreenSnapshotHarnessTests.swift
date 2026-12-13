@@ -394,7 +394,7 @@ struct OffscreenSnapshotHarnessTests {
                         command("git status --short"),
                         .tool(name: "manage_task", effect: .other, status: .completed,
                               input: nil, output: nil, duration: nil),
-                        read("swift/Loopflow/Models/WaveWorkMap.swift"),
+                        read("swift/Loopflow/Models/Contract/WorkContract.swift"),
                         read("swift/LoopflowMac/Views/WorkNavigator.swift"),
                         .tool(name: "replace_file_content", effect: .edits, status: .completed,
                               subject: .init(kind: .file, text: "docs/surfaces.md"),

@@ -150,7 +150,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     let mut connection = service.connect();
     let replay = connection.request(operation()).unwrap().result;
     assert_same_creation(&saved, &replay);
-    assert_eq!(replay["row"]["task"]["id"], replay["task"]["id"]);
+    assert!(replay.get("row").is_none());
     assert!(replay["task"].get("wave_id").is_none());
     let lookup = connection
         .request(Operation::Read(
@@ -248,8 +248,7 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
         .as_array()
         .unwrap()
         .is_empty());
-    assert_eq!(answer["row"]["graph_name"], "feature");
-    assert_eq!(answer["row"]["section"], "working");
+    assert!(answer.get("row").is_none());
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let graphs = || -> i64 {
         db.query_row("SELECT count(*) FROM run_attempts", [], |row| row.get(0))

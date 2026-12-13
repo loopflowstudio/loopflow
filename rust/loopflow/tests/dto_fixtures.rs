@@ -1331,29 +1331,20 @@ fn wave_renamed_receipt_round_trips_with_its_leftovers() {
 }
 
 #[test]
-fn task_create_answers_with_the_conversation_record_and_row() {
+fn task_create_answers_with_the_conversation_without_a_planning_row() {
     use loopflow::lf::commands::task_create::TaskCreated;
     let json = include_str!("../../../tests/fixtures/dto/task_create_receipt.json");
     let answers: Vec<TaskCreated> = serde_json::from_str(json).unwrap();
     let admitted = &answers[0];
-    assert_eq!(admitted.receipt.milestone, "admitted");
-    assert_eq!(admitted.receipt.graph.as_deref(), Some("code"));
-    let session = admitted.receipt.session.as_ref().unwrap();
-    assert_eq!(Some(&session.id), admitted.receipt.session_id.as_ref());
+    assert_eq!(admitted.milestone, "admitted");
+    assert_eq!(admitted.graph.as_deref(), Some("code"));
+    let session = admitted.session.as_ref().unwrap();
+    assert_eq!(Some(&session.id), admitted.session_id.as_ref());
     assert!(!session.open_argv.is_empty());
-    // The row a client selects before planning lists the Task.
-    assert_eq!(
-        answers[0].row.task.id,
-        admitted.receipt.task.task.id.as_str()
-    );
-    assert_eq!(
-        answers[0].row.section,
-        loopflow_execution::durable::TaskSection::Working
-    );
     // A headless `-b` run has no conversation.
-    assert_eq!(answers[1].receipt.session_id, None);
-    assert!(answers[1].receipt.session.is_none());
-    for key in ["session", "row", "parent"] {
+    assert_eq!(answers[1].session_id, None);
+    assert!(answers[1].session.is_none());
+    for key in ["session", "parent"] {
         let mut absent: serde_json::Value = serde_json::from_str(json).unwrap();
         absent[1].as_object_mut().unwrap().remove(key);
         assert!(serde_json::from_value::<Vec<TaskCreated>>(absent).is_err());

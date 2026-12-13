@@ -81,7 +81,7 @@ public struct MobileTask: Hashable {
         identifier = created.receipt.task.identifier
         title = created.receipt.task.title
         primarySession = created.session?.id ?? created.receipt.sessionId
-        workspace = created.row?.reference.workspace?.identity
+        workspace = nil
     }
 }
 

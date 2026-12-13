@@ -3512,7 +3512,8 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     // A repeat returns the same receipt; the reads beside it are taken again.
     let receipt = |mut answer: serde_json::Value| {
         let fields = answer.as_object_mut().unwrap();
-        for read in ["session", "row", "parent"] {
+        assert!(!fields.contains_key("row"));
+        for read in ["session", "parent"] {
             fields.remove(read).unwrap();
         }
         answer
@@ -3543,6 +3544,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         }))
         .unwrap()
         .result;
+    assert_eq!(found["kind"], "work.create");
     assert_eq!(found["result"]["task"]["id"], first["task"]["id"]);
     assert_eq!(found["result"]["task"]["title"], first["task"]["title"]);
     assert_eq!(found["result"]["milestone"], first["milestone"]);

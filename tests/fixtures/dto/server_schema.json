@@ -1994,6 +1994,76 @@
       ],
       "type": "string"
     },
+    "CreationAnswer": {
+      "description": "The created Work. Its stored receipt retains the recovery envelope.",
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "graph": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "milestone": {
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreationTask"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "task": {
+          "$ref": "#/$defs/CreationTask"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "graph",
+        "session_id",
+        "milestone",
+        "session",
+        "parent",
+        "worktree",
+        "branch"
+      ],
+      "type": "object"
+    },
     "CreationReceipt": {
       "properties": {
         "artifact_key": {
@@ -2741,23 +2811,6 @@
         }
       ]
     },
-    "GithubPrSnapshot": {
-      "properties": {
-        "number": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "number",
-        "url"
-      ],
-      "type": "object"
-    },
     "GraphCatalogEntry": {
       "description": "One autonomous Graph definition, as it would be captured if started now.",
       "properties": {
@@ -2985,266 +3038,6 @@
         "xor"
       ],
       "type": "string"
-    },
-    "GraphProcessDetail": {
-      "description": "One Graph drawn from its Processes: the authored graph while its steps still fit\nit, else the sequence the steps recorded.",
-      "properties": {
-        "compiled": {
-          "$ref": "#/$defs/CompiledGraph"
-        },
-        "completed": {
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        "current": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "cwd": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "entry": {
-          "$ref": "#/$defs/GraphProcessInventoryEntry"
-        },
-        "iterations": {
-          "description": "Per-edge counts at each active nesting level, outermost first.",
-          "items": {
-            "items": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "returns": {
-          "items": {
-            "$ref": "#/$defs/GraphReturn"
-          },
-          "type": "array"
-        },
-        "steps": {
-          "description": "Every step the Graph process launched, in order.",
-          "items": {
-            "$ref": "#/$defs/GraphStepProcess"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "entry",
-        "compiled",
-        "current",
-        "completed",
-        "returns",
-        "iterations",
-        "cwd",
-        "steps"
-      ],
-      "type": "object"
-    },
-    "GraphProcessInventoryEntry": {
-      "description": "A Graph as its Graph process records it; Current says nothing about a live process.",
-      "properties": {
-        "continued_by": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LfProcessId"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The Graph run that continued this breakpoint, if one registered."
-        },
-        "ended_at": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "id": {
-          "description": "The Graph process.",
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "repo": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "state": {
-          "$ref": "#/$defs/GraphProcessSummaryState"
-        },
-        "task_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskId"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "updated_at": {
-          "description": "When its latest step started, or its Graph process exited.",
-          "format": "int64",
-          "type": "integer"
-        },
-        "wave_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WaveId"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "state",
-        "continued_by",
-        "task_id",
-        "wave_id",
-        "updated_at",
-        "repo",
-        "ended_at"
-      ],
-      "type": "object"
-    },
-    "GraphProcessSummaryState": {
-      "oneOf": [
-        {
-          "const": "current",
-          "description": "The Graph process has no recorded exit.",
-          "type": "string"
-        },
-        {
-          "const": "completed",
-          "description": "The run exited successfully and has no pending breakpoint.",
-          "type": "string"
-        },
-        {
-          "const": "breakpoint",
-          "description": "The run is waiting at a breakpoint.",
-          "type": "string"
-        },
-        {
-          "const": "stopped",
-          "description": "The Graph process exited before the Graph's last step.",
-          "type": "string"
-        }
-      ]
-    },
-    "GraphReturn": {
-      "description": "Execution evidence for one backward edge in the pinned invocation. The edge\nitself is the deciding node's `returns_to`; this carries only its counts.",
-      "properties": {
-        "decider": {
-          "description": "Key of the deciding occurrence that owns the edge.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "traversals": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "decider",
-        "traversals"
-      ],
-      "type": "object"
-    },
-    "GraphStepProcess": {
-      "description": "One launched step and how its process ended.",
-      "properties": {
-        "completed_at": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "error": {
-          "description": "Why the step failed, as the step recorded it.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "exit_code": {
-          "format": "int32",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "iterations": {
-          "items": {
-            "items": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "key": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "label": {
-          "type": "string"
-        },
-        "lf_process_id": {
-          "$ref": "#/$defs/LfProcessId"
-        },
-        "outcome": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "started_at": {
-          "format": "int64",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "lf_process_id",
-        "label",
-        "key",
-        "iterations",
-        "started_at",
-        "completed_at",
-        "outcome",
-        "exit_code",
-        "error"
-      ],
-      "type": "object"
     },
     "GraphSubject": {
       "description": "What a Graph is started on.",
@@ -3789,62 +3582,6 @@
         "sentence"
       ],
       "type": "object"
-    },
-    "LocalProgressEvidence": {
-      "description": "The one definition of unsettled local Task progress. Every constituent is\nexplicit so a popover can explain the fold without running Git again.",
-      "properties": {
-        "authored_commits": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "dirty": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "recovery_required": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "state": {
-          "$ref": "#/$defs/LocalProgressEvidenceState"
-        },
-        "unsettled": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "state",
-        "unsettled",
-        "dirty",
-        "authored_commits",
-        "recovery_required",
-        "reason"
-      ],
-      "type": "object"
-    },
-    "LocalProgressEvidenceState": {
-      "enum": [
-        "observed",
-        "missing",
-        "not_applicable",
-        "unavailable"
-      ],
-      "type": "string"
     },
     "Machine": {
       "properties": {
@@ -4420,30 +4157,6 @@
       "enum": [
         "live_model_switch",
         "restart_required"
-      ],
-      "type": "string"
-    },
-    "NextMove": {
-      "properties": {
-        "owner": {
-          "$ref": "#/$defs/NextMoveOwner"
-        },
-        "reason": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "owner",
-        "reason"
-      ],
-      "type": "object"
-    },
-    "NextMoveOwner": {
-      "enum": [
-        "user",
-        "work",
-        "ci",
-        "external"
       ],
       "type": "string"
     },
@@ -5556,17 +5269,6 @@
         }
       ]
     },
-    "PlanningState": {
-      "description": "Availability of retained planning facts, independent of execution permission.",
-      "enum": [
-        "available",
-        "invalid",
-        "removed",
-        "absent",
-        "unavailable"
-      ],
-      "type": "string"
-    },
     "Portability": {
       "enum": [
         "portable",
@@ -5585,32 +5287,6 @@
       ],
       "type": "string"
     },
-    "PrMergeMode": {
-      "enum": [
-        "user",
-        "auto"
-      ],
-      "type": "string"
-    },
-    "PrMergeRequestSnapshot": {
-      "properties": {
-        "head_sha": {
-          "type": "string"
-        },
-        "mode": {
-          "$ref": "#/$defs/PrMergeMode"
-        },
-        "requested_at": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "mode",
-        "requested_at",
-        "head_sha"
-      ],
-      "type": "object"
-    },
     "PrPhase": {
       "enum": [
         "working",
@@ -5620,134 +5296,6 @@
         "abandoned"
       ],
       "type": "string"
-    },
-    "PrPresentationSnapshot": {
-      "properties": {
-        "body": {
-          "type": "string"
-        },
-        "head_sha": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "title",
-        "body",
-        "head_sha"
-      ],
-      "type": "object"
-    },
-    "PrPublicationSnapshot": {
-      "properties": {
-        "github": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GithubPrSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "merge": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrMergeRequestSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "presentation": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrPresentationSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "requested_at": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "requested_at",
-        "presentation",
-        "github",
-        "merge"
-      ],
-      "type": "object"
-    },
-    "PrSnapshot": {
-      "properties": {
-        "abandoned_at": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "base_commit": {
-          "type": "string"
-        },
-        "branch": {
-          "type": "string"
-        },
-        "empty": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "merge_commit": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "phase": {
-          "$ref": "#/$defs/PrPhase"
-        },
-        "publication": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrPublicationSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "sequence": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "slug": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "sequence",
-        "slug",
-        "branch",
-        "base_commit",
-        "phase",
-        "empty",
-        "publication",
-        "merge_commit",
-        "abandoned_at"
-      ],
-      "type": "object"
     },
     "ProofAvailability": {
       "oneOf": [
@@ -9870,159 +9418,6 @@
       "description": "Every domain's revision, by name, as clients see them: a write's answer\ncarries the domains it advanced, a reading the domains it was read at. A\ndomain added to `store_revisions` appears here without a type change.",
       "type": "object"
     },
-    "RoadmapTask": {
-      "description": "One saved Task, its local execution evidence, section and active PR.\nRuntime availability is independent of whether the Task has started.",
-      "properties": {
-        "actions": {
-          "$ref": "#/$defs/TaskActionModel"
-        },
-        "breakpoint_arrival": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LfProcessId"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "condition": {
-          "$ref": "#/$defs/TaskConditionSnapshot"
-        },
-        "execution": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskExecutionSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "graph_name": {
-          "description": "The graph the Task took up, else the one its first `lf work run` takes up.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "graph_source": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ConfigSource"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The layer that chose it: `task`, `personal`, `wave`, `repo`, `global` or `default`."
-        },
-        "latest_graph_process": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GraphProcessDetail"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "lifecycle": {
-          "$ref": "#/$defs/TaskState",
-          "description": "Effective lifecycle, including planning withdrawal of never-started work."
-        },
-        "next_move": {
-          "$ref": "#/$defs/NextMove"
-        },
-        "owned_by_you": {
-          "description": "Whether its owner is you; `false` when nobody owns it.",
-          "type": "boolean"
-        },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "reference": {
-          "$ref": "#/$defs/TaskReferenceSnapshot"
-        },
-        "run_control": {
-          "$ref": "#/$defs/TaskRunControl"
-        },
-        "runs_on": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskRunsOn"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The Machine that runs it when another Machine than this one owns it;\n`null` when this Machine owns it or nobody does."
-        },
-        "runtime": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskRuntimeSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "section": {
-          "$ref": "#/$defs/TaskSection"
-        },
-        "selection_states": {
-          "description": "The same lifecycle, section and conversation activity states as selections.",
-          "items": {
-            "$ref": "#/$defs/SelectionState"
-          },
-          "type": "array",
-          "uniqueItems": true
-        },
-        "task": {
-          "$ref": "#/$defs/TaskSummary"
-        },
-        "working_group": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WorkingGroup"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "task",
-        "reference",
-        "lifecycle",
-        "selection_states",
-        "runtime",
-        "next_move",
-        "condition",
-        "actions",
-        "graph_name",
-        "graph_source",
-        "latest_graph_process",
-        "execution",
-        "run_control",
-        "breakpoint_arrival",
-        "pr",
-        "section",
-        "working_group",
-        "owned_by_you",
-        "runs_on"
-      ],
-      "type": "object"
-    },
     "Run": {
       "additionalProperties": false,
       "properties": {
@@ -10102,27 +9497,6 @@
         "run_id",
         "state",
         "sentence"
-      ],
-      "type": "object"
-    },
-    "RunDied": {
-      "description": "A Task run's carrier died while the run was at a step.",
-      "properties": {
-        "at": {
-          "description": "RFC 3339; `null` when nobody recorded the death.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "at_step": {
-          "description": "The step the run reached, where it starts again.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "at_step",
-        "at"
       ],
       "type": "object"
     },
@@ -10423,53 +9797,6 @@
         "source"
       ],
       "type": "object"
-    },
-    "SelectionState": {
-      "oneOf": [
-        {
-          "enum": [
-            "open",
-            "blocked",
-            "error",
-            "idle",
-            "active",
-            "moving",
-            "working",
-            "done"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "available",
-          "description": "Session axis: a Task conversation is available for the person's next turn.",
-          "type": "string"
-        },
-        {
-          "const": "busy",
-          "description": "Session axis: a current Task Session report says it is working.",
-          "type": "string"
-        },
-        {
-          "const": "unstarted",
-          "description": "Task axis: effective lifecycle, including withdrawal of never-started work.",
-          "type": "string"
-        },
-        {
-          "const": "backlog",
-          "description": "Board axis: the Task's `TaskSection`.",
-          "type": "string"
-        },
-        {
-          "const": "auto",
-          "description": "Setting axis: the open Task's auto setting is on.",
-          "type": "string"
-        },
-        {
-          "const": "breakpoint",
-          "description": "Graph axis: the open Active Task is parked at a Graph breakpoint.",
-          "type": "string"
-        }
-      ]
     },
     "Sender": {
       "additionalProperties": false,
@@ -15279,36 +14606,6 @@
       ],
       "type": "object"
     },
-    "TaskAction": {
-      "enum": [
-        "run",
-        "open_pr",
-        "no_action"
-      ],
-      "type": "string"
-    },
-    "TaskActionModel": {
-      "properties": {
-        "reason": {
-          "type": "string"
-        },
-        "recommended": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskAction"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "recommended",
-        "reason"
-      ],
-      "type": "object"
-    },
     "TaskChangedFile": {
       "properties": {
         "changes": {
@@ -15383,14 +14680,8 @@
         "head_commit": {
           "type": "string"
         },
-        "issue_identifier": {
+        "identifier": {
           "type": "string"
-        },
-        "recovery_directory": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "scratch": {
           "items": {
@@ -15401,14 +14692,13 @@
         "scratch_truncated": {
           "type": "boolean"
         },
-        "task_id": {
-          "type": "string"
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
-        "recovery_directory",
-        "issue_identifier",
-        "task_id",
+        "identifier",
+        "work_id",
         "base_commit",
         "head_commit",
         "commits",
@@ -15664,129 +14954,6 @@
       ],
       "type": "object"
     },
-    "TaskConditionSnapshot": {
-      "description": "A Task's shared condition and the evidence that proves it.",
-      "properties": {
-        "evidence_age_secs": {
-          "description": "Age of the durable Work evidence at that sample, if Work exists.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "local_progress": {
-          "$ref": "#/$defs/LocalProgressEvidence"
-        },
-        "observed_at": {
-          "description": "RFC3339 time local workspace evidence was sampled.",
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/TaskConditionState"
-        },
-        "unresolved_execution": {
-          "description": "Started work a finished plan has not settled: the Task is still ready,\nits Graph is not idle, or its checkout holds observed unsettled work.\nKeeps a terminal Task in the working set.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "state",
-        "reason",
-        "observed_at",
-        "evidence_age_secs",
-        "local_progress",
-        "unresolved_execution"
-      ],
-      "type": "object"
-    },
-    "TaskConditionState": {
-      "description": "A Task's derived operating condition. Sessions own review actions; this state\nonly lets Work surfaces explain whether the Task is clear, waiting on\nanother actor, blocked, or unreadable.",
-      "enum": [
-        "waiting",
-        "blocked",
-        "clear",
-        "unknown"
-      ],
-      "type": "string"
-    },
-    "TaskCreated": {
-      "description": "`task.create`'s answer: its receipt, the primary conversation's record, the\nTask's parent and its row in the Work projection's shape, read when answering, so a\nclient selects the Task and opens the conversation before its planning\nsubscription lists it. The stored receipt holds neither.",
-      "properties": {
-        "branch": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "graph": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "milestone": {
-          "type": "string"
-        },
-        "parent": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CreationTask"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "row": {
-          "$ref": "#/$defs/RoadmapTask"
-        },
-        "session": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SessionRecord"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "session_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LfSessionId"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "task": {
-          "$ref": "#/$defs/CreationTask"
-        },
-        "worktree": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "task",
-        "graph",
-        "session_id",
-        "milestone",
-        "session",
-        "parent",
-        "worktree",
-        "branch",
-        "row"
-      ],
-      "type": "object"
-    },
     "TaskDiffSnapshot": {
       "properties": {
         "base_commit": {
@@ -15801,7 +14968,7 @@
             "null"
           ]
         },
-        "issue_identifier": {
+        "identifier": {
           "type": "string"
         },
         "patch": {
@@ -15813,16 +14980,16 @@
             "null"
           ]
         },
-        "task_id": {
-          "type": "string"
-        },
         "truncated": {
           "type": "boolean"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
-        "issue_identifier",
-        "task_id",
+        "identifier",
+        "work_id",
         "base_commit",
         "head_commit",
         "path",
@@ -15871,82 +15038,6 @@
         "sync"
       ],
       "type": "object"
-    },
-    "TaskExecutionSnapshot": {
-      "properties": {
-        "captured": {
-          "description": "The Session input that step captured, when it opened one.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "died": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RunDied"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Where the run's carrier (`lf work run`) died before the run stopped;\n`null` for a run that runs, stopped on its own, or never started."
-        },
-        "outlook": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SessionOutlook"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "What happens next to a run that died, as this Machine reads it: the\nserver here starts it again at `at`, or leaves it to `command` for\n`reason`. `null` unless `died` says it did."
-        },
-        "reason": {
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/TaskExecutionState"
-        },
-        "step": {
-          "description": "Label of the latest Graph's latest step, while that Graph is unfinished.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "state",
-        "reason",
-        "step",
-        "captured",
-        "died",
-        "outlook"
-      ],
-      "type": "object"
-    },
-    "TaskExecutionState": {
-      "oneOf": [
-        {
-          "enum": [
-            "idle",
-            "starting",
-            "running",
-            "stalled",
-            "blocked",
-            "unknown"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "waiting",
-          "description": "Its step is waiting out a usage limit until an account frees up, or\nits run waits to be carried again after its carrier died.",
-          "type": "string"
-        }
-      ]
     },
     "TaskFileEntry": {
       "properties": {
@@ -16384,43 +15475,6 @@
       ],
       "type": "object"
     },
-    "TaskReferenceSnapshot": {
-      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`plan.list`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
-      "properties": {
-        "issue_url": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pull_request": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PublishedPullRequest"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "workspace": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskWorktreeSnapshot"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "issue_url",
-        "pull_request",
-        "workspace"
-      ],
-      "type": "object"
-    },
     "TaskRowGraph": {
       "properties": {
         "name": {
@@ -16529,30 +15583,6 @@
         }
       ]
     },
-    "TaskRunControl": {
-      "properties": {
-        "held": {
-          "description": "A hold suppresses automatic execution until the next explicit run.",
-          "type": "boolean"
-        },
-        "pausing": {
-          "description": "A pause is still stopping work.",
-          "type": "boolean"
-        },
-        "unavailable": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "unavailable",
-        "held",
-        "pausing"
-      ],
-      "type": "object"
-    },
     "TaskRunsOn": {
       "description": "The Machine that runs a Task another Machine owns, and since when: the\nlatest ownership entry naming it. Wire type; no defaults.",
       "properties": {
@@ -16572,57 +15602,6 @@
       ],
       "type": "object"
     },
-    "TaskRuntimeSnapshot": {
-      "properties": {
-        "completion_pending": {
-          "description": "A durable completion request awaiting settlement.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "owner": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskOwner"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Who owns the Task on which Machine, as this Machine reads the ownership\nlog; absent when the Task is unowned."
-        },
-        "provider": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reason": {
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskState",
-          "description": "Completion and abandonment are independent of Graph position."
-        },
-        "updated_at": {
-          "type": "string"
-        },
-        "work_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "work_id",
-        "status",
-        "completion_pending",
-        "reason",
-        "updated_at",
-        "provider",
-        "owner"
-      ],
-      "type": "object"
-    },
     "TaskScratchFile": {
       "description": "A scratch page or the review tour with a metadata stamp\nderived from modification time and byte length.",
       "properties": {
@@ -16638,33 +15617,6 @@
         "stamp"
       ],
       "type": "object"
-    },
-    "TaskSection": {
-      "description": "Where a Task sits on the Wave board. The one bucketing rule: the board, the\nsidebar's Working Tasks, Wave counts and `lf wave show` all read it.",
-      "oneOf": [
-        {
-          "enum": [
-            "done",
-            "abandoned"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "area",
-          "description": "Named Work shown as a parent on the Work list.",
-          "type": "string"
-        },
-        {
-          "const": "backlog",
-          "description": "Waiting for someone to pick it up: unstarted, or started and unassigned.",
-          "type": "string"
-        },
-        {
-          "const": "working",
-          "description": "A held Task, someone's idle, active or moving Task, or a Task owned on another Machine.",
-          "type": "string"
-        }
-      ]
     },
     "TaskState": {
       "description": "A Task's state, derived from its checkout, Graph position, whether a\nGraph runs for it. Completion and abandonment\nare durable; the open states follow what the Task is doing now. Whether\nanyone owns it is ownership, not state.",
@@ -16701,143 +15653,6 @@
           "type": "string"
         }
       ]
-    },
-    "TaskSummary": {
-      "description": "Saved Work with execution evidence when the read includes it.",
-      "properties": {
-        "area_id": {
-          "description": "Placement in the released Desktop sidebar.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "assignee": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "due_date": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "end_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "ended_at": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "identifier": {
-          "type": "string"
-        },
-        "links": {
-          "items": {
-            "$ref": "#/$defs/WorkLink"
-          },
-          "type": "array"
-        },
-        "parent_id": {
-          "description": "The direct tree parent. Only the Personal Root has no parent.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pinned": {
-          "description": "Sidebar preference on the answering Machine.",
-          "type": "boolean"
-        },
-        "rank": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "rank_area_id": {
-          "description": "Nearest named Work for local board ordering.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "repo": {
-          "type": "string"
-        },
-        "repo_id": {
-          "type": "string"
-        },
-        "short_name": {
-          "description": "The flat name segment, when this Work has one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "status": {
-          "description": "The saved planning status, independent of execution state.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "sync": {
-          "$ref": "#/$defs/TrackerSync"
-        },
-        "title": {
-          "type": "string"
-        },
-        "tracker_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tracker_state": {
-          "$ref": "#/$defs/TrackerState"
-        }
-      },
-      "required": [
-        "id",
-        "identifier",
-        "title",
-        "short_name",
-        "parent_id",
-        "description",
-        "status",
-        "ended_at",
-        "end_reason",
-        "pinned",
-        "repo_id",
-        "repo",
-        "area_id",
-        "rank_area_id",
-        "links",
-        "tracker_state",
-        "sync",
-        "tracker_id",
-        "rank",
-        "due_date",
-        "assignee"
-      ],
-      "type": "object"
     },
     "TaskSymbol": {
       "properties": {
@@ -16886,54 +15701,6 @@
       "required": [
         "hits",
         "truncated"
-      ],
-      "type": "object"
-    },
-    "TaskWorktreeSnapshot": {
-      "properties": {
-        "base_commit": {
-          "type": "string"
-        },
-        "branch": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "local_exists": {
-          "description": "Existence on the reading Machine; unknown when the filesystem check fails.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "machine_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "machine_label": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "slug": {
-          "type": "string"
-        },
-        "worktree": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "machine_id",
-        "machine_label",
-        "slug",
-        "branch",
-        "base_commit",
-        "worktree",
-        "local_exists"
       ],
       "type": "object"
     },
@@ -17163,26 +15930,6 @@
         "tracker",
         "actions",
         "needs_sign_in"
-      ],
-      "type": "object"
-    },
-    "TrackerState": {
-      "description": "The tracker's last known state for a Task and when it was synced.",
-      "properties": {
-        "state": {
-          "$ref": "#/$defs/PlanningState"
-        },
-        "synced_at": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "state",
-        "synced_at"
       ],
       "type": "object"
     },
@@ -19111,14 +17858,6 @@
         }
       ]
     },
-    "WorkingGroup": {
-      "description": "The groups inside Working, in sidebar order.",
-      "enum": [
-        "active",
-        "shipping"
-      ],
-      "type": "string"
-    },
     "Workspace": {
       "additionalProperties": false,
       "description": "Machine-owned Git slot. A stack points at Work and a branch, never at a\nWorkspace ID on another Machine.",
@@ -19320,7 +18059,7 @@
           "x-effect": "write",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskCreated"
+            "$ref": "#/$defs/CreationAnswer"
           },
           "x-runs": "here",
           "x-subscribable": false

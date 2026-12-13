@@ -13,19 +13,10 @@ use loopflow_model::durable::TaskId;
 use loopflow_storage::graph_process::{Execution, ExecutionResult};
 use loopflow_storage::sqlite::SqliteStore;
 
-/// `task.create`'s answer: its receipt, the primary conversation's record, the
-/// Task's parent and its row in the Work projection's shape, read when answering, so a
-/// client selects the Task and opens the conversation before its planning
-/// subscription lists it. The stored receipt holds neither.
-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskCreated {
-    #[serde(flatten)]
-    pub receipt: CreationAnswer<CreationTask>,
-    pub row: super::waves::RoadmapTask,
-}
+/// The served answer lets clients open the conversation before planning lists the Work.
+pub type TaskCreated = CreationAnswer<CreationTask>;
 
-/// Read the created Task's row after its commit and join it to the answer, as
-/// the `row` step of request `id`'s creation.
+/// Join the saved receipt to the current Work and parent after commit.
 pub(crate) fn answer(
     id: &str,
     receipt: creation::TaskCreateReceipt,
@@ -42,16 +33,13 @@ pub(crate) fn answer(
                 .await?
                 .context("created Work is unavailable")?;
             let family = super::waves::task_with_family(&store, &task).await?;
-            Ok(TaskCreated {
-                receipt: CreationAnswer::from_family(
-                    &family,
-                    &task,
-                    Some(&receipt),
-                    session,
-                    CreationTask::from,
-                ),
-                row: family.roadmap,
-            })
+            Ok(CreationAnswer::from_family(
+                &family,
+                &task,
+                Some(&receipt),
+                session,
+                CreationTask::from,
+            ))
         })
     })
 }

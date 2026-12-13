@@ -7500,8 +7500,9 @@ fn protocol_v2_gateway_runs_work_by_id() {
             run: false,
         }));
         assert_eq!(created["task"]["title"], creation, "{created}");
+        assert!(created.get("row").is_none(), "{created}");
         assert_eq!(
-            created["row"]["task"]["parent_id"],
+            created["task"]["parent_id"],
             parent.as_str(),
             "{created}"
         );

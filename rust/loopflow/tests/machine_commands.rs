@@ -7501,11 +7501,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
         }));
         assert_eq!(created["task"]["title"], creation, "{created}");
         assert!(created.get("row").is_none(), "{created}");
-        assert_eq!(
-            created["task"]["parent_id"],
-            parent.as_str(),
-            "{created}"
-        );
+        assert_eq!(created["task"]["parent_id"], parent.as_str(), "{created}");
     }
 
     let attended = phone.request(Operation::Write(Write::WorkAttend {

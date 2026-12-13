@@ -325,6 +325,13 @@ actor WorkFixtureTransport: WorkTransport {
         publishSession(bound, on: machine)
     }
 
+    func reportWorkspace(_ workspace: Workspace, on machine: String, for work: WorkId) throws {
+        let state = try stateForBinding(on: machine, to: work)
+        var fields = try Self.fields(workspace)
+        fields["work_id"] = work.rawValue
+        try publishBinding(state, collection: "workspaces", id: workspace.id.rawValue, bound: fields, work: work, on: machine)
+    }
+
     private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }

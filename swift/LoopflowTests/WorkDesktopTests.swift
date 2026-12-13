@@ -110,7 +110,9 @@ struct WorkDesktopTests {
             try await waitForProof("Proof-of-work receipts · 1 command")
             await fixture.setWorkProof(nil, for: work)
             let unbound = try #require(store.projection.unboundSessions.first)
-            try await store.bind(.session(machineId: unbound.machine, id: unbound.value.id), to: work)
+            let session = ViewAddress.Place.session(machineId: unbound.machine, id: unbound.value.id)
+            try await store.bind(session, to: work)
+            try await awaitWorkChange { store.projection.workID(for: session) == work }
             try await waitForProof("No verification commands recorded")
         }
     }

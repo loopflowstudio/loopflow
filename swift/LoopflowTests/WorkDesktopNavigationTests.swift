@@ -453,7 +453,7 @@ struct WorkDesktopNavigationTests {
             let reply = try #require(store.projection.waiting.first)
             let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
             let workspace = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
-            try await store.bind(.workspace(machineId: studio, id: workspace.value.id), to: reply.work)
+            try await fixture.reportWorkspace(workspace.value, on: studio, for: reply.work)
             try await awaitWorkChange { store.projection.waiting.count == 2 }
 
             let landing = try #require(store.projection.waiting.first { $0.machine == studio })

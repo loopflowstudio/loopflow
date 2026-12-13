@@ -126,8 +126,7 @@ struct LoopflowApp: App {
             .uiTestWindowWidth()
             .uiTestSnapshot()
         }
-        .windowStyle(.automatic)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
         .commands {
             ConsoleCommands(appearance: appearance)

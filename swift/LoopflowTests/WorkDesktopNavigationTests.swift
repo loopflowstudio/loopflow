@@ -279,6 +279,19 @@ struct WorkDesktopNavigationTests {
                 """
             let query = RegistryQuery(serve: { _ in ReadOutput(response) })
             try await store.openChatLink(url, using: query)
+            let coldStore = WorkStore(transport: store.transport, directory: FileManager.default.temporaryDirectory,
+                                      snapshot: nil)
+            let machine = try #require(store.machines[report.machine])
+            let state = try #require(machine.state)
+            let rows = [MachineReading(machine: report.machine, label: machine.label, reading: .live(value: state))]
+            let fleetJSON = try JSONEncoder().encode(rows)
+            let coldQuery = RegistryQuery(serve: { read in
+                if case .machinesState = read { return ReadOutput(String(decoding: fleetJSON, as: UTF8.self)) }
+                return ReadOutput(response)
+            })
+            #expect(try await coldStore.resolveLink(url, using: coldQuery) == .init(place: .work(work),
+                target: .file(machineId: report.machine, workspace: checkout.id,
+                              path: "Sources/Main.swift", line: 42, revision: nil)))
             #expect(store.restoringVisit.id == visit)
             #expect(store.visitFocus == .companion)
             #expect(store.restoringVisit.target == .file(machineId: report.machine, workspace: checkout.id,

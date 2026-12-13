@@ -118,11 +118,6 @@ struct WorkKeyMonitor: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             store?.window = window
-            if let window, window.styleMask.contains(.titled) {
-                window.titlebarAppearsTransparent = true
-                window.titleVisibility = .hidden
-                window.styleMask.insert(.fullSizeContentView)
-            }
         }
     }
 

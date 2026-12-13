@@ -24,7 +24,6 @@ struct WorkCanvasHost<ID: Hashable, Content: View>: View {
     let dividers: [CanvasLayout.Seam: CanvasLayout.Divider]
     let resize: (CanvasLayout.Seam, Double) -> Void
     @ViewBuilder let content: (ID, Bool) -> Content
-    @Environment(\.palette) private var palette
     @State private var windowVisible = true
 
     var body: some View {
@@ -45,7 +44,6 @@ struct WorkCanvasHost<ID: Hashable, Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
-        .background(palette.desk)
         .background { PaneWindowVisibility(visible: $windowVisible) }
         .transaction { $0.animation = nil }
         .accessibilityIdentifier("sessions-multiplexer")

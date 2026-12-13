@@ -373,6 +373,10 @@ public struct RegistryQuery: Sendable {
         return link
     }
 
+    public func machineStates() async throws -> [MachineReading<MachineState>] {
+        try await serve(.machinesState()).decode([MachineReading<MachineState>].self)
+    }
+
     /// Planning and local spend, without the Machine's Workspace or Run.
     public func workDetail(_ work: String) async throws -> WorkDetail {
         try await serve(.workShow(work: work)).decode(WorkDetail.self)

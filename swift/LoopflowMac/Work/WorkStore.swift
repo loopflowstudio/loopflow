@@ -466,13 +466,23 @@ final class WorkStore {
         }
         let work = try await target.workID(using: query)
         guard let path = target.path else { return ViewAddress(place: .work(work)) }
-        let checkouts = projection.checkouts(for: .work(work)).filter {
-            target.executionMachine == nil || $0.machine == target.executionMachine
+        let place = ViewAddress.Place.work(work)
+        var checkouts = projection.checkouts(for: place).compactMap { address in
+            projection.workspace(address.place).map { (machine: address.machine, workspace: $0.value) }
+        }.filter { target.executionMachine == nil || $0.machine == target.executionMachine }
+        if checkouts.isEmpty {
+            // A URL can open the app before the fleet subscription has published its first reading.
+            let reports = MachineReport.merge(try await query.machineStates(), holding: [:])
+            checkouts = reports.flatMap { machine, report -> [(machine: String, workspace: Workspace)] in
+                guard target.executionMachine == nil || target.executionMachine == machine else { return [] }
+                let execution = report.state?.works.first { $0.workId == work }
+                return (execution?.workspaces ?? []).filter { $0.endedAt == nil }.map { (machine, $0) }
+            }
         }
         guard checkouts.count == 1, let checkout = checkouts.first else {
             throw RegistryQueryError("This file link needs one active Workspace on its Machine.")
         }
-        return try fileAddress(in: .work(work), machine: checkout.machine, workspace: checkout.workspace,
+        return try fileAddress(in: place, machine: checkout.machine, checkout: checkout.workspace,
                                path: path, line: target.line.map(Int.init))
     }
 
@@ -482,7 +492,12 @@ final class WorkStore {
               report.value.endedAt == nil else {
             throw RegistryQueryError("This file needs an active Workspace on \(machineName(machine)).")
         }
-        let root = report.value.path
+        return try fileAddress(in: place, machine: machine, checkout: report.value, path: path, line: line)
+    }
+
+    private func fileAddress(in place: ViewAddress.Place, machine: String, checkout: Workspace,
+                             path: String, line: Int?) throws -> ViewAddress {
+        let root = checkout.path
         let prefix = root.hasSuffix("/") ? root : root + "/"
         let relative = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
         let parts = relative.split(separator: "/").filter { $0 != "." }
@@ -490,7 +505,7 @@ final class WorkStore {
               !parts.contains(".."), !relative.contains("\0"), line.map({ $0 > 0 }) ?? true else {
             throw RegistryQueryError("This link does not name a file inside the Workspace.")
         }
-        return ViewAddress(place: place, target: .file(machineId: machine, workspace: workspace,
+        return ViewAddress(place: place, target: .file(machineId: machine, workspace: checkout.id,
             path: parts.joined(separator: "/"), line: line, revision: nil))
     }
 

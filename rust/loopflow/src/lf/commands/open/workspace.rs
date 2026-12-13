@@ -408,12 +408,12 @@ fn launch(
     let mut receipts = Vec::new();
     let mut focused = args.no_focus;
     for task in local_tasks {
-        let saved = store.task(&task.id)?.context("Task is unavailable")?;
         let mut receipt = target.receipt(Some(host), None, OpenStatus::Opening, None);
-        receipt.label = format!("{} · {}", saved.identifier, saved.title);
+        receipt.container = container.id.clone();
+        receipt.label = format!("{} · {}", task.identifier, task.title);
         receipt.url = loopflow_execution::work::link::WorkUrl::new(
             target.url.repository.clone(),
-            loopflow_execution::work::link::WorkTarget::Task(saved.identifier.clone()),
+            loopflow_execution::work::link::WorkTarget::Task(task.identifier.clone()),
         )
         .to_string();
         let opened = native
@@ -429,9 +429,6 @@ fn launch(
             });
         settle_receipt(&mut receipt, opened);
         receipts.push(receipt);
-    }
-    for receipt in &mut receipts {
-        receipt.container = container.id.clone();
     }
     Ok(receipts)
 }

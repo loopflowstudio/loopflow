@@ -1,22 +1,19 @@
 //! Task activity for roadmap rows and the inventory for native workspaces.
-use super::children::{task_wave_scope, TASK_VISIBLE};
-use super::sessions::{SessionProjection, SessionProjectionInputs};
+use super::children::{task_wave_scope, TaskIdentifiers, TASK_VISIBLE};
 use super::{AutoState, SqliteStore};
 use crate::execution::{TaskSection, TaskState};
 use crate::work::selection::SelectionState;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::WaveId;
-use loopflow_model::program_status::State;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
-
-pub type TaskActivity = HashMap<TaskId, BTreeSet<SelectionState>>;
 
 #[derive(Debug)]
 pub struct WorkspaceTask {
     pub id: TaskId,
+    pub identifier: String,
     pub title: String,
     pub checkout: Option<String>,
     pub started_here: bool,
@@ -37,6 +34,7 @@ impl SqliteStore {
     ) -> StoreResult<Vec<WorkspaceTask>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
+        let identifiers = TaskIdentifiers::read(&snapshot)?;
         let scope = task_wave_scope(wave, "?2");
         let state = super::durable::task_state_sql("t");
         let mut query = snapshot.prepare(&format!(
@@ -56,8 +54,10 @@ impl SqliteStore {
             if lifecycle.is_terminal() {
                 continue;
             }
+            let id = TaskId::from_raw(row.get::<_, String>(0)?);
             let task = WorkspaceTask {
-                id: TaskId::from_raw(row.get::<_, String>(0)?),
+                identifier: identifiers.short(&id).ok_or(StoreError::NotFound)?,
+                id,
                 title: row.get(1)?,
                 checkout: row.get(2)?,
                 started_here: lifecycle != TaskState::Unstarted,
@@ -94,30 +94,6 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         start_times_in(&conn, ids)
     }
-
-    pub fn projected_task_activity(
-        &self,
-        repository: &RepositoryId,
-        inputs: &SessionProjectionInputs,
-        projection: &SessionProjection,
-    ) -> StoreResult<Option<TaskActivity>> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let Some(snapshot) = inputs.pin(&mut conn)? else {
-            return Ok(None);
-        };
-        let repo = repository_path_in(&snapshot, repository)?;
-        Ok(Some(task_activity_in(&snapshot, &repo, projection)?))
-    }
-}
-
-fn repository_path_in(conn: &Connection, repository: &RepositoryId) -> StoreResult<String> {
-    conn.query_row(
-        "SELECT repo FROM repository_plans WHERE id=?1",
-        [repository.as_str()],
-        |row| row.get(0),
-    )
-    .optional()?
-    .ok_or(StoreError::NotFound)
 }
 
 fn start_times_in<'a>(
@@ -177,49 +153,6 @@ pub fn task_selection_states(
     states
 }
 
-fn task_activity_in(
-    conn: &Connection,
-    repo: &str,
-    projection: &SessionProjection,
-) -> StoreResult<TaskActivity> {
-    let sessions = super::sessions::session_summaries_in(
-        conn,
-        &crate::session::SessionFilter {
-            repo: Some(repo.to_owned()),
-            limit: 0,
-            after: Some(String::new()),
-            ..Default::default()
-        },
-        projection,
-    )?;
-    let mut activity = TaskActivity::new();
-    for session in sessions
-        .iter()
-        .filter(|session| session.completed_at.is_none())
-    {
-        if let Some(task) = session.member_task() {
-            let states = activity.entry(task.clone()).or_default();
-            if session.available {
-                states.insert(SelectionState::Available);
-            }
-            for report in session
-                .program_status
-                .iter()
-                .flat_map(|status| &status.records)
-            {
-                let state = match report.state {
-                    State::Working => SelectionState::Busy,
-                    State::Blocked => SelectionState::Blocked,
-                    State::Error => SelectionState::Error,
-                    _ => continue,
-                };
-                states.insert(state);
-            }
-        }
-    }
-    Ok(activity)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{task_selection_states, task_sort_key, AutoState};
@@ -242,13 +175,13 @@ mod tests {
                  VALUES (?2,?1,?1,'root','FIX-0','Root',1,0,NULL),
                         (?3,?1,?2,'nested','FIX-1','Nested',1,0,NULL),
                         ('a',?1,?2,NULL,'FIX-2','Waiting',1,2,NULL),
-                        ('b',?1,?3,NULL,'FIX-3','Started',1,1,NULL),
+                        ('task_123456789abcdef0123456789abcdef0',?1,?3,NULL,'lf-123456789abcdef0123456789abcdef0','Started',1,1,NULL),
                         ('c',?1,?3,NULL,'FIX-4','Closed',1,0,'completed'),
                         ('d',?1,?1,NULL,'FIX-5','Elsewhere',1,3,NULL)",
                 rusqlite::params![repo.as_str(),root,nested],
             ).unwrap();
             conn.execute(
-                "INSERT INTO workspaces(work_id,repo_id,path) VALUES ('b',?1,'/repo/b')",
+                "INSERT INTO workspaces(work_id,repo_id,path) VALUES ('task_123456789abcdef0123456789abcdef0',?1,'/repo/b')",
                 [repo.as_str()],
             )
             .unwrap();
@@ -258,6 +191,8 @@ mod tests {
             tasks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
             ["Started", "Waiting"]
         );
+        assert_eq!(tasks[0].identifier, "123456");
+        assert_eq!(tasks[1].identifier, "FIX-2");
         assert!(tasks[0].started_here);
         assert_eq!(tasks[0].checkout.as_deref(), Some("/repo/b"));
         assert!(!tasks[1].started_here);

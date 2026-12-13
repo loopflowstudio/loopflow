@@ -1,10 +1,9 @@
 //! Released Desktop roadmap, Task status and peer reads.
 
-use loopflow_execution::store::selections;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -17,12 +16,13 @@ use crate::lf::commands::task_row::{
 use loopflow_execution::durable::{TaskSection, TaskState};
 use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
+use loopflow_execution::store::selections::{task_activity, TaskActivity};
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
-use loopflow_storage::sqlite::selections::{task_selection_states, task_sort_key, TaskActivity};
+use loopflow_storage::sqlite::selections::{task_selection_states, task_sort_key};
 use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use loopflow_storage::sqlite::TaskPlanLinks;
 use loopflow_storage::work::task::{
@@ -1499,8 +1499,6 @@ struct SharedTaskReads {
     local_machine: loopflow_model::durable::MachineId,
     /// The released roadmap presents these areas as Waves, without their Task details.
     represented_areas: HashSet<String>,
-    /// One bulk activity reading per repository, shared across Waves.
-    activity: Mutex<HashMap<loopflow_model::durable::RepositoryId, Arc<TaskActivity>>>,
 }
 
 impl SharedTaskReads {
@@ -1510,25 +1508,7 @@ impl SharedTaskReads {
             machines: store.machines().await?,
             local_machine,
             represented_areas: HashSet::new(),
-            activity: Default::default(),
         })
-    }
-
-    fn activity(
-        &self,
-        store: &SharedStore,
-        repository: &loopflow_model::durable::RepositoryId,
-    ) -> Result<Arc<TaskActivity>> {
-        let mut activity = self.activity.lock().expect("activity memo poisoned");
-        match activity.entry(repository.clone()) {
-            std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.get().clone()),
-            std::collections::hash_map::Entry::Vacant(entry) => Ok(entry
-                .insert(Arc::new(selections::task_activity(
-                    &store.sqlite,
-                    repository,
-                )?))
-                .clone()),
-        }
     }
 }
 
@@ -1765,11 +1745,16 @@ fn gather_task_details(
     details.into_iter().map(|(_, detail)| detail).collect()
 }
 
+struct RepositoryReads {
+    path: String,
+    you: loopflow_storage::sqlite::task_ownership::You,
+    activity: TaskActivity,
+}
+
 /// Everything the Task details of one reading share: the reading's own
 /// reads, the durable facts of exactly these Tasks, and each Task's Workflow.
 struct DetailReads<'a> {
     shared: &'a SharedTaskReads,
-    activity: HashMap<loopflow_model::durable::RepositoryId, Arc<TaskActivity>>,
     facts: loopflow_storage::sqlite::TaskDetailFacts,
     planning_connections: HashMap<String, bool>,
     /// Each Task's own Workflow, else its Wave's, repository's or the builtin
@@ -1778,17 +1763,9 @@ struct DetailReads<'a> {
         loopflow_model::durable::TaskId,
         (String, Option<loopflow_execution::config::ConfigSource>),
     >,
-    /// Each Task Wave's name, which selects its agent; read once per Wave.
-    /// Each repository's checkout, where a Task without a worktree resolves
-    /// its agent; read once per repository.
-    repositories: HashMap<loopflow_model::durable::RepositoryId, std::path::PathBuf>,
+    repositories: HashMap<loopflow_model::durable::RepositoryId, RepositoryReads>,
     work_settings:
         HashMap<loopflow_model::durable::TaskId, Vec<loopflow_storage::sqlite::WorkSettings>>,
-    /// You in each Task's repository, which recognizes your claims; read once per repository.
-    you: HashMap<
-        loopflow_model::durable::RepositoryId,
-        loopflow_storage::sqlite::task_ownership::You,
-    >,
     /// Each Task's latest Graph and what its execution reads, asked once.
     graphs:
         HashMap<loopflow_model::durable::TaskId, loopflow_storage::graph_process::GraphExecution>,
@@ -1831,14 +1808,6 @@ impl<'a> DetailReads<'a> {
                 TaskSection::of(state, owned, remote, held) != TaskSection::Backlog
             })
         });
-        let mut activity = HashMap::new();
-        for repository in tasks
-            .iter()
-            .map(|task| &task.repository_id)
-            .collect::<HashSet<_>>()
-        {
-            activity.insert(repository.clone(), shared.activity(store, repository)?);
-        }
         let mut planning_connections = HashMap::new();
         for open in facts.tracker_actions.values() {
             planning_connections
@@ -1851,26 +1820,28 @@ impl<'a> DetailReads<'a> {
         let execution = store.sqlite.graph_execution_facts(graphs.values(), &ids)?;
         let mut selections = HashMap::new();
         let mut repositories = HashMap::new();
-        let mut you = HashMap::new();
         for task in tasks {
             if let std::collections::hash_map::Entry::Vacant(entry) =
                 repositories.entry(task.repository_id.clone())
             {
-                let repo = loopflow_execution::ops::task::repository_for_task(store, task)?;
-                you.insert(
-                    task.repository_id.clone(),
-                    loopflow_execution::store::ownership::you(
+                let path = facts
+                    .repository_paths
+                    .get(&task.repository_id)
+                    .ok_or_else(|| anyhow!("Task {} repository is unavailable", task.id))?;
+                entry.insert(RepositoryReads {
+                    activity: task_activity(&store.sqlite, path)?,
+                    you: loopflow_execution::store::ownership::you(
                         &store.sqlite,
                         &task.repository_id,
-                        &repo,
+                        Path::new(path),
                     )?,
-                );
-                entry.insert(repo);
+                    path: path.clone(),
+                });
             }
             let selection = match facts.graph_names.get(&task.id) {
                 Some(name) => (name.clone(), None),
                 None => {
-                    let repo = &repositories[&task.repository_id];
+                    let repo = Path::new(&repositories[&task.repository_id].path);
                     let resolved = loopflow_execution::config::resolved_with_work_settings(
                         Some(repo),
                         Some(repo),
@@ -1890,13 +1861,11 @@ impl<'a> DetailReads<'a> {
         }
         Ok(Self {
             shared,
-            activity,
             facts,
             planning_connections,
             selections,
             repositories,
             work_settings,
-            you,
             graphs,
             execution,
         })
@@ -1948,10 +1917,11 @@ async fn snapshot_task_detail(
         }
         None => task,
     };
-    let repo = reads
+    let repository = reads
         .repositories
         .get(&task.repository_id)
         .ok_or_else(|| anyhow!("Task {} has no repository reading", task.id))?;
+    let repo = Path::new(&repository.path);
     let agent = loopflow_execution::config::resolved_with_work_settings(
         Some(task.worktree.as_deref().unwrap_or(repo)),
         Some(repo),
@@ -2197,12 +2167,10 @@ async fn snapshot_task_detail(
         TaskSection::Backlog if work.short_name.is_some() => TaskSection::Area,
         section => section,
     };
-    let owned_by_you = runtime.owner.as_ref().is_some_and(|holder| {
-        reads
-            .you
-            .get(&task.repository_id)
-            .is_some_and(|you| you.holds(holder))
-    });
+    let owned_by_you = runtime
+        .owner
+        .as_ref()
+        .is_some_and(|holder| repository.you.holds(holder));
     Ok(RoadmapTask {
         task: task_summary(
             task,
@@ -2214,11 +2182,7 @@ async fn snapshot_task_detail(
                 .map(|open| open.clone().status(reads.planning_connections[&open.repo]))
                 .ok_or_else(|| anyhow!("Task {} has no tracker actions read", task.id))?,
             tracker_state,
-            facts
-                .repository_paths
-                .get(&task.repository_id)
-                .cloned()
-                .ok_or_else(|| anyhow!("Task {} repository is unavailable", task.id))?,
+            repository.path.clone(),
         ),
         reference,
         lifecycle,
@@ -2235,7 +2199,7 @@ async fn snapshot_task_detail(
             runtime.owner.is_some() || pr.as_ref().is_some_and(|pr| pr.publication.is_some()),
             facts.auto.get(&task.id).copied(),
             breakpoint.is_some(),
-            reads.activity[&task.repository_id].get(&task.id),
+            repository.activity.get(&task.id),
         ),
         runtime: Some(runtime),
         next_move,

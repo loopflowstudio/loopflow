@@ -1984,11 +1984,7 @@ mod tests {
 
     fn session_projection_fixture(
         pid: u32,
-    ) -> (
-        tempfile::TempDir,
-        loopflow_storage::sqlite::SqliteStore,
-        loopflow_model::durable::RepositoryId,
-    ) {
+    ) -> (tempfile::TempDir, loopflow_storage::sqlite::SqliteStore) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
         store
@@ -2029,19 +2025,13 @@ mod tests {
                 },
             )
             .unwrap();
-        let repo =
-            loopflow_model::durable::RepositoryId::parse("repo_11111111111111111111111111111111")
-                .unwrap();
-        (home, store, repo)
+        (home, store)
     }
 
-    fn task_available(
-        store: &loopflow_storage::sqlite::SqliteStore,
-        repo: &loopflow_model::durable::RepositoryId,
-    ) -> bool {
+    fn task_available(store: &loopflow_storage::sqlite::SqliteStore) -> bool {
         let task =
             loopflow_model::durable::TaskId::from_raw("task_22222222222222222222222222222222");
-        crate::store::selections::task_activity(store, repo)
+        crate::store::selections::task_activity(store, "/repo")
             .unwrap()
             .get(&task)
             .is_some_and(|states| {
@@ -2052,7 +2042,7 @@ mod tests {
     #[test]
     fn quiet_deadline_repages_sessions_and_task_activity_without_a_write() {
         use crate::session::SessionFilter;
-        let (_home, store, repo) = session_projection_fixture(std::process::id());
+        let (_home, store) = session_projection_fixture(std::process::id());
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let filter = SessionFilter {
             available: true,
@@ -2064,7 +2054,7 @@ mod tests {
         let read = || {
             (
                 crate::store::session_projection::session_summaries(&store, &filter, now).unwrap(),
-                task_available(&store, &repo),
+                task_available(&store),
             )
         };
         let (before, dependencies) = cache.capture(read);
@@ -2104,7 +2094,7 @@ mod tests {
                 .spawn()
                 .unwrap(),
         );
-        let (_home, store, repo) = session_projection_fixture(child.0.id());
+        let (_home, store) = session_projection_fixture(child.0.id());
         store
             .conn
             .lock()
@@ -2121,7 +2111,7 @@ mod tests {
         let read = || {
             (
                 crate::store::session_projection::session_summaries(&store, &filter, 500).unwrap(),
-                task_available(&store, &repo),
+                task_available(&store),
             )
         };
         let (before, dependencies) = cache.capture(read);

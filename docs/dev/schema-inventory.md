@@ -112,8 +112,8 @@ both trigger directions plus dependent foreign keys in the contract migration.
 | --- | --- | --- | --- |
 | `access_profiles` | Retirement pending | None | No runtime reader or writer. LOO-928 still needs to mark the table leaving. |
 | `blob_tokens` | No table | None | Recompute token counts from source when needed. |
-| `dashboard_arrangements` | No table | None | Marked leaving for Step 6 (`LOO-1279`); legacy Dashboard windows and arrangement writers are removed. |
-| `dashboards` | No table | None | Marked leaving for Step 6 (`LOO-1279`); legacy Dashboard windows and selection engine are removed. |
+| `dashboard_arrangements` | No table | None | Drop in Step 6 (`LOO-1279`) with the other Dashboard tables. |
+| `dashboards` | No table | None | The selection engine is gone. Drop in Step 6 (`LOO-1279`). |
 | `git_tracker_changes` | Hub carriers | None | Retire released Git-tracker mutation and mirror paths together. |
 | `git_tracker_conflicts` | Hub refusals | None | Remove the conflict mirror after the last Git carrier. |
 | `git_tracker_destinations` | `sync_carriers` | None | Do not map a stale Git ref to a current Hub. Remove route FK dependents. |
@@ -151,13 +151,13 @@ both trigger directions plus dependent foreign keys in the contract migration.
 | `steer_deliveries` | `steer_delivered` | None | Retire released batch/session delivery rows, not current dedupe. |
 | `task_deletions` | Work tombstones, connector receipts | None | Rely on canonical Work deletion and pending receipt state. |
 | `task_issue_identities` | `work_links` | None | Preserve canonical external identity, not the old Wave-scoped lookup. |
-| `task_orders` | No table | None | Marked leaving for Step 6 (`LOO-1279`); sibling Work ordering uses canonical synced `Work.rank` (`tasks.planning_rank`). |
+| `task_orders` | No table | None | Sibling Work uses `tasks.planning_rank`. Drop in Step 6 (`LOO-1279`). |
 | `task_pr_repair_incidents` | `ci_incidents` | None | Use the claim-fenced incident ledger, not the older PR repair observations. |
 | `task_ship_events` | Run and landing owner records | Released writer bridge | Remove Process start/end triggers that still read or update this table. |
 | `tool_responses` | Typed Run step answers | None | Historical tool responses do not settle a current Stop. |
 | `tracker_wave_projects` | Work bindings | `mirror_tracker_wave_projects_*` bridge | Remove the paired `pm_wave_projects` mirror when released membership writes stop. |
-| `wave_lifecycle_operations` | No table | None | Marked leaving for Step 6 (`LOO-1279`); Wave rename and retirement route through Work (`lf work update --name`, `lf work abandon`/`complete`). |
-| `work_pane_layouts` | No table | None | Legacy Dashboard arrangements are retired; drop with the Step 6 sweep. Audit old repository references if it survives Step 3. |
+| `wave_lifecycle_operations` | No table | None | Work owns rename and retirement. Drop retry receipts in Step 6 (`LOO-1279`). |
+| `work_pane_layouts` | No table | None | Already marked leaving (`LOO-954`). Include legacy layouts in the Step 3 repository audit until dropped. |
 
 ## History store
 

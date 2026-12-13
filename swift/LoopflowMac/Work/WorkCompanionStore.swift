@@ -45,6 +45,39 @@ extension WorkTreeProjection {
     }
 }
 
+/// Rev 33 comparisons identify a Machine, even from a specific Workspace.
+struct ChangesScope {
+    enum Destination: Equatable {
+        case chooseMachine
+        case ambiguous
+        case checkout(WorkCheckoutFiles)
+    }
+
+    let machines: [String]
+    let machine: String?
+    let destination: Destination
+
+    init(_ choices: [WorkCheckoutFiles], requested: String?) {
+        let groups = Dictionary(grouping: choices, by: \.machine)
+        machines = groups.keys.sorted()
+        let selected = requested ?? (machines.count == 1 ? machines.first : nil)
+        guard let selected, let matches = groups[selected], let first = matches.first else {
+            machine = nil
+            destination = .chooseMachine
+            return
+        }
+        machine = selected
+        destination = matches.count == 1 ? .checkout(first) : .ambiguous
+    }
+}
+
+extension WorkStore {
+    func checkoutLabel(_ files: WorkCheckoutFiles) -> String {
+        let branch = projection.workspace(files.place)?.value.branch ?? files.workspace.rawValue
+        return "\(machineName(files.machine)) · \(branch)"
+    }
+}
+
 /// Remember lightweight selections across visits. The visible readers own their snapshots.
 @MainActor @Observable
 final class WorkCompanionStore {
@@ -69,6 +102,16 @@ final class WorkCompanionStore {
         case .workflow: return .workflow()
         case .files: return .files
         case .pages: return .pages
+        }
+    }
+
+    func choose(_ files: WorkCheckoutFiles) -> ViewAddress.Target {
+        checkout = files
+        switch target {
+        case .page(let machine, nil, let path) where machine == files.machine:
+            return .page(machineId: machine, workspace: files.workspace, path: path)
+        case .page, .pages: return .pages
+        default: return .files
         }
     }
 

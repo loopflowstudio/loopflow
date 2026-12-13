@@ -374,9 +374,12 @@ actor WorkFixtureTransport: WorkTransport {
         workProofs[work] = proof
     }
 
+    private(set) var fileWatches: [WorkspaceId] = []
+
     func observeFiles(_ workspace: WorkspaceId, on machine: String)
         -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
-        AsyncThrowingStream { $0.finish() }
+        fileWatches.append(workspace)
+        return AsyncThrowingStream { $0.finish() }
     }
 
     func run(_ id: RunId, on machine: String) throws -> Run {

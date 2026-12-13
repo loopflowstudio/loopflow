@@ -82,12 +82,14 @@ struct WorkFilesView: View {
     let companion: WorkCompanionStore
     let files: WorkCheckoutFiles
     let query: RegistryQuery
+    let bound: Bool
     @State private var tree: WorkFilesTreeStore
     @State private var term = ""
     @State private var results: Reading<TaskFileInventory> = .loading
     @FocusState private var searching: Bool
 
-    init(store: WorkStore, companion: WorkCompanionStore, files: WorkCheckoutFiles, query: RegistryQuery) {
+    init(store: WorkStore, companion: WorkCompanionStore, files: WorkCheckoutFiles, query: RegistryQuery, bound: Bool) {
+        self.bound = bound
         self.store = store
         self.companion = companion
         self.files = files
@@ -97,8 +99,10 @@ struct WorkFilesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if let failure = tree.failure { InlineCallout("Live updates unavailable", machine: failure) }
-            if case .file(_, _, let path, let line, let revision) = companion.target {
+            if !bound {
+                MetaLine([.init("Opening files and following edits require a bound Work.")])
+            } else if let failure = tree.failure { InlineCallout("Live updates unavailable", machine: failure) }
+            if bound, case .file(_, _, let path, let line, let revision) = companion.target {
                 HStack {
                     RexIconButton("chevron.left", "Browse files") {
                         companion.checkout = files
@@ -111,7 +115,7 @@ struct WorkFilesView: View {
                     .id(path)
             } else {
                 InputField("Find a file", text: $term, leadingIcon: "magnifyingglass", focus: $searching) {
-                    if let path = results.current?.paths.first, !term.isEmpty { open(path) }
+                    if bound, let path = results.current?.paths.first, !term.isEmpty { open(path) }
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -135,7 +139,8 @@ struct WorkFilesView: View {
             }
         }
         .padding(Spacing.sm)
-        .task(id: store.isLive(files.machine)) {
+        .task(id: bound && store.isLive(files.machine)) {
+            guard bound else { return }
             if store.isLive(files.machine) { await tree.follow(store.transport) }
             else { await tree.receive(.unavailable(lastGood: nil, reason: "Machine offline")) }
         }
@@ -188,6 +193,7 @@ struct WorkFilesView: View {
                        selected: false, select: folder ? toggle : { open(entry.path) }, disclose: toggle) {
             Image(systemName: folder ? "folder" : "doc").font(Typography.meta)
         } facts: {} actions: { _ in }
+        .disabled(!folder && !bound)
     }
 
     private func open(_ path: String) {

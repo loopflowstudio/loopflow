@@ -63,6 +63,10 @@ struct WorkDetailView: View {
                     if let id = store.projection.workID(for: selection) {
                         WorkWorkflowView(store: store, query: query, work: id, machine: machine)
                     } else { StateView("Workflow requires a bound Work") }
+                case .changes(let machine, let turn):
+                    if let id = store.projection.workID(for: selection) {
+                        changes(id, machine: machine, turn: turn)
+                    } else { StateView("Changes requires a bound Work") }
                 default: checkoutMode
                 }
             }
@@ -72,65 +76,68 @@ struct WorkDetailView: View {
         }
     }
 
+    @ViewBuilder private func changes(_ work: WorkId, machine: String?, turn: ViewAddress.Turn?) -> some View {
+        let choices = store.projection.checkouts(for: .work(work))
+        let workspace = store.projection.workspace(selection)
+        let scope = ChangesScope(choices, requested: machine ?? workspace?.machine)
+        if choices.isEmpty {
+            StateView("No Workspace yet")
+        } else {
+            if scope.machines.count > 1 || scope.machine == nil {
+                DropdownMenu(scope.machine.map(store.machineName) ?? "Choose a Machine", truncates: true) {
+                    ForEach(scope.machines, id: \.self) { id in
+                        Button(store.machineName(id)) {
+                            if id != scope.machine {
+                                store.navigate(to: .init(place: selection, target: .changes(machineId: id)))
+                            }
+                        }
+                    }
+                }
+                .padding(Spacing.sm)
+            }
+            switch scope.destination {
+            case .chooseMachine: StateView("Select a Machine")
+            case .ambiguous: StateView("Changes cannot distinguish multiple Workspaces on this Machine")
+            case .checkout(let files):
+                WorkChangesView(store: store, companion: companion, files: files, work: work, turn: turn,
+                                query: query, comments: deck.reviewComments(for: work), focused: focused)
+                    .id(turn).id(files)
+            }
+        }
+    }
+
     @ViewBuilder private var checkoutMode: some View {
-        let choices = store.projection.checkouts(for: selection)
+        let choices = store.projection.checkouts(for: selection).filter { files in
+            if case .page(let machine, nil, _) = companion.target { return files.machine == machine }
+            return true
+        }
         let chosen = companion.resolve(choices)
-        let id = store.projection.workID(for: selection)
-        if companion.mode == .changes && id == nil {
-            StateView("Changes requires a bound Work")
-        } else if choices.isEmpty {
+        let work = store.projection.workID(for: selection)
+        if choices.isEmpty {
             StateView("No Workspace yet")
         } else {
             if choices.count > 1 || chosen == nil {
-                DropdownMenu(chosen.map(label) ?? "Choose a Workspace", truncates: true) {
+                DropdownMenu(chosen.map(store.checkoutLabel) ?? "Choose a Workspace", truncates: true) {
                     ForEach(choices, id: \.self) { files in
-                        Button(label(files)) {
-                            companion.checkout = files
-                            let target: ViewAddress.Target = switch companion.mode {
-                            case .changes: .changes(machineId: files.machine)
-                            case .pages: .pages
-                            default: .files
-                            }
-                            store.navigate(to: .init(place: selection, target: target))
+                        Button(store.checkoutLabel(files)) {
+                            store.navigate(to: .init(place: selection, target: companion.choose(files)))
                         }
                     }
                 }
                 .padding(Spacing.sm)
             }
             if let files = chosen {
-                checkoutReader(files, work: id).id(files)
+                if companion.mode == .files {
+                    WorkFilesView(store: store, companion: companion, files: files, query: query, bound: work != nil)
+                        .id(files)
+                } else if let work {
+                    WorkPagesView(store: store, files: files, work: work, query: query,
+                                  comments: deck.reviewComments(for: work), target: companion.target)
+                        .id(files)
+                } else { StateView("Review pages require a bound Work") }
             } else {
                 StateView("Select an active Workspace")
             }
-        }
-    }
-
-    private func label(_ files: WorkCheckoutFiles) -> String {
-        let branch = store.projection.workspace(files.place)?.value.branch ?? files.workspace.rawValue
-        return "\(store.machineName(files.machine)) · \(branch)"
-    }
-
-    @ViewBuilder private func checkoutReader(_ files: WorkCheckoutFiles, work: WorkId?) -> some View {
-        switch companion.target {
-        case .files, .file:
-            WorkFilesView(store: store, companion: companion, files: files, query: query)
-        case .changes(_, let turn):
-            if let work {
-                let matches = store.projection.checkouts(for: .work(work)).filter { $0.machine == files.machine }
-                if matches.count > 1 {
-                    StateView("Changes cannot distinguish multiple Workspaces on this Machine")
-                } else {
-                    WorkChangesView(store: store, companion: companion, files: files, work: work, turn: turn,
-                                    query: query, comments: deck.reviewComments(for: work), focused: focused)
-                        .id(turn)
-                }
-            }
-        case .pages, .page:
-            if let work {
-                WorkPagesView(store: store, files: files, work: work, query: query,
-                              comments: deck.reviewComments(for: work), target: companion.target)
-            } else { StateView("Review pages require a bound Work") }
-        case .brief, .workflow: EmptyView()
         }
     }
 
@@ -265,8 +272,9 @@ struct WorkDetailView: View {
                 let stop = WaitingStop(machine: report.machine, work: report.value.workId, checkpoint: checkpoint)
                 if let path = checkpoint.pagePath, checkpoint.answer == nil {
                     Button("Open full page") {
+                        let active = report.value.workspaces.filter { $0.endedAt == nil }
                         store.navigate(to: .init(place: selection, target: .page(machineId: report.machine,
-                            workspace: nil, path: path)))
+                            workspace: active.count == 1 ? active.first?.id : nil, path: path)))
                     }.buttonStyle(LoopflowButtonStyle(.quiet))
                 }
                 if let answer = checkpoint.answer {

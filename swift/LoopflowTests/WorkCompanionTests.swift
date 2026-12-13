@@ -11,6 +11,52 @@ struct WorkCompanionTests {
     typealias Fixture = CompanionFixture
     let files = WorkCheckoutFiles(workspace: Fixture.workspace, machine: Fixture.machine)
 
+    @Test func changesChoosesMachinesAndRefusesSiblingRepositories() {
+        let sibling = WorkCheckoutFiles(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
+        let remote = WorkCheckoutFiles(workspace: files.workspace, machine: "remote")
+        let choices = [files, sibling, remote]
+        #expect(ChangesScope([files, sibling], requested: nil).destination == .ambiguous)
+        #expect(ChangesScope(choices, requested: nil).destination == .chooseMachine)
+        #expect(ChangesScope(choices, requested: files.machine).destination == .ambiguous)
+        #expect(ChangesScope(choices, requested: remote.machine).destination == .checkout(remote))
+    }
+
+    @Test func choosingAWorkspaceKeepsTheCheckpointPage() {
+        let sibling = WorkCheckoutFiles(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
+        let companion = WorkCompanionStore()
+        let path = ".lf/scratch/checkpoint.html"
+        companion.select(.page(machineId: files.machine, workspace: nil, path: path))
+        #expect(companion.resolve([files, sibling]) == nil)
+        let target = companion.choose(sibling)
+        #expect(target == .page(machineId: files.machine, workspace: sibling.workspace, path: path))
+        companion.select(target)
+        #expect(companion.resolve([files, sibling]) == sibling)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func unboundFileLinkBrowsesWithoutOpeningOrWatching() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let remote = try #require(store.projection.unboundWorkspaces.first { store.isLive($0.machine) })
+            let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
+            store.navigate(to: try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
+                                                     path: "README.md", line: 7))
+            let (reads, send) = AsyncStream.makeStream(of: ServedRead.self)
+            defer { send.finish() }
+            let query = Fixture.query { read in send.yield(read) }
+            let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 500, height: 650),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = NSHostingView(rootView: view)
+            defer { window.contentView = nil }
+            window.layoutIfNeeded()
+            var iterator = reads.makeAsyncIterator()
+            #expect(await iterator.next() == .workspaceFilesLs(remote.value.id, machine: remote.machine,
+                                                               path: ".", cursor: nil, showIgnored: false))
+            #expect(await transport.fileWatches.isEmpty)
+        }
+    }
+
     @Test func treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() async throws {
         let log = CheckoutReadLog()
         let tree = WorkFilesTreeStore(files: files, query: Fixture.query { await log.append($0) })

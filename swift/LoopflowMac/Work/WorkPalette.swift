@@ -68,7 +68,8 @@ final class WorkPaletteController {
             message = nil
             return
         }
-        checkout = store.companion(for: place).resolve(store.projection.checkouts(for: place))
+        checkout = store.projection.workID(for: place) == nil ? nil
+            : store.companion(for: place).resolve(store.projection.checkouts(for: place))
         let actions = WorkAction.commands.filter { action in
             ![WorkAction.search.id, WorkAction.reverse.id].contains(action.id) && action.enabled(store)
         }

@@ -41,6 +41,22 @@ struct WorkPaletteShellTests {
         }
     }
 
+    @Test func unboundWorkspaceOffersNoFileOpenResults() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let report = try #require(store.projection.unboundWorkspaces.first)
+            store.navigate(to: .init(place: .workspace(machineId: report.machine, id: report.value.id)))
+            WorkAction.search.perform(store)
+            store.switcher.text = "Transport.swift"
+            await store.switcher.findFiles(using: RegistryQuery(serve: { _ in
+                Issue.record("Unbound Workspace cannot open file hits")
+                throw RegistryQueryError("Unexpected file search")
+            }))
+            #expect(store.switcher.results.isEmpty)
+            #expect(store.switcher.message == "No matches")
+        }
+    }
+
     @Test func fileSearchUsesTheCurrentCheckoutAndIgnoresStaleHits() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)

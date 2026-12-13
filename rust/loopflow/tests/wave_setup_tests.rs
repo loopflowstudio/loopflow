@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use loopflow::lf::commands::read::Read;
 use loopflow_execution::engine::config::ScopeTarget;
 use loopflow_execution::machine::client::Connection;
+use loopflow_model::revisions::Revisions;
 use loopflow_test_support::{MachineServer, TestRepo};
 use serde_json::Value;
 
@@ -85,24 +86,18 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
             .find(|candidate| candidate["reason"] == "selected")
             .unwrap();
         assert_eq!(selected["source"], source);
+        serde_json::from_value::<Revisions>(frame["read_at"].clone()).unwrap()
     };
-    agent("claude", "repository");
-    let connection = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    let revision = || {
-        connection
-            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
-            .unwrap()
-    };
-    let before = revision();
+    // Startup maintenance can update SQLite statistics without changing any watched data.
+    let before = agent("claude", "repository");
     repo.create_file(".lf/config.local.yaml", "agent: codex\n");
-    agent("codex", "personal");
+    assert_eq!(agent("codex", "personal"), before);
     repo.create_file(".lf/config.local.yaml", "agent: pi\n");
-    agent("pi", "personal");
+    assert_eq!(agent("pi", "personal"), before);
     std::fs::remove_file(repo.path().join(".lf/config.local.yaml")).unwrap();
-    agent("claude", "repository");
+    assert_eq!(agent("claude", "repository"), before);
     std::fs::write(home.path().join("config.yaml"), "agent: opencode\n").unwrap();
-    agent("claude", "repository");
-    assert_eq!(revision(), before);
+    assert_eq!(agent("claude", "repository"), before);
     let written = command(
         repo.path(),
         home.path(),
@@ -115,7 +110,8 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
         "{}",
         String::from_utf8_lossy(&written.stderr)
     );
-    agent("codex", "personal");
+    let after = agent("codex", "personal");
+    assert!(after.0["planning"] > before.0["planning"]);
 }
 
 fn json(output: std::process::Output) -> Value {

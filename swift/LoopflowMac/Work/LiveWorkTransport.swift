@@ -139,6 +139,15 @@ actor LiveWorkTransport: WorkTransport {
         try await write(.steerRetract(steer: id, task: nil, machine: machine), requestID: requestID).decode()
     }
 
+    func runs(for work: WorkId, on machine: String, after: RunId?) async throws -> RunList {
+        try await read(.runLs(work: work, machine: machine, after: after, limit: 20))
+    }
+
+    nonisolated func observeFiles(_ workspace: WorkspaceId, on machine: String)
+        -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
+        readings(.workspaceFilesWatch(workspace, machine: machine), retry: .persistent())
+    }
+
     func run(_ id: RunId, on machine: String) async throws -> Run {
         try await read(.runShow(id, task: nil, machine: machine))
     }

@@ -35,6 +35,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workLs(root: WorkId? = nil, depth: UInt32? = nil, includeEnded: Bool = false)
     case machinesState(status: [WorkExecutionStatus]? = nil)
     case workspaceLs(work: WorkId? = nil, machine: String? = nil)
+    case runLs(work: WorkId?, machine: String?, after: RunId?, limit: UInt32)
     case runShow(RunId, task: String?, machine: String? = nil)
     /// One page of a Work's unfinished Sessions, on the Machine that runs it.
     case sessionLs(work: WorkId?, headless: Bool, machine: String?, limit: Int)
@@ -107,6 +108,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
                                                 "path": path, "cursor": cursor, "show_ignored": showIgnored])
         case .workspaceFilesWatch(let workspace, let machine):
             TaggedFields("workspace.files.watch", ["workspace_id": workspace.rawValue, "machine": machine])
+        case .runLs(let work, let machine, let after, let limit):
+            TaggedFields("run.ls", ["work_id": work, "machine": machine, "current": false, "after": after, "limit": limit])
         case .runShow(let id, let task, let machine): TaggedFields("run.show", ["run_id": id, "work_id": task, "machine": machine])
         case .sessionLs(let work, let headless, let machine, let limit):
             TaggedFields("session.ls", ["work_id": work, "machine": machine, "headless": headless, "finished": false,
@@ -382,6 +385,10 @@ public struct RegistryQuery: Sendable {
     }
 
     /// One Run and every step it took, from the Machine that carries it.
+    public func runLs(work: WorkId, machine: String?, after: RunId? = nil) async throws -> RunList {
+        try await serve(.runLs(work: work, machine: machine, after: after, limit: 20)).decode(RunList.self)
+    }
+
     public func runShow(_ id: RunId, work: WorkId, machine: String?) async throws -> Run {
         try await serve(.runShow(id, task: work.rawValue, machine: machine)).decode(Run.self)
     }

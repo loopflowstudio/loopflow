@@ -30,6 +30,8 @@ public protocol WorkTransport: Sendable {
     /// A nil Agent clears the declaration at this Work, so it inherits again.
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
     func perform(_ action: WorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
+    func runs(for work: WorkId, on machine: String, after: RunId?) async throws -> RunList
+    func observeFiles(_ workspace: WorkspaceId, on machine: String) async -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error>
     func run(_ id: RunId, on machine: String) async throws -> Run
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
     func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws

@@ -68,13 +68,9 @@ _SWIFT_TEST_INPUTS = (
     "scripts/swift_",
     "scripts/test_desktop.sh",
     "scripts/test_network.py",
-    "scripts/desktop_performance.py",
-    "scripts/desktop-",
+    "scripts/desktop-headless.sb",
     "scripts/check_swift_multiplatform_boundaries.py",
     "scripts/check_desktop_launch.py",
-    # swift-test runs this check, and pytest loads any conftest beside it.
-    "python/tests/test_desktop_performance.py",
-    "python/tests/conftest.py",
 )
 _PROCESS_INPUTS = (
     "rust/loopflow/src/server/mobile/tailscale/",

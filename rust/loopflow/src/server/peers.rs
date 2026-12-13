@@ -15,6 +15,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdout};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
+use super::catalog::{self, PeerPipe};
 use super::service::lock;
 use super::wire::{
     ClientMessage, Hello, ServerMessage, ServerOperation, MACHINE_CLIENT, MAX_MESSAGE,
@@ -99,20 +100,13 @@ impl PeerPool {
         change: &Write,
         idempotency_key: Option<String>,
     ) -> Result<Response> {
-        if matches!(
-            change,
-            Write::RunAnswer { .. }
-                | Write::RunContinue { .. }
-                | Write::WorkClaim { .. }
-                | Write::WorkUnassign { .. }
-        ) {
-            // A reply, a launch or an ownership change first establishes that
-            // the Machine is reachable now. An idle read pipe can outlive that.
-            let mut connection = Connection::open_on(
-                machine,
-                sender.expect("a forwarded Work write carries its repository"),
-                None,
-            )?;
+        if catalog::of(change).pipe == PeerPipe::Fresh {
+            // An idle pipe can outlive the peer. Establish reachability now,
+            // and never retry after losing the answer on this connection.
+            let mut connection = match sender {
+                Some(sender) => Connection::open_on(machine, sender, None)?,
+                None => Connection::open_peer(machine, None)?,
+            };
             return connection
                 .request_as(
                     change,
@@ -504,6 +498,67 @@ printf '%s\n' '{}'
             assert!(client::wrong_machine(&subscription), "{subscription:#}");
             assert!(unavailable_peer(subscription).contains("did not identify Machine"));
         }
+    }
+
+    #[test]
+    fn controls_bypass_the_idle_pipe_while_attendance_reuses_it() {
+        use crate::lf::commands::write::Write;
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let machine = machine();
+        let response = ServerMessage::Response {
+            id: "%s".into(),
+            trace_id: TraceId::new(),
+            result: serde_json::json!("%s"),
+            revisions: None,
+        };
+        let _path = peer_script(
+            bin.path(),
+            Some(&machine.id),
+            &format!(
+                r#"while IFS= read -r first; do
+id=${{first#*\"id\":\"}}
+id=${{id%%\"*}}
+printf '{}\n' "$id" "$$"
+done"#,
+                serde_json::to_string(&response).unwrap()
+            ),
+        );
+        let pool = PeerPool::default();
+        let pipe = |change: &Write| {
+            pool.save(&machine, Some(sender(bin.path())), change, None)
+                .unwrap()
+                .result
+        };
+        let fixture = |kind: &str| -> Write {
+            crate::server::schema::REQUESTS
+                .iter()
+                .find_map(|raw| {
+                    let mut frame: serde_json::Value = serde_json::from_str(raw).unwrap();
+                    (frame["operation"]["kind"] == kind)
+                        .then(|| serde_json::from_value(frame["operation"].take()).unwrap())
+                })
+                .unwrap()
+        };
+        let attend = fixture("work.attend");
+        let warm = pipe(&attend);
+        for kind in [
+            "run.admit",
+            "run.answer",
+            "run.pause",
+            "run.continue",
+            "work.claim",
+            "work.unassign",
+            "work.auto",
+        ] {
+            let mut change = fixture(kind);
+            assert_ne!(pipe(&change), warm, "{kind}");
+            if let Write::WorkAuto { auto, .. } = &mut change {
+                *auto = !*auto;
+                assert_ne!(pipe(&change), warm, "{kind} toggled");
+            }
+        }
+        assert_eq!(pipe(&attend), warm);
     }
 
     #[test]

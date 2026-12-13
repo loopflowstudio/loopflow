@@ -79,6 +79,13 @@ pub(crate) enum Settings {
     Unplaced,
 }
 
+/// Whether a write must establish reachability before dispatch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PeerPipe {
+    Pooled,
+    Fresh,
+}
+
 /// Which Machine runs a kind, from the `work_id` and `machine` the request
 /// names. A request another Machine sent always runs where it arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -113,9 +120,14 @@ pub(crate) struct OperationSpec {
     pub(crate) replay: Replay,
     pub(crate) settings: Settings,
     pub(crate) runs: Runs,
+    pub(crate) pipe: PeerPipe,
 }
 
 impl OperationSpec {
+    const fn fresh_peer(mut self) -> Self {
+        self.pipe = PeerPipe::Fresh;
+        self
+    }
     const fn resident(mut self) -> Self {
         self.settings = Settings::Resident;
         self
@@ -152,6 +164,7 @@ const fn row(kind: &'static str, effect: Effect, replay: Replay) -> OperationSpe
         replay,
         settings: Settings::Sender,
         runs: Runs::Here,
+        pipe: PeerPipe::Pooled,
     }
 }
 
@@ -237,25 +250,31 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("memory.promote"),
     write("memory.retire"),
     // Admission recovers its IDs from a receipt and reads the Run live.
-    write("run.admit").runs(OnWork).replay(Replay::Body),
+    write("run.admit")
+        .fresh_peer()
+        .runs(OnWork)
+        .replay(Replay::Body),
     // The checkpoint itself holds its winning answer and sender.
-    write("run.answer").runs(OnPinnedWork).replay(Replay::Body),
+    write("run.answer")
+        .fresh_peer()
+        .runs(OnPinnedWork)
+        .replay(Replay::Body),
     // The body's `creation_id` is its identity.
     write("work.create").replay(Replay::Body),
     write("work.attend").runs(OnWork),
-    write("work.auto").runs(OnWork),
+    write("work.auto").fresh_peer().runs(OnWork),
     write("work.complete"),
     write("work.reopen"),
     write("work.abandon"),
     write("work.update"),
-    write("work.claim").runs(OnHub),
-    write("work.unassign").runs(OnHub),
+    write("work.claim").fresh_peer().runs(OnHub),
+    write("work.unassign").fresh_peer().runs(OnHub),
     write("work.move"),
     write("work.link.add"),
     write("work.link.rm"),
     write("work.link.sync"),
-    write("run.pause").runs(OnWork),
-    write("run.continue").runs(OnWork),
+    write("run.pause").fresh_peer().runs(OnWork),
+    write("run.continue").fresh_peer().runs(OnWork),
     write("steer.send").runs(OnSession),
     write("steer.retract").runs(OnSession).resident(),
     write("session.turn_fork").runs(OnSession).resident(),
@@ -391,7 +410,15 @@ fn kind_of(operation: &impl Serialize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Callers, CATALOG};
+    use super::{Callers, Effect, PeerPipe, Runs, CATALOG};
+
+    #[test]
+    fn only_routed_writes_open_fresh_pipes() {
+        for row in CATALOG.iter().filter(|row| row.pipe == PeerPipe::Fresh) {
+            assert_eq!(row.effect, Effect::Write, "{}", row.kind);
+            assert_ne!(row.runs, Runs::Here, "{}", row.kind);
+        }
+    }
 
     /// The operations a Tailscale or Loopback client can never run.
     #[test]

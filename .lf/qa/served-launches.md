@@ -32,6 +32,13 @@ Give `repo` a bare `origin` and push `main`, plus `.lf/graphs/qa.yaml` (`- cmd: 
 (cat requests.jsonl; perl -e 'select(undef,undef,undef,8)') | lf server connect > answers.jsonl
 ```
 
-The first line is a hello at the build's revision (`lf server describe` names it):
-`{"type":"hello","revision":32,"min_revision":32,"client":{"kind":"desktop","platform":"macos","name":"qa","version":"0"}}`.
+Generate the hello from the same binary that runs the private server:
+
+```bash
+lf server describe --json | jq -c '{
+  type: "hello", revision: ."x-revision", min_revision: ."x-min-revision",
+  client: {kind: "desktop", platform: "macos", name: "qa", version: "0"}
+}'
+```
+
 Each request carries the whole envelope: `{"type":"request","id":"1","operation":{…},"idempotency_key":null}`. A creation names itself inside the operation (`creation_id` on `work.create`) and takes no envelope key. Operation shapes are in `tests/fixtures/dto/server_schema.json` under `$defs.Read` / `$defs.Write` (every key is required, null ones included). Replaying a creation with the same ID returns the first answer and files nothing new. A hello below the oldest revision gets `{"type":"error","code":"incompatible",…}`.

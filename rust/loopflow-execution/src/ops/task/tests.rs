@@ -938,6 +938,12 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             assert_eq!(snapshot.machine_id, Some(local.clone()));
             assert_eq!(snapshot.task_id, fixture.task.id.as_str());
             assert_eq!(snapshot.pr.as_ref().map(|pr| &pr.id), Some(&pr.id));
+            let record = fixture
+                .store
+                .sqlite
+                .workspace_at(&repo.path().canonicalize().unwrap())
+                .unwrap()
+                .unwrap();
             let compact = fixture.task.id.as_str().replace('-', "");
             for issue in [
                 "FILES-1",
@@ -946,9 +952,6 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 &compact[..9],
                 fixture.task.tracker_id.as_ref().unwrap().as_str(),
             ] {
-                let file =
-                    super::task_file(issue, ".lf/scratch/note.md", None, None, false).unwrap();
-                assert_eq!(file.content.as_deref(), Some("local note\n"));
                 let changes = super::task_changes(issue, "parent", None).unwrap();
                 assert_eq!(changes.base_commit, pr.base_commit);
                 assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
@@ -956,10 +959,10 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 assert!(!diff.patch.contains(".lf/scratch/note.md"));
                 assert!(diff.patch.contains("scratch/catalog.md"));
             }
-            let file =
-                super::task_file("FILES-1", ".lf/scratch/note.md", None, None, false).unwrap();
+            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
+            assert_eq!(file.content.as_deref(), Some("local note\n"));
             let saved = super::file_save::task_save(
-                "FILES-1",
+                &record,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "saved\n",
@@ -993,10 +996,15 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             graphql_url: "http://127.0.0.1:1".into(),
         },
         || {
-            let file =
-                super::task_file("FILES-1", ".lf/scratch/note.md", None, None, false).unwrap();
+            let record = fixture
+                .store
+                .sqlite
+                .workspace_at(&repo.path().canonicalize().unwrap())
+                .unwrap()
+                .unwrap();
+            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
             let saved = super::task_save(
-                "FILES-1",
+                &record,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "no PR needed\n",
@@ -1004,13 +1012,13 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             .unwrap();
             assert!(saved.published);
             assert_eq!(saved.file.content.as_deref(), Some("no PR needed\n"));
-            let directory = super::task_files("FILES-1", ".lf/scratch", None, false).unwrap();
+            let directory = super::task_files(&record.path, ".lf/scratch", None, false).unwrap();
             assert_eq!(directory.entries[0].path, ".lf/scratch/note.md");
             let changes = super::task_changes("FILES-1", "parent", None).unwrap();
             assert_eq!(changes.base_commit, pr.base_commit);
             assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
             let conflict = super::task_save(
-                "FILES-1",
+                &record,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "stale",
@@ -1060,15 +1068,13 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
         },
         || {
             let expected = "is not started";
-            assert!(super::task_file("LOCATION-1", "note.md", None, None, false)
-                .unwrap_err()
-                .to_string()
-                .contains(expected));
+            assert!(fixture
+                .store
+                .sqlite
+                .workspace_at(&repo.path().canonicalize().unwrap())
+                .unwrap()
+                .is_none());
             assert!(super::task_changes("LOCATION-1", "head", None)
-                .unwrap_err()
-                .to_string()
-                .contains(expected));
-            assert!(super::task_files("LOCATION-1", "", None, false)
                 .unwrap_err()
                 .to_string()
                 .contains(expected));

@@ -54,14 +54,14 @@ pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
     })
 }
 
-/// The Task whose checkout `id` is. Files are a Task's.
-pub fn task_of(id: &WorkspaceId) -> anyhow::Result<TaskId> {
-    live(id)?.work_id.ok_or_else(|| {
+/// Revision 33 snapshots, saves and invalidations carry a required Work ID.
+pub(super) fn file_owner(workspace: &WorkspaceRecord) -> OpsResult<&TaskId> {
+    workspace.work_id.as_ref().ok_or_else(|| {
         crate::engine::Error::new(
             crate::engine::ErrorCode::Invalid,
-            format!("Workspace {id} belongs to no Work, so it has no Work files"),
+            "Opening files, saving and live updates require a Workspace bound to Work.",
         )
-        .with(serde_json::json!({ "workspace_id": id }))
+        .with(serde_json::json!({ "workspace_id": workspace.id }))
         .into()
     })
 }

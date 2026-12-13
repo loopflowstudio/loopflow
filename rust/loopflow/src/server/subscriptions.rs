@@ -22,7 +22,7 @@ use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::{ReadingClock, Subscription};
 use loopflow_model::contract::{MachineReading, MachineState, WorkExecutionStatus};
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
-use loopflow_model::id::LfSessionId;
+use loopflow_model::id::{LfSessionId, WorkspaceId};
 use loopflow_storage::sqlite::StoreRevisions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -815,9 +815,7 @@ impl Producer {
         }
     }
 
-    // A Task with no checkout here yet reads null and waits on the planning
-    // revision, which a recorded checkout advances; the same ID then goes live.
-    async fn files(&self, issue: String) -> Result<()> {
+    async fn files(&self, workspace: WorkspaceId) -> Result<()> {
         let wake = self.wake.clone();
         let mut revisions = match self.registry.upgrade() {
             Some(registry) => registry.revisions(&self.key.database).as_ref().clone(),
@@ -825,7 +823,10 @@ impl Producer {
         };
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
         let mut files = tokio::task::spawn_blocking(move || {
-            loopflow_execution::ops::task::TaskFilesWatch::open(&issue, move || wake.notify_one())
+            loopflow_execution::ops::task::TaskFilesWatch::open(
+                loopflow_execution::ops::workspace::live(&workspace)?,
+                move || wake.notify_one(),
+            )
         })
         .await??;
         self.latest.send_modify(|latest| latest.ready = true);
@@ -905,11 +906,7 @@ impl Producer {
         };
         match query {
             Read::WorkspaceFilesWatch { workspace_id, .. } => {
-                let task = tokio::task::spawn_blocking(move || {
-                    loopflow_execution::ops::workspace::task_of(&workspace_id)
-                })
-                .await??;
-                return self.files(task.to_string()).await;
+                return self.files(workspace_id).await;
             }
             Read::SessionContinuity {
                 session_id: session,

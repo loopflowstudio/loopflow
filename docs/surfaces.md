@@ -297,8 +297,9 @@ restarting your terminal, or **⇧⌘↩** to zoom any pane.
     between **Whole file** and **Back to diff** without losing your hunk or
     line. Choose a Workspace for Work on several Machines. If two active
     Workspaces share a Machine, **Changes** cannot tell their diffs apart.
-    **Changes** requires a bound Work. **Files** and **Shell** can use an
-    unbound Workspace directly.
+    **Changes** requires a bound Work. In an unbound Workspace you can
+    browse directories, search filenames and open **Shell**. Opening file
+    contents and following live edits require a bound Work.
   - **Files (`⌥⌘3`, `⌘P`).** Hierarchical directory tree paged one directory at
     a time (`workspace.files.ls`) and updated live on edits
     (`workspace.files.watch`), with **⌘P** filename search

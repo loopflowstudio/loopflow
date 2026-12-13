@@ -1,11 +1,11 @@
 //! Read-only Task views: status snapshot, changed files, diffs and file contents.
 
 use super::{
-    block_on_task, comparison_context, completion_pending, completion_refusal, file_context,
-    file_save, file_store, repository_for_task, resolve_task_agent, task_configuration_refusal,
-    task_error, task_event_process_refusal, task_store, task_worktree_blocker, ChangedLines,
-    TaskChangedFile, TaskChangesSnapshot, TaskCommit, TaskComparison, TaskDiffSnapshot,
-    TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
+    block_on_task, comparison_context, completion_pending, completion_refusal, file_save,
+    repository_for_task, resolve_task_agent, task_configuration_refusal, task_error,
+    task_event_process_refusal, task_store, task_worktree_blocker, workspace_checkout,
+    ChangedLines, TaskChangedFile, TaskChangesSnapshot, TaskCommit, TaskComparison,
+    TaskDiffSnapshot, TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
 };
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -698,18 +698,18 @@ const BINARY_SNIFF_BYTES: usize = 8_192;
 /// One file of a Task: the working tree, or the version at `at` (`parent`,
 /// `head` or a resolved commit SHA), which is read-only and has no recoveries.
 pub fn task_file(
-    issue: &str,
+    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
     path: &str,
     at: Option<&str>,
     max_bytes: Option<usize>,
     inspect_recovery: bool,
 ) -> OpsResult<TaskFileSnapshot> {
-    if let Some(at) = at {
-        let (checkout, commit) = comparison_context(issue, at)?;
-        return committed_file_snapshot(TaskWorkspace::from(&checkout), &commit, path, max_bytes);
-    }
-    let checkout = file_context(&file_store()?, issue)?;
+    let checkout = workspace_checkout(record)?;
     let workspace = TaskWorkspace::from(&checkout);
+    if let Some(at) = at {
+        let commit = resolve_file_base(&record.path, &record.base_commit, at)?;
+        return committed_file_snapshot(workspace, &commit, path, max_bytes);
+    }
     let mut file = file_snapshot(workspace, path, max_bytes)?;
     if inspect_recovery {
         file.recoveries = file_save::recoveries(workspace, &file.path)?;

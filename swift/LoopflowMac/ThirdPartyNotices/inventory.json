@@ -9,7 +9,7 @@
     "swift/GhosttyKitPatches/0005-terminal-feedback.patch": "d3cd74828223982bb884157d3eafd3b837280771eba27f2ca974f4f0871ed43b",
     "swift/GhosttyKitPatches/0006-ios-external-io.patch": "631c27da22817ec159885c2e12669166d2360ae48ded352b61021c6b520835a9",
     "swift/GhosttyKitPatches/0007-no-libintl-without-i18n.patch": "c3c0c273d01831441895728b00b9106baf64e4f86843b4dc60cffedb1703393b",
-    "swift/GhosttyKitPatches/README.md": "17c0d3a5f3889586991adc7b6a5db5fe4fc038475a3454f44eb11bf3d48e8c38",
+    "swift/GhosttyKitPatches/README.md": "08f4c0244acdb49087206d5fba9959762747dc3194ba1d5afc049025228d5b1a",
     "swift/LoopflowDesign/Fonts/AtkinsonHyperlegibleNext-Italic.ttf": "b7f8f03ceb28ebadb2de2332b2e869a00e8dbfb5c8e00fdbb06385770c8227e7",
     "swift/LoopflowDesign/Fonts/AtkinsonHyperlegibleNext-Regular.ttf": "88ed5c31a71584c7772963b02d04bef1eb7e3d2e9c8b9cb204339b1f82cf432c",
     "swift/LoopflowDesign/Fonts/AtkinsonHyperlegibleNext-SemiBold.ttf": "8e2fff779f35ac25239656bb0f3b2bd35959a2009e3dd21a12141c3b9030362b",

@@ -24,6 +24,8 @@ struct OffscreenSnapshotHarnessTests {
         case files = "LoopflowMac.WorkWindowView · Files"
         case changes = "LoopflowMac.WorkWindowView · Changes"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
+        case shell = "LoopflowMac.WorkWindowView · Shell"
+        case palette = "LoopflowMac.WorkWindowView · Command Palette"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
     }
 
@@ -46,7 +48,9 @@ struct OffscreenSnapshotHarnessTests {
         static let companion = [
             Surface(group: "desktop", name: "work-files", scene: .files, viewports: [WorkWindowViewport.wide.dimensions]),
             Surface(group: "desktop", name: "work-changes", scene: .changes, viewports: [WorkWindowViewport.wide.dimensions]),
-            Surface(group: "desktop", name: "work-workflow", scene: .workflow, viewports: [WorkWindowViewport.narrow.dimensions])
+            Surface(group: "desktop", name: "work-workflow", scene: .workflow, viewports: [WorkWindowViewport.narrow.dimensions]),
+            Surface(group: "desktop", name: "work-palette", scene: .palette, viewports: [WorkWindowViewport.wide.dimensions]),
+            Surface(group: "desktop", name: "work-shell", scene: .shell, viewports: [WorkWindowViewport.wide.dimensions])
         ]
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
@@ -128,8 +132,23 @@ struct OffscreenSnapshotHarnessTests {
                                                              size: size, theme: theme, density: density)
                         } else if Surface.companion.contains(where: { $0.scene == surface.scene }) {
                             let store = try #require(fixture.page)
+                            await fixture.seedTranscripts(in: store)
                             let visible: String
+                            let previousTheme = GhosttyManager.shared.theme
+                            defer {
+                                if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
+                            }
                             switch surface.scene {
+                            case .palette:
+                                store.showCompanion(.brief)
+                                WorkAction.search.perform(store)
+                                visible = "Toggle Shell"
+                            case .shell:
+                                try GhosttyManager.shared.applyTheme(theme)
+                                store.showCompanion(.brief)
+                                store.companion(for: store.canvas).checkout = store.projection.checkouts(for: store.canvas).first
+                                if store.shellDock?.visible != true { WorkAction.shell.perform(store) }
+                                visible = "Workspace shell"
                             case .files: store.showCompanion(.files); visible = "Sources"
                             case .changes: store.showCompanion(.changes); visible = "    return try await connection.handshake()"
                             case .workflow: store.showCompanion(.workflow); visible = "verify"
@@ -137,6 +156,8 @@ struct OffscreenSnapshotHarnessTests {
                             }
                             bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
                                 press: nil, visible: visible, size: size, theme: theme, density: density)
+                            if surface.scene == .palette { store.switcher.cancel() }
+                            if surface.scene == .shell { store.toggleShell() }
                         } else {
                             bitmap = try OffscreenSnapshot.render(
                                 Fixtures().view(for: surface.scene, fixture: fixture),
@@ -160,7 +181,7 @@ struct OffscreenSnapshotHarnessTests {
 
     private func renderMounted(_ view: some View, press: String?, visible label: String, size: NSSize, theme: ThemeDefinition,
                             density: InterfaceDensity) async throws -> NSBitmapImageRep {
-        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: false)
@@ -218,7 +239,7 @@ struct OffscreenSnapshotHarnessTests {
                                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: nil)
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
-            case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes, .workflow: EmptyView()
+            case .checkpoint, .pageCard, .pinnedDiff, .provenance, .files, .changes, .workflow, .palette, .shell: EmptyView()
             }
         }
 
@@ -482,21 +503,27 @@ final class WorkWindowSnapshotFixture {
             page = store
             let selection = ViewAddress.Place.work(task.id)
             _ = deck.panes(for: selection, sessions: store.projection.chatSessions(for: selection))
-            // The detached view samples Session panes before their SwiftUI tasks run.
-            for address in store.projection.retainedSessions {
-                let work = store.projection.work(for: address)
-                let owner = work.flatMap { store.projection.work($0)?.owner?.machineId }
-                let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                               sessionId: address.id, task: work?.rawValue)
-                let transcript = OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
-                await deck.transcripts.open(key, query: deck.query).model.apply(.available(transcript))
-            }
+            await seedTranscripts(in: store)
         }
         if includeArea {
             area = try await open(transport, places: [.allWork, .work(delivery.id)], failure: workListFailure)
         }
         if includeAllWork {
             allWork = try await open(transport, places: [.allWork], failure: workListFailure)
+        }
+    }
+
+    // Unmounting the last host marks cached transcripts stale. Each capture
+    // starts with the same fresh reading, independent of theme or scene order.
+    func seedTranscripts(in store: WorkStore) async {
+        // The detached view samples Session panes before their SwiftUI tasks run.
+        for address in store.projection.retainedSessions {
+            let work = store.projection.work(for: address)
+            let owner = work.flatMap { store.projection.work($0)?.owner?.machineId }
+            let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
+                                           sessionId: address.id, task: work?.rawValue)
+            let transcript = OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
+            await deck.transcripts.open(key, query: deck.query).model.apply(.available(transcript))
         }
     }
 

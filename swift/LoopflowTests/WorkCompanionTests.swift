@@ -173,6 +173,7 @@ enum CompanionFixture {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
+            case .sessionTurnDiffs: return ReadOutput("[]")
             case .workspaceFilesLs(_, _, ".", nil, _):
                 return ReadOutput("""
                     {"path":"","next_cursor":"next","entries":[{"path":"Sources","kind":"directory"},

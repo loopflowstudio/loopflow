@@ -70,6 +70,34 @@ struct WindowFrameInvariantTests {
         }
     }
 
+    @Test func shellSpansBothPanesAndParksWithoutLeavingAStage() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            store.companion(for: store.canvas).checkout = store.projection.checkouts(for: store.canvas).first
+            let window = WorkWindowView(store: store, deck: fixture.deck)
+            @MainActor func stages(_ viewport: WorkWindowViewport) throws -> [CGRect] {
+                let frame = try FrameCapture(window, size: viewport.size, theme: .dark, density: .compact)
+                let panes = try #require(frame.anchors[.stage])
+                let search = try frame.rect(.sidebarFirstControl)
+                #expect(search.minY == panes.map(\.minY).min())
+                return panes.sorted { $0.minY < $1.minY }
+            }
+            WorkAction.shell.perform(store)
+            let panes = try stages(.wide)
+            try #require(panes.count == 3)
+            let top = panes[0].union(panes[1])
+            #expect(panes[2].minY - top.maxY == Spacing.gutter)
+            #expect(panes[2].minX == top.minX && panes[2].width == top.width)
+            #expect(try stages(.narrow).count == 1)
+            WorkAction.zoom.perform(store)
+            #expect(try stages(.wide).count == 1)
+            WorkAction.zoom.perform(store)
+            WorkAction.shell.perform(store)
+            #expect(try stages(.wide).count == 2)
+        }
+    }
+
     @Test func openBesideSharesTheSessionStageAndKeepsItsGutter() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use { fixture in

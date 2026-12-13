@@ -64,6 +64,7 @@ struct WorkShellDockTests {
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let checkout = try #require(store.projection.checkouts(for: store.canvas).first)
             store.companion(for: store.canvas).checkout = checkout
+            store.showCompanion(.brief)
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 720),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: fixture.deck))
@@ -79,6 +80,7 @@ struct WorkShellDockTests {
                 host.layoutSubtreeIfNeeded()
                 return view.surface != nil && view.frame.height > 400
             }
+            #expect(store.visitFocus == .shell)
             let mount = try #require(view.superview)
             let size = view.frame.size
             store.showCompanion(.brief)

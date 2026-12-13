@@ -164,7 +164,7 @@ struct WorkDetailView: View {
         .focusEffectDisabled()
         .focused($detailFocused)
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-            if store.canvas.selection == selection, store.restoringVisit.focus == .page {
+            if store.canvas.selection == selection, store.visitFocus == .page {
                 detailFocused = true
             }
         }

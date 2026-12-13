@@ -154,6 +154,8 @@ struct WorkShellDockView: View {
                         onSurfaceFailed: { message in Task { failure = message } },
                         onFocus: { dock.select(id, in: store) },
                         onOpenLink: { store.openTerminalLink($0, machine: dock.checkout.machine, query: deck.query) })
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("Workspace shell")
                         .padding(Spacing.paneInset)
                 } else {
                     StateView("Opening shell…")
@@ -161,6 +163,9 @@ struct WorkShellDockView: View {
             }
         }
         .task(id: attempt) { await attach() }
+        .onChange(of: status.reading.state) { _, state in
+            if state == .unavailable { failure = status.reading.message ?? "Shell disconnected." }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .ghosttySurfaceClosed)) { note in
             guard note.object as? TerminalIdentity == terminal else { return }
             failure = note.userInfo?["output"] as? String ?? "Shell disconnected."
@@ -185,6 +190,7 @@ struct WorkShellDockView: View {
                                     .background(tab == id ? palette.selectionFill : .clear)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Shell \(offset + 1)")
                             .id(tab)
                         }
                     }

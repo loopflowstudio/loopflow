@@ -207,7 +207,7 @@ struct WorkPage: View {
         }
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
             guard store.canvas.selection == selection else { return }
-            let focus = store.restoringVisit.focus
+            let focus = store.visitFocus
             checkpointFocus = nil
             if focus == .checkpoint, let checkpoint {
                 deck.focusCheckpoint(checkpoint, in: selection, presentations: panes)
@@ -379,7 +379,7 @@ struct WorkPage: View {
         guard let pane, let workspace else { return }
         let address = pane.address
         guard pendingTerminalFocus == address,
-              store.restoringVisit.focus == .terminal(address) else { return }
+              store.visitFocus == .terminal(address) else { return }
         workspace.show(address)
         pendingTerminalFocus = nil
         if pane.showsTerminal {

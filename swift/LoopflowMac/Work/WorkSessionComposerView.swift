@@ -223,7 +223,7 @@ struct WorkSessionComposerView: View {
                 .padding(.vertical, Spacing.sm)
             }
             .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-                if store.canvas.selection == selection, store.restoringVisit.focus == .composer {
+                if store.canvas.selection == selection, store.visitFocus == .composer {
                     composerFocused = true
                 }
             }

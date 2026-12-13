@@ -1300,6 +1300,13 @@ pub fn relay_args(args: &[String]) -> Option<Relay> {
     })
 }
 
+/// An attach refusal arrives before the relay can publish its own status.
+pub fn report_shell_ended() {
+    if let Some(mut desktop) = connection::Status::from_env() {
+        desktop.ended(Some("Shell ended"));
+    }
+}
+
 /// Paint an ended Desktop shell's retained screen without starting execution.
 pub fn shell_history(terminal: &TerminalId) -> Result<()> {
     if let Some(screen) = snapshot::last_screen(terminal.as_str()) {

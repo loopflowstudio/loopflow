@@ -54,12 +54,12 @@ pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
     })
 }
 
-/// The Task whose checkout `id` is. Files and shells are a Task's.
+/// The Task whose checkout `id` is. Files are a Task's.
 pub fn task_of(id: &WorkspaceId) -> anyhow::Result<TaskId> {
     live(id)?.work_id.ok_or_else(|| {
         crate::engine::Error::new(
             crate::engine::ErrorCode::Invalid,
-            format!("Workspace {id} belongs to no Work, so it has no files or shells"),
+            format!("Workspace {id} belongs to no Work, so it has no Work files"),
         )
         .with(serde_json::json!({ "workspace_id": id }))
         .into()

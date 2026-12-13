@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 fn record(
     store: &loopflow_storage::sqlite::SqliteStore,
     id: &str,
-    task: &loopflow_model::durable::TaskId,
+    task: Option<&loopflow_model::durable::TaskId>,
     checkout: &Path,
     initial: &[String],
     bootstrap: &Option<String>,
@@ -49,11 +49,11 @@ pub mod served {
         .with(json!({ "shell_id": id }))
     }
 
-    /// Start shell `id` in the Task's checkout here, or answer the terminal
+    /// Start shell `id` in the named checkout here, or answer the terminal
     /// an earlier start with the same `id` began.
     pub fn start(
         terminals: &Registry,
-        issue: &str,
+        workspace: loopflow_storage::sqlite::workspaces::WorkspaceRecord,
         id: &str,
         rows: u16,
         cols: u16,
@@ -63,23 +63,19 @@ pub mod served {
         let machine = crate::os_process::execution_context().map_err(refused)?;
         let store = crate::journal::process_ledger().map_err(refused)?;
         if store.desktop_shell(id).map_err(refused)?.is_none() {
-            let task = crate::store::children::resolve_task_id(&store, issue, None)
-                .map_err(refused)?
-                .ok_or_else(|| {
-                    Error::new(ErrorCode::NotFound, format!("Task {issue} is unknown"))
-                })?;
-            let checkout = store
-                .task_checkout(&task)
-                .map_err(refused)?
-                .ok_or_else(|| {
-                    Error::new(ErrorCode::NotFound, format!("Task {issue} is not started"))
-                        .with(json!({ "reason": "not_started", "task_id": task }))
-                })?;
-            let cwd = checkout.worktree;
+            let cwd = workspace.path;
             let env = terminals.machine_environment(&machine);
             let shell = env.get("SHELL").map_or("/bin/sh", String::as_str);
-            if let Some(argv) =
-                record(&store, id, &task, &cwd, command, bootstrap, shell).map_err(refused)?
+            if let Some(argv) = record(
+                &store,
+                id,
+                workspace.work_id.as_ref(),
+                &cwd,
+                command,
+                bootstrap,
+                shell,
+            )
+            .map_err(refused)?
             {
                 let terminal = terminals
                     .start(Start {

@@ -4,7 +4,13 @@ use clap::Args;
 /// Private Desktop shell inputs; the server routes them to the Task's Machine.
 #[derive(Args, Debug)]
 pub struct ShellArgs {
-    pub issue: String,
+    #[arg(required_unless_present = "workspace", conflicts_with = "workspace")]
+    pub issue: Option<String>,
+    /// Target one exact checkout, including an unbound Workspace.
+    #[arg(long, conflicts_with = "started_on")]
+    pub workspace: Option<loopflow_model::id::WorkspaceId>,
+    #[arg(long, requires = "workspace")]
+    pub machine: Option<loopflow_model::durable::MachineId>,
     #[arg(long)]
     pub id: String,
     /// Create once; retrying the identity never replays startup.

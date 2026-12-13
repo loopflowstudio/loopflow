@@ -3033,6 +3033,32 @@ mod tests {
     }
 
     #[test]
+    fn desktop_shell_targets_one_workspace_without_work_lookup() {
+        let workspace = "ws_00000000000000000000000000000001";
+        let parse = |extra: &[&str]| {
+            Cli::try_parse_from(
+                ["lf", "desktop", "shell", "--id", "one"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            )
+        };
+        let machine = "home_00000000000000000000000000000001";
+        let cli = parse(&["--workspace", workspace, "--machine", machine, "--create"]).unwrap();
+        let Some(Commands::Desktop {
+            cmd: DesktopCommand::Shell { args },
+        }) = cli.command
+        else {
+            panic!("Expected Desktop shell");
+        };
+        assert!(args.issue.is_none());
+        assert_eq!(args.workspace.unwrap().as_str(), workspace);
+        assert_eq!(args.machine.unwrap().as_str(), machine);
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["--workspace", workspace]).is_ok());
+        assert!(parse(&["task-id", "--workspace", workspace]).is_err());
+    }
+
+    #[test]
     fn desktop_shell_runtime_needs_no_gui_and_task_shell_is_removed() {
         assert!(Cli::try_parse_from(["lf", "task", "shell", "task-id"]).is_err());
         let cli = Cli::try_parse_from([

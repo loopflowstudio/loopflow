@@ -421,7 +421,7 @@ mod tests {
             let shell = loopflow_model::id::TerminalId::new();
             store.create_terminal(&shell, "build").unwrap();
             store
-                .create_desktop_shell("explicit", &task, "/repo.task", None)
+                .create_desktop_shell("explicit", Some(&task), "/repo.task", None)
                 .unwrap();
             store.bind_desktop_shell("explicit", &shell).unwrap();
             let intent = store

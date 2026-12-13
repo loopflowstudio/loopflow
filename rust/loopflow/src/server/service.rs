@@ -1715,21 +1715,21 @@ async fn workspace_shell(
         if let Origin::Machine(sender) = &placing {
             work_route::require_peer_workspace(&sender.repository, &workspace_id)?;
         }
-        let task = loopflow_execution::ops::workspace::task_of(&workspace_id)?;
-        Ok((None, Some(task.to_string())))
+        let checkout = loopflow_execution::ops::workspace::live(&workspace_id)?;
+        Ok((None, Some(checkout)))
     })
     .await
     .map_err(unavailable)
     .and_then(|placed| placed.map_err(unavailable));
-    let (peer, task) = match placed {
+    let (peer, checkout) = match placed {
         Ok(placed) => placed,
         Err(refusal) => return ServerMessage::error(Some(id), refusal),
     };
     if let Some(machine) = peer {
         return shell_there(id, origin, machine, None, shell, tickets, admission).await;
     }
-    let issue = task.expect("a shell here resolves its Task");
-    shell_here(id, issue, shell, terminals, tickets, admission).await
+    let checkout = checkout.expect("a shell here resolves its Workspace");
+    shell_here(id, checkout, shell, terminals, tickets, admission).await
 }
 
 /// A local client's shell request, answered by the Machine holding the shell.
@@ -1753,10 +1753,10 @@ async fn shell_there(
     answered(id, ask_there(peers, machine, sender, shell, repeats).await)
 }
 
-/// A Workspace shell this Machine holds, for the Task `issue`.
+/// A shell held in this exact Workspace, including one without Work.
 async fn shell_here(
     id: String,
-    issue: String,
+    checkout: loopflow_storage::sqlite::workspaces::WorkspaceRecord,
     shell: ServerOperation,
     terminals: Option<Arc<Registry>>,
     tickets: &Tickets,
@@ -1784,7 +1784,7 @@ async fn shell_here(
                 let terminals = terminals.ok_or_else(no_held_terminals)?;
                 let shell = held(workspace_id, shell_id);
                 Shell::Started(served::start(
-                    &terminals, &issue, &shell, rows, cols, &bootstrap, &command,
+                    &terminals, checkout, &shell, rows, cols, &bootstrap, &command,
                 )?)
             }
             ServerOperation::WorkspaceShellAttach {

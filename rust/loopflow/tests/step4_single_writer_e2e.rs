@@ -1264,6 +1264,17 @@ exec {lf} server connect
         mini_id.as_str()
     );
     assert!(one(&mut direct, machine_state()).get("machine").is_none());
+    // A forwarded preview must resolve its Work inside the named repository.
+    refusal(
+        direct
+            .query_repository(
+                loopflow_model::durable::RepositoryId::new(),
+                preview(),
+                None,
+            )
+            .unwrap_err(),
+        ErrorCode::NotFound,
+    );
     for read in [machines_ready(), machines_state()] {
         for failure in [
             direct.query(&read).unwrap_err(),

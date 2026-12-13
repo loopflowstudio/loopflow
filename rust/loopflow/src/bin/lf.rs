@@ -1854,20 +1854,15 @@ fn run() -> anyhow::Result<()> {
             cli.json,
         );
     }
-    match &cli.command {
-        Some(Commands::Machine {
-            cmd: loopflow::lf::MachineCommand::Cleanup { issue },
-        }) if first_target_index(&args).is_some_and(|index| args[index] == "machine") => {
+    if let Some(Commands::Machine {
+        cmd: loopflow::lf::MachineCommand::Cleanup { issue },
+    }) = &cli.command
+    {
+        if first_target_index(&args).is_some_and(|index| args[index] == "machine") {
             journal::admit_process(&std::env::current_dir()?, &args);
             return loopflow_execution::ops::task::retirement::run(issue.as_deref())
                 .map_err(Into::into);
         }
-        Some(Commands::Desktop {
-            cmd: loopflow::lf::DesktopCommand::Shell { args: shell },
-        }) => {
-            return loopflow::lf::commands::desktop::shell(shell);
-        }
-        _ => {}
     }
     if cli.task.is_none() && cli.ws.is_none() {
         if let Some(result) = loopflow::lf::navigation::inspect(&cli) {
@@ -2819,13 +2814,8 @@ fn execute_command(
     let json = cli.json;
     match &cli.command {
         Some(Commands::Inline { .. }) => unreachable!("inline prompts dispatch as launches"),
-        Some(
-            Commands::Desktop { .. }
-            | Commands::Open(_)
-            | Commands::Page { .. }
-            | Commands::Usage(_),
-        ) => {
-            unreachable!("Desktop, opening, and page dispatch precede Work preparation")
+        Some(Commands::Open(_) | Commands::Page { .. } | Commands::Usage(_)) => {
+            unreachable!("Open, page, and usage dispatch precede Work preparation")
         }
         Some(Commands::Config { cmd: Some(cmd), .. }) => match cmd {
             loopflow::lf::ConfigCommand::Catalog {} => {

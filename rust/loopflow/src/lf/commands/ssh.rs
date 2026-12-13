@@ -106,8 +106,6 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Pane { .. }
                 | crate::lf::TaskCommand::Detail { .. }
                 | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs { run: false, .. })
-        }) | Some(crate::lf::Commands::Desktop {
-            cmd: crate::lf::DesktopCommand::Shell { .. }
         })
     );
     // Only a command that may start an agent carries `forward`; a named value
@@ -326,14 +324,7 @@ pub(super) fn run_with_io(
         }
         return Ok(());
     }
-    let viewer = connection.is_some_and(|connection| !connection.prepare && attended)
-        || (!preview
-            && matches!(
-                &cli.command,
-                Some(crate::lf::Commands::Desktop {
-                    cmd: crate::lf::DesktopCommand::Shell { args },
-                }) if !args.close
-            ));
+    let viewer = connection.is_some_and(|connection| !connection.prepare && attended);
     if viewer {
         extra_env.push((loopflow_execution::transport::STREAM_ENV, "1"));
     }

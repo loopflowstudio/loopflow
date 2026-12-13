@@ -14,7 +14,7 @@ final class WorkShellDockStore {
     private(set) var closing: Set<String> = []
     private(set) var closeErrors: [String: String] = [:]
     private var creating: Set<String> = []
-    var visible = true
+    var isDocked = true
     var previousFocus: PaneFocus = .page
 
     init(checkout: WorkCheckoutFiles, saved: [String]) {
@@ -44,9 +44,17 @@ final class WorkShellDockStore {
         store.noteFocus(.shell, on: store.canvas)
     }
 
-    func add(in store: WorkStore) {
+    func add(in store: WorkStore, replacingEnded ended: String? = nil) {
         let id = UUID().uuidString
-        tabs.append(id)
+        if let ended {
+            guard let index = tabs.firstIndex(of: ended), !closing.contains(ended) else { return }
+            tabs[index] = id
+            mounted.remove(ended)
+            creating.remove(ended)
+            closeErrors[ended] = nil
+        } else {
+            tabs.append(id)
+        }
         creating.insert(id)
         store.preferences.shellTabs[checkout] = tabs
         select(id, in: store)
@@ -81,24 +89,40 @@ final class WorkShellDockStore {
 
 extension WorkStore {
     func toggleShell() {
-        if let dock = shellDock, dock.visible {
-            dock.visible = false
-            if visitFocus == .shell { noteFocus(dock.previousFocus, on: canvas) }
+        if let dock = shellDock {
+            if dock.isDocked && (visitFocus == .shell || !(narrowCanvas || preferences.zoomed)) {
+                dock.isDocked = false
+                if visitFocus == .shell { noteFocus(dock.previousFocus, on: canvas) }
+            } else {
+                dock.previousFocus = visitFocus ?? .page
+                dock.isDocked = true
+                noteFocus(.shell, on: canvas)
+            }
             return
         }
         let choices = projection.checkouts(for: canvas)
-        guard let checkout = companion(for: canvas).resolve(choices) else {
-            if !choices.isEmpty { showCompanion(.files) }
-            notices.post(Notice(choices.isEmpty ? "No Workspace yet." : "Choose a Workspace in Files to open Shell."))
+        if let checkout = companion(for: canvas).resolve(choices) ?? (choices.count == 1 ? choices.first : nil) {
+            openShell(in: checkout)
+        } else if choices.isEmpty {
+            notices.post(Notice("No Workspace yet."))
+        } else {
+            switcher.open(.shell, in: self)
+        }
+    }
+
+    func openShell(in checkout: WorkCheckoutFiles) {
+        guard projection.checkouts(for: canvas).contains(checkout) else {
+            notices.post(Notice("Workspace unavailable."))
             return
         }
         if shellDock?.checkout != checkout {
             let dock = WorkShellDockStore(checkout: checkout, saved: preferences.shellTabs[checkout] ?? [])
+            dock.previousFocus = shellDock?.previousFocus ?? .page
             shellDock = dock
             preferences.shellTabs[checkout] = dock.tabs
         }
-        shellDock?.previousFocus = visitFocus ?? .page
-        shellDock?.visible = true
+        if visitFocus != .shell { shellDock?.previousFocus = visitFocus ?? .page }
+        shellDock?.isDocked = true
         noteFocus(.shell, on: canvas)
     }
 }
@@ -140,7 +164,10 @@ struct WorkShellDockView: View {
                     }
                 }
                 if status.reading.state == .ended {
-                    StateView("Shell ended") { Button("New shell") { dock.add(in: store) } }
+                    StateView("Shell ended") {
+                        Button("New shell") { dock.add(in: store, replacingEnded: id) }
+                            .disabled(dock.closing.contains(id))
+                    }
                 } else if let failure {
                     StateView("Shell unavailable", sentence: failure) {
                         Button("Reattach") { attempt += 1 }
@@ -179,6 +206,20 @@ struct WorkShellDockView: View {
     private var tabs: some View {
         HStack(spacing: Spacing.sm) {
             destinationSwitcher
+            let choices = store.projection.checkouts(for: store.canvas)
+            let label = store.checkoutLabel(dock.checkout)
+            if choices.contains(where: { $0 != dock.checkout }) {
+                DropdownMenu(label, truncates: true) {
+                    ForEach(choices, id: \.self) { checkout in
+                        Button(store.checkoutLabel(checkout)) { store.openShell(in: checkout) }
+                    }
+                }
+                .disabled(!dock.closing.isEmpty)
+                .help(label)
+            } else {
+                Text(verbatim: label).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                    .lineLimit(1).truncationMode(.middle).help(label)
+            }
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {
                     HStack(spacing: Spacing.xs) {

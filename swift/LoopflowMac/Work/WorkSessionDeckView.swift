@@ -234,7 +234,7 @@ struct WorkPage: View {
         let conversations = (workspace?.visible ?? []).map(WorkCanvasPane.session) + (emptySession ? [.empty] : [])
         let active: WorkCanvasPane = emptySession ? .empty : workspace.map { .session($0.focused) } ?? .companion
         let dock = store.shellDock
-        let shell = dock.flatMap { $0.visible ? WorkCanvasPane.shell($0.terminal($0.selected)) : nil }
+        let shell = dock.flatMap { $0.isDocked ? WorkCanvasPane.shell($0.terminal($0.selected)) : nil }
         let focused = store.visitFocus == .shell ? shell ?? active : store.visitFocus == .page ? .companion : active
         let zoomed = store.preferences.zoomed && (!conversations.isEmpty || shell != nil)
         let slot: CanvasLayout.Slot = focused == shell ? .shell : focused == .companion ? .companion : .conversation
@@ -326,6 +326,7 @@ struct WorkPage: View {
         }
         .onDisappear { composer.offerChatDropTarget(nil, host: dropHost) }
         .onChange(of: workspace?.hidden) { _, _ in endWorkspaceAction() }
+        .onChange(of: layout.narrow, initial: true) { _, narrow in store.narrowCanvas = narrow }
         .onChange(of: zoomed) { _, _ in endWorkspaceAction() }
     }
 

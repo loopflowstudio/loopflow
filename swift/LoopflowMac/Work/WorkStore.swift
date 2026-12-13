@@ -34,6 +34,7 @@ final class WorkStore {
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
     let switcher = WorkPaletteController()
     var shellDock: WorkShellDockStore?
+    @ObservationIgnored var narrowCanvas = false
     private(set) var visitFocus: PaneFocus?
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]
@@ -428,7 +429,7 @@ final class WorkStore {
             companion(for: place).select(log.current.target ?? .brief)
         }
         if canvas != log.current.canvas { shellDock = nil }
-        visitFocus = log.current.focus == .shell && shellDock?.visible != true ? .page : log.current.focus
+        visitFocus = log.current.focus == .shell && shellDock?.isDocked != true ? .page : log.current.focus
         scrollOffsetY = log.current.scrollOffsetY
         preferences.visits = log
     }

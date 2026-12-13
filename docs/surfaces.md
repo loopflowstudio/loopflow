@@ -288,10 +288,12 @@ to review changes, read files and follow the workflow beside your conversation.
     `.page.html` stay out of the list. Pages load offline and ask for
     confirmation before running an action.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected
-  Workspace, even when unbound. Press **⌘J** again to hide the dock and
-  keep the shell running. Closing the last tab removes the dock. Desktop
-  remembers tabs per Workspace. If a shell ended while detached, choose
-  **New shell** to start another.
+  Workspace, even when unbound. If several are available, choose one when
+  prompted or switch using the Machine and branch in the Shell header.
+  **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
+  visible, **⌘J** hides it and keeps it running. Closing the last tab removes
+  the dock. Desktop remembers tabs per Workspace. **New shell** replaces
+  an ended tab in place.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage

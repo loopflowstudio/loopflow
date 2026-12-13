@@ -19,7 +19,7 @@ struct WorkShellDockTests {
             let first = dock.selected
             #expect(store.visitFocus == .shell && dock.tabs == [first])
             WorkAction.shell.perform(store)
-            #expect(!dock.visible && store.visitFocus != .shell)
+            #expect(!dock.isDocked && store.visitFocus != .shell)
             WorkAction.shell.perform(store)
             #expect(store.shellDock === dock && dock.selected == first)
             #expect(await transport.closedShells.isEmpty)
@@ -42,6 +42,78 @@ struct WorkShellDockTests {
             #expect(await transport.closedShells == [second, first])
             #expect(store.shellDock == nil && store.preferences.shellTabs.isEmpty)
             #expect(store.visitFocus != .shell)
+        }
+    }
+
+    @Test func toggleRevealsAParkedTabAndHidesAVisibleDock() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            store.showCompanion(.workflow)
+            store.toggleShell()
+            let dock = try #require(store.shellDock)
+            for narrow in [true, false] {
+                store.narrowCanvas = narrow
+                store.preferences.zoomed = !narrow
+                store.showCompanion(.workflow)
+                store.toggleShell()
+                #expect(store.shellDock === dock && dock.isDocked && store.visitFocus == .shell)
+                store.toggleShell()
+                #expect(!dock.isDocked && store.visitFocus == .page)
+                store.toggleShell()
+            }
+            store.preferences.zoomed = false
+            store.showCompanion(.workflow)
+            store.toggleShell()
+            #expect(!dock.isDocked && store.visitFocus == .page)
+        }
+    }
+
+    @Test func shellChoosesAndSwitchesWorkspaceWithoutChangingCompanion() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let work = try #require(store.projection.workID(for: store.canvas))
+            let original = try #require(store.projection.checkouts(for: store.canvas).first)
+            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != original.machine })
+            try await transport.reportWorkspace(remote.value, on: remote.machine, for: work)
+            try await awaitWorkChange { store.projection.checkouts(for: store.canvas).count == 2 }
+            store.showCompanion(.workflow)
+            store.toggleShell()
+            #expect(store.switcher.mode == .shell && store.shellDock == nil)
+            let index = try #require(store.switcher.results.firstIndex {
+                if case .shell(let files) = $0.destination { return files.workspace == remote.value.id }
+                return false
+            })
+            store.switcher.commit(index, in: store)
+            let dock = try #require(store.shellDock)
+            #expect(dock.checkout.machine == remote.machine)
+            #expect(store.checkoutLabel(dock.checkout) == "Studio Mac · " + remote.value.branch)
+            store.openShell(in: original)
+            #expect(store.shellDock?.checkout == original)
+            #expect(store.preferences.shellTabs[dock.checkout] == dock.tabs)
+            #expect(store.companion(for: store.canvas).target == .workflow())
+        }
+    }
+
+    @Test func newShellReplacesOnlyTheEndedTabAndPersistsItsReplacement() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            store.toggleShell()
+            let dock = try #require(store.shellDock)
+            let ended = dock.selected
+            dock.launched(ended)
+            dock.add(in: store)
+            let other = dock.selected
+            dock.select(ended, in: store)
+            dock.add(in: store, replacingEnded: ended)
+            #expect(dock.selected != ended)
+            #expect(dock.tabs == [dock.selected, other])
+            #expect(dock.mounted == [dock.selected, other])
+            #expect(store.preferences.shellTabs[dock.checkout] == dock.tabs)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            _ = try await dock.attachment(dock.selected, using: transport)
+            #expect(await transport.shellStarts == [dock.selected])
+            #expect(await transport.closedShells.isEmpty)
         }
     }
 
@@ -89,7 +161,11 @@ struct WorkShellDockTests {
                 return !view.acceptsFirstResponder
             }
             #expect(view.superview === mount && view.frame.size == size)
-            store.noteFocus(.shell, on: store.canvas)
+            WorkAction.shell.perform(store)
+            try await eventually {
+                host.layoutSubtreeIfNeeded()
+                return view.acceptsFirstResponder && view.frame.size == size
+            }
             store.preferences.sidebarCollapsed = true
             try await eventually {
                 host.layoutSubtreeIfNeeded()

@@ -220,7 +220,7 @@ struct OffscreenSnapshotHarnessTests {
                                 try GhosttyManager.shared.applyTheme(theme)
                                 store.showCompanion(.brief)
                                 store.companion(for: store.canvas).checkout = store.projection.checkouts(for: store.canvas).first
-                                if store.shellDock?.visible != true { WorkAction.shell.perform(store) }
+                                if store.shellDock?.isDocked != true { WorkAction.shell.perform(store) }
                                 visible = "Workspace shell"
                             case .files: store.showCompanion(.files); visible = "Sources"
                             case .changes: store.showCompanion(.changes); visible = "    return try await connection.handshake()"

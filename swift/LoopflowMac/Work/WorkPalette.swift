@@ -5,11 +5,12 @@ import SwiftUI
 
 @MainActor @Observable
 final class WorkPaletteController {
-    enum Mode { case held, picker, search }
+    enum Mode { case held, picker, search, shell }
 
     enum Destination {
         case visit(ViewAddress)
         case command(WorkAction)
+        case shell(WorkCheckoutFiles)
     }
 
     struct Result {
@@ -48,7 +49,7 @@ final class WorkPaletteController {
     }
 
     func open(_ mode: Mode, in store: WorkStore) {
-        guard mode == .search || !store.recent.isEmpty else { return }
+        guard mode == .search || mode == .shell || !store.recent.isEmpty else { return }
         if self.mode == nil {
             window = store.window
             let responder = window?.firstResponder as? NSView
@@ -62,6 +63,15 @@ final class WorkPaletteController {
         self.mode = mode
         place = store.canvas
         let recent = store.recent
+        if mode == .shell {
+            results = store.projection.checkouts(for: place).map { checkout in
+                Result(row: .init(store.checkoutLabel(checkout), symbol: "terminal", detail: "Open Shell"),
+                       keywords: "", destination: .shell(checkout))
+            }
+            index = 0
+            message = nil
+            return
+        }
         if mode != .search {
             results = recent.map { store.paletteResult($0) }
             index = recent.firstIndex(of: place) ?? 0
@@ -116,7 +126,7 @@ final class WorkPaletteController {
     }
 
     func cycle(_ offset: Int, in store: WorkStore) {
-        if mode == nil {
+        if mode == nil || mode == .shell {
             open(.held, in: store)
             if store.canvas == .allWork && offset > 0 { return }
         }
@@ -136,6 +146,8 @@ final class WorkPaletteController {
         dismiss()
         switch destination {
         case .visit(let address): store.navigate(to: address)
+        case .shell(let checkout):
+            if place == store.canvas { store.openShell(in: checkout) }
         case .command(let action):
             if action.id == WorkAction.recent.id { store.openRecentPicker() }
             else { action.perform(store) }

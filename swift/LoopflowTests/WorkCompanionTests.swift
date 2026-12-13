@@ -168,12 +168,23 @@ enum CompanionFixture {
         }
         """
 
-    static func query(willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
+    static func query(stage: WorkflowStage? = nil, willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
             case .sessionTurnDiffs: return ReadOutput("[]")
+            case .workspaceFilesFind where stage != nil:
+                return ReadOutput("""
+                    {"paths":[],"scratch":[".lf/scratch/review.html"],"latest_scratch_page":".lf/scratch/review.html","truncated":false}
+                    """)
+            case .workspaceFilesLs(_, _, ".", nil, _) where stage != nil:
+                return ReadOutput("""
+                    {"path":"","next_cursor":null,"entries":[{"path":".lf","kind":"directory"},
+                    {"path":"Sources","kind":"directory"},{"path":"Tests","kind":"directory"},
+                    {"path":"docs","kind":"directory"},{"path":"scripts","kind":"directory"},
+                    {"path":"Package.swift","kind":"file"},{"path":"README.md","kind":"file"}]}
+                    """)
             case .workspaceFilesLs(_, _, ".", nil, _):
                 return ReadOutput("""
                     {"path":"","next_cursor":"next","entries":[{"path":"Sources","kind":"directory"},
@@ -189,12 +200,32 @@ enum CompanionFixture {
                     {"path":"Sources","next_cursor":null,"entries":[{"path":"Sources/Transport.swift","kind":"file"},
                     {"path":"Sources/Welcome.swift","kind":"file"}]}
                     """)
+            case .workspaceFileRead(_, _, let path, _, _) where path.hasSuffix(".html"):
+                let html = """
+                    <!doctype html><title>Reconnect review</title>
+                    <style>html {color-scheme:light dark} body {margin:24px;font:16px/1.5 system-ui}
+                    h1 {font-size:24px} h2 {font-size:18px;margin-top:32px}</style>
+                    <h1>Resume after sleep</h1>
+                    <p>The laptop now waits for the server to acknowledge the conversation before sending its saved draft.</p>
+                    <h2>Interrupted handshake</h2>
+                    <p>Put the laptop offline while the second Mac stays connected. Wake it twice. The draft stays in the composer until the handshake completes.</p>
+                    <h2>Two viewers</h2>
+                    <p>Send once from the laptop. Both machines show the same message, with a single receipt.</p>
+                    """
+                let file: [String: Any] = ["path": path, "issue_identifier": "LOO-12", "task_id": work.rawValue,
+                    "content": html, "state": "text", "recoveries": [], "size_bytes": html.utf8.count]
+                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workspaceFileRead(_, _, path, _, _):
                 let file: [String: Any] = [
                     "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
                     "content": source, "state": "text", "recoveries": [], "size_bytes": source.utf8.count
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+            case .workChanges where stage == .kickoff:
+                return ReadOutput("""
+                    {"issue_identifier":"LOO-12","task_id":"work_review","base_commit":"abc","head_commit":"abc",
+                    "commits":[],"scratch":[],"scratch_truncated":false,"files":[]}
+                    """)
             case .workChanges:
                 return ReadOutput("""
                     {"issue_identifier":"Review","task_id":"work_review","base_commit":"abc","head_commit":"def",

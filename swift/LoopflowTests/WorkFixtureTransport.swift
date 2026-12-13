@@ -198,6 +198,88 @@ actor WorkFixtureTransport: WorkTransport {
         ]
     }
 
+    init(stage: WorkflowStage) throws {
+        typealias Fields = WorkflowStage.Fields
+        let work = try loadFixture("contract_work.json")
+        var tree: Fields = try Self.cast(work["list"])
+        var nodes: [Fields] = try Self.cast(tree["works"])
+        stage.populate(&nodes)
+        tree["works"] = nodes
+        let all: WorkList = try Self.decode(tree)
+        list = all
+        listIncludingEnded = all
+        works = Dictionary(uniqueKeysWithValues: all.works.map { ($0.id, $0) })
+        let lineage = nodes.prefix(4)
+        var detail: Fields = try Self.cast(work["detail"])
+        detail["work"] = lineage.last
+        detail["lineage"] = Array(lineage)
+        detail["brief"] = stage.brief
+        detail["spend"] = ["machines": []]
+        detail["execution"] = NSNull()
+        detail["comments"] = []
+        detail["memory"] = []
+        detail["settings"] = []
+        fixtureDetail = try Self.decode(detail)
+        emptyProof = try Self.decode([
+            "receipts": [], "availability": ["kind": "available"], "truncated": false,
+        ])
+        workProofs = [:]
+        if stage.waiting {
+            workProofs[fixtureDetail.work.id] = try Self.decode([
+                "receipts": [[
+                    "command": "swift test --filter TransportTests", "outcome": "passed", "duration_ms": 1730,
+                    "at": "2026-12-08T06:15:00Z", "session_id": "session_00000000000000000000000000000001",
+                    "stale_after_edits": false,
+                ]],
+                "availability": ["kind": "available"], "truncated": false,
+            ])
+        }
+        routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
+        fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
+        var machine = try loadFixture("contract_machine_state.json")
+        machine["provider_limits"] = []
+        machine["disk"] = NSNull()
+        machine["unbound_sessions"] = []
+        machine["unbound_workspaces"] = []
+        let rows: [Fields] = try Self.cast(machine["works"])
+        var primary: Fields = try Self.cast(rows.first)
+        var executions: [Fields] = []
+        for node in all.works.dropFirst() {
+            let index = Self.executionIndex(for: node.id, in: &executions)
+            executions[index]["attended"] = true
+        }
+        let laptop = "home_00000000000000000000000000000002"
+        localMachineId = laptop
+        runs = [:]
+        sessions = [:]
+        if stage != .fresh {
+            let workspaces: [Fields] = try Self.cast(primary["workspaces"])
+            var workspace: Fields = try Self.cast(workspaces.first)
+            workspace["landing"] = NSNull()
+            workspace["ci_incident"] = NSNull()
+            let checkpoints: [Fields] = try Self.cast(primary["checkpoints"])
+            var checkpoint: Fields = try Self.cast(checkpoints.first)
+            checkpoint["addressee"] = ["kind": "person"]
+            let runObjects: [Fields] = try Self.cast(loadFixture("contract_run.json")["runs"])
+            var run: Fields = try Self.cast(runObjects.first)
+            try stage.configure(&primary, workspace: &workspace, checkpoint: &checkpoint, run: &run)
+            primary["attended"] = true
+            let index = Self.executionIndex(for: fixtureDetail.work.id, in: &executions)
+            executions[index] = primary
+            let workflow: Run = try Self.decode(run)
+            runs[laptop] = [workflow.status.id: workflow]
+            let sessionObjects: [Fields] = try Self.cast(loadFixture("contract_session.json")["sessions"])
+            var session: Fields = try Self.cast(sessionObjects.first)
+            let presence: [Fields] = try Self.cast(primary["sessions"])
+            session["status"] = presence.first
+            let thread: Session = try Self.decode(session)
+            sessions[laptop] = [thread.status.id: thread]
+        }
+        machine["works"] = executions
+        let state: MachineState = try Self.decode(machine)
+        readings = [laptop: .init(label: "MacBook", state: state)]
+    }
+
     /// Bare fixtures for preparing a demo cache without first opening feeds.
     func snapshot() -> DesktopSnapshotCache.Snapshot {
         .init(work: list, machines: readings)

@@ -1500,6 +1500,7 @@ fn seed_task_tracker_cursor(conn: &Connection, task: &Task) -> StoreResult<()> {
     Ok(())
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn validate_task_project(conn: &Connection, task: &Task) -> StoreResult<()> {
     let wave: Option<WaveId> = match &task.project_id {
         Some(project) => conn.query_row(

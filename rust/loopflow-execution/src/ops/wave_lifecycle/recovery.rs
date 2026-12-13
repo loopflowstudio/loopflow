@@ -2,18 +2,8 @@
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 
-use crate::ops::OpsResult;
-use crate::store::Store;
-use crate::work::wave::lifecycle::Operation;
-
 use super::lifecycle_error;
-
-pub fn save(operation: &Operation, store: &Store) -> OpsResult<()> {
-    store
-        .sqlite
-        .save_wave_operation(operation)
-        .map_err(lifecycle_error)
-}
+use crate::ops::OpsResult;
 
 pub(crate) async fn lock_async(main: &Path) -> OpsResult<File> {
     let main = main.to_owned();

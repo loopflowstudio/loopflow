@@ -23,17 +23,13 @@ struct WorkPanesTests {
         #expect(panes.visible == [a] && panes.focused == a)
     }
 
-    @Test func zoomRestoresFocusAndSwitchingReplacesOnlyTheFocusedSession() {
+    @Test func switchingReplacesOnlyTheFocusedSession() {
         let panes = WorkPanes(a)
         panes.reconcile([a, b, c])
         #expect(panes.visible == [a])
         panes.openBeside(b, from: a)
         panes.ratio = 0.64
         panes.focus(a)
-        panes.toggleZoom(b)
-        #expect(panes.visible == [b] && panes.focused == b)
-        panes.toggleZoom(b)
-        #expect(panes.visible == [a, b] && panes.focused == a)
         panes.show(c)
         panes.reconcile([a, b, c])
         #expect(panes.visible == [c, b] && panes.focused == c && panes.ratio == 0.64)

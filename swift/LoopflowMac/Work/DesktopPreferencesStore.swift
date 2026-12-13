@@ -9,6 +9,9 @@ enum WorkPageSelection: Codable, Hashable {
 
 struct DesktopPreferences: Codable, Equatable {
     var visits: WorkVisitLog
+    var primarySplitRatio: Double?
+    var shellHeightRatio: Double?
+    var zoomed = false
     var sidebarCollapsed = false
     var sidebarFilter = WorkSidebarFilter()
     var collapsedWork: Set<WorkId> = []
@@ -23,13 +26,16 @@ struct DesktopPreferences: Codable, Equatable {
         let selection = try legacy.decodeIfPresent(WorkPageSelection.self, forKey: .selection)
         visits = try fields.decodeIfPresent(WorkVisitLog.self, forKey: .visits)
             ?? WorkVisitLog(canvas: selection.map(WorkCanvas.page) ?? .allWork)
+        primarySplitRatio = try fields.decodeIfPresent(Double.self, forKey: .primarySplitRatio)
+        shellHeightRatio = try fields.decodeIfPresent(Double.self, forKey: .shellHeightRatio)
+        zoomed = try fields.decodeIfPresent(Bool.self, forKey: .zoomed) ?? false
         sidebarCollapsed = try fields.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
         sidebarFilter = try fields.decodeIfPresent(WorkSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
         collapsedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sidebarFilter, collapsedWork, visits, sidebarCollapsed
+        case sidebarFilter, collapsedWork, visits, sidebarCollapsed, primarySplitRatio, shellHeightRatio, zoomed
     }
 
     private enum LegacyKeys: String, CodingKey { case selection }

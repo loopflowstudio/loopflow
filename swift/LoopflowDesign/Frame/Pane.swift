@@ -1,13 +1,15 @@
 import SwiftUI
 
 public struct Pane<Content: View>: View {
+    private let isVisible: Bool
     private let isFocused: Bool
     private let content: Content
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.paneWindowVisible) private var windowVisible
 
-    public init(isFocused: Bool, @ViewBuilder content: () -> Content) {
+    public init(isFocused: Bool, isVisible: Bool = true, @ViewBuilder content: () -> Content) {
+        self.isVisible = isVisible
         self.isFocused = isFocused
         self.content = content()
     }
@@ -22,7 +24,7 @@ public struct Pane<Content: View>: View {
                 sheet(RoundedRectangle(cornerRadius: CornerRadius.pane))
             }
         }
-        .frameAnchor(.stage)
+        .frameAnchor(.stage, enabled: isVisible)
     }
 
     private func sheet(_ shape: some Shape) -> some View {

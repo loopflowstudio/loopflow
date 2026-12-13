@@ -33,18 +33,21 @@ struct WindowFrameInvariantTests {
                             let frame = try FrameCapture(view, size: viewport.size, theme: .dark, density: density)
                             let header = try frame.rect(.header)
                             let stages = try #require(frame.anchors[.stage])
-                            try #require(stages.count >= 2, "Expected Session and Brief in \(name)")
+                            let split = collapsed || viewport == .wide
+                            try #require(stages.count == (split ? 2 : 1), "Unexpected pane count in \(name)")
                             let stage = stages.reduce(CGRect.null) { $0.union($1) }
                             let firstStageY = stage.minY
                             #expect(header.height == OffscreenSnapshot.windowMetrics.topInset, "\(name)")
                             #expect(firstStageY == header.maxY, "\(name)")
                             #expect(try frame.guttersMatch(stage: stage, checkLeading: collapsed), "\(name)")
-                            let brief = try #require(stages.max { $0.minX < $1.minX })
-                            let sessionEdge = try #require(stages.map(\.maxX).filter { $0 <= brief.minX }.max())
-                            let splitGutter = CGRect(x: sessionEdge, y: firstStageY,
-                                                     width: brief.minX - sessionEdge, height: brief.height)
-                            #expect(splitGutter.width == Spacing.gutter, "\(name)")
-                            #expect(try frame.matchesDesk(in: splitGutter), "Session and Brief: \(name)")
+                            if split {
+                                let brief = try #require(stages.max { $0.minX < $1.minX })
+                                let sessionEdge = try #require(stages.map(\.maxX).filter { $0 <= brief.minX }.max())
+                                let splitGutter = CGRect(x: sessionEdge, y: firstStageY,
+                                                         width: brief.minX - sessionEdge, height: brief.height)
+                                #expect(splitGutter.width == Spacing.gutter, "\(name)")
+                                #expect(try frame.matchesDesk(in: splitGutter), "Session and Brief: \(name)")
+                            }
                             if collapsed {
                                 let toggle = try frame.rect(.sidebarToggle)
                                 #expect(frame.anchors[.sidebarFirstControl] == nil, "\(name)")

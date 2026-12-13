@@ -89,7 +89,7 @@ Canvas := single(Pane)                                     // AllWork, narrow (<
         | split(SessionGroup, Companion, shell: Pane?)     // Wide Work default, optional Shell dock on ⌘J
 ```
 
-- **Measure-driven split:** Default Session width targets `min(62%, 720 + 2 * paneInset)` while `Companion` absorbs the remaining canvas width. Snap points sit at the measure cap and `50%`. Seam ratios persist per window so navigating between Work never jumps the divider.
+- **Measure-driven split:** Default Session width targets `min(62%, 720 + 2 * columnInset)` while `Companion` absorbs the remaining canvas width. Snap points sit at the measure cap and `50%`. Seam ratios persist per window so navigating between Work never jumps the divider.
 - **Full-width `Shell` dock (`⌘J`):** Spawns a server shell only on first explicit open (using measured rows/columns), docks beneath the canvas so Ghostty gets usable column width, and keeps shell tabs in the Shell pane header. Hiding or zooming changes presentation; only closing a tab sends `workspace.shell.close` (and closing the last tab removes the dock).
 - **Responsive narrow canvas (`<840 pt` available canvas width):** Collapses cleanly to `single(focusedPane)` with a `Conversation | Companion` switcher (plus `Shell` when a Shell dock is open) in the visible pane's header, matching Mobile's single-stage flow while preserving the last wide ratio.
 - **Single-window honesty:** Desktop runs a singleton Work window (`Window("Loopflow", id: "workspace")`). Do not promise a second Work window as a layout escape until independent windows own separate navigation, seams, focus, and server viewer rules. Cross-checks use in-place round-trips (`Whole file` ↔ `Back to diff` preserving hunk and line, Session switching, `"Open beside"`, and narrow Shell access).
@@ -193,7 +193,7 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 33 with
 
 ---
 
-## 8. File-by-file accountability ledger (76 Mac + 23 iOS = 99 files)
+## 8. File-by-file accountability ledger (77 Mac + 23 iOS = 100 files)
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
@@ -201,7 +201,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
-### `swift/LoopflowMac/` (76 files)
+### `swift/LoopflowMac/` (77 files)
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -264,12 +264,13 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/DesktopSnapshotCache.swift` | Cached Work tree & Machine report disk store | `non-view` |
 | `Work/LiveWorkTransport.swift` | Live `work.ls` / `machines.state` / RPC transport | `non-view` |
 | `Work/WorkActions.swift` | Per-window key monitor, window configuration & commands | `non-view` |
+| `Work/WorkCanvasHost.swift` | Stable pane mounts and split dividers for a Work | `framed` |
 | `Work/WorkCheckoutBrowser.swift` | Workspace file/diff browse state store | `non-view` |
 | `Work/WorkCheckoutBrowserView.swift` | Sheet for browsing files and changes | `not yet` |
 | `Work/WorkDetailView.swift` | Brief pane body with `PaneHeader`, `MetaLine`, `DataTable`, and `CheckpointCard(.pointer)` | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
 | `Work/WorkOutlinerView.swift` | Place (`All Work` outliner on `DataTable`, `InputField`, and `InlineCallout`) | `framed` |
-| `Work/WorkPanes.swift` | Retained Session pair, split host and window occlusion adapter | `not yet` |
+| `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposer.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |

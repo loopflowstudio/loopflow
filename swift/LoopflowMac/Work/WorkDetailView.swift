@@ -8,6 +8,7 @@ struct WorkDetailView: View {
     var zoomed = false
     var toggleZoom: (() -> Void)?
     var focused = true
+    var destinationSwitcher: AnyView?
     var sessionNotices: [String] = []
     /// Keyboard focus landed in the page, so the Stage follows it here.
     var didFocus: () -> Void = {}
@@ -27,7 +28,7 @@ struct WorkDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(label: "Brief", focused: focused) {
+            PaneHeader(label: "Brief", focused: focused, titleControl: destinationSwitcher) {
                 if let work {
                     let attended = store.isAttended(work.id)
                     RexIconButton(attended ? "pin.slash" : "pin", attended ? "Unattend" : "Attend") {
@@ -73,6 +74,7 @@ struct WorkDetailView: View {
                 .frame(maxWidth: 1024, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .simultaneousGesture(TapGesture().onEnded { didFocus() })
             .workVisitScroll(store, canvas: .page(selection))
             .focusable()
             .focusEffectDisabled()
@@ -84,7 +86,6 @@ struct WorkDetailView: View {
             }
             .onChange(of: detailFocused) { _, focused in
                 if focused {
-                    store.noteFocus(.page, on: .page(selection))
                     didFocus()
                 }
             }

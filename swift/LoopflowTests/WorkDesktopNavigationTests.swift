@@ -260,7 +260,7 @@ struct WorkDesktopNavigationTests {
         let local = WorkPageSelection.work(WorkId("task_local"))
         let remote = WorkPageSelection.session(machineId: "studio", id: "session_remote")
         let checkout = WorkPageSelection.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_rental"))
-        let pane = WorkVisit.Focus.terminal(.init(machine: "studio", id: "session_remote"))
+        let pane = PaneFocus.terminal(.init(machine: "studio", id: "session_remote"))
 
         store.noteScroll(74, on: .allWork)
         store.show(.page(local))

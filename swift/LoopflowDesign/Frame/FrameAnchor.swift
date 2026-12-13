@@ -15,7 +15,9 @@ public struct FrameAnchorKey: PreferenceKey {
 }
 
 public extension View {
-    func frameAnchor(_ kind: FrameAnchor) -> some View {
-        transformAnchorPreference(key: FrameAnchorKey.self, value: .bounds) { $0[kind, default: []].append($1) }
+    func frameAnchor(_ kind: FrameAnchor, enabled: Bool = true) -> some View {
+        transformAnchorPreference(key: FrameAnchorKey.self, value: .bounds) { frames, anchor in
+            if enabled { frames[kind, default: []].append(anchor) }
+        }
     }
 }

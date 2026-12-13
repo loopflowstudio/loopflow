@@ -31,17 +31,17 @@ enum WorkCanvas: Codable, Hashable {
     }
 }
 
-struct WorkVisit: Codable, Equatable, Identifiable {
-    enum Focus: Codable, Equatable {
-        case page
-        case composer
-        case checkpoint
-        case terminal(WorkTreeProjection.SessionAddress)
-    }
+enum PaneFocus: Codable, Equatable {
+    case page
+    case composer
+    case checkpoint
+    case terminal(WorkTreeProjection.SessionAddress)
+}
 
+struct WorkVisit: Codable, Equatable, Identifiable {
     var id = UUID()
     let canvas: WorkCanvas
-    var focus: Focus?
+    var focus: PaneFocus?
     var scrollOffsetY: Double = 0
 }
 
@@ -102,7 +102,7 @@ struct WorkVisitLog: Codable, Equatable {
         }
     }
 
-    mutating func updateCurrent(focus: WorkVisit.Focus?, scrollOffsetY: Double) {
+    mutating func updateCurrent(focus: PaneFocus?, scrollOffsetY: Double) {
         visits[0].focus = focus
         visits[0].scrollOffsetY = scrollOffsetY
     }

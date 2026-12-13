@@ -34,7 +34,7 @@ final class WorkStore {
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
     let switcher = MRUSwitcherController()
-    @ObservationIgnored private var visitFocus: WorkVisit.Focus?
+    private(set) var visitFocus: PaneFocus?
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var composers: [WorkPageSelection: WorkComposer] = [:]
     @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
@@ -306,7 +306,7 @@ final class WorkStore {
         try await transport.setAgent(agent, for: key, in: work)
     }
 
-    func show(_ canvas: WorkCanvas, focus: WorkVisit.Focus? = nil) {
+    func show(_ canvas: WorkCanvas, focus: PaneFocus? = nil) {
         navigationGeneration += 1
         guard canvas != self.canvas || focus != nil else { return }
         waitingSelection = nil
@@ -320,7 +320,7 @@ final class WorkStore {
         searchRequest += 1
     }
 
-    func noteFocus(_ focus: WorkVisit.Focus, on canvas: WorkCanvas) {
+    func noteFocus(_ focus: PaneFocus, on canvas: WorkCanvas) {
         if canvas == self.canvas { visitFocus = focus }
     }
 

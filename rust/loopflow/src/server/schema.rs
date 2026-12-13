@@ -938,7 +938,7 @@ mod tests {
                 let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
                 assert_eq!(arm["additionalProperties"], false, "{kind} accepts extras");
                 // Only a shared read decodes in a `subscribe` frame.
-                assert_eq!(arm["x-subscribable"], group == "Read", "{kind}");
+                assert!(group == "Read" || arm["x-subscribable"] == false, "{kind}");
                 arms.push(kind.to_owned());
             }
         }

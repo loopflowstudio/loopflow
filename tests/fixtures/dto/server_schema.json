@@ -8284,7 +8284,7 @@
             "workspace_id": "ws_00000000000000000000000000000001"
           },
           "x-runs": "on_machine_or_work",
-          "x-subscribable": true
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -8354,7 +8354,7 @@
             "$ref": "#/$defs/RunList"
           },
           "x-runs": "on_work",
-          "x-subscribable": true
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,

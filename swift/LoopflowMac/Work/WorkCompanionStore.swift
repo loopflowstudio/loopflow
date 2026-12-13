@@ -23,15 +23,8 @@ extension ViewAddress.Target {
     }
 }
 
-struct WorkCheckoutFiles: Hashable, Codable {
-    let workspace: WorkspaceId
-    let machine: String
-
-    var place: ViewAddress.Place { .workspace(machineId: machine, id: workspace) }
-}
-
 extension WorkTreeProjection {
-    func checkouts(for place: ViewAddress.Place) -> [WorkCheckoutFiles] {
+    func checkouts(for place: ViewAddress.Place) -> [WorkspaceAddress] {
         if case .workspace(let machine, let id) = place {
             guard let report = workspace(place), report.value.endedAt == nil else { return [] }
             return [.init(workspace: id, machine: machine)]
@@ -39,7 +32,7 @@ extension WorkTreeProjection {
         guard let work = workID(for: place) else { return [] }
         return (states[work] ?? []).flatMap { report in
             report.value.workspaces.filter { $0.endedAt == nil }.map {
-                WorkCheckoutFiles(workspace: $0.id, machine: report.machine)
+                WorkspaceAddress(workspace: $0.id, machine: report.machine)
             }
         }
     }
@@ -50,14 +43,14 @@ struct ChangesScope {
     enum Destination: Equatable {
         case chooseMachine
         case ambiguous
-        case checkout(WorkCheckoutFiles)
+        case checkout(WorkspaceAddress)
     }
 
     let machines: [String]
     let machine: String?
     let destination: Destination
 
-    init(_ choices: [WorkCheckoutFiles], requested: String?) {
+    init(_ choices: [WorkspaceAddress], requested: String?) {
         let groups = Dictionary(grouping: choices, by: \.machine)
         machines = groups.keys.sorted()
         let selected = requested ?? (machines.count == 1 ? machines.first : nil)
@@ -72,7 +65,7 @@ struct ChangesScope {
 }
 
 extension WorkStore {
-    func checkoutLabel(_ files: WorkCheckoutFiles) -> String {
+    func checkoutLabel(_ files: WorkspaceAddress) -> String {
         let branch = projection.workspace(files.place)?.value.branch ?? files.workspace.rawValue
         return "\(machineName(files.machine)) · \(branch)"
     }
@@ -84,7 +77,7 @@ final class WorkCompanionStore {
     private(set) var mode: CompanionMode = .brief
     var target: ViewAddress.Target { destination(mode) }
     private var last: [CompanionMode: ViewAddress.Target] = [:]
-    var checkout: WorkCheckoutFiles?
+    var checkout: WorkspaceAddress?
     var diff = DiffPosition()
     var searchRequest = 0
 
@@ -105,7 +98,7 @@ final class WorkCompanionStore {
         }
     }
 
-    func choose(_ files: WorkCheckoutFiles) -> ViewAddress.Target {
+    func choose(_ files: WorkspaceAddress) -> ViewAddress.Target {
         checkout = files
         switch target {
         case .page(let machine, nil, let path) where machine == files.machine:
@@ -115,7 +108,7 @@ final class WorkCompanionStore {
         }
     }
 
-    func resolve(_ choices: [WorkCheckoutFiles]) -> WorkCheckoutFiles? {
+    func resolve(_ choices: [WorkspaceAddress]) -> WorkspaceAddress? {
         switch target {
         case .file(let machine, let id, _, _, _), .page(let machine, .some(let id), _):
             return choices.first { $0.workspace == id && $0.machine == machine }

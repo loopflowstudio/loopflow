@@ -361,10 +361,6 @@ final class WorkStore {
 
     var recent: [ViewAddress.Place] { preferences.visits.recent }
 
-    func openRecentPicker() {
-        switcher.open(.picker, in: self)
-    }
-
     func jumpToNextWaiting() {
         let waiting = projection.waiting
         guard !waiting.isEmpty else { return }

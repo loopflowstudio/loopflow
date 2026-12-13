@@ -10,7 +10,7 @@ final class WorkPaletteController {
     enum Destination {
         case visit(ViewAddress)
         case command(WorkAction)
-        case shell(WorkCheckoutFiles)
+        case shell(WorkspaceAddress)
     }
 
     struct Result {
@@ -24,7 +24,7 @@ final class WorkPaletteController {
     private(set) var results: [Result] = []
     private(set) var message: String?
     private var catalog: [Result] = []
-    private var checkout: WorkCheckoutFiles?
+    private var checkout: WorkspaceAddress?
     private var place: ViewAddress.Place = .allWork
     @ObservationIgnored private weak var previousFirstResponder: NSView?
     @ObservationIgnored private weak var window: NSWindow?
@@ -73,25 +73,22 @@ final class WorkPaletteController {
             return
         }
         if mode != .search {
-            results = recent.map { store.paletteResult($0) }
+            results = recent.map(store.paletteResult)
             index = recent.firstIndex(of: place) ?? 0
             message = nil
             return
         }
         checkout = store.projection.workID(for: place) == nil ? nil
             : store.companion(for: place).resolve(store.projection.checkouts(for: place))
-        let actions = WorkAction.commands.filter { action in
-            ![WorkAction.search.id, WorkAction.reverse.id].contains(action.id) && action.enabled(store)
-        }
-        let commands = actions.map { action in
+        let commands = WorkAction.commands.filter { $0.enabled(store) }.map { action in
             let mode = CompanionMode(rawValue: action.title)
             return Result(row: .init(action.title, symbol: mode?.symbol ?? "command", detail: action.key.display),
                           keywords: (mode == nil ? "Command " : "Companion ") + action.title,
                           destination: .command(action))
         }
         var seen = Set(recent)
-        catalog = recent.prefix(5).map { store.paletteResult($0) } + commands
-        catalog += recent.dropFirst(5).map { store.paletteResult($0) }
+        catalog = recent.map(store.paletteResult)
+        catalog.insert(contentsOf: commands, at: min(5, recent.count))
         for entry in store.projection.entries(.all) {
             let target = ViewAddress.Place.work(entry.id)
             if seen.insert(target).inserted { catalog.append(store.paletteResult(target)) }
@@ -152,9 +149,7 @@ final class WorkPaletteController {
         case .visit(let address): store.navigate(to: address)
         case .shell(let checkout):
             if place == store.canvas { store.openShell(in: checkout) }
-        case .command(let action):
-            if action.id == WorkAction.recent.id { store.openRecentPicker() }
-            else { action.perform(store) }
+        case .command(let action): action.choose(in: store)
         }
     }
 

@@ -9,11 +9,11 @@ import Testing
 @MainActor
 struct WorkCompanionTests {
     typealias Fixture = CompanionFixture
-    let files = WorkCheckoutFiles(workspace: Fixture.workspace, machine: Fixture.machine)
+    let files = WorkspaceAddress(workspace: Fixture.workspace, machine: Fixture.machine)
 
     @Test func changesChoosesMachinesAndRefusesSiblingRepositories() {
-        let sibling = WorkCheckoutFiles(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
-        let remote = WorkCheckoutFiles(workspace: files.workspace, machine: "remote")
+        let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
+        let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")
         let choices = [files, sibling, remote]
         #expect(ChangesScope([files, sibling], requested: nil).destination == .ambiguous)
         #expect(ChangesScope(choices, requested: nil).destination == .chooseMachine)
@@ -22,7 +22,7 @@ struct WorkCompanionTests {
     }
 
     @Test func choosingAWorkspaceKeepsTheCheckpointPage() {
-        let sibling = WorkCheckoutFiles(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
+        let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
         let companion = WorkCompanionStore()
         let path = ".lf/scratch/checkpoint.html"
         companion.select(.page(machineId: files.machine, workspace: nil, path: path))
@@ -33,27 +33,36 @@ struct WorkCompanionTests {
         #expect(companion.resolve([files, sibling]) == sibling)
     }
 
-    @Test(.timeLimit(.minutes(1))) func unboundFileLinkBrowsesWithoutOpeningOrWatching() async throws {
+    @Test(.timeLimit(.minutes(1))) func remoteFileLinkBrowsesUntilTheWorkspaceIsBound() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
             let transport = try #require(store.transport as? WorkFixtureTransport)
-            let remote = try #require(store.projection.unboundWorkspaces.first { store.isLive($0.machine) })
+            let work = try #require(store.projection.workID(for: store.canvas))
+            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
             let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
             store.navigate(to: try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
-                                                     path: "README.md", line: 7))
-            let (reads, send) = AsyncStream.makeStream(of: ServedRead.self)
-            defer { send.finish() }
-            let query = Fixture.query { read in send.yield(read) }
-            let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 500, height: 650),
+                                                     path: Fixture.path, line: 3))
+            let log = CheckoutReadLog()
+            let query = Fixture.query { await log.append($0) }
+            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+            let host = NSHostingView(rootView: WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 644, height: 670),
                                   styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = NSHostingView(rootView: view)
+            window.contentView = host
             defer { window.contentView = nil }
-            window.layoutIfNeeded()
-            var iterator = reads.makeAsyncIterator()
-            #expect(await iterator.next() == .workspaceFilesLs(remote.value.id, machine: remote.machine,
-                                                               path: ".", cursor: nil, showIgnored: false))
+            try await host.waitForAX("Sources")
+            let listing = ServedRead.workspaceFilesLs(remote.value.id, machine: remote.machine,
+                                                      path: ".", cursor: nil, showIgnored: false)
+            #expect(await log.reads == [listing])
             #expect(await transport.fileWatches.isEmpty)
+
+            try await transport.reportWorkspace(remote.value, on: remote.machine, for: work)
+            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            #expect(await log.reads == [
+                listing,
+                .workspaceFileRead(remote.value.id, machine: remote.machine, path: Fixture.path, at: nil, maxBytes: 1_048_576)
+            ])
+            #expect(await transport.fileWatches == [remote.value.id])
         }
     }
 
@@ -118,7 +127,7 @@ struct WorkCompanionTests {
             store.navigate(to: .init(place: .allWork))
             store.navigate(to: .init(place: place))
             #expect(store.restoringVisit.target == target)
-            let other = WorkCheckoutFiles(workspace: files.workspace, machine: "elsewhere")
+            let other = WorkspaceAddress(workspace: files.workspace, machine: "elsewhere")
             #expect(companion.resolve([other]) == nil)
             #expect(companion.resolve([other, files]) == files)
         }

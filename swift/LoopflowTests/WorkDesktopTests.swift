@@ -637,29 +637,6 @@ struct WorkDesktopTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func remoteFileReferenceReadsTheWorkspaceInTheCompanion() async throws {
-        try await withLiveFixture { store, _ in
-            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
-            let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
-            let path = CompanionFixture.path
-            let destination = try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
-                                                    path: path, line: 3)
-            let query = CompanionFixture.query { read in
-                #expect(read == .workspaceFileRead(remote.value.id, machine: remote.machine, path: path,
-                                                   at: nil, maxBytes: 1_048_576))
-            }
-            store.navigate(to: destination)
-            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-            let host = NSHostingView(rootView: WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
-            let frame = NSRect(x: 0, y: 0, width: 644, height: 670)
-            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = host
-            defer { window.contentView = nil }
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
-        }
-    }
-
     @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {
         try await withFixture { store, _ in
             let task = try #require(store.projection.entries(.all, search: "record-run").last?.id)

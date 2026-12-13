@@ -1,10 +1,19 @@
+import Loopflow
 import LoopflowDesign
 import SwiftUI
 
 enum WorkCanvasPane: Hashable {
     case session(WorkPanes.Address)
     case empty, companion
-    case shell(TerminalIdentity)
+    case shell(WorkspaceAddress, String)
+
+    var slot: CanvasLayout.Slot {
+        switch self {
+        case .session, .empty: .conversation
+        case .companion: .companion
+        case .shell: .shell
+        }
+    }
 }
 
 /// A single identity domain for the entire lifetime of the selected Place.

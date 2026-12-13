@@ -69,3 +69,16 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         case file(machineId: String, workspace: WorkspaceId, path: String, line: Int?, revision: String?)
     }
 }
+
+/// The Workspace ID is local to its Machine.
+public struct WorkspaceAddress: Hashable, Codable, Sendable {
+    public let workspace: WorkspaceId
+    public let machine: String
+
+    public init(workspace: WorkspaceId, machine: String) {
+        self.workspace = workspace
+        self.machine = machine
+    }
+
+    public var place: ViewAddress.Place { .workspace(machineId: machine, id: workspace) }
+}

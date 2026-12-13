@@ -533,10 +533,21 @@ struct TaskWorkspaceView: View {
             })
             .id(detailKey)
         case .mode(.pages):
-            MobilePagesView(client: client, row: row, refresh: { Task { await feed.refresh() } },
-                            requested: $requestedPage, comments: reviewComments, openDeepLink: openDeepLink)
-                .id(row?.workspace?.workspace.id)
-                .id(connectionRetry)
+            let current = row
+            if let placement = current?.workspace {
+                let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
+                let checkpoints = current?.placements.first { $0.machine == address.machine }?.execution.checkpoints ?? []
+                CompanionPages(query: client.query, address: address, checkpoints: checkpoints,
+                               requested: $requestedPage, message: machineConnectionMessage) { path, html in
+                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, openDeepLink: openDeepLink)
+                }
+                .id(address).id(connectionRetry)
+                .buttonStyle(LoopflowButtonStyle())
+            } else if let message = current?.unread {
+                StateView("Pages unavailable", sentence: message) {
+                    Button("Retry") { Task { await feed.refresh() } }.buttonStyle(LoopflowButtonStyle())
+                }
+            } else { StateView("No Workspace yet") }
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
                 TerminalView(link: link, draft: $shellDraft) {

@@ -5,7 +5,7 @@ import SwiftUI
 /// One tree per mounted (Machine, Workspace). Refresh only disclosed paths.
 @MainActor @Observable
 final class WorkFilesTreeStore {
-    let files: WorkCheckoutFiles
+    let files: WorkspaceAddress
     private let query: RegistryQuery
     private(set) var expanded: Set<String> = [""]
     private(set) var listings: [String: Reading<TaskDirectory>] = [:]
@@ -14,7 +14,7 @@ final class WorkFilesTreeStore {
     private(set) var failure: String?
     private var revision: TaskFilesRevision?
 
-    init(files: WorkCheckoutFiles, query: RegistryQuery) {
+    init(files: WorkspaceAddress, query: RegistryQuery) {
         self.files = files
         self.query = query
     }
@@ -80,7 +80,7 @@ final class WorkFilesTreeStore {
 struct WorkFilesView: View {
     let store: WorkStore
     let companion: WorkCompanionStore
-    let files: WorkCheckoutFiles
+    let files: WorkspaceAddress
     let query: RegistryQuery
     let bound: Bool
     @State private var tree: WorkFilesTreeStore
@@ -88,7 +88,7 @@ struct WorkFilesView: View {
     @State private var results: Reading<TaskFileInventory> = .loading
     @FocusState private var searching: Bool
 
-    init(store: WorkStore, companion: WorkCompanionStore, files: WorkCheckoutFiles, query: RegistryQuery, bound: Bool) {
+    init(store: WorkStore, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery, bound: Bool) {
         self.bound = bound
         self.store = store
         self.companion = companion
@@ -203,7 +203,7 @@ struct WorkFilesView: View {
 }
 
 struct WorkSourceView: View {
-    let files: WorkCheckoutFiles
+    let files: WorkspaceAddress
     let query: RegistryQuery
     let path: String
     let line: Int?

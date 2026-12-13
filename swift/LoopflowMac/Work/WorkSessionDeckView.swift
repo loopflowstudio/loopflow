@@ -234,17 +234,20 @@ struct WorkPage: View {
         let conversations = (workspace?.visible ?? []).map(WorkCanvasPane.session) + (emptySession ? [.empty] : [])
         let active: WorkCanvasPane = emptySession ? .empty : workspace.map { .session($0.focused) } ?? .companion
         let dock = store.shellDock
-        let shell = dock.flatMap { $0.isDocked ? WorkCanvasPane.shell($0.terminal($0.selected)) : nil }
-        let focused = store.visitFocus == .shell ? shell ?? active : store.visitFocus == .companion ? .companion : active
+        let shell = dock.flatMap { $0.isDocked ? WorkCanvasPane.shell($0.checkout, $0.selected) : nil }
+        let focused: WorkCanvasPane = switch store.visitFocus {
+        case .shell: shell ?? active
+        case .companion: .companion
+        default: active
+        }
         let zoomed = store.preferences.zoomed && (!conversations.isEmpty || shell != nil)
-        let slot: CanvasLayout.Slot = focused == shell ? .shell : focused == .companion ? .companion : .conversation
-        let layout = CanvasLayout(size: size, density: density, focused: slot, zoomed: zoomed,
+        let layout = CanvasLayout(size: size, density: density, focused: focused.slot, zoomed: zoomed,
                                   sessionCount: conversations.count, primarySplitRatio: store.preferences.primarySplitRatio,
                                   sessionSplitRatio: workspace?.ratio ?? 0.5,
                                   shellHeightRatio: shell == nil ? nil : store.preferences.shellHeightRatio ?? 0.35)
         var mounted = (workspace?.open ?? []).map(WorkCanvasPane.session) + (emptySession ? [.empty] : []) + [.companion]
         if let dock {
-            mounted += dock.tabs.filter(dock.mounted.contains).map { .shell(dock.terminal($0)) }
+            mounted += dock.mountedTabs.map { .shell(dock.checkout, $0) }
         }
         var frames = paneFrames(layout, conversations: conversations, active: active)
         if let shell { frames[shell] = layout.frames[.shell] }
@@ -260,7 +263,7 @@ struct WorkPage: View {
         destinations.append(.init(.companion, "Companion", symbol: "doc.text"))
         if shell != nil { destinations.append(.init(.shell, "Shell", symbol: "terminal", shortcut: "⌘J")) }
         let switcher = layout.narrow && destinations.count > 1 ? AnyView(
-            ModeStrip(items: destinations, selection: slot) { destination in
+            ModeStrip(items: destinations, selection: focused.slot) { destination in
                 if destination == .companion { focusDetail() }
                 else if destination == .shell { store.noteFocus(.shell, on: selection) }
                 else if let workspace { focus(workspace.focused, terminal: true, in: workspace) }
@@ -271,8 +274,8 @@ struct WorkPage: View {
         return WorkCanvasHost(mountedPanes: mounted, frames: frames, dividers: layout.dividers, resize: resize) { pane, visible in
             let lit = pane == focused
             switch pane {
-            case .shell(let terminal):
-                if let dock, case .shell(let id, _, _) = terminal {
+            case .shell(_, let id):
+                if let dock {
                     WorkShellDockView(store: store, deck: deck, dock: dock, id: id, focused: lit,
                                       visible: visible, destinationSwitcher: switcher)
                 }
@@ -726,9 +729,9 @@ private struct WorkSessionPane: View {
         return report.value
     }
 
-    private func checkoutFiles(_ work: WorkId) -> WorkCheckoutFiles? {
+    private func checkoutFiles(_ work: WorkId) -> WorkspaceAddress? {
         if let checkout, checkout.workId == work {
-            return WorkCheckoutFiles(workspace: checkout.id, machine: address.machine)
+            return WorkspaceAddress(workspace: checkout.id, machine: address.machine)
         }
         let choices = store.projection.checkouts(for: .work(work)).filter { $0.machine == address.machine }
         return choices.count == 1 ? choices.first : nil

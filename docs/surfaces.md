@@ -865,8 +865,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   its time today or its date on earlier days. Cards without either show the
   Run step when available. Tap a tile to open its Chat.
 - **Work actions.** Open the header’s `···` menu for
-  **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**, **Attend / Stop
-  attending**, **Complete Work**, **Start from…**, and **Abandon Work** (along
+  **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
+  **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
   with any refusal reason) alongside Chat activity, **Live tail**, and Session
   switching. **Auto** runs through checkpoints and merges without waiting;
   **Attend** routes checkpoints to you.

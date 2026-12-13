@@ -71,7 +71,7 @@ struct CompanionPatch: Sendable {
 struct WorkChangesView: View {
     let store: WorkStore
     let companion: WorkCompanionStore
-    let files: WorkCheckoutFiles
+    let files: WorkspaceAddress
     let work: WorkId
     let turn: ViewAddress.Turn?
     let query: RegistryQuery

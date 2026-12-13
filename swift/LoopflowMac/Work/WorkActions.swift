@@ -66,9 +66,17 @@ struct WorkAction: Identifiable {
     static let zoom = Self(id: "zoom-pane", title: "Zoom Pane", defaultKey: .init(.return, [.command, .shift]),
                            enabled: { $0.canvas.selection != nil }) { $0.preferences.zoomed.toggle() }
 
-    static let go = [search, openFile, shell, zoom, allWork, sidebar, back, forward, recent, reverse, nextWaiting] + modes
-    static let commands = go + [unattend, undo]
-    static let all = commands + numbered
+    private static let navigation = [search, openFile, shell, zoom, allWork, sidebar, back, forward, recent, reverse, nextWaiting] + modes
+    private static let triage = [unattend, undo]
+    static let all = navigation + triage + numbered
+    static let go = navigation.filter { $0.id != reverse.id }
+    static let commands = go.filter { $0.id != search.id } + triage
+
+    // A menu or palette choice has no modifier release to commit a held switch.
+    func choose(in store: WorkStore) {
+        if id == Self.recent.id { store.switcher.open(.picker, in: store) }
+        else { perform(store) }
+    }
 
     @discardableResult
     func perform(_ store: WorkStore) -> Bool {
@@ -192,8 +200,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
                                       specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
                 if action.id == WorkAction.allWork.id, binding.modifiers.isEmpty,
                    sidebarFocused || Self.acceptsTyping(responder) { continue }
-                if action.id == WorkAction.undo.id,
-                   store.switcher.mode != nil || Self.acceptsTyping(responder) { continue }
+                if action.id == WorkAction.undo.id, Self.acceptsTyping(responder) { continue }
                 guard action.perform(store) else { continue }
                 if store.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),
                    let modifier = [NSEvent.ModifierFlags.control, .command, .option].first(where: binding.modifiers.contains) {
@@ -264,7 +271,7 @@ struct WorkGoActions: View {
 
     var body: some View {
         if let store {
-            ForEach(WorkAction.go.filter { $0.id != WorkAction.reverse.id }) { action in
+            ForEach(WorkAction.go) { action in
                 menuItem(action, in: store)
             }
             Menu("Go to Sidebar Target") {
@@ -279,11 +286,8 @@ struct WorkGoActions: View {
 
     @ViewBuilder
     private func menuItem(_ action: WorkAction, in store: WorkStore) -> some View {
-        let button = Button(action.title) {
-            if action.id == WorkAction.recent.id { store.openRecentPicker() }
-            else { action.perform(store) }
-        }
-        .disabled(!action.enabled(store))
+        let button = Button(action.title) { action.choose(in: store) }
+            .disabled(!action.enabled(store))
         let key = action.key
         if !key.eventModifiers.isEmpty {
             button.keyboardShortcut(key)

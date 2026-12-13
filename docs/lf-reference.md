@@ -218,7 +218,9 @@ unset with `lf config unset machine.public --global`).
 ## Server, config, and repo
 
 Open Work in Loopflow Desktop with `lf open --work <WORK> --host desktop`.
-Use **Files** and **Changes** in the Work Page's **Workspace** section.
+Use the **Companion** pane (**Brief**, **Changes**, **Files**, **Workflow**,
+**Pages**) beside the conversation, press **⌘J** for a workspace **Shell**, or
+press **⌘K** for the Command Palette.
 Configure the Machine's repository portfolio with
 `lf config get|set|unset portfolio --global` and `repo_root`.
 

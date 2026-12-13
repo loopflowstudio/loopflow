@@ -2,7 +2,7 @@
 
 UI architecture for **Loopflow Desktop** (macOS 26) and **Loopflow Mobile** (iOS 18).
 
-The design assigns every surface to one of five roles. Place, Pane, Mode, Layer and Signal describe what a surface owns. The Desktop Work window uses `WindowScaffold`, which gives its sidebar, header and canvas fixed slots. Mobile uses `MobileDeckView` to host the Work list, Chat and checkout panels. The planned layouts and routes below are marked where they differ from the current app.
+The design assigns every surface to one of five roles. Place, Pane, Mode, Layer and Signal describe what a surface owns. The Desktop Work window uses `WindowScaffold` with an identity-preserving flat canvas (`WorkCanvasHost`) pairing Conversation panes with a five-mode **Companion** (`Brief · Changes · Files · Workflow · Pages`) and an on-demand **Shell** dock (`⌘J`). Loopflow Mobile uses `MobileDeckView` to host **Work**, **Chat**, and **Companion** on one shared vocabulary.
 
 ## A Work window with two low-disk Machines
 
@@ -10,28 +10,28 @@ The design assigns every surface to one of five roles. Place, Pane, Mode, Layer 
  Sidebar            WindowHeader
  ● ● ●          ◧   ‹ ›  Studio / Delivery  Wire server            ● 1  ⚠ 2
  ─────────────────  ┌──────────────────────────────┐  ┌─────────────────────────────┐
- Search         ⌘K  │ Wire server ▾  Chat | TUI  ⋯ │  │ Brief             ★ ▤ ⤢ ⋯ │
+ Search         ⌘K  │ Wire server ▾  Chat | TUI  ⋯ │  │ Brief  [± ▤ ⟳ ◫]  ★ ▤ ⤢ ⋯  │
  Waiting 1          │                              │  │                             │
  ▾ Studio           │                              │  │                             │
    ▾ Delivery       │                              │  │                             │
                     └──────────────────────────────┘  └─────────────────────────────┘
 ```
 
-The **Place** is the selected Work. Its **Panes** show one primary Session at rest and **Brief** (additional Sessions switch in place or split horizontally via `"Open beside"`). Switching the Session's **Mode** between Chat and TUI keeps the current history entry. Clicking `● 1` opens `WaitingPopover` with one-row `CheckpointCard(.pointer)` entries; clicking the warning icon + count opens `MachineHealthPopover` with each Machine's name, verbatim sentence, observation time, and **Retry**. The sidebar search trigger and top-row panes share their top edge in both healthy and degraded windows.
+The **Place** is the selected Work (`ViewAddress.Place.work`). Its **Panes** show one primary Session at rest beside **Companion** (additional Sessions switch in place or split horizontally via `"Open beside"`). Switching the Session's **Mode** between Chat and TUI—or Companion's **Mode** across `Brief`, `Changes`, `Files`, `Workflow`, and `Pages`—keeps the current history entry. Clicking `● 1` opens `WaitingPopover` with one-row `CheckpointCard(.pointer)` entries; clicking the warning icon + count opens `MachineHealthPopover` with each Machine's name, verbatim sentence, observation time, and **Retry**. Pressing `⌘J` docks a full-width **Shell** beneath the canvas; pressing `⌘K` (or holding `⌃Tab`) opens `PaletteShell`. The sidebar search trigger and top-row panes share their top edge in both healthy and degraded windows.
 
 ## 1. The five typed kinds and fixed frame parts
 
-Each surface has one role. The table defines the design vocabulary and includes planned surfaces such as Companion and Shell.
+Each surface has one role.
 
 | Kind | Definition | Contract | Instances |
 |---|---|---|---|
-| **Place** | Where a window or scene is. Holds an address and joins Back/Forward history when navigable. | One active Place per primary window. `lf open` or a scene route can name it. | All Work, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
-| **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Desktop presents panes inline. Mobile may show the same selection in a detented reader sheet. | Session, Brief, planned Companion and Shell |
-| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session. Brief, Changes, Files, Run and Pages in the planned Companion. |
-| **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores prior focus and never silently drops unsaved input without a draft store or explicit discard. | Command palette, `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
+| **Place** | Where a window or scene is. Holds a `ViewAddress.Place` and joins Back/Forward history when navigable. | One active Place per primary window. `lf open` or a `loopflow://` URL can name it. | All Work, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
+| **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Parked offscreen panes stay mounted with `isVisible: false` so they publish no ghost stage anchors. Desktop presents panes inline; Mobile may host nested readers in a detented sheet. | Session, Companion, Shell |
+| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session; Brief, Changes, Files, Workflow, and Pages in Companion (plus Shell in Mobile Companion) |
+| **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette and `⌃Tab` held MRU switcher), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot`, `StatusMark` |
 
-The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action. `WorkSidebarView` hosts the Work index on `TreeRow` with a quiet Settings icon in its footer. Mobile keeps panel switching and connection status in `MobileDeckView`. The Mobile parity section describes the planned frame controls.
+The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action. `WorkSidebarView` hosts the Work index on `TreeRow` with a quiet Settings icon in its footer. Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
 
 **Auxiliary scenes and OS panels (beside the primary Place grammar):**
 Desktop also owns independent scenes and native system panels (Settings, About, Open Source Licenses, Keyboard Shortcuts, Telemetry, update dialogs, the open-Work error panel, native open/save panels, and application menus). Each keeps its own open, close and return-focus path.
@@ -82,7 +82,7 @@ Cross-platform state predicates belong in Rust on the wire so CLI, Desktop, and 
 
 ### Closed Hybrid B + A canvas grammar
 
-The current Work window pairs Session panes with Brief. The grammar below specifies the planned Companion, Shell dock and narrow layout.
+`CanvasLayout` computes pane frames for the Work window:
 
 ```text
 Canvas := single(Pane)                                     // AllWork, narrow (<840pt canvas), or zoomed (⇧⌘↩)
@@ -90,15 +90,13 @@ Canvas := single(Pane)                                     // AllWork, narrow (<
 ```
 
 - **Measure-driven split:** Default Session width targets `min(62%, 720 + 2 * paneInset)` while `Companion` absorbs the remaining canvas width. Snap points sit at the measure cap and `50%`. Seam ratios persist per window so navigating between Work never jumps the divider.
-- **Full-width `Shell` dock (`⌘J`):** Spawns a server shell only on first explicit open (using measured rows/columns), docks beneath the canvas so Ghostty gets usable column width, and keeps shell tabs in the Shell pane header. Hiding or zooming changes presentation; only closing a tab sends `workspace.shell.close`.
-- **Responsive narrow canvas (`<840 pt` available canvas width):** Collapses cleanly to `single(focusedPane)` with a `Session | Companion` switch (and reachable narrow Shell destination), matching iPhone's single-stage flow while preserving the last wide ratio.
-- **Single-window honesty:** Desktop currently runs a singleton Work window (`Window("Loopflow", id: "workspace")`). Do not promise a second Work window as a layout escape until independent windows own separate navigation, seams, focus, and server viewer rules. Arbitrary cross-checks use in-place round-trips (such as `Whole file` ↔ diff preserving hunk and line, Session switching, and narrow Shell access).
+- **Full-width `Shell` dock (`⌘J`):** Spawns a server shell only on first explicit open (using measured rows/columns), docks beneath the canvas so Ghostty gets usable column width, and keeps shell tabs in the Shell pane header. Hiding or zooming changes presentation; only closing a tab sends `workspace.shell.close` (and closing the last tab removes the dock).
+- **Responsive narrow canvas (`<840 pt` available canvas width):** Collapses cleanly to `single(focusedPane)` with a `Conversation | Companion` switcher (plus `Shell` when a Shell dock is open) in the visible pane's header, matching Mobile's single-stage flow while preserving the last wide ratio.
+- **Single-window honesty:** Desktop runs a singleton Work window (`Window("Loopflow", id: "workspace")`). Do not promise a second Work window as a layout escape until independent windows own separate navigation, seams, focus, and server viewer rules. Cross-checks use in-place round-trips (`Whole file` ↔ `Back to diff` preserving hunk and line, Session switching, `"Open beside"`, and narrow Shell access).
 
 ### Identity-preserving canvas & terminal ownership
 
-The planned `Canvas` extends identity preservation across Work window arrangements. Today `WorkspacePaneLayout` already keeps the visible Session splits flat and keyed by pane ID.
-
-Branching SwiftUI layout (`if split { HStack { A; B } } else { A }`) destroys and reconstructs `NSViewRepresentable` terminals across layout changes. The multi-arrangement canvas would keep **one flat `ZStack(alignment: .topLeading)`** over `ForEach(presentation.mountedPanes)` keyed by stable logical identity (Machine and Session, Machine and Workspace and shell ID, or Place). Layout changes would update `.frame`, `.position`, `.opacity`, `.allowsHitTesting`, and `.accessibilityHidden`.
+Branching SwiftUI layout (`if split { HStack { A; B } } else { A }`) destroys and reconstructs `NSViewRepresentable` terminals across layout changes. `WorkCanvasHost` keeps **one flat `ZStack(alignment: .topLeading)`** over `ForEach(presentation.mountedPanes)` keyed by stable logical identity (`Machine + Session`, `Machine + Workspace + shell ID`, or `Place`). Layout transitions across `<840 pt`, zoom (`⇧⌘↩`), `"Open beside"`, and the `⌘J` Shell dock update `.frame`, `.position`, `.opacity`, `.allowsHitTesting`, `.accessibilityHidden`, and `Pane(isVisible:)` without unmounting live terminals.
 
 Five concerns have separate owners.
 
@@ -134,11 +132,7 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 
 ## 5. History & deep links
 
-Desktop navigation today uses `WorkCanvas` for the active destination and `WorkVisitLog` for Back/Forward and recent Work, with focus and scroll position on each visit. `lf open` accepts Work links (`loopflow://<repo>/task/<ID>?path=<path>&line=<n>`), and `lf page show` opens pages.
-
-### Planned typed addresses
-
-The planned `ViewAddress` would give navigation, cross-pane jumps and history a common typed address. This sketch shows the intended shape.
+Navigation, cross-pane jumps, `⌘K` Command Palette, `⌃Tab` held MRU, `WorkVisitLog` Back/Forward history, and `loopflow://` deep links all route through one typed `ViewAddress` (`swift/Loopflow/Models/ViewAddress.swift`) paired with unified `PaneFocus`:
 
 ```swift
 public struct ViewAddress: Hashable, Codable, Sendable {
@@ -164,9 +158,9 @@ public struct ViewAddress: Hashable, Codable, Sendable {
 }
 ```
 
-- **History vs mode vs MRU:** Back/Forward (`⌘[` / `⌘]`) steps across `Place` entries with saved focus and scroll position. Switching `Mode` updates the current entry in place. Held `⌃Tab` MRU stays distinct from Back/Forward.
-- **Persistence boundaries:** Modes and selections persist per Work; seam ratios, sidebar visibility, and zoom persist per window; drafts persist per target. Preference decoders retain legacy `.ready` entries so upgrades never discard saved preferences.
-- **CLI & URL entry points:** Planned direct `ViewAddress` subcommands (`lf desktop files`, `lf desktop diff`, embedded `lf page open`) require matching CLI/URL contract and DTO tests and must preserve existing browser and quiet-URL behavior.
+- **History vs mode vs MRU:** Back/Forward (`⌘[` / `⌘]`) steps across `Place` entries with saved `PaneFocus` and scroll position. Switching `Mode` updates the current entry in place. Held `⌃Tab` MRU stays distinct from Back/Forward inside `PaletteShell`.
+- **Persistence boundaries:** Modes and selections persist per Work; seam ratios, sidebar visibility, and zoom persist per window; drafts persist per target. Preference decoders retain legacy `WorkCanvas` JSON (`"ready"`, `{allWork}`, `{page: …}`) so upgrades never discard saved preferences.
+- **CLI & URL entry points:** `lf open` and `loopflow://<repo>/task/<ID>?path=<path>&line=<n>` deep links route directly into `ViewAddress` (opening checkout file references in **Companion → Files** instead of Finder). Future direct CLI subcommands (`lf desktop files`, `lf desktop diff`) remain out of scope for Protocol Rev 33 and require matching CLI/URL contract and DTO tests when added.
 
 ---
 
@@ -188,18 +182,14 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 33 with
 ## 7. Desktop ↔ Mobile parity contract
 
 **Strictly shared across platforms:**
-- Canonical nouns (`Work`, `Run`, `Session`, `Workspace`, `Machine`) and the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`).
-- Mode vocabulary (Chat, TUI, Brief, Changes, Files, Run, Pages and Shell).
-- Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt.
+- Canonical nouns (`Work`, `Run`, `Session`, `Workspace`, `Machine`), the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`), and one shared `WorkStatusFilter` (`all | waiting | working | stopped | idle | done`) filtering strictly by Run state.
+- Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Pages`, and `Shell`).
+- Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt (with `44 pt` neutral touch buttons and zero numeral keycaps on Mobile).
 - Content typography rule (`Old Standard TT` reserved strictly for standalone full-canvas editorial views; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
 
-### Mobile interaction
+### Mobile interaction & frame
 
-`MachineConnectionView` handles address and QR pairing before `MobileDeckView`. The deck uses horizontal swipes and bottom tabs to switch panels, with a pinch-out `SessionOverviewGridView` from Chat. `MobileSheetContainerView` hosts nested readers. Touch controls use 44 pt targets and omit keycap numerals. Hardware-keyboard commands and Dynamic Type follow iOS conventions.
-
-### Planned Mobile frame and shared routes
-
-The planned Mobile frame uses a full-bleed stage, a `MobileHeader` for connection status, and a bottom `DeckTabBar` for Work, Chat and Companion. Companion's `ModeStrip` sits above the tabs, with Brief addressable alongside Shell. Desktop and Mobile would share `ViewAddress` deep links when the typed routes are implemented.
+`MachineConnectionView` handles address and QR pairing before `MobileDeckView`. Home opens on **Waiting** beside **Work** (with `"Open Work"` entering the Work deck directly from a Waiting item). Inside a Work, the deck renders full-bleed on `palette.stage` with Loopflow palette ink on all toolbar icons (zero default system blue), bottom `DeckTabBar` (`Work · Chat · Companion`) with a neutral `selectionEdge` underline, horizontal swipes between panels, a thumb-zone Companion `ModeStrip` (`Brief · Changes · Files · Workflow · Pages · Shell`) directly above `DeckTabBar` (scrolling horizontally with `ScrollViewReader` on compact widths and Accessibility Dynamic Type), a pinch-out `SessionOverviewGridView` from Chat, and `MobileSheetContainerView` for nested readers. Unavailable and failed reads render dated cached content or explicit `StateView` notices (never `EmptyView()`). Hardware-keyboard commands, `ViewAddress` deep links, and Dynamic Type follow iOS conventions.
 
 ---
 

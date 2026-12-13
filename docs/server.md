@@ -580,15 +580,16 @@ lf server mobile --status   # show the saved approval and current readiness
 lf server mobile --off      # close phone connections
 ```
 
-A phone signed into the same Tailscale account can open **Session**, **Files**
-(the whole tree), **Changes** and **Shell** for each Task.
-The paired server routes them to the Machine running the Task. **Session**
+A phone signed into the same Tailscale account can open **Chat** and
+**Companion** (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**, and
+**Shell**) for each Work.
+The paired server routes them to the Machine running the Work. **Chat**
 streams a reflowed transcript for interactive and headless Sessions and saves
 steers while they are active. Reading on the phone preserves a held terminal’s
 size; interactive Sessions also offer **Use terminal here** for raw terminal
-access. [Loopflow for iPhone](surfaces.md#loopflow-for-iphone)
+access. [Loopflow Mobile](surfaces.md#loopflow-mobile)
 
-Before a Task has a checkout, its workspace shows **Not started**. If its
+Before a Work has a Workspace, its Companion shows **No Workspace yet**. If its
 Machine stops answering, the error names the Machine and offers a retry. When
 a Task moves, its views follow it. An open Shell keeps running on the old
 Machine. Reopening it after the move shows it as ended and offers **New shell**.

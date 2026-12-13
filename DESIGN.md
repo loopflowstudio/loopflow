@@ -26,7 +26,7 @@ WindowScaffold(
 .measuredWindowMetrics()
 ```
 
-At both tested window sizes (1440×900 and 900×720), the sidebar search trigger starts level with the top row of panes (`sidebarFirstControl.minY == topRowStage.minY`). A Machine warning indicator appears in the running head and preserves that alignment.
+At both tested window sizes (`1440×900` and `900×720`), the sidebar search trigger starts level with the top row of panes (`sidebarFirstControl.minY == topRowStage.minY`). `CanvasLayout` renders the wide Session + Companion split at `>= 840 pt` canvas width (with an optional full-width `⌘J` Shell dock) and collapses to a single framed pane below `840 pt` without unmounting live terminals. A Machine warning indicator appears in the running head and preserves that alignment.
 
 ## Visual principles
 
@@ -127,8 +127,8 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 - `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle clears the traffic lights while the first sidebar control stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
 - `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots inject fixed measurements (32 pt header, 69 pt clearance, 16 pt radius).
 - `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
-- `Pane` draws the focused or unfocused sheet and publishes its frame anchor. `PaneHeader` takes a label or mode switch and up to three trailing controls. Brief and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `palette.desk` sidebar beside a framed `Pane` on `palette.stage`.
-- `RatioSplit` arranges the Session and Brief side by side. It shares `SplitSizing`, the 6 pt gutter and the draggable `SplitDivider` with optional horizontal Session splits (`"Open beside"`).
+- `Pane` draws the focused or unfocused sheet and publishes its frame anchor (`isVisible: false` parks offscreen panes inside the flat `ZStack` without publishing ghost `.stage` anchors). `PaneHeader` takes a label or `ModeStrip` and up to three trailing controls. Companion and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `palette.desk` sidebar beside a framed `Pane` on `palette.stage`.
+- `CanvasLayout` computes pane frames for the identity-preserving flat `ZStack` Work canvas: measure-capped wide split (`min(62%, 720 + 2 * paneInset)` with `[measureCap, 0.5]` snap targets), optional horizontal Session split (`"Open beside"`), `< 840 pt` single-pane deck, `⇧⌘↩` zoom, and optional full-width bottom `Shell` dock (`⌘J`). It shares `SplitSizing`, the `6 pt` gutter, and draggable `SplitDivider` seams with `RatioSplit`.
 
 ### Signals (`swift/LoopflowDesign/Signals/`)
 
@@ -147,8 +147,12 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`TreeRow`:** `[indent 12/level][disclosure 16][mark 8][title][facts][hover/focus actions]` with `selectionFill` + crisp ink, zero left stripe, and zero font-weight shift on selection or parent rows.
 - **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.
 - **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI.
+- **`CodeMetrics`, `DiffSurface`, `CodeSurface`, and `RunRail`:** Companion reading surfaces sharing $O(1)$ gutter sizing (`CodeMetrics`), lazy per-line local syntax highlighting mapped to `LoopflowPalette` (`CodeSurface`), unified patch hunks and Shift-click line notes (`DiffSurface`), and ordered executed Run steps (`RunRail`).
 
-### Controls (`swift/LoopflowDesign/Controls/`)
+### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
+
+- **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Pages` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
+- **`PaletteShell`:** Unified transient float for `⌘K` Command Palette (searchable Work, Sessions, Companion modes, Files, and Commands) and `⌃Tab` held MRU switching (no search box), capturing and restoring `previousFirstResponder` cleanly on dismiss.
 
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.

@@ -193,7 +193,7 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 33 with
 
 ---
 
-## 8. File-by-file accountability ledger (80 Mac + 23 iOS = 103 files)
+## 8. File-by-file accountability ledger (82 Mac + 23 iOS = 105 files)
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
@@ -201,7 +201,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
-### `swift/LoopflowMac/` (80 files)
+### `swift/LoopflowMac/` (82 files)
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -273,13 +273,15 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkFilesView.swift` | Paged Workspace tree, search and source reader | `framed` |
 | `Work/WorkOutlinerView.swift` | Place (`All Work` outliner on `DataTable`, `InputField`, and `InlineCallout`) | `framed` |
 | `Work/WorkPagesView.swift` | Compiled page discovery and embedded review reader | `framed` |
+| `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |
+| `Work/WorkShellDock.swift` | Workspace shell tabs and their mounted Ghostty views | `framed` |
 | `Work/WorkSidebarView.swift` | Work index on `TreeRow` and `InputField.trigger` anchored via `.frameAnchor(.sidebarFirstControl)` | `framed` |
 | `Work/WorkStore.swift` | Primary Work tree, Machine reports, `CheckpointReply` & action store | `non-view` |
-| `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter, `WaitingPopover`, `MachineHealthPopover`, `.alert`) + `MRUSwitcherHUD` | `framed` |
+| `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter, `WaitingPopover`, `MachineHealthPopover`, `.alert`) | `framed` |
 | `Work/WorkTreeProjection.swift` | Work tree, attendance, waiting/working projection | `non-view` |
 | `Work/WorkVisitLog.swift` | Place Back/Forward & MRU history store | `non-view` |
 | `Work/WorkWindowView.swift` | Primary frame host (`WindowScaffold`, `.measuredWindowMetrics()`) | `framed` |

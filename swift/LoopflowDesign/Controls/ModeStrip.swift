@@ -4,7 +4,7 @@ public struct ModeStrip<Mode: Hashable>: View {
     public struct Item: Identifiable {
         public let id: Mode
         let title: String
-        let symbol: String
+        public let symbol: String
         let help: String
 
         public init(_ id: Mode, _ title: String, symbol: String, shortcut: String? = nil) {

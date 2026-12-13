@@ -28,12 +28,11 @@ final class WorkStore {
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
-    private(set) var searchRequest = 0
     private var observationGeneration = 0
     private var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
-    let switcher = MRUSwitcherController()
+    let switcher = WorkPaletteController()
     var shellDock: WorkShellDockStore?
     private(set) var visitFocus: PaneFocus?
     @ObservationIgnored private var scrollOffsetY: Double
@@ -337,11 +336,6 @@ final class WorkStore {
         restore(log)
     }
 
-    func search() {
-        navigate(to: .init(place: .allWork))
-        searchRequest += 1
-    }
-
     func noteFocus(_ focus: PaneFocus, on canvas: ViewAddress.Place) {
         if canvas == self.canvas { visitFocus = focus }
     }
@@ -367,7 +361,7 @@ final class WorkStore {
     var recent: [ViewAddress.Place] { preferences.visits.recent }
 
     func openRecentPicker() {
-        switcher.open(.picker, recent: recent, current: canvas.selection)
+        switcher.open(.picker, in: self)
     }
 
     func jumpToNextWaiting() {

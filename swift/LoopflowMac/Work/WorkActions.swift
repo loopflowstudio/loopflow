@@ -1,52 +1,7 @@
 import AppKit
 import Loopflow
-import Observation
 import SwiftUI
 import WebKit
-
-@MainActor @Observable
-final class MRUSwitcherController {
-    enum Mode: Equatable { case held, picker }
-
-    private(set) var mode: Mode?
-    private(set) var targets: [ViewAddress.Place] = []
-    private(set) var index = 0
-
-    var highlighted: ViewAddress.Place? { targets.indices.contains(index) ? targets[index] : nil }
-
-    func open(_ mode: Mode, recent: [ViewAddress.Place], current: ViewAddress.Place?) {
-        guard !recent.isEmpty else { return }
-        self.mode = mode
-        targets = recent
-        index = current.flatMap { recent.firstIndex(of: $0) } ?? 0
-    }
-
-    func cycle(_ offset: Int, recent: [ViewAddress.Place], current: ViewAddress.Place?) {
-        if mode == nil {
-            open(.held, recent: recent, current: current)
-            if current == nil && offset > 0 { return }
-        }
-        if mode == .picker { mode = .held }
-        move(offset)
-    }
-
-    func move(_ offset: Int) {
-        guard !targets.isEmpty else { return }
-        index = (index + offset + targets.count) % targets.count
-    }
-
-    func commit() -> ViewAddress.Place? {
-        let selection = highlighted
-        cancel()
-        return selection
-    }
-
-    func cancel() {
-        mode = nil
-        targets = []
-        index = 0
-    }
-}
 
 @MainActor
 struct WorkAction: Identifiable {
@@ -60,7 +15,7 @@ struct WorkAction: Identifiable {
     var enabled: (WorkStore) -> Bool = { _ in true }
     let run: (WorkStore) -> Void
 
-    static let search = Self(id: "search", title: "Search", defaultKey: .init(.character("k"), .command)) { $0.search() }
+    static let search = Self(id: "search", title: "Command Palette", defaultKey: .init(.character("k"), .command)) { $0.switcher.open(.search, in: $0) }
     static let allWork = Self(id: "all-work", title: "All Work", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .allWork)) }
     static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKey: .init(.character("\\"), .command)) {
         $0.preferences.sidebarCollapsed.toggle()
@@ -71,11 +26,11 @@ struct WorkAction: Identifiable {
                               enabled: { $0.canStep(.forward) }) { $0.step(.forward) }
     static let recent = Self(id: "next", title: "Recent Work and Sessions", defaultKey: .init(.tab, .control),
                              enabled: { !$0.recent.isEmpty }) {
-        $0.switcher.cycle(1, recent: $0.recent, current: $0.canvas.selection)
+        $0.switcher.cycle(1, in: $0)
     }
     static let reverse = Self(id: "previous", title: "Recent Work and Sessions in Reverse", defaultKey: .init(.tab, [.control, .shift]),
                               enabled: { !$0.recent.isEmpty }) {
-        $0.switcher.cycle(-1, recent: $0.recent, current: $0.canvas.selection)
+        $0.switcher.cycle(-1, in: $0)
     }
     static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
                                   enabled: { !$0.projection.waiting.isEmpty }) { $0.jumpToNextWaiting() }
@@ -112,7 +67,8 @@ struct WorkAction: Identifiable {
                            enabled: { $0.canvas.selection != nil }) { $0.preferences.zoomed.toggle() }
 
     static let go = [search, openFile, shell, zoom, allWork, sidebar, back, forward, recent, reverse, nextWaiting] + modes
-    static let all = go + [unattend, undo] + numbered
+    static let commands = go + [unattend, undo]
+    static let all = commands + numbered
 
     @discardableResult
     func perform(_ store: WorkStore) -> Bool {
@@ -203,7 +159,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
         func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
             switch event.type {
             case .flagsChanged:
-                if store.switcher.mode == .held, !event.modifierFlags.contains(heldModifier) { commit() }
+                if store.switcher.mode == .held, !event.modifierFlags.contains(heldModifier) { store.switcher.commit(in: store) }
                 // Ghostty and WebKit still need the modifier-up event.
                 return false
             case .scrollWheel:
@@ -214,18 +170,23 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 return false
             }
 
+            let responder = window.firstResponder
+            guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
             if store.switcher.mode != nil {
                 switch event.keyCode {
                 case 53: store.switcher.cancel(); return true
-                case 36, 76: commit(); return true
+                case 36, 76: store.switcher.commit(in: store); return true
                 case 125: store.switcher.move(1); return true
                 case 126: store.switcher.move(-1); return true
                 default: break
                 }
+                if store.switcher.mode == .search {
+                    // Pass editing keys only to the palette field, never to a parked terminal.
+                    return !(responder is NSTextView || responder is NSTextField)
+                }
             }
-            let responder = window.firstResponder
-            guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
-            for action in WorkAction.all {
+            let actions = store.switcher.mode == nil ? WorkAction.all : [.recent, .reverse]
+            for action in actions {
                 let binding = action.key
                 guard binding.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
                                       specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
@@ -252,10 +213,6 @@ struct WorkKeyMonitor: NSViewRepresentable {
             #endif
             if let view = responder as? NSView, insideWebView(view) { return true }
             return (responder as? NSTextField)?.isEditable == true
-        }
-
-        private func commit() {
-            if let target = store.switcher.commit() { store.navigate(to: .init(place: target)) }
         }
 
         private func trackSwipe(_ event: NSEvent, in window: NSWindow) -> Bool {

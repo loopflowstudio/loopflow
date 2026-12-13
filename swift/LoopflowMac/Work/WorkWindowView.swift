@@ -28,14 +28,11 @@ struct WorkWindowView: View {
         .background { WorkKeyMonitor(store: store, sidebarFocused: sidebarFocused).frame(width: 0, height: 0) }
         .overlay {
             if store.switcher.mode != nil {
-                Rectangle().fill(.black.opacity(0.12))
-                    .onTapGesture { store.switcher.cancel() }
-                MRUSwitcherHUD(store: store)
+                WorkPaletteView(store: store, query: deck.query)
             }
         }
         .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .focusedSceneValue(\.workStore, store)
-        .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
         .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in
             deck.pruneStatuses(keeping: sessions)
         }

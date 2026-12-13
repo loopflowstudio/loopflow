@@ -45,8 +45,8 @@
     "truncated": false
   },
   "changes": {
-    "issue_identifier": "TEST-1",
-    "task_id": "task-files",
+    "identifier": "TEST-1",
+    "work_id": "00000000-0000-4000-8000-000000000004",
     "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "head_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "commits": [
@@ -67,12 +67,11 @@
     "scratch": [
       ".lf/scratch/notes.md"
     ],
-    "scratch_truncated": false,
-    "recovery_directory": "/task/git/loopflow-file-recovery"
+    "scratch_truncated": false
   },
   "diff": {
-    "issue_identifier": "TEST-1",
-    "task_id": "task-files",
+    "identifier": "TEST-1",
+    "work_id": "00000000-0000-4000-8000-000000000004",
     "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "path": "new.txt",
     "patch": "-old\n+draft\n",

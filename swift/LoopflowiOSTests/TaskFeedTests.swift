@@ -252,7 +252,7 @@ actor HeldServer: ServerCarrier {
             answer(id, result: try XCTUnwrap(response["result"]))
         case "request" where kind == "work.changes":
             answer(id, result: [
-                "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
+                "identifier": "LOO-1", "work_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
                 "commits": [], "files": [["path": "src/changed.swift", "old_path": NSNull(), "committed": true,
                     "staged": false, "unstaged": false, "untracked": false, "changes": 1, "lines": NSNull()]],
                 "scratch": [], "scratch_truncated": false,

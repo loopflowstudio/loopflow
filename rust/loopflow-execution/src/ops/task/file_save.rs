@@ -48,7 +48,7 @@ pub fn task_save(
     save(TaskWorkspace::from(&checkout), path, revision, content)
 }
 
-pub(super) fn recovery_directory(workspace: TaskWorkspace<'_>) -> OpsResult<PathBuf> {
+fn recovery_directory(workspace: TaskWorkspace<'_>) -> OpsResult<PathBuf> {
     let git_dir = git_output(workspace.worktree, &["rev-parse", "--absolute-git-dir"])?;
     Ok(Path::new(git_dir.trim()).join("loopflow-file-recovery"))
 }

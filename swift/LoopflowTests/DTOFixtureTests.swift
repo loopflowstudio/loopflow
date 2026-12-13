@@ -7,6 +7,27 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
+        let files = try loadFixture("task_files.json")
+        let changes = try #require(files["changes"] as? [String: Any])
+        let diff = try #require(files["diff"] as? [String: Any])
+        let listing = try roundTrip(TaskChangesSnapshot.self, changes)
+        let patch = try roundTrip(TaskDiffSnapshot.self, diff)
+        #expect(listing.workId == patch.workId)
+        #expect(listing.identifier == "TEST-1")
+        #expect(patch.headCommit == nil)
+        let paths = try #require(changes["files"] as? [[String: Any]])
+        try requireKeys(TaskChangedFile.self, in: paths[0], ["old_path"])
+        try requireKeys(TaskDiffSnapshot.self, in: diff, ["head_commit", "path"])
+    }
+
+    private func roundTrip<T: Codable>(_ type: T.Type, _ object: [String: Any]) throws -> T {
+        let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSDictionary
+        #expect(encoded == object as NSDictionary)
+        return value
+    }
+
     @Test func creationReceiptsRequireNullableKeys() throws {
         let data = try loadFixtureData("creation_lookup.json")
         let receipts = try JSONDecoder().decode([CreationLookup].self, from: data)

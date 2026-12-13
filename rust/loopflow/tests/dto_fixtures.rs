@@ -322,7 +322,23 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     }
     let json = include_str!("../../../tests/fixtures/dto/task_files.json");
     let files: Files = serde_json::from_str(json).unwrap();
+    assert_eq!(files.changes.work_id, files.diff.work_id);
+    assert_eq!(files.changes.identifier, "TEST-1");
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
+    for (pointer, key) in [
+        ("/diff", "head_commit"),
+        ("/diff", "path"),
+        ("/changes/files/0", "old_path"),
+    ] {
+        let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
+        missing
+            .pointer_mut(pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert!(serde_json::from_value::<Files>(missing).is_err(), "{key}");
+    }
     assert_eq!(files.changes.commits[0].parent, files.changes.base_commit);
     assert_eq!(files.changes.files[0].old_path.as_deref(), Some("old.txt"));
     assert_eq!(files.changes.files[0].changes, 1);

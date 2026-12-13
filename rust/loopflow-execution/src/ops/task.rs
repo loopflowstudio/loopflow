@@ -76,6 +76,7 @@ use crate::store::{open_existing_store, SharedStore, Store};
 use crate::work::wave::Wave;
 use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkStatus;
+use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::{SqliteStore, TaskCheckout};
@@ -245,6 +246,7 @@ pub struct TaskStackParent {
 )]
 pub struct TaskChangedFile {
     pub path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub old_path: Option<String>,
     pub committed: bool,
     pub staged: bool,
@@ -282,9 +284,8 @@ pub struct TaskCommit {
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 pub struct TaskChangesSnapshot {
-    pub recovery_directory: Option<String>,
-    pub issue_identifier: String,
-    pub task_id: String,
+    pub identifier: String,
+    pub work_id: WorkId,
     pub base_commit: String,
     pub head_commit: String,
     /// The commits on head's first-parent line since base, oldest first,
@@ -299,10 +300,12 @@ pub struct TaskChangesSnapshot {
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 pub struct TaskDiffSnapshot {
-    pub issue_identifier: String,
-    pub task_id: String,
+    pub identifier: String,
+    pub work_id: WorkId,
     pub base_commit: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub head_commit: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub path: Option<String>,
     pub patch: String,
     pub binary: bool,
@@ -363,6 +366,10 @@ struct TaskComparison<'a> {
 }
 
 impl<'a> TaskComparison<'a> {
+    fn work_id(&self) -> OpsResult<WorkId> {
+        WorkId::parse(self.checkout.task_id.as_str()).map_err(task_error)
+    }
+
     fn new(task: &'a Task) -> OpsResult<Self> {
         Ok(Self {
             checkout: TaskWorkspace {

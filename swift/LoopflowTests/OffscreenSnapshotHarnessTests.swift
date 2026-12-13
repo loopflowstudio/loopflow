@@ -315,8 +315,8 @@ struct OffscreenSnapshotHarnessTests {
                      Text(subtitle)
                     """
                 let patchData = try JSONSerialization.data(withJSONObject: [
-                    "base_commit": "before", "head_commit": "after", "issue_identifier": "LOO-1",
-                    "task_id": "snapshot", "path": path, "patch": rawPatch, "binary": false, "truncated": false,
+                    "base_commit": "before", "head_commit": "after", "identifier": "LOO-1",
+                    "work_id": "00000000-0000-4000-8000-000000000004", "path": path, "patch": rawPatch, "binary": false, "truncated": false,
                 ])
                 let patch = try decoder.decode(TaskDiffSnapshot.self, from: patchData)
                 let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request.key))

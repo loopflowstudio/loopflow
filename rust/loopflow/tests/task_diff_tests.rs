@@ -121,7 +121,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
     };
 
     let files = query(&["work", "diff", "INF-123", "--files", "--json"], None);
-    assert_eq!(files["task_id"], task.task.id.as_str());
+
     assert_eq!(files["base_commit"], base);
     assert_eq!(files["head_commit"], repo.head_sha());
     let paths = files["files"].as_array().unwrap();
@@ -164,6 +164,13 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         &["diff", "INF-123", "renamed.txt", "--base", &base, "--json"],
         None,
     );
+    for snapshot in [&files, &patch] {
+        assert_eq!(snapshot["work_id"], task.task.id.as_str());
+        assert_eq!(snapshot["identifier"], "INF-123");
+        for key in ["task_id", "issue_identifier", "recovery_directory"] {
+            assert!(snapshot.get(key).is_none(), "{key}");
+        }
+    }
     assert_eq!(patch["base_commit"], base);
     assert!(patch["patch"]
         .as_str()

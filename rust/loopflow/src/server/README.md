@@ -40,23 +40,30 @@ request's `work_id` and `machine`:
 
 Read and write forwarding follow this column; the server's terminal and
 continuity operations still place themselves. A request from another Machine is
-never sent on. `lf server describe --json` publishes exact-match revision 33
-(`x-revision: 33`, `x-min-revision: 33`), emits `x-effect`, `x-subscribable`,
+never sent on. `lf server describe --json` publishes exact-match revision 34
+(`x-revision: 34`, `x-min-revision: 34`), emits `x-effect`, `x-subscribable`,
 `x-callers`, `x-audience`, `x-replay` and `x-runs` from those rows,
 and verifies strict `additionalProperties: false` schema/decoder parity.
 
 ## Work read, attendance, and Run admission
 
-`work.ls`, `work.show`, `work.attend`, `work.auto`, `work.changes`, `steer.send`,
-and `run.admit` speak the target `loopflow-model::contract` wire shapes using
-typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`, `steer_id`) with
-zero client `directory`. Client `request` frames carry `{ type, id, operation,
-idempotency_key }` and `subscribe` frames carry `{ type, id, operation, resume }`
-with neither `select` nor `sender` (SSH peers forwarding launch context send
-`peer_request` / `peer_subscribe` with required `sender`). Every Session-, Run-,
-and Steer-addressed operation (`session.*`, `run.show`, `steer.{get,retract}`)
-carries its typed ID inline alongside required-nullable `work_id` and `machine`;
-`run.pause`, `run.continue` and `run.answer` stay Work-addressed (`work_id`).
+`work.ls`, `work.show`, `work.attend`, `work.auto`, `work.changes`, `work.diff`,
+`work.create`, `steer.send`, and `run.admit` speak the target
+`loopflow-model::contract` wire shapes using typed IDs (`work_id`,
+`workspace_id`, `run_id`, `session_id`, `steer_id`) with zero client
+`directory`. `work.changes` and `work.diff` return `work_id` (`WorkId`) and
+`identifier` with required-nullable `files[].old_path`, `head_commit`, and
+`path` (no `task_id`, `issue_identifier`, or Machine-local
+`recovery_directory`). `work.create` returns `CreationAnswer<CreationTask>`
+(`task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`,
+`branch`) without a legacy `row` snapshot. Client `request` frames carry `{ type,
+id, operation, idempotency_key }` and `subscribe` frames carry `{ type, id,
+operation, resume }` with neither `select` nor `sender` (SSH peers forwarding
+launch context send `peer_request` / `peer_subscribe` with required `sender`).
+Every Session-, Run-, and Steer-addressed operation (`session.*`, `run.show`,
+`steer.{get,retract}`) carries its typed ID inline alongside required-nullable
+`work_id` and `machine`; `run.pause`, `run.continue` and `run.answer` stay
+Work-addressed (`work_id`).
 
 ```json
 {"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false}}
@@ -130,11 +137,15 @@ or `{"kind":"inline","yaml":"..."}`.
   Run is already active on the Workspace, `run.admit` returns `conflict` naming
   that Run without advancing it.
 - **Receipt inspection and live replay.** `creation.get` (taking `creation_id`,
-  `work_id`, and `machine`) recognizes `kind = "run.admit"`. Replaying a completed `creation_id`
-  after its Run was replaced or its Workspace retired looks up `(workspace_id,
-  run_id)` directly and returns the live `RunAdmitResult` (`state: "ended"`,
-  `workspace.ended_at` set when retired, and a sentence naming the replacement
-  or end) rather than `outcome_unknown`.
+  `work_id`, and `machine`) returns `CreationReceipt` with canonical
+  `kind = "work.create"` for Work creations alongside `"run.admit"` and
+  `"session.new"` (with required-nullable `task_id`, `session_id`,
+  `artifact_key`, `result`, and `launch`). Historical `'task.create'` rows in
+  `creation_receipts` migrate to `'work.create'`. Replaying a completed
+  `creation_id` for `run.admit` after its Run was replaced or its Workspace
+  retired looks up `(workspace_id, run_id)` directly and returns the live
+  `RunAdmitResult` (`state: "ended"`, `workspace.ended_at` set when retired, and
+  a sentence naming the replacement or end) rather than `outcome_unknown`.
 
 ## All-Machines reads
 

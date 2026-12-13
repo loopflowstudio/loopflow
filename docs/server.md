@@ -14,7 +14,7 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 33 (`x-revision: 33`, `x-min-revision: 33`) uses one
+Server protocol revision 34 (`x-revision: 34`, `x-min-revision: 34`) uses one
 four-state `WorkExecution.status` (`waiting`, `working`, `stopped`, `idle`)
 paired with required `failed: bool`, and filters `lf ready` with
 `status: ["waiting"]`. It builds on the unified `<noun>.<verb>` RPC catalog
@@ -26,13 +26,16 @@ envelope without `select` or `sender` (SSH peer forwarding uses dedicated
 edge). Every operation uses typed IDs (`work_id`, `workspace_id`, `run_id`,
 `session_id`, `steer_id`) with zero client `directory` parameters, separates
 frame `id`, envelope `idempotency_key`, and body `creation_id` with explicit
-per-operation replay rules, exposes `WorkExecution.attended` and
-`MachineState.read_at` owner fences, and publishes every operation's authority
-and routing metadata (`x-effect`, `x-subscribable`, `x-callers`, `x-audience`,
-`x-replay`, `x-runs`) from a single checked catalog in
-`lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
-servers on the Machines you connect to together so they speak revision 33
-(clients on revision 32 or earlier receive `incompatible`).
+per-operation replay rules, returns canonical Work responses (`work.changes` and
+`work.diff` carry `work_id` and `identifier` with no Machine-local
+`recovery_directory`, `creation.get` returns `kind: "work.create"` for Work
+creations, and `work.create` omits legacy `row`), exposes
+`WorkExecution.attended` and `MachineState.read_at` owner fences, and publishes
+every operation's authority and routing metadata (`x-effect`, `x-subscribable`,
+`x-callers`, `x-audience`, `x-replay`, `x-runs`) from a single checked catalog
+in `lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
+servers on the Machines you connect to together so they speak revision 34
+(clients on revision 33 or earlier receive `incompatible`).
 
 ## Pick the right command
 
@@ -105,7 +108,27 @@ receipt without retrying. If you already know its execution Machine ID,
   recovery never repeats the stop.
 
 CLI scripts get the same guarantee with `lf work create --request-id <id>` and
-`lf server receipt <id> --json`.
+`lf server receipt <id> --json`. Work creation receipts return `kind: "work.create"`
+(`null` when no receipt exists):
+
+```text
+$ lf server receipt req-019a --json
+{
+  "disposition": "complete",
+  "explanation": "Task created",
+  "run": true,
+  "creation_id": "req-019a",
+  "kind": "work.create",
+  "milestone": "admitted",
+  "task_id": "task_00000000000040008000000000000012",
+  "session_id": null,
+  "artifact_key": null,
+  "result": { "task": { "id": "task_00000000000040008000000000000012" } },
+  "launch": null,
+  "created_at": 1796507000,
+  "updated_at": 1796507001
+}
+```
 
 ## Execution reads and writes
 
@@ -188,6 +211,18 @@ $ lf run run_00000000000000000000000000000015@1 --json
     "answered_by": { "kind": "person" }
   }
 }
+
+$ lf work diff LOO-12 src/retry.rs --json
+{
+  "work_id": "task_00000000000040008000000000000012",
+  "identifier": "LOO-12",
+  "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head_commit": null,
+  "path": "src/retry.rs",
+  "patch": "@@ -1 +1 @@\n-const CAP_SECS: u64 = 120;\n+const CAP_SECS: u64 = 60;\n",
+  "binary": false,
+  "truncated": false
+}
 ```
 
 | Operation | What it returns or changes |
@@ -196,9 +231,9 @@ $ lf run run_00000000000000000000000000000015@1 --json
 | `work.show` | Subscribable planning detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`) with no local path, Workspace, or Run. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` covers it. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.{create,update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations (`work.create` carries `creation_id` in the body; `work.move` takes `{ work_id, machine }`). |
+| `work.{create,update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations (`work.create` carries `creation_id` in the body and returns `{ task, graph, session_id, milestone, session, parent, worktree, branch }` with no legacy `row`; `work.move` takes `{ work_id, machine }`). |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
-| `work.changes`, `work.diff`, `work.proof` | `work.changes` (`{ work_id, base, head, machine }`) lists changed files without full diff patches; `work.diff` returns checkout diff hunks for `{ work_id, machine, ... }`. `work.proof` takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
+| `work.changes`, `work.diff`, `work.proof` | `work.changes` (`{ work_id, base, head, machine }`, `lf work diff <ID> --files --json`) returns changed files (`work_id`, `identifier`, `base_commit`, `head_commit`, `commits`, `files` with required-nullable `old_path`, `scratch`, `scratch_truncated`) without full diff patches or local `recovery_directory`; `work.diff` (`lf work diff <ID> --json`) returns checkout diff hunks (`work_id`, `identifier`, `base_commit`, required-nullable `head_commit` and `path`, `patch`, `binary`, `truncated`). `work.proof` takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state` (`waiting`, `working`, `stopped`, `idle`). `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
@@ -208,7 +243,7 @@ $ lf run run_00000000000000000000000000000015@1 --json
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
 | `memory.*`, `config.*`, `repo.*`, `usage.report` | `memory.{ls,add,edit,retire,promote,budget}`, `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}` (`config.explain`, `config.scope`, and `config.promote` scope by `work_id`), `repo.{tracker,ci,path}`, and `usage.report`. |
-| `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`). |
+| `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
 ### Client envelope, idempotency, and replay

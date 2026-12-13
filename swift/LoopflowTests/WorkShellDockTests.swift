@@ -58,13 +58,13 @@ struct WorkShellDockTests {
                 store.toggleShell()
                 #expect(store.shellDock === dock && dock.isDocked && store.visitFocus == .shell)
                 store.toggleShell()
-                #expect(!dock.isDocked && store.visitFocus == .page)
+                #expect(!dock.isDocked && store.visitFocus == .companion)
                 store.toggleShell()
             }
             store.preferences.zoomed = false
             store.showCompanion(.workflow)
             store.toggleShell()
-            #expect(!dock.isDocked && store.visitFocus == .page)
+            #expect(!dock.isDocked && store.visitFocus == .companion)
         }
     }
 

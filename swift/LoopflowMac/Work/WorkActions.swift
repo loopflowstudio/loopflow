@@ -24,11 +24,11 @@ struct WorkAction: Identifiable {
                            enabled: { $0.canStep(.back) }) { $0.step(.back) }
     static let forward = Self(id: "forward", title: "Forward", defaultKey: .init(.character("]"), .command),
                               enabled: { $0.canStep(.forward) }) { $0.step(.forward) }
-    static let recent = Self(id: "next", title: "Recent Work and Sessions", defaultKey: .init(.tab, .control),
+    static let recent = Self(id: "next", title: "Recent Visits", defaultKey: .init(.tab, .control),
                              enabled: { !$0.recent.isEmpty }) {
         $0.switcher.cycle(1, in: $0)
     }
-    static let reverse = Self(id: "previous", title: "Recent Work and Sessions in Reverse", defaultKey: .init(.tab, [.control, .shift]),
+    static let reverse = Self(id: "previous", title: "Recent Visits in Reverse", defaultKey: .init(.tab, [.control, .shift]),
                               enabled: { !$0.recent.isEmpty }) {
         $0.switcher.cycle(-1, in: $0)
     }

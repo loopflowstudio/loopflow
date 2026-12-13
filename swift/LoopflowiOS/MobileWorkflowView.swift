@@ -34,9 +34,7 @@ struct MobileWorkflowView: View {
     @ViewBuilder private func steps(_ run: Run) -> some View {
         Text(verbatim: run.sentence).font(Typography.textStrong)
         ForEach(run.steps.sorted { $0.executionOrdinal < $1.executionOrdinal }, id: \.id) { step in
-            RunRail(ordinal: step.executionOrdinal, name: step.name,
-                    state: step.state == .running ? "Working" : step.state.rawValue.capitalized,
-                    exit: step.exitCode, error: step.error) {
+            RunRail(step: step) {
                 if let id = step.sessionId {
                     Button("Open conversation") { open(id) }
                 }

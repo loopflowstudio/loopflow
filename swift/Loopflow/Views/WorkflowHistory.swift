@@ -1,6 +1,14 @@
 import LoopflowDesign
 import SwiftUI
 
+public extension RunRail {
+    init(step: RunStep, @ViewBuilder links: () -> Links) {
+        self.init(ordinal: step.executionOrdinal, name: step.name,
+                  state: step.state == .running ? "Working" : step.state.rawValue.capitalized,
+                  exit: step.exitCode, error: step.error, links: links)
+    }
+}
+
 /// The hosting app owns the live Run. Earlier Runs are snapshots on the same Machine.
 public struct WorkflowHistory<Current: View, Steps: View>: View {
     private let query: RegistryQuery

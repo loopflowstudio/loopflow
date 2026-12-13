@@ -111,7 +111,7 @@ struct WorkCompanionTests {
             store.navigate(to: .init(place: place, target: target))
             companion.diff = DiffPosition(path: Fixture.path, row: 4)
             #expect(WorkAction.openFile.perform(store))
-            #expect(companion.target == .files && store.visitFocus == .page)
+            #expect(companion.target == .files && store.visitFocus == .companion)
             #expect(WorkAction.modes[1].perform(store))
             #expect(store.restoringVisit.id == visit && companion.target == target)
             #expect(companion.diff.row == 4)

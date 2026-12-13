@@ -15,6 +15,7 @@ public struct PaletteShell: View {
     }
 
     private let search: Binding<String>?
+    private let placeholder: String
     private let rows: [Row]
     private let selection: Int
     private let message: String?
@@ -23,9 +24,10 @@ public struct PaletteShell: View {
     @FocusState private var focused: Bool
     @Environment(\.palette) private var palette
 
-    public init(search: Binding<String>?, rows: [Row], selection: Int, message: String?,
+    public init(search: Binding<String>?, placeholder: String, rows: [Row], selection: Int, message: String?,
                 choose: @escaping (Int) -> Void, cancel: @escaping () -> Void) {
         self.search = search
+        self.placeholder = placeholder
         self.rows = rows
         self.selection = selection
         self.message = message
@@ -39,7 +41,7 @@ public struct PaletteShell: View {
             Rectangle().fill(.black.opacity(0.12)).onTapGesture(perform: cancel)
             VStack(spacing: Spacing.sm) {
                 if let search {
-                    InputField("Search Work, Sessions, files and commands", text: search,
+                    InputField(placeholder, text: search,
                                leadingIcon: "magnifyingglass", focus: $focused)
                         .onAppear { focused = true }
                 }

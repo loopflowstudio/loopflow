@@ -217,7 +217,7 @@ struct DesignCatalogView: View {
                     }
                 }
             }
-            PaletteShell(search: .constant("resume"), rows: [
+            PaletteShell(search: .constant("resume"), placeholder: "Search", rows: [
                 .init("Resume after sleep", symbol: "doc.text", detail: "Connections"),
                 .init("Resume workflow", symbol: "play")
             ], selection: 0, message: nil, choose: { _ in }, cancel: {})

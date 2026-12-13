@@ -28,7 +28,7 @@ Each surface has one role.
 | **Place** | Where a window or scene is. Holds a `ViewAddress.Place` and joins Back/Forward history when navigable. | One active Place per primary window. `lf open` or a `loopflow://` URL can name it. | All Work, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
 | **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Parked offscreen panes stay mounted with `isVisible: false` so they publish no ghost stage anchors. Desktop presents panes inline; Mobile may host nested readers in a detented sheet. | Session, Companion, Shell |
 | **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session; Brief, Changes, Files, Workflow, and Pages in Companion (plus Shell in Mobile Companion) |
-| **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette and `⌃Tab` held MRU switcher), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
+| **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette, `⌃Tab` held MRU switcher and Shell Workspace picker), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot`, `StatusMark` |
 
 The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action. `WorkSidebarView` hosts the Work index on `TreeRow` with a quiet Settings icon in its footer. Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
@@ -137,8 +137,9 @@ Place (All Work, Work, Workspace or Session) with an optional Companion
 target. A file target identifies its Machine and Workspace. A turn comparison
 keeps the original before and after revisions.
 
-- Back and Forward restore the visit’s focus and scroll position. Changing
-  modes updates that visit in place. Hold **⌃Tab** to cycle by recency.
+- Back and Forward restore the visit’s focus and scroll position. Selecting
+  the current Place again keeps focus. Changing modes updates that visit
+  in place. Hold **⌃Tab** to cycle by recency.
 - The window remembers each Place’s last selection per mode. Preferences
   save visit targets, split ratios, sidebar visibility, zoom and Shell tab IDs.
   Restoring a visit never starts a shell. Legacy `ready` and `page` entries

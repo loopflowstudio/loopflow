@@ -152,7 +152,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
 
 - **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Pages` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
-- **`PaletteShell`:** Unified transient float for `⌘K` Command Palette (searchable Work, Sessions, Companion modes, Files, and Commands) and `⌃Tab` held MRU switching (no search box), capturing and restoring `previousFirstResponder` cleanly on dismiss.
+- **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.

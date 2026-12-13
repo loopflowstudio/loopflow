@@ -57,8 +57,7 @@ struct WorkWorkflowView: View {
         Text(workFlowName(run)).font(Typography.textStrong)
         Text(run.sentence).font(Typography.text)
         ForEach(run.steps.sorted { $0.executionOrdinal < $1.executionOrdinal }, id: \.id) { step in
-            RunRail(ordinal: step.executionOrdinal, name: step.name, state: step.state.rawValue.capitalized,
-                    exit: step.exitCode, error: step.error) {
+            RunRail(step: step) {
                 if let id = step.sessionId {
                     Button("Open Conversation") {
                         store.navigate(to: .init(place: .session(machineId: machine, id: id)))

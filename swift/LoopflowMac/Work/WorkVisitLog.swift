@@ -3,10 +3,15 @@ import Loopflow
 
 enum PaneFocus: Codable, Equatable {
     case shell
-    case page
+    case companion
     case composer
     case checkpoint
     case terminal(WorkTreeProjection.SessionAddress)
+
+    private enum CodingKeys: String, CodingKey {
+        case shell, composer, checkpoint, terminal
+        case companion = "page" // Keep existing Desktop preferences readable.
+    }
 }
 
 struct WorkVisit: Codable, Equatable, Identifiable {

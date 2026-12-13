@@ -63,8 +63,8 @@ final class TaskActionsTests: XCTestCase {
         XCTAssertEqual(operation["kind"], .string("run.continue"))
     }
 
-    func testTheMenuAttendsAndStopsAttendingByTheRowsState() async throws {
-        for (button, attended) in [("Attend", false), ("Stop attending", true)] {
+    func testTheMenuOffersAttendOrUnattendByTheRowsState() async throws {
+        for (button, attended) in [("Attend", false), ("Unattend", true)] {
             let operation = try await sent(by: button, attended: attended)
             XCTAssertEqual(operation["kind"], .string("work.attend"))
             XCTAssertEqual(operation["work_id"], .string(HeldServer.task(1)))

@@ -121,7 +121,7 @@ final class WorkStore {
         let savedPreferences = DesktopPreferencesStore.load(from: directory)
         preferences = savedPreferences
         let focus = savedPreferences.visits.current.focus
-        visitFocus = focus == .shell ? .page : focus
+        visitFocus = focus == .shell ? .companion : focus
         scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
 
         let cachedMachines = snapshot?.machines ?? [:]
@@ -327,9 +327,9 @@ final class WorkStore {
 
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
         let canvas = address.place
-        let focus: PaneFocus? = address.target == nil ? focus : .page
+        let focus: PaneFocus? = address.target == nil ? focus : .companion
+        guard canvas != self.canvas || focus != nil else { return }
         navigationGeneration += 1
-        guard canvas != self.canvas || focus != nil || restoringVisit.target != address.target else { return }
         waitingSelection = nil
         var log = capturedVisits
         let target = address.target ?? companions[canvas]?.target
@@ -382,7 +382,7 @@ final class WorkStore {
         switch item {
         case .stop(let stop): focusCheckpoint(stop)
         case .landing:
-            navigate(to: .init(place: .work(item.work)), focus: .page)
+            navigate(to: .init(place: .work(item.work)), focus: .companion)
             waitingSelection = item
         }
     }
@@ -429,7 +429,7 @@ final class WorkStore {
             companion(for: place).select(log.current.target ?? .brief)
         }
         if canvas != log.current.canvas { shellDock = nil }
-        visitFocus = log.current.focus == .shell && shellDock?.isDocked != true ? .page : log.current.focus
+        visitFocus = log.current.focus == .shell && shellDock?.isDocked != true ? .companion : log.current.focus
         scrollOffsetY = log.current.scrollOffsetY
         preferences.visits = log
     }
@@ -904,7 +904,7 @@ extension WorkLink.Target {
         case .wave:
             if let wave { return try await query.workDetail(selector: wave, directory: repositoryPath).work.id }
         }
-        throw RegistryQueryError("The link does not name a Work Page.")
+        throw RegistryQueryError("The link does not identify Work.")
     }
 }
 

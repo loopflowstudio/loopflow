@@ -226,8 +226,8 @@ to review changes, read files and follow the workflow beside your conversation.
   **Retry** without hiding navigation, `● N`, or Machine health. The sidebar
   toggle icon lives in the top `32 pt` zone clear of the window buttons
   (**⌘\\**).
-- **Command Palette.** Press **⌘K** to search Work, Sessions, Companion
-  modes, files in the selected Workspace and available commands. **Esc**
+- **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
+  modes, files in the selected bound Workspace and available commands. **Esc**
   returns focus to the previous pane or terminal.
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through
   recent destinations across repositories and Machines. Add **Shift** to go
@@ -332,13 +332,13 @@ to review changes, read files and follow the workflow beside your conversation.
 
 | Key | Does |
 |---|---|
-| **⌘K** | Open the Command Palette (Work, Sessions, Companion modes, Files, and Commands) |
+| **⌘K** | Open the Command Palette (Work, Conversations, Companion modes, Files, and Commands) |
 | **⌘P** | Quick-open a file in **Companion → Files** |
 | **⌘J** | Toggle the full-width workspace **Shell** dock |
 | **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**) |
 | `M` | Switch to **All Work** |
 | **⌘\\** | Toggle the sidebar |
-| **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
+| **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |

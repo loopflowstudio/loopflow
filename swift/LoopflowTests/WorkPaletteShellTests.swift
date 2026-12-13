@@ -24,6 +24,11 @@ struct WorkPaletteShellTests {
             palette.commit(in: store)
             #expect(store.preferences.sidebarCollapsed != collapsed)
             WorkAction.search.perform(store)
+            palette.text = "Recent Visits"
+            palette.commit(in: store)
+            #expect(palette.mode == .picker)
+            palette.cancel()
+            WorkAction.search.perform(store)
             let session = try #require(store.projection.retainedSessions.first {
                 store.projection.sessionStatus(at: $0)?.value.title == "Record one Run"
             })
@@ -80,7 +85,7 @@ struct WorkPaletteShellTests {
             #expect(palette.results.isEmpty)
             await palette.findFiles(using: query)
             palette.commit(in: store)
-            #expect(store.canvas == place && store.visitFocus == .page)
+            #expect(store.canvas == place && store.visitFocus == .companion)
             #expect(store.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.workspace,
                                                         path: "Sources/Transport.swift", line: nil, revision: nil))
         }
@@ -114,6 +119,15 @@ struct WorkPaletteShellTests {
             #expect(draft.currentEditor() === window.firstResponder)
             #expect(draft.currentEditor()?.selectedRange == NSRange(location: 5, length: 4))
             #expect(store.switcher.mode == nil)
+
+            WorkAction.search.perform(store)
+            #expect(window.makeFirstResponder(search))
+            let current = try #require(store.switcher.results.firstIndex {
+                if case .visit(let address) = $0.destination { return address.place == store.canvas }
+                return false
+            })
+            store.switcher.commit(current, in: store)
+            #expect(draft.currentEditor() === window.firstResponder)
         }
     }
 

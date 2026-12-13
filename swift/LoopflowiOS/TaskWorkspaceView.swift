@@ -426,7 +426,7 @@ struct TaskWorkspaceView: View {
         }
         .disabled(!row.auto && pending)
         .accessibilityIdentifier("task-auto")
-        Button(row.attended ? "Stop attending" : "Attend") {
+        Button(row.attended ? "Unattend" : "Attend") {
             feed.change(.attend(task: issue, on: !row.attended), issue: issue,
                         verb: row.attended ? "left unattended" : "attended",
                         write: .workAttend(work: work, attended: !row.attended, machine: nil))

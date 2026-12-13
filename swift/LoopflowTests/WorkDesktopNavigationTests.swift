@@ -240,6 +240,26 @@ struct WorkDesktopNavigationTests {
         #expect(try decoder.decode(DesktopPreferences.self, from: saved) == preferences)
     }
 
+    @Test func reselectingTheCurrentPlaceKeepsTargetAndFocus() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let place = store.canvas
+            store.showCompanion(.workflow)
+            let session = try #require(store.projection.retainedSessions.first)
+            for focus in [PaneFocus.terminal(session), .checkpoint, .companion] {
+                store.noteFocus(focus, on: place)
+                let generation = store.navigationGeneration
+                let visit = store.restoringVisit
+                store.navigate(to: .init(place: place))
+                #expect(store.visitFocus == focus)
+                #expect(store.navigationGeneration == generation)
+                #expect(store.restoringVisit == visit)
+            }
+            store.navigate(to: .init(place: place), focus: .composer)
+            #expect(store.visitFocus == .composer && store.restoringVisit.target == .workflow())
+        }
+    }
+
     @Test func fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
@@ -260,7 +280,7 @@ struct WorkDesktopNavigationTests {
             let query = RegistryQuery(serve: { _ in ReadOutput(response) })
             try await store.openChatLink(url, using: query)
             #expect(store.restoringVisit.id == visit)
-            #expect(store.visitFocus == .page)
+            #expect(store.visitFocus == .companion)
             #expect(store.restoringVisit.target == .file(machineId: report.machine, workspace: checkout.id,
                                                          path: "Sources/Main.swift", line: 42, revision: nil))
             store.navigate(to: .init(place: .allWork))
@@ -294,13 +314,14 @@ struct WorkDesktopNavigationTests {
         let id = "18572094-2FF9-4FFE-9FE3-A25F2511E786"
         let json = """
             {"sidebarFilter":{"run":"running","machine":"studio"},"sidebarCollapsed":true,
-             "visits":{"visits":[{"id":"\(id)","canvas":{"ready":{}},"scrollOffsetY":41}],
+             "visits":{"visits":[{"id":"\(id)","canvas":{"ready":{}},"focus":{"page":{}},"scrollOffsetY":41}],
                        "trail":["\(id)"],"cursor":0}}
             """
         let decoder = JSONDecoder()
         let saved = try decoder.decode(DesktopPreferences.self, from: Data(json.utf8))
         #expect(saved.visits.current.canvas == .allWork)
         #expect(saved.visits.current.scrollOffsetY == 41)
+        #expect(saved.visits.current.focus == .companion)
         #expect(saved.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
         #expect(saved.sidebarCollapsed)
         #expect(try decoder.decode(WorkStatusFilter.self, from: Data(#""any""#.utf8)) == .all)
@@ -470,7 +491,7 @@ struct WorkDesktopNavigationTests {
                 #expect(WorkAction.nextWaiting.perform(store))
                 #expect(store.canvas == .work(reply.work))
                 #expect(store.selectedWaitingItem == item.id)
-                #expect(store.restoringVisit.focus == (item.id == landing.id ? .page : .checkpoint))
+                #expect(store.restoringVisit.focus == (item.id == landing.id ? .companion : .checkpoint))
             }
             await fixture.disconnect(studio)
             try await awaitWorkChange { store.projection.waiting.map(\.id) == [reply.id] }

@@ -15,7 +15,7 @@ final class WorkShellDockStore {
     private(set) var closeErrors: [String: String] = [:]
     private var creating: Set<String> = []
     var isDocked = true
-    var previousFocus: PaneFocus = .page
+    var previousFocus: PaneFocus = .companion
 
     init(checkout: WorkCheckoutFiles, saved: [String]) {
         self.checkout = checkout
@@ -94,7 +94,7 @@ extension WorkStore {
                 dock.isDocked = false
                 if visitFocus == .shell { noteFocus(dock.previousFocus, on: canvas) }
             } else {
-                dock.previousFocus = visitFocus ?? .page
+                dock.previousFocus = visitFocus ?? .companion
                 dock.isDocked = true
                 noteFocus(.shell, on: canvas)
             }
@@ -117,11 +117,11 @@ extension WorkStore {
         }
         if shellDock?.checkout != checkout {
             let dock = WorkShellDockStore(checkout: checkout, saved: preferences.shellTabs[checkout] ?? [])
-            dock.previousFocus = shellDock?.previousFocus ?? .page
+            dock.previousFocus = shellDock?.previousFocus ?? .companion
             shellDock = dock
             preferences.shellTabs[checkout] = dock.tabs
         }
-        if visitFocus != .shell { shellDock?.previousFocus = visitFocus ?? .page }
+        if visitFocus != .shell { shellDock?.previousFocus = visitFocus ?? .companion }
         shellDock?.isDocked = true
         noteFocus(.shell, on: canvas)
     }
@@ -217,8 +217,7 @@ struct WorkShellDockView: View {
                 .disabled(!dock.closing.isEmpty)
                 .help(label)
             } else {
-                Text(verbatim: label).font(Typography.meta).foregroundStyle(palette.textSecondary)
-                    .lineLimit(1).truncationMode(.middle).help(label)
+                MetaLine([.init(label)]).truncationMode(.middle).help(label)
             }
             ScrollViewReader { reader in
                 ScrollView(.horizontal) {

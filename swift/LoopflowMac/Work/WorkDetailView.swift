@@ -10,7 +10,7 @@ struct WorkDetailView: View {
     var focused = true
     var destinationSwitcher: AnyView?
     var sessionNotices: [String] = []
-    /// Keyboard focus landed in the page, so the Stage follows it here.
+    /// Keyboard focus landed in Companion, so the Stage follows it here.
     var didFocus: () -> Void = {}
     var deck = WorkSessionDeckStore()
     private var query: RegistryQuery { deck.query }
@@ -157,7 +157,7 @@ struct WorkDetailView: View {
                     WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
                     if report.machine == store.localMachineId, store.projection.workID(for: selection) == nil { bindFacet }
                 } else {
-                    Text("This Page isn’t in the reports available.")
+                    Text("No Machine reports this selection.")
                         .foregroundStyle(palette.textSecondary)
                 }
             }
@@ -171,7 +171,7 @@ struct WorkDetailView: View {
         .focusEffectDisabled()
         .focused($detailFocused)
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-            if store.canvas.selection == selection, store.visitFocus == .page {
+            if store.canvas.selection == selection, store.visitFocus == .companion {
                 detailFocused = true
             }
         }
@@ -337,10 +337,9 @@ struct WorkDetailView: View {
 
     private var bindFacet: some View {
         WorkFacet("Bind") {
-            Text("Attach this to a Work Page.")
             Button("Bind to Work…") { showBind = true }
                 .disabled(!store.canBind(selection))
-                .help(store.canBind(selection) ? "Choose a Work Page" : "Binding requires a live Machine report")
+                .help(store.canBind(selection) ? "Choose Work for this conversation" : "Binding requires a live Machine report")
         }
     }
 }

@@ -143,6 +143,10 @@ final class WorkPaletteController {
         let choice = choice ?? index
         guard results.indices.contains(choice) else { return }
         let destination = results[choice].destination
+        if case .visit(let address) = destination, address.place == store.canvas, address.target == nil {
+            cancel()
+            return
+        }
         dismiss()
         switch destination {
         case .visit(let address): store.navigate(to: address)
@@ -191,6 +195,7 @@ struct WorkPaletteView: View {
     var body: some View {
         @Bindable var controller = store.switcher
         PaletteShell(search: controller.mode == .search ? $controller.text : nil,
+                     placeholder: "Search Work, Conversations, files and commands",
                      rows: controller.results.map(\.row), selection: controller.index, message: controller.message,
                      choose: { controller.commit($0, in: store) }, cancel: controller.cancel)
             .task(id: controller.text) { await controller.findFiles(using: query) }

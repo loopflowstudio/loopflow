@@ -1,12 +1,6 @@
 import Foundation
 import Loopflow
 
-enum WorkPageSelection: Codable, Hashable {
-    case work(WorkId)
-    case workspace(machineId: String, id: WorkspaceId)
-    case session(machineId: String, id: String)
-}
-
 struct DesktopPreferences: Codable, Equatable {
     var visits: WorkVisitLog
     var primarySplitRatio: Double?
@@ -16,16 +10,16 @@ struct DesktopPreferences: Codable, Equatable {
     var sidebarFilter = WorkSidebarFilter()
     var collapsedWork: Set<WorkId> = []
 
-    init(selection: WorkPageSelection? = nil) {
-        visits = WorkVisitLog(canvas: selection.map(WorkCanvas.page) ?? .allWork)
+    init(selection: ViewAddress.Place? = nil) {
+        visits = WorkVisitLog(canvas: selection ?? .allWork)
     }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-        let selection = try legacy.decodeIfPresent(WorkPageSelection.self, forKey: .selection)
+        let selection = try legacy.decodeIfPresent(ViewAddress.Place.self, forKey: .selection)
         visits = try fields.decodeIfPresent(WorkVisitLog.self, forKey: .visits)
-            ?? WorkVisitLog(canvas: selection.map(WorkCanvas.page) ?? .allWork)
+            ?? WorkVisitLog(canvas: selection ?? .allWork)
         primarySplitRatio = try fields.decodeIfPresent(Double.self, forKey: .primarySplitRatio)
         shellHeightRatio = try fields.decodeIfPresent(Double.self, forKey: .shellHeightRatio)
         zoomed = try fields.decodeIfPresent(Bool.self, forKey: .zoomed) ?? false

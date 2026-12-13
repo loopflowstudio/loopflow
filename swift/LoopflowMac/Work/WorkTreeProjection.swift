@@ -287,26 +287,28 @@ struct WorkTreeProjection: Sendable {
         (childIds[id] ?? []).compactMap { works[$0] }
     }
 
-    func workspace(_ selection: WorkPageSelection) -> Report<Workspace>? {
+    func workspace(_ selection: ViewAddress.Place) -> Report<Workspace>? {
         guard case .workspace(let machine, let id) = selection else { return nil }
         return workspaces[machine]?[id]
     }
 
-    func session(_ selection: WorkPageSelection) -> Report<SessionStatus>? {
+    func session(_ selection: ViewAddress.Place) -> Report<SessionStatus>? {
         guard case .session(let machine, let id) = selection else { return nil }
         return sessionStatuses[SessionAddress(machine: machine, id: id)]
     }
 
-    func workID(for selection: WorkPageSelection) -> WorkId? {
+    func workID(for selection: ViewAddress.Place) -> WorkId? {
         switch selection {
+        case .allWork: nil
         case .work(let id): id
         case .workspace: workspace(selection)?.value.workId
         case .session(let machine, let id): sessionWork[SessionAddress(machine: machine, id: id)]
         }
     }
 
-    func title(for selection: WorkPageSelection) -> String {
+    func title(for selection: ViewAddress.Place) -> String {
         switch selection {
+        case .allWork: "All Work"
         case .work(let id): work(id).map { $0.shortName ?? $0.title } ?? id.rawValue
         case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue
         case .session(_, let id): session(selection)?.value.title ?? id
@@ -464,11 +466,11 @@ struct WorkTreeProjection: Sendable {
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
     }
 
-    func liveSessions(for selection: WorkPageSelection) -> [SessionAddress] {
+    func liveSessions(for selection: ViewAddress.Place) -> [SessionAddress] {
         sessionAddresses(for: selection, includingCached: false, where: Self.liveSession)
     }
 
-    func chatSessions(for selection: WorkPageSelection) -> [SessionAddress] {
+    func chatSessions(for selection: ViewAddress.Place) -> [SessionAddress] {
         let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }
         guard case .work(let id) = selection else { return sessions }
         let primary = (states[id] ?? []).filter { $0.cachedAt == nil }.compactMap { report in
@@ -482,10 +484,11 @@ struct WorkTreeProjection: Sendable {
         sessionStatuses[address]
     }
 
-    private func sessionAddresses(for selection: WorkPageSelection, includingCached: Bool,
+    private func sessionAddresses(for selection: ViewAddress.Place, includingCached: Bool,
                                   where includes: (Report<SessionStatus>) -> Bool) -> [SessionAddress] {
         let reports: [Report<SessionStatus>]
         switch selection {
+        case .allWork: return []
         case .work(let id):
             reports = workSessions(id)
         case .workspace(let machine, _):
@@ -517,8 +520,9 @@ struct WorkTreeProjection: Sendable {
     }
 
     /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
-    func machine(for selection: WorkPageSelection) -> String? {
+    func machine(for selection: ViewAddress.Place) -> String? {
         switch selection {
+        case .allWork: nil
         case .workspace(let machine, _), .session(let machine, _): machine
         case .work(let id): states[id]?.first?.machine
         }

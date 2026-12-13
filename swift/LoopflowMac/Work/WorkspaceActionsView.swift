@@ -4,7 +4,7 @@ import SwiftUI
 
 struct WorkspaceActionsView: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     @Environment(\.palette) private var palette
     @State private var pending: WorkspaceAction?
     @State private var confirmation: WorkspaceActionConfirmation?
@@ -86,7 +86,7 @@ private enum WorkspaceActionConfirmation: Identifiable {
 
 private struct WorkspaceActionSheet: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     let workspace: Workspace
     let confirmation: WorkspaceActionConfirmation
     let perform: (WorkspaceAction) -> Void

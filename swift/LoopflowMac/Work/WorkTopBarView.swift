@@ -9,7 +9,7 @@ struct WorkTopBarView: View {
         let health = WorkHealthSummary(machines: store.machines)
         WindowHeader(location: location, navigation: .init(sidebarCollapsed: store.preferences.sidebarCollapsed,
             canGoBack: store.canStep(.back), canGoForward: store.canStep(.forward)),
-            perform: perform, openCrumb: { store.show($0) }) {
+            perform: perform, openCrumb: { store.navigate(to: .init(place: $0)) }) {
                 HStack(spacing: Spacing.xs) {
                     if !store.projection.waiting.isEmpty {
                         WaitingPopover(store: store)
@@ -22,7 +22,7 @@ struct WorkTopBarView: View {
             .accessibilityIdentifier("work-top-bar")
     }
 
-    var location: WindowHeaderLocation<WorkCanvas> {
+    var location: WindowHeaderLocation<ViewAddress.Place> {
         if let message = Self.alert(workList: store.workListError, fleet: store.fleetError) {
             return .alert(message)
         }
@@ -34,7 +34,7 @@ struct WorkTopBarView: View {
             ancestors = store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
         }
         let crumbs = [.init(.allWork, "All Work")] + ancestors.map {
-            WindowHeaderLocation<WorkCanvas>.Crumb(.page(.work($0.id)), $0.title)
+            WindowHeaderLocation<ViewAddress.Place>.Crumb(.work($0.id), $0.title)
         }
         let title: String
         if case .work(let id) = selection, let work = store.projection.work(id) { title = work.title }
@@ -219,7 +219,7 @@ struct MRUSwitcherHUD: View {
                         let highlighted = store.switcher.highlighted == target
                         Button {
                             store.switcher.cancel()
-                            store.show(.page(target))
+                            store.navigate(to: .init(place: target))
                         } label: {
                             Label(store.navigationLabel(for: target), systemImage: target.icon)
                                 .lineLimit(1)
@@ -251,9 +251,10 @@ struct MRUSwitcherHUD: View {
     }
 }
 
-private extension WorkPageSelection {
+private extension ViewAddress.Place {
     var icon: String {
         switch self {
+        case .allWork: "list.bullet"
         case .work: "doc.text"
         case .workspace: "folder"
         case .session: "terminal"
@@ -262,9 +263,10 @@ private extension WorkPageSelection {
 }
 
 private extension WorkStore {
-    func navigationLabel(for selection: WorkPageSelection) -> String {
+    func navigationLabel(for selection: ViewAddress.Place) -> String {
         let title = projection.title(for: selection)
         switch selection {
+        case .allWork: return title
         case .work(let id):
             if let repo = projection.work(id)?.repository?.remoteUrl {
                 return "\(title) · \(URL(string: repo)?.deletingPathExtension().lastPathComponent ?? repo)"

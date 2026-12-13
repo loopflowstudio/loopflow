@@ -24,7 +24,7 @@ struct WorkDesktopTests {
             let outliner = WorkOutlinerView(store: store, filterFocused: $filterFocused)
             let sentence = "Land the checked head?"
             try row.inspect().find(button: task.work.title).tap()
-            #expect(store.canvas == .page(.work(task.id)))
+            #expect(store.canvas == .work(task.id))
             #expect(store.attendedWork.isEmpty)
             #expect(store.selectedAttendedWork == nil)
             _ = try sidebar.inspect().find(text: "Nothing attended.")
@@ -40,8 +40,8 @@ struct WorkDesktopTests {
             #expect(title == "Record one Run")
             #expect(crumbs.map(\.title) == ["All Work", "Studio", "Delivery"])
             let parent = try #require(crumbs.last)
-            store.show(parent.destination)
-            #expect(store.canvas == .page(.work(area.id)))
+            store.navigate(to: .init(place: parent.destination))
+            #expect(store.canvas == .work(area.id))
             let areaPage = WorkDetailView(store: store, selection: .work(area.id))
             _ = try areaPage.inspect().find(text: "Children")
             try areaPage.inspect().find(RexIconButton.self).button().tap()
@@ -59,14 +59,14 @@ struct WorkDesktopTests {
             _ = try outliner.inspect().find(text: sentence)
             try await awaitWorkChange { store.canSetAttended(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
             try taskPage.inspect().find(RexIconButton.self).button().tap()
-            #expect(store.canvas == .page(.work(area.id)))
+            #expect(store.canvas == .work(area.id))
             #expect(store.selectedAttendedWork == area.id)
             #expect(store.attendedWork == [area.id])
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Record one Run") }
             #expect(store.projection.waiting.count == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: sentence)
-            store.show(.allWork)
+            store.navigate(to: .init(place: .allWork))
             #expect(store.canvas == .allWork)
             #expect(store.selectedAttendedWork == nil)
             _ = try outliner.inspect().find(text: task.work.title)
@@ -119,7 +119,7 @@ struct WorkDesktopTests {
     func allWorkAndMachineHealthFollowLiveReports() async throws {
         try await withFixture { store, fixture in
             #expect(store.projection.waiting.isEmpty)
-            store.show(.allWork)
+            store.navigate(to: .init(place: .allWork))
             #expect(store.canvas == .allWork)
             let outliner = WorkOutlinerView(store: store, filterFocused: $filterFocused)
             let content = try outliner.inspect()
@@ -200,7 +200,7 @@ struct WorkDesktopTests {
         try await withFixture { store, _ in
             let report = try #require(store.projection.unboundSessions.first)
             let machine = report.machine
-            let session = WorkPageSelection.session(machineId: machine, id: report.value.id)
+            let session = ViewAddress.Place.session(machineId: machine, id: report.value.id)
             let task = try #require(store.projection.entries(.all, search: "record-run").last?.id)
             let page = WorkDetailView(store: store, selection: session)
             let unboundButton = try page.inspect().find(button: "Bind to Work…")
@@ -208,9 +208,9 @@ struct WorkDesktopTests {
             _ = try page.inspect().find(text: "Explore the fixture")
             #expect(throws: (any Error).self) { try page.inspect().find(text: "Children") }
             await #expect(throws: (any Error).self) { try await store.bind(session, to: task) }
-            store.show(.page(session))
+            store.navigate(to: .init(place: session))
             let cached = try #require(store.projection.unboundWorkspaces.first)
-            let cachedWorkspace = WorkPageSelection.workspace(machineId: cached.machine, id: cached.value.id)
+            let cachedWorkspace = ViewAddress.Place.workspace(machineId: cached.machine, id: cached.value.id)
             let cachedPage = WorkDetailView(store: store, selection: cachedWorkspace)
             #expect(try cachedPage.inspect().find(button: "Sync").isDisabled())
             await #expect(throws: (any Error).self) { try await store.perform(.sync, on: cachedWorkspace) }
@@ -222,10 +222,10 @@ struct WorkDesktopTests {
                 #expect(try !page.inspect().find(button: "Bind to Work…").isDisabled())
                 try await store.bind(session, to: task)
                 try await awaitWorkChange { store.projection.workID(for: session) == task }
-                #expect(store.canvas == .page(.work(task)))
+                #expect(store.canvas == .work(task))
                 #expect(!store.canBind(session))
                 store.step(.back)
-                #expect(store.canvas == .page(session))
+                #expect(store.canvas == session)
                 #expect(throws: (any Error).self) { try page.inspect().find(button: "Bind to Work…") }
                 store.step(.forward)
                 let taskPage = WorkDetailView(store: store, selection: .work(task))
@@ -233,7 +233,7 @@ struct WorkDesktopTests {
 
                 let workspace = try #require(store.projection.unboundWorkspaces.first { $0.value.landing?.state == .blocked })
                 let workspaceMachine = workspace.machine
-                let resource = WorkPageSelection.workspace(machineId: workspaceMachine, id: workspace.value.id)
+                let resource = ViewAddress.Place.workspace(machineId: workspaceMachine, id: workspace.value.id)
                 let workspacePage = WorkDetailView(store: store, selection: resource)
                 _ = try workspacePage.inspect().find(text: workspace.value.path)
                 try await awaitWorkChange { store.canBind(resource) }
@@ -326,7 +326,7 @@ struct WorkDesktopTests {
                 return
             }
             try await fixture.removeSessions(from: stop.work)
-            let selection = WorkPageSelection.work(stop.work)
+            let selection = ViewAddress.Place.work(stop.work)
             try await awaitWorkChange { store.projection.chatSessions(for: selection).isEmpty }
             store.openWaiting(.stop(stop))
             let page = WorkPage(store: store, selection: selection, deck: WorkSessionDeckStore())
@@ -341,7 +341,7 @@ struct WorkDesktopTests {
             try await awaitWorkChange { store.checkpointReply(for: stop)?.needsReadback == true }
             let reply = try #require(store.checkpointReply(for: stop))
             try await awaitWorkChange { store.projection.answeringCheckpoint(for: stop.work) == nil }
-            store.show(.allWork)
+            store.navigate(to: .init(place: .allWork))
             store.step(.back)
             #expect(store.checkpointTarget(for: stop.work)?.id == stop.id)
             try page.inspect().find(button: "Check status").tap()
@@ -418,7 +418,7 @@ struct WorkDesktopTests {
             var stream = await store.observeSession(address).makeAsyncIterator()
             let first = try #require(try await stream.next())
             let workspace = try #require(first.workspaceId)
-            let workspaceSelection = WorkPageSelection.workspace(machineId: address.machine, id: workspace)
+            let workspaceSelection = ViewAddress.Place.workspace(machineId: address.machine, id: workspace)
             #expect(store.projection.liveSessions(for: workspaceSelection) == [address])
             let strip = WorkSessionHeader(presence: first.status, viewers: first.viewers,
                 machine: nil, open: { _ in })
@@ -533,7 +533,7 @@ struct WorkDesktopTests {
                 Issue.record("Expected a waiting checkpoint")
                 return
             }
-            store.show(.page(.work(work)))
+            store.navigate(to: .init(place: .work(work)))
             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720),
                                   styleMask: .titled, backing: .buffered, defer: false)
@@ -567,7 +567,7 @@ struct WorkDesktopTests {
     @Test func workPageReservesTheComposerForChatBeforeItsTranscriptOpens() async throws {
         try await withFixture { store, fixture in
             let work = try #require(await fixture.snapshot().machines.values.first { $0.label == "Studio Mac" }?.state?.works.first?.workId)
-            let selection = WorkPageSelection.work(work)
+            let selection = ViewAddress.Place.work(work)
             let sessions = store.projection.chatSessions(for: selection)
             let address = try #require(sessions.first)
             let deck = WorkSessionDeckStore()
@@ -591,7 +591,7 @@ struct WorkDesktopTests {
             let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
             let work = try #require(store.projection.work(for: address))
             let reply = try #require(store.projection.waiting.first?.work)
-            let selection = WorkPageSelection.work(work)
+            let selection = ViewAddress.Place.work(work)
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: directory) }
             let transcripts = SessionTranscriptRegistry(directory: directory)
@@ -627,7 +627,7 @@ struct WorkDesktopTests {
             window.contentView = host
             defer { window.contentView = nil }
 
-            store.show(.page(selection), focus: .terminal(address))
+            store.navigate(to: .init(place: selection), focus: .terminal(address))
             try await eventually("Chat shows the retained terminal prompt", timeout: .seconds(5), showing: {
                 "blocked text: \(deck.waitingInTerminal(for: address) ?? "none"), fresh transcript: \(transcript.model.lastReadSucceeded)"
             }) {
@@ -636,7 +636,7 @@ struct WorkDesktopTests {
                 return showsAXText("Waiting in terminal", in: host) && showsAXText(prompt.displayText, in: host)
             }
             #expect(store.projection.waitingItems(for: work).isEmpty)
-            store.show(.page(.work(reply)))
+            store.navigate(to: .init(place: .work(reply)))
             try await awaitWorkChange { deck.existingPanes(for: .work(reply)) != nil }
             store.step(.back)
             #expect(store.restoringVisit.focus == .terminal(address))
@@ -645,9 +645,36 @@ struct WorkDesktopTests {
                 return showsAXText("Waiting in terminal", in: host)
             }
             #expect(WorkAction.nextWaiting.perform(store))
-            #expect(store.canvas == .page(.work(reply)))
+            #expect(store.canvas == .work(reply))
             #expect(deck.mode(for: address) == .chat)
             #expect(await fixture.attachmentCalls == 0)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func remoteFileReferenceReadsTheWorkspaceInTheCompanion() async throws {
+        try await withLiveFixture { store, _ in
+            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
+            let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
+            let path = CheckoutBrowserFixture.path
+            let destination = try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
+                                                    path: path, line: 3)
+            let query = CheckoutBrowserFixture.query { read in
+                #expect(read == .workspaceFileRead(remote.value.id, machine: remote.machine, path: path,
+                                                   at: nil, maxBytes: 1_048_576))
+            }
+            store.navigate(to: destination)
+            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+            let host = NSHostingView(rootView: WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
+            let frame = NSRect(x: 0, y: 0, width: 644, height: 670)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+            try await eventually("Remote file contents", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                host.displayIfNeeded()
+                return showsAXText("func reconnect(to machine: Machine) async throws -> Connection {", in: host)
+            }
         }
     }
 
@@ -723,7 +750,7 @@ struct WorkDesktopTests {
             #expect(edited == key)
             try content.find(button: "Fixture Work 4").tap()
             let secondTask = try #require(usage?.topWorks.last?.workId)
-            #expect(store.canvas == .page(.work(secondTask)))
+            #expect(store.canvas == .work(secondTask))
         }
     }
 
@@ -732,7 +759,7 @@ struct WorkDesktopTests {
         try await withLiveFixture { store, fixture in
             let unbound = try #require(store.projection.unboundWorkspaces.first { $0.value.pullRequest == nil })
             let machine = unbound.machine
-            let checkout = WorkPageSelection.workspace(machineId: machine, id: unbound.value.id)
+            let checkout = ViewAddress.Place.workspace(machineId: machine, id: unbound.value.id)
             let page = WorkDetailView(store: store, selection: checkout)
             #expect(try !page.inspect().find(button: "Sync").isDisabled())
             #expect(try page.inspect().find(button: "Land…").isDisabled())
@@ -753,16 +780,16 @@ struct WorkDesktopTests {
 
             let blocked = try #require(store.projection.unboundWorkspaces.first { $0.value.landing?.state == .blocked })
             let source = blocked.machine
-            let from = WorkPageSelection.workspace(machineId: source, id: blocked.value.id)
-            let to = WorkPageSelection.workspace(machineId: machine, id: blocked.value.id)
-            store.show(.page(from))
+            let from = ViewAddress.Place.workspace(machineId: source, id: blocked.value.id)
+            let to = ViewAddress.Place.workspace(machineId: machine, id: blocked.value.id)
+            store.navigate(to: .init(place: from))
             #expect(store.workspaceDestinations(from: from) == [machine])
             let moved = try await store.perform(.move(to: machine), on: from)
             #expect(moved.path != blocked.value.path)
             try await awaitWorkChange {
                 store.projection.workspace(from) == nil && store.projection.workspace(to)?.value == moved
             }
-            #expect(store.canvas == .page(to))
+            #expect(store.canvas == to)
             let arrived = WorkDetailView(store: store, selection: to)
             _ = try arrived.inspect().find(text: moved.path)
             let movedHead = try #require(moved.pullRequest?.headSha)

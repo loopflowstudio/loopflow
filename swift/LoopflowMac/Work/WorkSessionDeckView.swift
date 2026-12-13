@@ -16,7 +16,7 @@ final class WorkSessionDeckStore {
     let query: RegistryQuery
     let transcripts: SessionTranscriptRegistry
     private var terminalModes: Set<Address> = []
-    private var retained: [WorkPageSelection: WorkPanes] = [:]
+    private var retained: [ViewAddress.Place: WorkPanes] = [:]
     private var sessionAddresses: Set<Address> = []
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: WorkTerminalAttachment] = [:]
@@ -66,9 +66,9 @@ final class WorkSessionDeckStore {
         }
     }
 
-    func existingPanes(for selection: WorkPageSelection) -> WorkPanes? { retained[selection] }
+    func existingPanes(for selection: ViewAddress.Place) -> WorkPanes? { retained[selection] }
 
-    func panes(for selection: WorkPageSelection, sessions: [WorkTreeProjection.SessionAddress]) -> WorkPanes? {
+    func panes(for selection: ViewAddress.Place, sessions: [WorkTreeProjection.SessionAddress]) -> WorkPanes? {
         guard let first = sessions.first else { return nil }
         let panes = retained[selection] ?? WorkPanes(first)
         retained[selection] = panes
@@ -76,7 +76,7 @@ final class WorkSessionDeckStore {
         return panes
     }
 
-    func focusCheckpoint(_ stop: WaitingStop, in selection: WorkPageSelection, presentations: [WorkSessionPresentation]) {
+    func focusCheckpoint(_ stop: WaitingStop, in selection: ViewAddress.Place, presentations: [WorkSessionPresentation]) {
         guard let workspace = panes(for: selection, sessions: presentations.map(\.address)) else { return }
         let current = presentations.first { $0.address == workspace.focused }
         let sameMachine = presentations.filter { $0.address.machine == stop.machine && !$0.isEndedHeadless }
@@ -148,7 +148,7 @@ struct WorkSessionPresentation {
 
 struct WorkPage: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     let deck: WorkSessionDeckStore
 
     @State private var readings: [Address: Session] = [:]
@@ -265,7 +265,7 @@ struct WorkPage: View {
             ], selection: slot) { destination in
                 if destination == .companion { focusDetail() }
                 else if let workspace { focus(workspace.focused, terminal: true, in: workspace) }
-                else { store.noteFocus(.composer, on: .page(selection)) }
+                else { store.noteFocus(.composer, on: selection) }
             }
         ) : nil
 
@@ -275,11 +275,19 @@ struct WorkPage: View {
             case .companion:
                 Pane(isFocused: lit, isVisible: visible) {
                     VStack(alignment: .leading, spacing: 0) {
-                        WorkDetailView(store: store, selection: selection, zoomed: zoomed,
-                            toggleZoom: conversations.isEmpty || layout.narrow ? nil : { toggleZoom(.companion) },
-                            focused: lit, destinationSwitcher: switcher,
-                            sessionNotices: conversations.isEmpty ? sessionNotices : [],
-                            didFocus: focusDetail, query: deck.query)
+                        let zoom: (() -> Void)? = conversations.isEmpty || layout.narrow ? nil : { toggleZoom(.companion) }
+                        switch store.restoringVisit.target {
+                        case .file(let machine, let workspace, let path, let line, let revision):
+                            WorkFilesView(store: store, query: deck.query, machine: machine, workspace: workspace,
+                                          path: path, line: line, revision: revision, focused: lit,
+                                          destinationSwitcher: switcher, toggleZoom: zoom)
+                                .id(store.restoringVisit.target)
+                        case nil:
+                            WorkDetailView(store: store, selection: selection, zoomed: zoomed,
+                                toggleZoom: zoom, focused: lit, destinationSwitcher: switcher,
+                                sessionNotices: conversations.isEmpty ? sessionNotices : [],
+                                didFocus: focusDetail, query: deck.query)
+                        }
                         if panes.isEmpty && !emptySession {
                             WorkSessionComposerView(store: store, selection: selection)
                         }
@@ -290,7 +298,7 @@ struct WorkPage: View {
                     focusRequest: checkpointFocus, focused: lit, visible: visible, destinationSwitcher: switcher,
                     zoomed: zoomed, toggleZoom: { toggleZoom(pane) })
                     .simultaneousGesture(TapGesture().onEnded {
-                        if visible && !lit { store.noteFocus(.composer, on: .page(selection)) }
+                        if visible && !lit { store.noteFocus(.composer, on: selection) }
                     })
             case .session(let address):
                 if let workspace, let presentation = panes.first(where: { $0.address == address }) {
@@ -347,7 +355,7 @@ struct WorkPage: View {
     }
 
     private func focusDetail() {
-        store.noteFocus(.page, on: .page(selection))
+        store.noteFocus(.page, on: selection)
     }
 
     private func toggleZoom(_ pane: WorkCanvasPane) {
@@ -359,7 +367,7 @@ struct WorkPage: View {
         case .companion: focusDetail()
         case .session(let address):
             if let workspace { focus(address, terminal: true, in: workspace) }
-        case .empty: store.noteFocus(.composer, on: .page(selection))
+        case .empty: store.noteFocus(.composer, on: selection)
         }
         store.preferences.zoomed.toggle()
     }
@@ -405,7 +413,7 @@ private extension WorkPage {
         workspace.focus(address)
         if terminal { deck.surfaces.focus(address.terminal) }
         checkpointFocus = nil
-        store.noteFocus(.terminal(address), on: .page(selection))
+        store.noteFocus(.terminal(address), on: selection)
     }
 }
 
@@ -415,7 +423,7 @@ private struct WorkSessionPane: View {
     let workspace: WorkPanes
     let presentation: WorkSessionPresentation
     let checkpoint: WaitingStop?
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     let work: WorkId?
     let dropComposer: WorkComposer?
     let zoomed: Bool
@@ -548,7 +556,7 @@ private struct WorkSessionPane: View {
     }
 
     private func focusAfterHide() {
-        store.noteFocus(.terminal(workspace.focused), on: .page(selection))
+        store.noteFocus(.terminal(workspace.focused), on: selection)
     }
 
     private var titleControl: AnyView? {
@@ -804,13 +812,12 @@ private struct WorkSessionPane: View {
             } else {
                 store.notices.post(Notice("No pull request link is available for #\(number)."))
             }
-        case .file(let path, _):
-            guard address.machine == store.localMachineId else {
-                store.notices.post(Notice("This file is on \(store.machineName(address.machine))."))
-                return
-            }
-            do { try WorkStore.revealChatFile(path, relativeTo: localDirectory) }
-            catch { store.notices.post(Notice(error.localizedDescription)) }
+        case .file(let path, let line):
+            do {
+                let destination = try store.fileAddress(in: selection, machine: address.machine,
+                    workspace: presentation.reading?.workspaceId, path: path, line: line)
+                store.navigate(to: destination)
+            } catch { store.notices.post(Notice(error.localizedDescription)) }
         }
     }
 

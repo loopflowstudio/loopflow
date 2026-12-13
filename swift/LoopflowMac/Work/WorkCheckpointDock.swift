@@ -53,7 +53,7 @@ struct WorkCheckpointDock: View {
 
 struct EmptyWorkSession: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     let checkpoint: WaitingStop?
     let focusRequest: Int?
     let focused: Bool

@@ -77,7 +77,8 @@ struct WorkCanvasIdentityTests {
         _ = NSApplication.shared
         let counts = MountCounts()
         func canvas(_ layout: CanvasLayout) -> some View {
-            WorkCanvasHost(mountedPanes: [CanvasLayout.Slot.conversation, .companion, .shell],
+            let mounts = [CanvasLayout.Slot.conversation, .companion] + (layout.frames[.shell] == nil ? [] : [.shell])
+            return WorkCanvasHost(mountedPanes: mounts,
                            frames: layout.frames, dividers: layout.dividers, resize: { _, _ in }) { slot, visible in
                 Pane(isFocused: visible, isVisible: visible) {
                     if slot == .conversation { MountProbe(counts: counts) }

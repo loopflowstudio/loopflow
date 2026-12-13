@@ -36,7 +36,7 @@ final class WorkStore {
     let switcher = MRUSwitcherController()
     private(set) var visitFocus: PaneFocus?
     @ObservationIgnored private var scrollOffsetY: Double
-    @ObservationIgnored private var composers: [WorkPageSelection: WorkComposer] = [:]
+    @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
     @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
     @ObservationIgnored private(set) var runReadCounts = RunReadCounts()
     private var selectionAnchor: WorkId?
@@ -80,14 +80,16 @@ final class WorkStore {
     private(set) var localMachineId: String?
     private(set) var workListError: String?
     private(set) var fleetError: String?
-    var canvas: WorkCanvas { restoringVisit.canvas }
+    var canvas: ViewAddress.Place { restoringVisit.canvas }
     var restoringVisit: WorkVisit { preferences.visits.current }
     var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
             let store = preferencesStore, previous = preferencesSave, latest = preferences, logger = logger
+            previous?.cancel()
             preferencesSave = Task {
                 await previous?.value
+                guard !Task.isCancelled else { return }
                 do { try await store.save(latest) }
                 catch { logger.error("Could not save Desktop preferences: \(error.localizedDescription)") }
             }
@@ -158,13 +160,13 @@ final class WorkStore {
         return projection.sidebarTree(attended: attendedWork, filter: filter, collapsed: preferences.collapsedWork, active: active)
     }
 
-    var navigationTargets: [WorkPageSelection] {
+    var navigationTargets: [ViewAddress.Place] {
         sidebarEntries.map { .work($0.id) }
     }
 
     func selectSidebarWork(_ id: WorkId, ordered: [WorkId], extending: Bool, toggling: Bool) {
         if triaging {
-            if !extending && !toggling { show(.page(.work(id))) }
+            if !extending && !toggling { navigate(to: .init(place: .work(id))) }
             return
         }
         if extending, let anchor = selectionAnchor ?? selectedAttendedWork,
@@ -177,7 +179,7 @@ final class WorkStore {
         } else {
             clearSidebarSelection()
             selectionAnchor = id
-            show(.page(.work(id)))
+            navigate(to: .init(place: .work(id)))
         }
     }
 
@@ -306,25 +308,27 @@ final class WorkStore {
         try await transport.setAgent(agent, for: key, in: work)
     }
 
-    func show(_ canvas: WorkCanvas, focus: PaneFocus? = nil) {
+    func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
+        let canvas = address.place
+        let focus: PaneFocus? = address.target == nil ? focus : .page
         navigationGeneration += 1
-        guard canvas != self.canvas || focus != nil else { return }
+        guard canvas != self.canvas || focus != nil || restoringVisit.target != address.target else { return }
         waitingSelection = nil
         var log = capturedVisits
-        log.record(WorkVisit(canvas: canvas, focus: focus))
+        log.record(WorkVisit(canvas: canvas, target: address.target, focus: focus))
         restore(log)
     }
 
     func search() {
-        show(.allWork)
+        navigate(to: .init(place: .allWork))
         searchRequest += 1
     }
 
-    func noteFocus(_ focus: PaneFocus, on canvas: WorkCanvas) {
+    func noteFocus(_ focus: PaneFocus, on canvas: ViewAddress.Place) {
         if canvas == self.canvas { visitFocus = focus }
     }
 
-    func noteScroll(_ offset: Double, on canvas: WorkCanvas) {
+    func noteScroll(_ offset: Double, on canvas: ViewAddress.Place) {
         if canvas == self.canvas { scrollOffsetY = offset }
     }
 
@@ -342,7 +346,7 @@ final class WorkStore {
         restore(log)
     }
 
-    var recent: [WorkPageSelection] { preferences.visits.recent }
+    var recent: [ViewAddress.Place] { preferences.visits.recent }
 
     func openRecentPicker() {
         switcher.open(.picker, recent: recent, current: canvas.selection)
@@ -356,7 +360,7 @@ final class WorkStore {
     }
 
     func focusCheckpoint(_ stop: WaitingStop) {
-        show(.page(.work(stop.work)), focus: .checkpoint)
+        navigate(to: .init(place: .work(stop.work)), focus: .checkpoint)
         waitingSelection = .stop(stop)
     }
 
@@ -365,7 +369,7 @@ final class WorkStore {
         switch item {
         case .stop(let stop): focusCheckpoint(stop)
         case .landing:
-            show(.page(.work(item.work)), focus: .page)
+            navigate(to: .init(place: .work(item.work)), focus: .page)
             waitingSelection = item
         }
     }
@@ -413,7 +417,7 @@ final class WorkStore {
         preferences.visits = log
     }
 
-    func composer(for selection: WorkPageSelection) -> WorkComposer {
+    func composer(for selection: ViewAddress.Place) -> WorkComposer {
         if let composer = composers[selection] { return composer }
         let composer = WorkComposer()
         composers[selection] = composer
@@ -421,8 +425,14 @@ final class WorkStore {
     }
 
     func openChatLink(_ url: URL, using query: RegistryQuery) async throws {
-        let link = try await query.workLink(url)
-        let target = link.target
+        let generation = navigationGeneration
+        let address = try await resolveLink(url, using: query)
+        guard navigationGeneration == generation else { return }
+        navigate(to: address)
+    }
+
+    func resolveLink(_ url: URL, using query: RegistryQuery) async throws -> ViewAddress {
+        let target = try await query.workLink(url).target
         let explicitSession = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.contains { $0.name == "session" } == true
         if target.path == nil, explicitSession, let session = target.session {
@@ -430,55 +440,41 @@ final class WorkStore {
                 address.id == session && (target.executionMachine == nil || address.machine == target.executionMachine)
             }
             if matches.count == 1, let address = matches.first {
-                show(.page(.session(machineId: address.machine, id: address.id)))
-                return
+                return ViewAddress(place: .session(machineId: address.machine, id: address.id))
             }
         }
         let work = try await target.workID(using: query)
-        if let path = target.path {
-            guard let localMachineId, target.executionMachine == nil || target.executionMachine == localMachineId else {
-                throw RegistryQueryError("This link names a file on another Machine.")
-            }
-            let directory: String
-            if target.kind == .repository {
-                directory = target.repositoryPath
-            } else {
-                let checkouts = (projection.states[work] ?? []).filter { $0.machine == localMachineId }
-                    .flatMap(\.value.workspaces).filter { $0.endedAt == nil }
-                guard checkouts.count == 1, let checkout = checkouts.first else {
-                    throw RegistryQueryError("This link needs a local checkout for the Work.")
-                }
-                directory = checkout.path
-            }
-            let root = URL(fileURLWithPath: directory, isDirectory: true).resolvingSymlinksInPath()
-            let file = root.appending(path: path).resolvingSymlinksInPath()
-            guard file.pathComponents.starts(with: root.pathComponents), file != root else {
-                throw RegistryQueryError("This link does not name a file inside the checkout.")
-            }
-            try Self.revealChatFile(file.path, relativeTo: nil)
-        } else {
-            show(.page(.work(work)))
+        guard let path = target.path else { return ViewAddress(place: .work(work)) }
+        let checkouts = (projection.states[work] ?? []).flatMap { report in
+            report.value.workspaces.filter { $0.endedAt == nil }.map { report.withValue($0) }
+        }.filter { target.executionMachine == nil || $0.machine == target.executionMachine }
+        guard checkouts.count == 1, let checkout = checkouts.first else {
+            throw RegistryQueryError("This file link needs one active Workspace on its Machine.")
         }
+        return try fileAddress(in: .work(work), machine: checkout.machine, workspace: checkout.value.id,
+                               path: path, line: target.line.map(Int.init))
     }
 
-    static func revealChatFile(_ path: String, relativeTo directory: String?) throws {
-        let fullPath = (path as NSString).expandingTildeInPath
-        let file: URL
-        if fullPath.hasPrefix("/") {
-            file = URL(fileURLWithPath: fullPath)
-        } else if let directory {
-            file = URL(fileURLWithPath: directory, isDirectory: true).appending(path: fullPath)
-        } else {
-            throw RegistryQueryError("This file reference needs the Session’s local checkout.")
+    func fileAddress(in place: ViewAddress.Place, machine: String, workspace: WorkspaceId?,
+                     path: String, line: Int?) throws -> ViewAddress {
+        guard let workspace, let report = projection.workspace(.workspace(machineId: machine, id: workspace)),
+              report.value.endedAt == nil else {
+            throw RegistryQueryError("This file needs an active Workspace on \(machineName(machine)).")
         }
-        guard FileManager.default.fileExists(atPath: file.path) else {
-            throw RegistryQueryError("File unavailable: \(path)")
+        let root = report.value.path
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        let relative = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+        let parts = relative.split(separator: "/").filter { $0 != "." }
+        guard !relative.hasPrefix("/"), !relative.hasPrefix("~/"), !parts.isEmpty,
+              !parts.contains(".."), !relative.contains("\0"), line.map({ $0 > 0 }) ?? true else {
+            throw RegistryQueryError("This link does not name a file inside the Workspace.")
         }
-        NSWorkspace.shared.activateFileViewerSelecting([file])
+        return ViewAddress(place: place, target: .file(machineId: machine, workspace: workspace,
+            path: parts.joined(separator: "/"), line: line, revision: nil))
     }
 
     func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws {
-        let selection = WorkPageSelection.work(id)
+        let selection = ViewAddress.Place.work(id)
         let title = projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: imageDirectory)
         let composer = composer(for: selection)
@@ -505,12 +501,12 @@ final class WorkStore {
             throw error
         }
         notices.post(Notice("Staged in \(title) draft", action: .init("Open") { [weak self] in
-            self?.show(.page(selection), focus: .composer)
+            self?.navigate(to: .init(place: selection), focus: .composer)
         }))
     }
 
     var selectedAttendedWork: WorkId? {
-        guard case .page(.work(let id)) = canvas, isAttended(id) else { return nil }
+        guard case .work(let id) = canvas, isAttended(id) else { return nil }
         return id
     }
 
@@ -562,7 +558,7 @@ final class WorkStore {
     ) -> Task<Bool, Never>? {
         if pendingAttendance[id]?.isSending == true { return nil }
         guard isAttended(id) != attended else {
-            if attended && reveal { show(.page(.work(id))) }
+            if attended && reveal { navigate(to: .init(place: .work(id))) }
             return nil
         }
         let previousVisits = capturedVisits
@@ -570,10 +566,10 @@ final class WorkStore {
         let change = AttendanceChange(owners: attendedOwners(for: id), attended: attended)
         pendingAttendance[id] = change
         if attended {
-            if reveal { show(.page(.work(id))) }
-        } else if canvas == .page(.work(id)) {
-            if let parent = attendedAncestor(of: id) { show(.page(.work(parent.id))) }
-            else { show(.allWork) }
+            if reveal { navigate(to: .init(place: .work(id))) }
+        } else if canvas == .work(id) {
+            if let parent = attendedAncestor(of: id) { navigate(to: .init(place: .work(parent.id))) }
+            else { navigate(to: .init(place: .allWork)) }
         }
         let navigation = navigationGeneration
         return Task {
@@ -652,9 +648,9 @@ final class WorkStore {
         await request.value
     }
 
-    func canBind(_ selection: WorkPageSelection) -> Bool {
+    func canBind(_ selection: ViewAddress.Place) -> Bool {
         switch selection {
-        case .work: return false
+        case .allWork, .work: return false
         case .session(let machine, _):
             return projection.session(selection) != nil && projection.workID(for: selection) == nil && isLive(machine)
         case .workspace(let machine, _):
@@ -663,40 +659,40 @@ final class WorkStore {
         }
     }
 
-    func bind(_ selection: WorkPageSelection, to work: WorkId) async throws {
+    func bind(_ selection: ViewAddress.Place, to work: WorkId) async throws {
         guard canBind(selection), projection.work(work) != nil else {
             throw WorkBindingUnavailable()
         }
         switch selection {
-        case .work: throw WorkBindingUnavailable()
+        case .allWork, .work: throw WorkBindingUnavailable()
         case .session(let machine, let id):
             try await transport.bindSession(id, on: machine, to: work)
         case .workspace(let machine, let id):
             try await transport.bindWorkspace(id, on: machine, to: work)
         }
-        if canvas == .page(selection) { show(.page(.work(work))) }
+        if canvas == selection { navigate(to: .init(place: .work(work))) }
     }
 
-    func canOperateWorkspace(_ selection: WorkPageSelection) -> Bool {
+    func canOperateWorkspace(_ selection: ViewAddress.Place) -> Bool {
         guard case .workspace(let machine, _) = selection,
               let report = projection.workspace(selection) else { return false }
         return isLive(machine) && report.value.endedAt == nil
     }
 
-    func workspaceDestinations(from selection: WorkPageSelection) -> [String] {
+    func workspaceDestinations(from selection: ViewAddress.Place) -> [String] {
         guard case .workspace(let source, _) = selection else { return [] }
         return machines.keys.filter { $0 != source && isLive($0) }.sorted { (machineName($0), $0) < (machineName($1), $1) }
     }
 
-    func perform(_ action: WorkspaceAction, on selection: WorkPageSelection) async throws -> Workspace {
+    func perform(_ action: WorkspaceAction, on selection: ViewAddress.Place) async throws -> Workspace {
         guard case .workspace(let source, let id) = selection,
               canOperateWorkspace(selection) else { throw WorkspaceUnavailable() }
         if case .move(let destination) = action {
             guard workspaceDestinations(from: selection).contains(destination) else { throw WorkMachineUnavailable() }
         }
         let workspace = try await transport.perform(action, workspace: id, on: source)
-        if case .move(let destination) = action, canvas == .page(selection) {
-            show(.page(.workspace(machineId: destination, id: workspace.id)))
+        if case .move(let destination) = action, canvas == selection {
+            navigate(to: .init(place: .workspace(machineId: destination, id: workspace.id)))
         }
         return workspace
     }

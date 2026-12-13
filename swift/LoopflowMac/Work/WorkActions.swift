@@ -9,19 +9,19 @@ final class MRUSwitcherController {
     enum Mode: Equatable { case held, picker }
 
     private(set) var mode: Mode?
-    private(set) var targets: [WorkPageSelection] = []
+    private(set) var targets: [ViewAddress.Place] = []
     private(set) var index = 0
 
-    var highlighted: WorkPageSelection? { targets.indices.contains(index) ? targets[index] : nil }
+    var highlighted: ViewAddress.Place? { targets.indices.contains(index) ? targets[index] : nil }
 
-    func open(_ mode: Mode, recent: [WorkPageSelection], current: WorkPageSelection?) {
+    func open(_ mode: Mode, recent: [ViewAddress.Place], current: ViewAddress.Place?) {
         guard !recent.isEmpty else { return }
         self.mode = mode
         targets = recent
         index = current.flatMap { recent.firstIndex(of: $0) } ?? 0
     }
 
-    func cycle(_ offset: Int, recent: [WorkPageSelection], current: WorkPageSelection?) {
+    func cycle(_ offset: Int, recent: [ViewAddress.Place], current: ViewAddress.Place?) {
         if mode == nil {
             open(.held, recent: recent, current: current)
             if current == nil && offset > 0 { return }
@@ -35,7 +35,7 @@ final class MRUSwitcherController {
         index = (index + offset + targets.count) % targets.count
     }
 
-    func commit() -> WorkPageSelection? {
+    func commit() -> ViewAddress.Place? {
         let selection = highlighted
         cancel()
         return selection
@@ -61,7 +61,7 @@ struct WorkAction: Identifiable {
     let run: (WorkStore) -> Void
 
     static let search = Self(id: "search", title: "Search", defaultKey: .init(.character("k"), .command)) { $0.search() }
-    static let allWork = Self(id: "all-work", title: "All Work", defaultKey: .init(.character("m"), [])) { $0.show(.allWork) }
+    static let allWork = Self(id: "all-work", title: "All Work", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .allWork)) }
     static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKey: .init(.character("\\"), .command)) {
         $0.preferences.sidebarCollapsed.toggle()
     }
@@ -90,7 +90,7 @@ struct WorkAction: Identifiable {
     static let numbered = (1...9).map { number in
         Self(id: "goto-\(number)", title: "Sidebar Target \(number)", defaultKey: .init(.character(Character(String(number))), .command),
              enabled: { $0.navigationTargets.count >= number }) {
-            if let target = $0.navigationTargets.dropFirst(number - 1).first { $0.show(.page(target)) }
+            if let target = $0.navigationTargets.dropFirst(number - 1).first { $0.navigate(to: .init(place: target)) }
         }
     }
 
@@ -238,7 +238,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
         }
 
         private func commit() {
-            if let target = store.switcher.commit() { store.show(.page(target)) }
+            if let target = store.switcher.commit() { store.navigate(to: .init(place: target)) }
         }
 
         private func trackSwipe(_ event: NSEvent, in window: NSWindow) -> Bool {

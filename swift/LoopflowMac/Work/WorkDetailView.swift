@@ -4,7 +4,7 @@ import SwiftUI
 
 struct WorkDetailView: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     var zoomed = false
     var toggleZoom: (() -> Void)?
     var focused = true
@@ -75,7 +75,7 @@ struct WorkDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .simultaneousGesture(TapGesture().onEnded { didFocus() })
-            .workVisitScroll(store, canvas: .page(selection))
+            .workVisitScroll(store, canvas: selection)
             .focusable()
             .focusEffectDisabled()
             .focused($detailFocused)
@@ -215,7 +215,7 @@ struct WorkDetailView: View {
         return WorkFacet("Workspace") {
             Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
             if case .work = selection {
-                Button { store.show(.page(.workspace(machineId: report.machine, id: workspace.id))) } label: {
+                Button { store.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {
                     HStack(spacing: Spacing.xs) {
                         Text(workspace.branch).contentStrongFont()
                         Image(systemName: "chevron.right")
@@ -381,7 +381,7 @@ struct WorkPlanningFacets: View {
 
 struct WorkBindSheet: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var query = ""

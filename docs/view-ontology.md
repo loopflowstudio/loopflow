@@ -96,7 +96,7 @@ Canvas := single(Pane)                                     // AllWork, narrow (<
 
 ### Identity-preserving canvas & terminal ownership
 
-Branching SwiftUI layout (`if split { HStack { A; B } } else { A }`) destroys and reconstructs `NSViewRepresentable` terminals across layout changes. `WorkCanvasHost` keeps **one flat `ZStack(alignment: .topLeading)`** over `ForEach(presentation.mountedPanes)` keyed by stable logical identity (`Machine + Session`, `Machine + Workspace + shell ID`, or `Place`). Layout transitions across `<840 pt`, zoom (`⇧⌘↩`), `"Open beside"`, and the `⌘J` Shell dock update `.frame`, `.position`, `.opacity`, `.allowsHitTesting`, `.accessibilityHidden`, and `Pane(isVisible:)` without unmounting live terminals.
+Branching SwiftUI layout (`if split { HStack { A; B } } else { A }`) destroys and reconstructs `NSViewRepresentable` terminals across layout changes. `WorkCanvasHost` keeps **one flat `ZStack(alignment: .topLeading)`** over `ForEach(mountedPanes, id: \.self)` keyed by stable logical identity (`Machine + Session`, `Machine + Workspace + shell ID`, or `Place`). Layout transitions across `<840 pt`, zoom (`⇧⌘↩`), `"Open beside"`, and the `⌘J` Shell dock update `.frame`, `.position`, `.opacity`, `.allowsHitTesting`, `.accessibilityHidden`, and `Pane(isVisible:)` without unmounting live terminals.
 
 Five concerns have separate owners.
 
@@ -193,7 +193,7 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 33 with
 
 ---
 
-## 8. File-by-file accountability ledger (77 Mac + 23 iOS = 100 files)
+## 8. File-by-file accountability ledger (78 Mac + 23 iOS = 101 files)
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
@@ -201,7 +201,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
-### `swift/LoopflowMac/` (77 files)
+### `swift/LoopflowMac/` (78 files)
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -267,12 +267,14 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkCanvasHost.swift` | Stable pane mounts and split dividers for a Work | `framed` |
 | `Work/WorkCheckoutBrowser.swift` | Workspace file/diff browse state store | `non-view` |
 | `Work/WorkCheckoutBrowserView.swift` | Sheet for browsing files and changes | `not yet` |
+| `Work/WorkCheckpointDock.swift` | Checkpoint reply and zero-Session Conversation pane | `framed` |
 | `Work/WorkDetailView.swift` | Brief pane body with `PaneHeader`, `MetaLine`, `DataTable`, and `CheckpointCard(.pointer)` | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
+| `Work/WorkFilesView.swift` | Workspace file reader at the selected path and line | `framed` |
 | `Work/WorkOutlinerView.swift` | Place (`All Work` outliner on `DataTable`, `InputField`, and `InlineCallout`) | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
-| `Work/WorkSessionComposer.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
+| `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |
 | `Work/WorkSidebarView.swift` | Work index on `TreeRow` and `InputField.trigger` anchored via `.frameAnchor(.sidebarFirstControl)` | `framed` |
 | `Work/WorkStore.swift` | Primary Work tree, Machine reports, `CheckpointReply` & action store | `non-view` |

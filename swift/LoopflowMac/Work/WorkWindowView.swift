@@ -52,7 +52,8 @@ struct WorkWindowView: View {
             Pane(isFocused: true) {
                 WorkOutlinerView(store: store, filterFocused: $filterFocused)
             }
-        case .page(let selection):
+        case .work, .workspace, .session:
+            let selection = store.canvas
             WorkPage(store: store, selection: selection, deck: deck)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .id(selection)
@@ -108,11 +109,11 @@ private struct WorkVisitScroll: ViewModifier {
     }
 
     let store: WorkStore
-    let canvas: WorkCanvas
+    let canvas: ViewAddress.Place
     @State private var position: ScrollPosition
     @State private var restoringOffset: Double?
 
-    init(store: WorkStore, canvas: WorkCanvas) {
+    init(store: WorkStore, canvas: ViewAddress.Place) {
         self.store = store
         self.canvas = canvas
         let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
@@ -147,7 +148,7 @@ private struct WorkVisitScroll: ViewModifier {
 }
 
 extension View {
-    func workVisitScroll(_ store: WorkStore, canvas: WorkCanvas) -> some View {
+    func workVisitScroll(_ store: WorkStore, canvas: ViewAddress.Place) -> some View {
         modifier(WorkVisitScroll(store: store, canvas: canvas))
     }
 }

@@ -134,7 +134,7 @@ struct WorkRoutingTable: View {
                     ForEach(usage.topWorks, id: \.workId) { task in
                         HStack(spacing: Spacing.sm) {
                             if let work = store.projection.work(task.workId) {
-                                Button(work.title) { store.show(.page(.work(work.id))) }.buttonStyle(LoopflowButtonStyle(.quiet))
+                                Button(work.title) { store.navigate(to: .init(place: .work(work.id))) }.buttonStyle(LoopflowButtonStyle(.quiet))
                             } else {
                                 Text(task.workId.rawValue)
                             }

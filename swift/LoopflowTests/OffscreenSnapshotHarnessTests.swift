@@ -481,9 +481,9 @@ final class WorkWindowSnapshotFixture {
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
         if includePage {
-            let store = try await open(transport, places: [.allWork, .page(.work(delivery.id)), .page(.work(task.id))], failure: workListFailure)
+            let store = try await open(transport, places: [.allWork, .work(delivery.id), .work(task.id)], failure: workListFailure)
             page = store
-            let selection = WorkPageSelection.work(task.id)
+            let selection = ViewAddress.Place.work(task.id)
             _ = deck.panes(for: selection, sessions: store.projection.chatSessions(for: selection))
             // The detached view samples Session panes before their SwiftUI tasks run.
             for address in store.projection.retainedSessions {
@@ -496,16 +496,16 @@ final class WorkWindowSnapshotFixture {
             }
         }
         if includeArea {
-            area = try await open(transport, places: [.allWork, .page(.work(delivery.id))], failure: workListFailure)
+            area = try await open(transport, places: [.allWork, .work(delivery.id)], failure: workListFailure)
         }
         if includeAllWork {
             allWork = try await open(transport, places: [.allWork], failure: workListFailure)
         }
     }
 
-    private func open(_ transport: WorkFixtureTransport, places: [WorkCanvas], failure: String?) async throws -> WorkStore {
+    private func open(_ transport: WorkFixtureTransport, places: [ViewAddress.Place], failure: String?) async throws -> WorkStore {
         let store = WorkStore(transport: transport, directory: directory)
-        for place in places { store.show(place) }
+        for place in places { store.navigate(to: .init(place: place)) }
         readers.append(Task { await store.observe() })
         try await awaitWorkChange {
             store.localMachineId != nil && store.machines.count == 2

@@ -1,7 +1,7 @@
 [
   {
     "creation_id": "complete",
-    "kind": "task.create",
+    "kind": "work.create",
     "milestone": "admitted",
     "disposition": "complete",
     "explanation": "Task created",
@@ -20,7 +20,7 @@
   },
   {
     "creation_id": "continue",
-    "kind": "task.create",
+    "kind": "work.create",
     "milestone": "filed",
     "disposition": "continue",
     "explanation": "Task created; start pending",
@@ -35,7 +35,7 @@
   },
   {
     "creation_id": "unknown",
-    "kind": "task.create",
+    "kind": "work.create",
     "milestone": "run_requested",
     "disposition": "inspect",
     "explanation": "Task created; start unconfirmed",
@@ -65,7 +65,7 @@
   },
   {
     "creation_id": "removed",
-    "kind": "task.create",
+    "kind": "work.create",
     "milestone": "admitted",
     "disposition": "inspect",
     "explanation": "The created Task was removed",

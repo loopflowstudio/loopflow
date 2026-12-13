@@ -1379,8 +1379,17 @@ fn wave_graph_reports_its_default_with_or_without_a_wave() {
 #[test]
 fn creation_recovery_dispositions_round_trip() {
     let json = include_str!("../../../tests/fixtures/dto/creation_lookup.json");
-    let receipts: Vec<loopflow_execution::store::sqlite::creation::CreationReceipt> =
-        serde_json::from_str(json).unwrap();
+    use loopflow_execution::store::sqlite::creation::CreationReceipt;
+    let receipts: Vec<CreationReceipt> = serde_json::from_str(json).unwrap();
+    assert_eq!(receipts[0].kind, "work.create");
+    for key in ["task_id", "session_id", "artifact_key", "result", "launch"] {
+        let mut missing = serde_json::to_value(&receipts[0]).unwrap();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(
+            serde_json::from_value::<CreationReceipt>(missing).is_err(),
+            "{key}"
+        );
+    }
     assert_eq!(
         serde_json::to_value(receipts).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

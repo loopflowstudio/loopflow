@@ -848,6 +848,43 @@ struct ServerClientTests {
         await server.stop()
     }
 
+    @Test(arguments: [30, 31, 32, 33, ServerProtocol.revision + 1])
+    func creationRecoveryUsesTheSavedRevision(_ version: Int) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let receipts = try JSONDecoder().decode([CreationLookup].self, from: loadFixtureData("creation_lookup.json"))
+        let complete = try ReadOutput(String(decoding: JSONEncoder().encode(receipts[0]), as: UTF8.self))
+        let sent = Mutex<Data?>(nil)
+        let journal = CreationSubmissions(directory: directory, machine: { "home" }, lookup: { _, _ in
+            sent.get() == nil ? ReadOutput("null") : complete
+        }, send: { data in
+            sent.set(data)
+            return ""
+        })
+        let change = ServedWrite.workCreate(creationID: "complete", parent: WorkId("00000000-0000-4000-8000-000000000004"),
+                                            title: nil, request: "Start", flow: nil, session: nil, run: true)
+        let payload = try JSONEncoder().encode(change)
+        _ = try await journal.save(SubmittedCreation(requestID: "complete", destination: "home", payload: payload,
+                                                     version: version, submittedAt: Date()))
+        let record = try await journal.record(change, requestID: "complete")
+        if version == 30 || version > ServerProtocol.revision {
+            await #expect(throws: RegistryQueryError.self) { try await journal.reconcile(record) }
+            #expect(sent.get() == nil)
+            #expect(try await journal.pending().count == 1)
+        } else {
+            let receipt = try await journal.reconcile(record)
+            #expect(receipt?.kind == "work.create")
+            #expect(sent.get() == payload)
+        }
+    }
+
+    @Test func creationRecoveryRoutesByWorkID() {
+        let payload = Data(#"{"kind":"run.admit","work_id":"00000000-0000-4000-8000-000000000004"}"#.utf8)
+        let record = SubmittedCreation(requestID: "run", destination: "home", payload: payload,
+                                       version: 33, submittedAt: Date())
+        #expect(record.task == "00000000-0000-4000-8000-000000000004")
+    }
+
     @Test func rawOperationForwardsJSONPayloadWithRequestId() async throws {
         let peer = try ServerPeer()
         let seenRequestID = Mutex<String?>(nil)
@@ -856,7 +893,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "request" else { return true }
             seenRequestID.set(message["idempotency_key"] as? String)
             seenKind.set((message["operation"] as? [String: Any])?["kind"] as? String)
-            if (message["operation"] as? [String: Any])?["kind"] as? String == "task.create" {
+            if (message["operation"] as? [String: Any])?["kind"] as? String == "work.create" {
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace",
                          "result": ["task": ["identifier": "LOO-1202"]]])
             } else {
@@ -866,15 +903,15 @@ struct ServerClientTests {
             return true
         }
         let op = JSONValue.object([
-            "kind": .string("task.create"),
-            "directory": .string("/repo"),
+            "kind": .string("work.create"),
+            "parent_id": .string("00000000-0000-4000-8000-000000000004"),
             "title": .string("From page"),
         ])
         let raw = try await ServerClient.rawOperation(op, requestID: "req-raw-1", location: peer.location)
         let decoded = try raw.decode(JSONValue.self)
         #expect(decoded["task"]["identifier"] == .string("LOO-1202"))
         #expect(seenRequestID.get() == "req-raw-1")
-        #expect(seenKind.get() == "task.create")
+        #expect(seenKind.get() == "work.create")
 
         do {
             _ = try await ServerClient.rawOperation(.object(["kind": .string("unknown.op")]), location: peer.location)

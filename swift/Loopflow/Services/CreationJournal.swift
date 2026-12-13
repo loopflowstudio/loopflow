@@ -11,7 +11,7 @@ public struct SubmittedCreation: Codable, Sendable, Identifiable {
     /// Work helps the gateway route recovery when it has no saved origin.
     public var task: String? {
         let fields = try? JSONSerialization.jsonObject(with: payload) as? [String: Any]
-        return (fields?["work"] ?? fields?["task"]) as? String
+        return (fields?["work_id"] ?? fields?["work"] ?? fields?["task"]) as? String
     }
 }
 
@@ -55,7 +55,7 @@ public actor CreationSubmissions {
         return directory.appendingPathComponent(name).appendingPathExtension("json")
     }
 
-    public func save(_ record: SubmittedCreation) throws {
+    public func save(_ record: SubmittedCreation) throws -> SubmittedCreation {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = url(record.id)
         if FileManager.default.fileExists(atPath: file.path) {
@@ -66,9 +66,10 @@ public actor CreationSubmissions {
                   existing.destination == record.destination else {
                 throw RegistryQueryError("This creation identity already has another submitted request")
             }
-            return
+            return existing
         }
         try JSONEncoder().encode(record).write(to: file, options: .atomic)
+        return record
     }
 
     public func pending() throws -> [SubmittedCreation] {
@@ -94,8 +95,7 @@ public actor CreationSubmissions {
     public func record(_ change: ServedWrite, requestID: String) async throws -> SubmittedCreation {
         let record = SubmittedCreation(requestID: requestID, destination: try await currentMachine(),
             payload: try JSONEncoder().encode(change), version: ServerProtocol.revision, submittedAt: Date())
-        try save(record)
-        return record
+        return try save(record)
     }
 
     public func submit(_ change: ServedWrite, requestID: String) async throws -> String {
@@ -118,8 +118,8 @@ public actor CreationSubmissions {
         }
         var receipt = try await receipt(record)
         if receipt == nil || receipt?.disposition == .continue {
-            // Task and conversation creations have kept their shape since revision 15.
-            guard [15, 18, 30, 31, ServerProtocol.revision].contains(record.version) else {
+            // Revision 31 introduced the current Work, Run and Session requests.
+            guard (31...ServerProtocol.revision).contains(record.version) else {
                 throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
             }
             _ = try await send(record.payload)

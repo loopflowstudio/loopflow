@@ -285,7 +285,13 @@ fn adopting_a_checkout_skips_a_conversation_bound_to_another_task() {
         },
         None,
         None,
-        creation::identity("task.create", "adopt-research", &research, true).unwrap(),
+        creation::identity(
+            loopflow_storage::sqlite::creation::WORK_CREATE_KIND,
+            "adopt-research",
+            &research,
+            true,
+        )
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(task.worktree.as_ref(), Some(&research));

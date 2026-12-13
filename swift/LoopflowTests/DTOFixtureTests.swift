@@ -7,6 +7,25 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func creationReceiptsRequireNullableKeys() throws {
+        let data = try loadFixtureData("creation_lookup.json")
+        let receipts = try JSONDecoder().decode([CreationLookup].self, from: data)
+        #expect(receipts.first?.kind == "work.create")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(receipts))
+                == JSONDecoder().decode(JSONValue.self, from: data))
+        let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
+    }
+
+    private func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
+        for key in keys {
+            var missing = object
+            missing.removeValue(forKey: key)
+            let data = try JSONSerialization.data(withJSONObject: missing)
+            #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
+        }
+    }
+
     @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
         try check(SessionImageSaved.self, [loadFixture("session_image_saved.json")], name: "image saved")
     }

@@ -18,9 +18,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 33 serves the four Work execution states and the failure bit.
-pub const REVISION: u32 = 33;
-pub const MIN_REVISION: u32 = 33;
+/// Revision 34 uses Work identities in checkout changes, diffs and creation receipts.
+pub const REVISION: u32 = 34;
+pub const MIN_REVISION: u32 = 34;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

@@ -103,39 +103,6 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
 }
 
 impl<O, R> ClientMessage<O, R> {
-    /// One operation to answer: `peer_request` when it acts for `sender`.
-    pub fn call(
-        id: String,
-        operation: O,
-        sender: Option<Sender>,
-        idempotency_key: Option<String>,
-    ) -> Self {
-        match sender {
-            Some(sender) => Self::PeerRequest {
-                id,
-                operation,
-                sender,
-                idempotency_key,
-            },
-            None => Self::Request {
-                id,
-                operation,
-                idempotency_key,
-            },
-        }
-    }
-
-    pub fn read(id: String, operation: O, repository: Option<RepositoryId>) -> Self {
-        match repository {
-            Some(repository) => Self::PeerRead {
-                id,
-                operation,
-                repository,
-            },
-            None => Self::call(id, operation, None, None),
-        }
-    }
-
     pub fn watch(
         id: String,
         operation: R,

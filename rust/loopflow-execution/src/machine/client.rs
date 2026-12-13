@@ -221,6 +221,16 @@ pub enum PeerScope {
     Sender(Box<Sender>),
 }
 
+impl PeerScope {
+    pub fn read(repository: Option<RepositoryId>) -> Self {
+        repository.map_or(Self::Resident, Self::Repository)
+    }
+
+    pub fn write(sender: Option<Sender>) -> Self {
+        sender.map_or(Self::Resident, |sender| Self::Sender(Box::new(sender)))
+    }
+}
+
 /// One connection: hello and welcome once, then requests, subscriptions and
 /// cancels by id for its lifetime.
 #[derive(Debug)]
@@ -356,15 +366,13 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<String> {
-        self.send_as(operation, self.write_scope(), None, until)
-            .map_err(RequestError::into_error)
-    }
-
-    fn write_scope(&self) -> PeerScope {
-        match &self.sender {
-            Some(sender) => PeerScope::Sender(Box::new(sender.clone())),
-            None => PeerScope::Resident,
-        }
+        self.send_as(
+            operation,
+            PeerScope::write(self.sender.clone()),
+            None,
+            until,
+        )
+        .map_err(RequestError::into_error)
     }
 
     fn send_as(
@@ -377,15 +385,22 @@ impl Connection {
         let id = uuid::Uuid::new_v4().to_string();
         let operation = serde_json::to_value(operation).map_err(anyhow::Error::from)?;
         let message = match scope {
-            PeerScope::Resident => {
-                ClientMessage::call(id.clone(), operation, None, idempotency_key)
-            }
-            PeerScope::Repository(repository) => {
-                ClientMessage::read(id.clone(), operation, Some(repository))
-            }
-            PeerScope::Sender(sender) => {
-                ClientMessage::call(id.clone(), operation, Some(*sender), idempotency_key)
-            }
+            PeerScope::Resident => ClientMessage::Request {
+                id: id.clone(),
+                operation,
+                idempotency_key,
+            },
+            PeerScope::Repository(repository) => ClientMessage::PeerRead {
+                id: id.clone(),
+                operation,
+                repository,
+            },
+            PeerScope::Sender(sender) => ClientMessage::PeerRequest {
+                id: id.clone(),
+                operation,
+                sender: *sender,
+                idempotency_key,
+            },
         };
         let line = Socket::line(&message)?;
         if line.len() <= MAX_MESSAGE {
@@ -475,7 +490,7 @@ impl Connection {
     ) -> Result<Response> {
         self.request_as(
             operation,
-            self.write_scope(),
+            PeerScope::write(self.sender.clone()),
             Some(idempotency_key.into()),
             ErrorCode::OutcomeUnknown,
             None,
@@ -491,7 +506,7 @@ impl Connection {
     ) -> Result<Response> {
         self.request_as(
             operation,
-            self.write_scope(),
+            PeerScope::write(self.sender.clone()),
             None,
             ErrorCode::OutcomeUnknown,
             until,
@@ -533,28 +548,23 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<Response> {
-        if let Some(sender) = &self.sender {
-            return self.query_repository(sender.repository.clone(), operation, until);
-        }
-        self.request_as(
-            operation,
-            PeerScope::Resident,
-            None,
-            ErrorCode::Unavailable,
-            until,
-        )
-        .map_err(RequestError::into_error)
+        self.query_in(self.repository(), operation, until)
     }
 
-    pub fn query_repository(
+    fn repository(&self) -> Option<RepositoryId> {
+        self.sender.as_ref().map(|sender| sender.repository.clone())
+    }
+
+    /// A forwarded read needs only the repository selected by its route.
+    pub fn query_in(
         &mut self,
-        repository: RepositoryId,
+        repository: Option<RepositoryId>,
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<Response> {
         self.request_as(
             operation,
-            PeerScope::Repository(repository),
+            PeerScope::read(repository),
             None,
             ErrorCode::Unavailable,
             until,
@@ -697,7 +707,7 @@ impl Connection {
         self.socket.send(&ClientMessage::watch(
             id.clone(),
             serde_json::to_value(operation)?,
-            self.sender.as_ref().map(|sender| sender.repository.clone()),
+            self.repository(),
             None,
         ))?;
         match self

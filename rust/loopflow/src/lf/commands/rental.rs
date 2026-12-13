@@ -1088,8 +1088,8 @@ fn lacks_task(peer: &TaskPeer, task: &Task) -> bool {
     let asked = loopflow_model::id::WorkId::parse(task.id.as_str())
         .map_err(anyhow::Error::from)
         .and_then(|work_id| {
-            Connection::open_peer(&peer.machine()?, until)?.query_repository(
-                task.repository_id.clone(),
+            Connection::open_peer(&peer.machine()?, until)?.query_in(
+                Some(task.repository_id.clone()),
                 crate::server::wire::Operation::Read(super::read::Read::WorkShow { work_id }),
                 until,
             )

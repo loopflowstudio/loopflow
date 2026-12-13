@@ -1267,8 +1267,8 @@ exec {lf} server connect
     // A forwarded preview must resolve its Work inside the named repository.
     refusal(
         direct
-            .query_repository(
-                loopflow_model::durable::RepositoryId::new(),
+            .query_in(
+                Some(loopflow_model::durable::RepositoryId::new()),
                 preview(),
                 None,
             )

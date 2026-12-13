@@ -780,11 +780,7 @@ impl Read {
             return crate::server::machines::read_offline(status.as_deref());
         }
         self.read_with(None, &|| false, |machine, repository, read| {
-            let mut connection = Connection::open_peer(machine, None)?;
-            match repository {
-                Some(repository) => connection.query_repository(repository, read, None),
-                None => connection.query(read),
-            }
+            Connection::open_peer(machine, None)?.query_in(repository, read, None)
         })
     }
 
@@ -820,8 +816,8 @@ impl Read {
             }
         }
         if let Some(route) = self.peer_route()? {
-            let (machine, repository) = self.address_peer(&route)?;
-            let mut result = query(&machine, Some(repository), &self)?.result;
+            let machine = self.address_peer(&route)?;
+            let mut result = query(&machine, Some(route.repository_id.clone()), &self)?.result;
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
         }
@@ -916,13 +912,13 @@ impl Read {
     pub(crate) fn address_peer(
         &mut self,
         route: &loopflow_execution::durable::TaskExecutionRoute,
-    ) -> anyhow::Result<(Machine, RepositoryId)> {
+    ) -> anyhow::Result<Machine> {
         let machine = super::work_route::owner_machine(&route.machine_id)?;
         // A read by Work ID already names exactly what the owner holds.
         if let Some(selector) = self.workspace_task_mut() {
             *selector = route.task_id.to_string();
         }
-        Ok((machine, route.repository_id.clone()))
+        Ok(machine)
     }
 
     /// `read` on this Machine, never sent on: what a request another Machine
@@ -1670,9 +1666,8 @@ mod tests {
             "before": null, "machine": null,
         })).unwrap();
         // One-shot requests and subscriptions both use this address step.
-        let (machine, scope) = read.address_peer(&route).unwrap();
+        let machine = read.address_peer(&route).unwrap();
         assert_eq!(machine.id, peer);
-        assert_eq!(scope, repository);
         let error =
             super::super::work_route::require_peer_task(&repository, work.as_str()).unwrap_err();
         assert_eq!(

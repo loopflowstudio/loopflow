@@ -14,28 +14,14 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 34 (`x-revision: 34`, `x-min-revision: 34`) builds on
-the four-state `WorkExecution.status` (`waiting`, `working`, `stopped`, `idle`)
-paired with required `failed: bool`, `lf ready` filtering on
-`status: ["waiting"]`, and the unified `<noun>.<verb>` RPC catalog matching the
-CLI (`work.*`, `workspace.*`, `run.*`, `session.*`, `steer.*`, `flow.*`,
-`skill.*`, `memory.*`, `machine.*`, `config.*`, `server.*`, and
-`server.mobile.*`). Client `request` and `subscribe` frames carry a clean
-envelope without `select` or `sender` (CLI `--select` filters at the output
-edge). Over SSH, peer Machines use dedicated `peer_read` and `peer_subscribe`
-frames carrying only `repository` (zero `sender`, `selection`, or `secrets`) for
-forwarded reads and subscriptions, `peer_request` with `sender` strictly for
-forwarded writes, and plain `request` / `subscribe` for resident peer
-operations. Every operation uses typed IDs (`work_id`, `workspace_id`, `run_id`,
-`session_id`, `steer_id`) with zero client `directory` parameters, separates
-frame `id`, envelope `idempotency_key`, and body `creation_id` with explicit
-per-operation replay rules, exposes `WorkExecution.attended` and
-`MachineState.read_at` owner fences, and publishes every operation's authority
-and routing metadata (`x-effect`, `x-subscribable`, `x-callers`, `x-audience`,
-`x-replay`, `x-runs`) from a single checked catalog in
-`lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
-servers on the Machines you connect to together so they speak revision 34
-(clients on revision 33 or earlier receive `incompatible`).
+Update Loopflow Desktop, Loopflow Mobile, the CLI, and the servers on your
+Machines together. Protocol revision 34 requires an exact match. Earlier
+clients receive `incompatible`.
+
+Run `lf server describe --json` to see the request and response schemas.
+Each operation lists its permitted callers (`x-callers`), visibility
+(`x-audience`), routing (`x-runs`), and behavior (`x-effect`,
+`x-subscribable`, `x-replay`).
 
 ## Pick the right command
 
@@ -46,15 +32,13 @@ servers on the Machines you connect to together so they speak revision 34
 | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
 | Install or update Loopflow and its server | `lf install` |
 
-Machine commands choose **where work runs**. The client server lets local
-clients (Desktop, `lf open`, `lf resume`, browser review pages from
-`lf page show`, the phone) reach Work and held
-conversations on this Machine, and the Tasks that run on your other Machines:
-it opens a Task's files, changes, shells and Sessions on the Machine that owns
-it, over SSH connections it keeps open for a minute after use (infrequent
-control writes — `run.admit`, `run.answer`, `run.continue`, `run.pause`,
-`work.auto`, `work.claim`, and `work.unassign` — open a fresh SSH pipe rather
-than reusing a pooled idle pipe). Work trees and the board read this Machine's store (`work.ls`);
+Machine commands choose **where work runs**. The server opens a Task's files,
+changes, shells and Sessions on the Machine that owns it. It keeps idle SSH
+connections for a minute. To check reachability before dispatch, `run.admit`,
+`run.answer`, `run.continue`, `run.pause`, `work.auto`, `work.claim`, and
+`work.unassign` each open a fresh connection.
+
+Work trees and the board read this Machine's store (`work.ls`).
 `machines.state` (`lf machine state`, and `lf ready` with
 `status: ["waiting"]`) combines this Machine with every live registered Machine.
 Ordinary CLI commands work without the server; opening a Task or Wave
@@ -219,34 +203,23 @@ $ lf run run_00000000000000000000000000000015@1 --json
 
 ### Client envelope, idempotency, and replay
 
-Client frames use two request types with no `select` or `sender` fields:
+Every frame below carries `type`, `id`, and `operation`. Send `null` for unused
+`resume` and `idempotency_key` fields. Unknown fields such as `select` return
+`invalid`. The CLI applies `--select` to the output and prints a subscription
+update only when the selected value changes.
 
-- **`request`:** `{ type, id, operation, idempotency_key }`
-- **`subscribe`:** `{ type, id, operation, resume }`
+| Frame | Additional fields | Purpose |
+|---|---|---|
+| `request` | `idempotency_key` | One read or write |
+| `subscribe` | `resume` | Watch a read |
+| `peer_read` | `repository` | Read within a repository over SSH |
+| `peer_subscribe` | `repository`, `resume` | Watch a read within a repository over SSH |
+| `peer_request` | `sender`, `idempotency_key` | Forward a write with origin or launch context over SSH |
 
-Sending unknown fields (such as `select` or `sender`) on `request` or
-`subscribe` fails strict decode with `invalid`. Dotted-path `--select` filtering
-runs at the CLI output edge; a subscribed CLI read with `--select` prints a
-reading only when its selected output changes.
-
-SSH peer Machines use dedicated peer frames that separate read scope from write
-launch context:
-
-- **`peer_read`:** `{ type, id, operation, repository }` — repository-scoped
-  reads over SSH with no `idempotency_key`, `sender`, `selection`, or `secrets`;
-  sending a write operation on `peer_read` returns `invalid`.
-- **`peer_subscribe`:** `{ type, id, operation, resume, repository }` —
-  repository-scoped subscriptions over SSH carrying only `repository`.
-- **`peer_request`:** `{ type, id, operation, sender, idempotency_key }` —
-  forwarded writes carrying launch context, origin attribution, or `forward.env`
-  secrets; sending a read operation on `peer_request` returns `invalid`.
-- **Plain `request` / `subscribe` from an SSH peer:** admitted only for resident
-  operations (such as terminal, Workspace shell, continuity, and explicit-`machine`
-  reads like `run.ls`) that run with the receiving Machine's own store and
-  environment; operations requiring `repository` or `sender` return `invalid`.
-
-Any non-SSH or non-`machine` client sending `peer_read`, `peer_subscribe`, or
-`peer_request` is refused with `invalid`.
+Only SSH clients of kind `machine` can send `peer_*` frames. A write on
+`peer_read` or a read on `peer_request` returns `invalid`. A peer can use plain
+`request` and `subscribe` for operations that need only the receiving Machine's
+store and environment, such as `run.ls` with a named Machine and no Work.
 
 ```json
 {

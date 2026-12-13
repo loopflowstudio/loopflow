@@ -677,13 +677,12 @@ impl Producer {
                 match current {
                     Some(route) => {
                         let mut placed = query.clone();
-                        let (placed, machine, repository, route) =
-                            tokio::task::spawn_blocking(move || {
-                                let (machine, repository) = placed.address_peer(&route)?;
-                                anyhow::Ok((placed, machine, repository, route))
-                            })
-                            .await??;
-                        self.peer(&machine, placed, Some((repository, &route)))
+                        let (placed, machine, route) = tokio::task::spawn_blocking(move || {
+                            let machine = placed.address_peer(&route)?;
+                            anyhow::Ok((placed, machine, route))
+                        })
+                        .await??;
+                        self.peer(&machine, placed, Some(&route))
                             .await
                             .map_err(|error| client::unavailable_on(&machine, error))
                     }
@@ -763,15 +762,12 @@ impl Producer {
         &self,
         machine: &Machine,
         query: Read,
-        placement: Option<(
-            RepositoryId,
-            &loopflow_execution::durable::TaskExecutionRoute,
-        )>,
+        route: Option<&loopflow_execution::durable::TaskExecutionRoute>,
     ) -> Result<()> {
         let mut generation = lock(&self.requested).generation;
         let mut asked = generation;
         let placed = query.clone();
-        let (repository, route) = placement.unzip();
+        let repository = route.map(|route| route.repository_id.clone());
         let mut peer = super::peers::PeerSubscription::open(machine, repository, query).await?;
         self.latest.send_modify(|latest| latest.ready = true);
         loop {

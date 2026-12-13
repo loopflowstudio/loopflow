@@ -1670,8 +1670,7 @@ async fn start_session(
     }
 }
 
-/// A Workspace shell, on the Machine that holds the Workspace. It starts in its
-/// Task's checkout, held under both IDs so two Workspaces never share one.
+/// Route by Machine, then resolve the exact Workspace on its host.
 async fn workspace_shell(
     id: String,
     mut shell: ServerOperation,
@@ -1680,6 +1679,11 @@ async fn workspace_shell(
     tickets: &Tickets,
     admission: &Admission,
 ) -> ServerMessage {
+    enum Destination {
+        Here(loopflow_storage::sqlite::workspaces::WorkspaceRecord),
+        Peer(Arc<PeerPool>, loopflow_model::durable::Machine),
+    }
+
     let (workspace, machine) = match &mut shell {
         ServerOperation::WorkspaceShellStart {
             workspace_id,
@@ -1698,59 +1702,40 @@ async fn workspace_shell(
         } => (workspace_id.clone(), machine.take()),
         _ => unreachable!("only Workspace shell requests reach here"),
     };
-    let placing = origin.clone();
-    let workspace_id = workspace.clone();
-    let placed = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+    let destination = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         use crate::lf::commands::work_route;
-        if let Origin::Local { .. } = &placing {
-            if let Some(peer) = machine
-                .as_ref()
-                .map(work_route::explicit_peer)
-                .transpose()?
-                .flatten()
-            {
-                return Ok((Some(peer), None));
+        match (origin, machine) {
+            (Origin::Local { peers, .. }, Some(id)) => {
+                if let Some(peer) = work_route::explicit_peer(&id)? {
+                    return Ok(Destination::Peer(peers, peer));
+                }
             }
+            (Origin::Machine(sender), _) => {
+                work_route::require_peer_workspace(&sender.repository, &workspace)?;
+            }
+            (Origin::Local { .. }, None) | (Origin::ResidentPeer, _) => {}
         }
-        if let Origin::Machine(sender) = &placing {
-            work_route::require_peer_workspace(&sender.repository, &workspace_id)?;
-        }
-        let checkout = loopflow_execution::ops::workspace::live(&workspace_id)?;
-        Ok((None, Some(checkout)))
+        let checkout = loopflow_execution::ops::workspace::live(&workspace)?;
+        Ok(Destination::Here(checkout))
     })
     .await
     .map_err(unavailable)
-    .and_then(|placed| placed.map_err(unavailable));
-    let (peer, checkout) = match placed {
-        Ok(placed) => placed,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    if let Some(machine) = peer {
-        return shell_there(id, origin, machine, None, shell, tickets, admission).await;
-    }
-    let checkout = checkout.expect("a shell here resolves its Workspace");
-    shell_here(id, checkout, shell, terminals, tickets, admission).await
-}
+    .and_then(|result| result.map_err(unavailable));
 
-/// A local client's shell request, answered by the Machine holding the shell.
-async fn shell_there(
-    id: String,
-    origin: Origin,
-    machine: loopflow_model::durable::Machine,
-    sender: Option<Sender>,
-    shell: ServerOperation,
-    tickets: &Tickets,
-    admission: &Admission,
-) -> ServerMessage {
-    let Origin::Local { peers, .. } = origin else {
-        unreachable!("only a local client's request is sent on")
-    };
-    if matches!(shell, ServerOperation::WorkspaceShellAttach { .. }) {
-        return attach_there(id, peers, machine, sender, shell, tickets, admission).await;
+    match destination {
+        Err(refusal) => ServerMessage::error(Some(id), refusal),
+        Ok(Destination::Here(checkout)) => {
+            shell_here(id, checkout, shell, terminals, tickets, admission).await
+        }
+        Ok(Destination::Peer(peers, machine)) => {
+            if matches!(shell, ServerOperation::WorkspaceShellAttach { .. }) {
+                return attach_there(id, peers, machine, None, shell, tickets, admission).await;
+            }
+            // A start repeats by its shell ID, so a lost pipe retries once.
+            let repeats = matches!(shell, ServerOperation::WorkspaceShellStart { .. });
+            answered(id, ask_there(peers, machine, None, shell, repeats).await)
+        }
     }
-    // A start repeats by its `shell_id`, so a lost pipe retries once.
-    let repeats = matches!(shell, ServerOperation::WorkspaceShellStart { .. });
-    answered(id, ask_there(peers, machine, sender, shell, repeats).await)
 }
 
 /// A shell held in this exact Workspace, including one without Work.

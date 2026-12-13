@@ -108,6 +108,40 @@ struct WorkCompanionTests {
         }
     }
 
+    @Test func workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() async throws {
+        let primary = RunId(rawValue: "run_00000000000000000000000000000001")
+        let earlier = RunId(rawValue: "run_00000000000000000000000000000002")
+        let query = RegistryQuery(serve: { read in
+            switch read {
+            case .runLs(work: Fixture.work, machine: Fixture.machine, after: nil, limit: 20):
+                return ReadOutput("""
+                {"entries":[{"run_id":"\(primary.rawValue)","state":"waiting","sentence":"Duplicate primary"}],
+                 "next":"\(primary.rawValue)"}
+                """)
+            case .runLs(work: Fixture.work, machine: Fixture.machine, after: primary, limit: 20):
+                return Fixture.earlierRuns
+            case .runShow(earlier, task: Fixture.work.rawValue, machine: Fixture.machine):
+                let runs = try #require(try loadFixture("contract_run.json")["runs"] as? [[String: Any]])
+                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: runs[1]), as: UTF8.self))
+            default: throw RegistryQueryError("Unexpected history read \(read)")
+            }
+        })
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let host = NSHostingView(rootView: WorkflowHistory(query: query, work: Fixture.work,
+            machine: Fixture.machine, primary: primary) { Text("Current") } steps: { Text(verbatim: "Details for \($0.status.id.rawValue)") })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 650),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        try await host.pressAX("Show more")
+        #expect(host.axElement("Duplicate primary") == nil)
+        try await host.pressAX("The one-off Flow finished.")
+        try await host.waitForAX("Details for \(earlier.rawValue)")
+        try await host.pressAX("Back to Workflow")
+        try await host.waitForAX("The one-off Flow finished.")
+        #expect(host.axElement("Show more") == nil)
+    }
+
     @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {
         let query = Fixture.query()
         let snapshot = try await query.workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
@@ -154,6 +188,9 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
+    static let earlierRuns = ReadOutput("""
+        {"entries":[{"run_id":"run_00000000000000000000000000000002","state":"ended","sentence":"The one-off Flow finished."}],"next":null}
+        """)
     static let workspace = WorkspaceId(rawValue: "ws_review")
     static let work = WorkId("work_review")
     static let machine = "home_studio"
@@ -173,6 +210,7 @@ enum CompanionFixture {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
+            case .runLs: return earlierRuns
             case .sessionTurnDiffs: return ReadOutput("[]")
             case .workspaceFilesFind where stage != nil:
                 return ReadOutput("""

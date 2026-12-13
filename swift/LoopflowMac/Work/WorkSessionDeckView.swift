@@ -171,13 +171,13 @@ struct WorkPage: View {
         let mounted = sessions.isEmpty ? [] : workspace?.open ?? Array(sessions.prefix(1))
         let terminals = Set(panes.filter { $0.showsTerminal && mounted.contains($0.address) }.map(\.address))
         let composer = store.composer(for: selection)
-        let checkpoint = store.projection.workID(for: selection).flatMap { store.checkpointTarget(for: $0) }
+        let work = store.projection.workID(for: selection)
+        let checkpoint = work.flatMap { store.checkpointTarget(for: $0) }
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
         let sessionNotices = candidates.compactMap { address -> String? in
             guard let error = errors[address], store.projection.hasWakeableSession(address) else { return nil }
             return "Session \(address.id) unavailable · \(error)"
         }
-        let work = store.projection.workID(for: selection)
         let emptySession = sessions.isEmpty && (checkpoint != nil ||
             (composer.hasDraft && work.map { store.projection.children(of: $0).isEmpty } == true))
         GeometryReader { geometry in
@@ -482,7 +482,7 @@ private struct WorkSessionPane: View {
                     if workspace.canHide {
                         Button("Hide pane") {
                             workspace.hide(address)
-                            focusAfterHide()
+                            store.noteFocus(.terminal(workspace.focused), on: selection)
                         }
                     }
                 }
@@ -541,10 +541,6 @@ private struct WorkSessionPane: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             transcript?.wake()
         }
-    }
-
-    private func focusAfterHide() {
-        store.noteFocus(.terminal(workspace.focused), on: selection)
     }
 
     private var titleControl: AnyView? {
@@ -663,7 +659,7 @@ private struct WorkSessionPane: View {
             retry: transcript.retry,
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
-            openDeepLink: openDeepLink,
+            openDeepLink: { store.openDeepLink($0, using: query) },
             reviewComments: work.map(deck.reviewComments),
             readPage: files.map { files in
                 { path, maxBytes in
@@ -752,14 +748,6 @@ private struct WorkSessionPane: View {
         return path
     }
 
-    private func openDeepLink(_ url: URL) {
-        Task {
-            do { try await store.openChatLink(url, using: deck.query) }
-            catch is CancellationError { }
-            catch { store.notices.post(Notice(error.localizedDescription)) }
-        }
-    }
-
     private func openReference(_ reference: MarkdownReference) {
         switch reference {
         case .task(let id):
@@ -768,7 +756,7 @@ private struct WorkSessionPane: View {
             link.host = "work"
             link.path = "/task/\(id)"
             link.queryItems = repository.map { [URLQueryItem(name: "repository", value: $0.rawValue)] }
-            if let url = link.url { openDeepLink(url) }
+            if let url = link.url { store.openDeepLink(url, using: deck.query) }
         case .pullRequest(let number):
             if let pr = checkout?.pullRequest, pr.number.map(UInt64.init) == number,
                let url = pr.url.flatMap(URL.init(string:)) {
@@ -888,11 +876,7 @@ extension WorkStore {
         case .externalScheme(let url):
             notices.post(Notice("Terminal links cannot start apps. Open it yourself: \(url.absoluteString)"))
         case .work(let url):
-            Task {
-                do { try await openChatLink(url, using: query) }
-                catch is CancellationError { }
-                catch { notices.post(Notice(error.localizedDescription)) }
-            }
+            openDeepLink(url, using: query)
         case .file(let file):
             // A path in a remote Session names a file on that Machine.
             guard machine == localMachineId else {

@@ -48,7 +48,8 @@ extension WorkTreeProjection {
 /// Remember lightweight selections across visits. The visible readers own their snapshots.
 @MainActor @Observable
 final class WorkCompanionStore {
-    private(set) var target: ViewAddress.Target = .brief
+    private(set) var mode: CompanionMode = .brief
+    var target: ViewAddress.Target { destination(mode) }
     private var last: [CompanionMode: ViewAddress.Target] = [:]
     var checkout: WorkCheckoutFiles?
     var diff = DiffPosition()
@@ -56,8 +57,8 @@ final class WorkCompanionStore {
 
     func select(_ target: ViewAddress.Target) {
         if case .changes = target, target != last[.changes] { diff = DiffPosition() }
-        self.target = target
-        last[target.mode] = target
+        mode = target.mode
+        last[mode] = target
     }
 
     func destination(_ mode: CompanionMode) -> ViewAddress.Target {

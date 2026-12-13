@@ -15,8 +15,7 @@ struct TerminalFeedbackTests {
         let manager = GhosttyManager.shared
         manager.initialize()
         let terminal = TerminalIdentity.shell("reading-sync-\(UUID())", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
-        let pool = GhosttySurfacePool(runtime: manager)
-        pool.lastMountedSizes[terminal] = CGSize(width: 320, height: 360)
+        let pool = GhosttySurfacePool()
         let passage = "A distinctive reading passage long enough to wrap across several terminal rows"
         let below = "The newest terminal output"
         let script = """
@@ -27,9 +26,10 @@ struct TerminalFeedbackTests {
             """
         let view = pool.view(for: terminal)
         defer { pool.release(terminal) }
-        try #require(pool.start(terminal, workingDirectory: NSTemporaryDirectory(),
-            argv: ["/bin/sh", "-c", script], onSurfaceCreated: {},
-            onSurfaceFailed: { Issue.record("Could not start terminal: \($0)") }))
+        view.workingDirectory = NSTemporaryDirectory()
+        view.command = try #require(buildGhosttyShellCommand(argv: ["/bin/sh", "-c", script], env: [:]))
+        view.sizeDidChange(CGSize(width: 320, height: 360))
+        view.createSurface(manager: manager)
         // Offscreen surfaces do not get display callbacks. Draw them here so
         // the native renderer publishes its scrollbar through the app callback.
         let surface = try #require(view.surface)

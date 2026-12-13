@@ -229,21 +229,11 @@ final class GhosttyTerminalMount: NSView {
     }
 }
 
-/// Retains live terminal views for one repository across navigation and window
-/// closure. Its current window mounts the views; different repositories have
-/// separate pools because an NSView can only live in one view hierarchy.
-/// With a runtime, a Session's terminal can start before any pane mounts it;
-/// a pool without one (a headless store) only retains views mounts create.
+/// Each terminal retains its own native view and last nonzero size across mounts.
 @MainActor @Observable
 final class GhosttySurfacePool {
     private var views: [TerminalIdentity: GhosttyMetalView] = [:]
     @ObservationIgnored private var retiring: [TerminalIdentity: (view: GhosttyMetalView, task: Task<Void, Never>)] = [:]
-    @ObservationIgnored private let runtime: GhosttyManager?
-    /// The size mounts last gave a terminal; an unmounted start uses it so the
-    /// provider lays out for the pane it will appear in.
-    @ObservationIgnored var lastMountedSizes: [TerminalIdentity: CGSize] = [:]
-
-    init(runtime: GhosttyManager? = nil) { self.runtime = runtime }
 
     func view(for id: TerminalIdentity) -> GhosttyMetalView {
         if let existing = views[id] { return existing }
@@ -251,34 +241,6 @@ final class GhosttySurfacePool {
         view.pool = self
         views[id] = view
         return view
-    }
-
-    /// Start `argv` in a Session's terminal now, mounted or not. The view later
-    /// mounted for this identity adopts the running surface. Nothing starts without
-    /// a runtime, a command, or after this view's child exited.
-    @discardableResult
-    func start(_ id: TerminalIdentity, workingDirectory: String, argv: [String],
-               onSurfaceCreated: @escaping () -> Void, onSurfaceFailed: @escaping (String) -> Void) -> Bool {
-        guard let runtime, let size = lastMountedSizes[id],
-              let command = buildGhosttyShellCommand(argv: argv, env: [:]) else { return false }
-        let view = view(for: id)
-        guard view.surface == nil, !view.childExited else { return false }
-        view.workingDirectory = workingDirectory
-        view.command = command
-        view.onSurfaceCreated = onSurfaceCreated
-        view.onSurfaceFailed = onSurfaceFailed
-        if case .uninitialized = runtime.state { runtime.initialize() }
-        switch runtime.state {
-        case .ready:
-            view.sizeDidChange(size)
-            view.createSurface(manager: runtime)
-            return view.surface != nil
-        case .failed(let reason):
-            onSurfaceFailed(reason)
-            return false
-        case .uninitialized, .initializing:
-            return false
-        }
     }
 
     /// Type `line` and Enter into a shell, as a person would: at once when its
@@ -412,7 +374,6 @@ final class GhosttySurfacePool {
     func discard(_ view: GhosttyMetalView) {
         guard views[view.terminal] === view else { return }
         views.removeValue(forKey: view.terminal)
-        lastMountedSizes.removeValue(forKey: view.terminal)
     }
 
     func enterTerminal(_ id: TerminalIdentity, from model: SessionChatModel) {
@@ -437,7 +398,6 @@ final class GhosttySurfacePool {
     /// preparing a replacement, so the old viewer cannot block it with Busy.
     @discardableResult
     func release(_ id: TerminalIdentity) -> Task<Void, Never>? {
-        lastMountedSizes.removeValue(forKey: id)
         guard let view = views.removeValue(forKey: id) else { return retiring[id]?.task }
         view.updateFocus(isFocused: false, isEnabled: false)
         guard view.detachRelay() else {
@@ -1363,7 +1323,6 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     func sizeDidChange(_ newSize: CGSize) {
         guard newSize.width > 0, newSize.height > 0 else { return }
-        if window != nil { pool?.lastMountedSizes[terminal] = newSize }
         if frame.size != newSize { setFrameSize(newSize) }
         updateContentScale()
     }
@@ -2053,11 +2012,6 @@ func terminalPasteText(from pasteboard: NSPasteboard) -> String? {
 // Stub view when GhosttyKit is not available
 @MainActor @Observable
 final class GhosttySurfacePool {
-    var lastMountedSizes: [TerminalIdentity: CGSize] = [:]
-    init(runtime: GhosttyManager? = nil) {}
-    @discardableResult
-    func start(_ id: TerminalIdentity, workingDirectory: String, argv: [String],
-               onSurfaceCreated: @escaping () -> Void, onSurfaceFailed: @escaping (String) -> Void) -> Bool { false }
     func surfaceIncarnation(for id: TerminalIdentity) -> String? { nil }
     func readText(_ request: DesktopTextRequest, terminal: TerminalIdentity) throws -> DesktopTextResult {
         .unavailable(reason: .missingSurface)

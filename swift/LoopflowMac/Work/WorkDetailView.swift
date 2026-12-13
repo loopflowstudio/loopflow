@@ -29,13 +29,13 @@ struct WorkDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(label: companion.target.mode.rawValue, focused: focused, titleControl: AnyView(
+            PaneHeader(label: companion.mode.rawValue, focused: focused, titleControl: AnyView(
                 HStack(spacing: Spacing.sm) {
                     destinationSwitcher
-                    ModeStrip(items: CompanionMode.items, selection: companion.target.mode, select: store.showCompanion)
+                    ModeStrip(items: CompanionMode.items, selection: companion.mode, select: store.showCompanion)
                 }
             )) {
-                if let work, companion.target == .brief {
+                if let work, companion.mode == .brief {
                     let attended = store.isAttended(work.id)
                     RexIconButton(attended ? "pin.slash" : "pin", attended ? "Unattend" : "Attend") {
                         if attended { store.unattend(work.id) } else { store.attend(work.id) }
@@ -61,7 +61,7 @@ struct WorkDetailView: View {
                 case .brief: brief
                 case .workflow(let machine):
                     if let id = store.projection.workID(for: selection) {
-                        WorkWorkflowView(store: store, work: id, machine: machine)
+                        WorkWorkflowView(store: store, query: query, work: id, machine: machine)
                     } else { StateView("Workflow requires a bound Work") }
                 default: checkoutMode
                 }
@@ -76,7 +76,7 @@ struct WorkDetailView: View {
         let choices = store.projection.checkouts(for: selection)
         let chosen = companion.resolve(choices)
         let id = store.projection.workID(for: selection)
-        if companion.target.mode == .changes && id == nil {
+        if companion.mode == .changes && id == nil {
             StateView("Changes requires a bound Work")
         } else if choices.isEmpty {
             StateView("No Workspace yet")
@@ -86,7 +86,7 @@ struct WorkDetailView: View {
                     ForEach(choices, id: \.self) { files in
                         Button(label(files)) {
                             companion.checkout = files
-                            let target: ViewAddress.Target = switch companion.target.mode {
+                            let target: ViewAddress.Target = switch companion.mode {
                             case .changes: .changes(machineId: files.machine)
                             case .pages: .pages
                             default: .files

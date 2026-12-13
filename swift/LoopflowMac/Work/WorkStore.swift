@@ -440,6 +440,14 @@ final class WorkStore {
         return composer
     }
 
+    func openDeepLink(_ url: URL, using query: RegistryQuery) {
+        Task {
+            do { try await openChatLink(url, using: query) }
+            catch is CancellationError {}
+            catch { notices.post(Notice(error.localizedDescription)) }
+        }
+    }
+
     func openChatLink(_ url: URL, using query: RegistryQuery) async throws {
         let generation = navigationGeneration
         let address = try await resolveLink(url, using: query)

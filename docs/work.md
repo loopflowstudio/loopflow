@@ -307,8 +307,8 @@ that same directory.
   Session to a Work is bind-once: once bound, it cannot be rebound to another
   Work.
 - In Loopflow Desktop, use **Bind to Work…** on a local unbound Session from
-  **Companion → Brief** or the Command Palette (**⌘K**). The conversation and
-  its files stay in their current directory.
+  **Companion → Brief**. The conversation and its files stay in their
+  current directory.
 
 ## File follow-ups from a Task
 

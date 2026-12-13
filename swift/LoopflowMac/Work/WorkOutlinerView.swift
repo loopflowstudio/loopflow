@@ -4,7 +4,6 @@ import SwiftUI
 
 struct WorkOutlinerView: View {
     let store: WorkStore
-    let filterFocused: FocusState<Bool>.Binding
     @State private var filter = WorkStatusFilter.all
     @State private var query = ""
 
@@ -56,8 +55,7 @@ struct WorkOutlinerView: View {
     }
 
     private var searchField: some View {
-        InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass",
-                   focus: filterFocused)
+        InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
             .accessibilityIdentifier("work-tree-filter")
             .frame(maxWidth: 360)
     }

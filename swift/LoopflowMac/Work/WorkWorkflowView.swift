@@ -4,6 +4,7 @@ import SwiftUI
 
 struct WorkWorkflowView: View {
     let store: WorkStore
+    let query: RegistryQuery
     let work: WorkId
     let machine: String?
 
@@ -24,102 +25,35 @@ struct WorkWorkflowView: View {
             if let active {
                 let report = reports.first { $0.machine == active }
                 if let report, report.cachedAt != nil { InlineCallout(workEvidence(report)) }
-                WorkflowHistory(store: store, work: work, machine: active, primary: report?.value.primaryRun)
-                    .id(active)
+                let primary = report?.value.primaryRun
+                WorkflowHistory(query: query, work: work, machine: active, primary: primary?.id) {
+                    if let primary { current(primary, on: active) }
+                } steps: { run in
+                    steps(run, machine: active)
+                }
+                .id(primary?.id)
+                .id(active)
+                .buttonStyle(LoopflowButtonStyle(.quiet))
             } else { StateView("No Machine available") }
         }
         .padding(Spacing.lg)
     }
-}
 
-private struct WorkflowHistory: View {
-    let store: WorkStore
-    let work: WorkId
-    let machine: String
-    let primary: RunStatus?
-    @State private var entries: [ListedRun] = []
-    @State private var loading = true
-    @State private var selected: RunId?
-    @State private var cursor: RunId?
-    @State private var next: RunId?
-    @State private var failure: String?
-    @State private var attempt = 0
-    @State private var prior: Reading<Run> = .loading
-
-    private struct Page: Hashable {
-        let primary: RunId?
-        let cursor: RunId?
-        let attempt: Int
-    }
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.lg) {
-                if selected != nil {
-                    Button("Back to Workflow") { self.selected = nil }.buttonStyle(LoopflowButtonStyle(.quiet))
-                    if let run = prior.value { steps(run) }
-                    else if let failure = prior.failure {
-                        StateView("Workflow unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }
-                    } else { StateView("Reading workflow…") }
-                } else {
-                    if let primary {
-                        let position = WorkTreeProjection.RunPosition(machine: machine, status: primary)
-                        let reading = store.runReading(at: position)
-                        Group {
-                            if let run = reading?.value { steps(run) }
-                            else if let failure = reading?.failure {
-                                StateView("Workflow unavailable", sentence: failure) {
-                                    Button("Retry") { Task { await store.readRun(at: position) } }
-                                }
-                            } else { StateView(reading == nil ? "Workflow unavailable" : "Reading workflow…") }
-                        }
-                        .task(id: position) { await store.readRun(at: position) }
-                    }
-                    if !entries.isEmpty {
-                        SectionHeading("Earlier workflows")
-                        ForEach(entries, id: \.runId) { entry in
-                            Button(entry.sentence) { prior = .loading; selected = entry.runId }
-                                .buttonStyle(LoopflowButtonStyle(.quiet))
-                        }
-                    }
-                    if let failure {
-                        StateView("History unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }
-                    } else if let next {
-                        Button("Show more") { cursor = next }.buttonStyle(LoopflowButtonStyle())
-                    } else if entries.isEmpty && primary == nil {
-                        StateView(loading ? "Reading history…" : "No workflows yet")
-                    }
+    private func current(_ status: RunStatus, on machine: String) -> some View {
+        let position = WorkTreeProjection.RunPosition(machine: machine, status: status)
+        let reading = store.runReading(at: position)
+        return Group {
+            if let run = reading?.value { steps(run, machine: machine) }
+            else if let failure = reading?.failure {
+                StateView("Workflow unavailable", sentence: failure) {
+                    Button("Retry") { Task { await store.readRun(at: position) } }
                 }
-            }
+            } else { StateView(reading == nil ? "Workflow unavailable" : "Reading workflow…") }
         }
-        .onChange(of: primary?.id) { cursor = nil; selected = nil; entries = [] }
-        .task(id: Page(primary: primary?.id, cursor: cursor, attempt: attempt)) {
-            failure = nil
-            loading = true
-            defer { if !Task.isCancelled { loading = false } }
-            do {
-                let page = try await store.transport.runs(for: work, on: machine, after: cursor)
-                try Task.checkCancellation()
-                if cursor == nil { entries = [] }
-                var seen = Set(entries.map(\.runId))
-                entries += page.entries.filter { $0.runId != primary?.id && seen.insert($0.runId).inserted }
-                next = page.next
-            } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
-            }
-        }
-        .task(id: Page(primary: selected, cursor: nil, attempt: attempt)) {
-            guard let selected else { return }
-            do {
-                let run = try await store.transport.run(selected, on: machine)
-                if !Task.isCancelled { prior = .available(run) }
-            } catch {
-                if !Task.isCancelled { prior = .loading.failed(error.localizedDescription) }
-            }
-        }
+        .task(id: position) { await store.readRun(at: position) }
     }
 
-    @ViewBuilder private func steps(_ run: Run) -> some View {
+    @ViewBuilder private func steps(_ run: Run, machine: String) -> some View {
         Text(workFlowName(run)).font(Typography.textStrong)
         Text(run.sentence).font(Typography.text)
         ForEach(run.steps.sorted { $0.executionOrdinal < $1.executionOrdinal }, id: \.id) { step in

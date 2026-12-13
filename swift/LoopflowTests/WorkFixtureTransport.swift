@@ -374,14 +374,6 @@ actor WorkFixtureTransport: WorkTransport {
         workProofs[work] = proof
     }
 
-    func runs(for work: WorkId, on machine: String, after: RunId?) throws -> RunList {
-        guard isAvailable(machine) else { throw FixtureError.offline }
-        let entries = runs[machine]?.values.filter { $0.workId == work && after == nil }.map {
-            ["run_id": $0.status.id.rawValue, "state": $0.status.state.rawValue, "sentence": $0.sentence]
-        } ?? []
-        return try Self.decode(["entries": entries, "next": NSNull()])
-    }
-
     func observeFiles(_ workspace: WorkspaceId, on machine: String)
         -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
         AsyncThrowingStream { $0.finish() }

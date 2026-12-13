@@ -7,8 +7,41 @@ import Testing
 @testable import Loopflow
 @testable import LoopflowMac
 
-@MainActor
+extension NSView {
+    func axElement(_ label: String) -> NSObject? {
+        func find(in root: NSObject) -> NSObject? {
+            for name in ["accessibilityLabel", "accessibilityValue"] where root.responds(to: NSSelectorFromString(name)) {
+                if root.value(forKey: name) as? String == label { return root }
+            }
+            guard root.responds(to: NSSelectorFromString("accessibilityChildren")),
+                  let children = root.value(forKey: "accessibilityChildren") as? [NSObject] else { return nil }
+            return children.lazy.compactMap { find(in: $0) }.first
+        }
+        return find(in: self)
+    }
+
+    @discardableResult
+    func waitForAX(_ label: String) async throws -> NSObject {
+        var found: NSObject?
+        try await eventually("window shows \(label)", timeout: .seconds(5)) {
+            self.window?.layoutIfNeeded()
+            self.displayIfNeeded()
+            found = self.axElement(label)
+            return found != nil
+        }
+        return try #require(found)
+    }
+
+    func pressAX(_ label: String) async throws {
+        let button = try await waitForAX(label)
+        let press = NSSelectorFromString("accessibilityPerformPress")
+        try #require(button.responds(to: press))
+        button.perform(press)
+    }
+}
+
 // AppKit layout, WebKit painting and the shared Ghostty theme belong to one capture at a time.
+@MainActor
 @Suite("Offscreen UI snapshots", .serialized)
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
@@ -191,7 +224,7 @@ struct OffscreenSnapshotHarnessTests {
                                 visible = "Workspace shell"
                             case .files: store.showCompanion(.files); visible = "Sources"
                             case .changes: store.showCompanion(.changes); visible = "    return try await connection.handshake()"
-                            case .workflow: store.showCompanion(.workflow); visible = "verify"
+                            case .workflow: store.showCompanion(.workflow); visible = "Earlier workflows"
                             default: throw RegistryQueryError("Unknown Companion scene")
                             }
                             bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
@@ -222,7 +255,7 @@ struct OffscreenSnapshotHarnessTests {
     }
 
     private func renderMounted(_ view: some View, press: String?, visible label: String, size: NSSize, theme: ThemeDefinition,
-                            density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+                               density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
@@ -232,38 +265,13 @@ struct OffscreenSnapshotHarnessTests {
         window.contentView = host
         defer { window.contentView = nil }
 
-        func element(_ label: String, in root: NSObject) -> NSObject? {
-            for name in ["accessibilityLabel", "accessibilityValue"] where root.responds(to: NSSelectorFromString(name)) {
-                if root.value(forKey: name) as? String == label { return root }
-            }
-            guard root.responds(to: NSSelectorFromString("accessibilityChildren")),
-                  let children = root.value(forKey: "accessibilityChildren") as? [NSObject] else { return nil }
-            return children.lazy.compactMap { element(label, in: $0) }.first
-        }
-
-        func visible(_ label: String) async throws -> NSObject {
-            var found: NSObject?
-            try await eventually("snapshot shows \(label)", timeout: .seconds(5)) {
-                window.layoutIfNeeded()
-                host.displayIfNeeded()
-                found = element(label, in: host)
-                return found != nil
-            }
-            return try #require(found)
-        }
-
         if let openPalette {
-            _ = try await visible("No verification commands recorded")
+            try await host.waitForAX("No verification commands recorded")
             openPalette()
         }
-        if let label = press {
-            let button = try await visible(label)
-            let press = NSSelectorFromString("accessibilityPerformPress")
-            try #require(button.responds(to: press))
-            button.perform(press)
-        }
-        _ = try await visible(label)
-        if let checkpoint { _ = try await visible(checkpoint) }
+        if let press { try await host.pressAX(press) }
+        try await host.waitForAX(label)
+        if let checkpoint { try await host.waitForAX(checkpoint) }
         guard page else { return try OffscreenSnapshot.bitmap(of: host) }
         // AppKit's cacheDisplay cannot see the WebKit rendering process.
         func webView(in view: NSView) -> WKWebView? {

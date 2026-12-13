@@ -190,7 +190,7 @@ struct MobilePagesView: View {
                                          path: path, comments: comments, openDeepLink: openDeepLink)
                             .id(path)
                     } else if case .failed(let message) = paths {
-                        unavailable(message)
+                        StateView("Pages unavailable", sentence: message) { Button("Retry") { attempt += 1 } }
                     } else if case .loading = paths {
                         StateView("Finding pages…")
                     } else {
@@ -200,10 +200,8 @@ struct MobilePagesView: View {
                 .id(attempt)
                 .task(id: attempt) {
                     do {
-                        let inventory = try await client.query.workspaceFind(placement.workspace.id,
-                            machine: placement.machine, limit: 1)
-                        try Task.checkCancellation()
-                        paths = .value([inventory.latestScratchPage].compactMap { $0 } + inventory.scratch)
+                        let pages = try await client.query.scratchPages(placement.workspace.id, machine: placement.machine)
+                        if !Task.isCancelled { paths = .value(pages) }
                     } catch {
                         if !Task.isCancelled { paths = .failed(machineConnectionMessage(error)) }
                     }
@@ -215,10 +213,6 @@ struct MobilePagesView: View {
             }
         }
         .buttonStyle(LoopflowButtonStyle())
-    }
-
-    private func unavailable(_ message: String) -> some View {
-        StateView("Pages unavailable", sentence: message) { Button("Retry") { attempt += 1 } }
     }
 }
 

@@ -54,10 +54,8 @@ struct WorkPagesView: View {
         .padding(Spacing.sm)
         .task(id: attempt) {
             do {
-                // The server returns scratch metadata independently of the ranked paths limit.
-                let inventory = try await query.workspaceFind(files.workspace, machine: files.machine, limit: 1)
-                try Task.checkCancellation()
-                discovery = .available([inventory.latestScratchPage].compactMap { $0 } + inventory.scratch)
+                let paths = try await query.scratchPages(files.workspace, machine: files.machine)
+                if !Task.isCancelled { discovery = .available(paths) }
             } catch {
                 if !Task.isCancelled { discovery = discovery.failed(error.localizedDescription) }
             }
@@ -86,11 +84,7 @@ private struct PageReader: View {
                         return try await query.repositoryPath(workspace.repository.rawValue)
                     }) : nil
                 TaskHTMLView(html: html, baseURL: base, bridge: bridge) { url in
-                    Task {
-                        do { try await store.openChatLink(url, using: query) }
-                        catch is CancellationError {}
-                        catch { store.notices.post(Notice(error.localizedDescription)) }
-                    }
+                    store.openDeepLink(url, using: query)
                 }
             } else if let failure = page.failure {
                 StateView("Review page unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }

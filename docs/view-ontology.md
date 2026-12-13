@@ -108,10 +108,10 @@ Five concerns have separate owners.
 
 ### Checkpoints & composer ownership
 
-One answering surface (`CheckpointCard(.interactive)`) and one `CheckpointReply` owner in `WorkStore` handle every checkpoint across Chat, zero-Session Work, and Mobile:
+Desktop keeps checkpoint replies in `WorkStore`. Mobile uses `CheckpointReply` in Chat and Waiting.
 
 - `CheckpointCard(.interactive)` docks directly above the scoped `Composer` in the owning Work's Session pane with a clean top hairline and zero left stripe. A Work with zero Sessions and an active checkpoint mounts that same framed Session pane beside `Brief`.
-- `CheckpointCard(.pointer)` renders the compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer (clicking switches TUI → Chat and focuses the answering card).
+- `CheckpointCard(.pointer)` renders the compact one-row jump affordance in `WaitingPopover`, `Brief`, `Workflow`, and the TUI footer (clicking switches TUI → Chat and focuses the answering card).
 - The scoped `Composer` (`72–76 pt` resting height) mounts in the Session pane's footer while Chat is visible, unmounts under TUI (moving the model switcher into the Session header/menu), and is dedicated to steering (for an Area with children and zero Sessions, it docks in the `Brief` pane footer for subtree Steer).
 
 ---
@@ -132,35 +132,19 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 
 ## 5. History & deep links
 
-Navigation, cross-pane jumps, `⌘K` Command Palette, `⌃Tab` held MRU, `WorkVisitLog` Back/Forward history, and `loopflow://` deep links all route through one typed `ViewAddress` (`swift/Loopflow/Models/ViewAddress.swift`) paired with unified `PaneFocus`:
+`ViewAddress` pairs a Desktop
+Place (All Work, Work, Workspace or Session) with an optional Companion
+target. A file target identifies its Machine and Workspace. A turn comparison
+keeps the original before and after revisions.
 
-```swift
-public struct ViewAddress: Hashable, Codable, Sendable {
-    public let place: Place
-    public let target: Target?
-
-    public enum Place: Hashable, Codable, Sendable {
-        case allWork
-        case work(WorkId)
-        case workspace(MachineId, WorkspaceId)
-        case session(MachineId, SessionId)
-    }
-
-    public enum Target: Hashable, Codable, Sendable {
-        case session(MachineId, SessionId, SessionMode)
-        case file(MachineId, WorkspaceId, path: String, line: Int?, revision: String?)
-        case changes(WorkId, MachineId, comparison: String, path: String?, side: DiffSide?, line: Int?)
-        case run(MachineId, RunId, step: String?)
-        case checkpoint(MachineId, runStepId: String, generation: Int)
-        case page(WorkspaceId, path: String)
-        case shell(WorkspaceId, shellId: String)
-    }
-}
-```
-
-- **History vs mode vs MRU:** Back/Forward (`⌘[` / `⌘]`) steps across `Place` entries with saved `PaneFocus` and scroll position. Switching `Mode` updates the current entry in place. Held `⌃Tab` MRU stays distinct from Back/Forward inside `PaletteShell`.
-- **Persistence boundaries:** Modes and selections persist per Work; seam ratios, sidebar visibility, and zoom persist per window; drafts persist per target. Preference decoders retain legacy `WorkCanvas` JSON (`"ready"`, `{allWork}`, `{page: …}`) so upgrades never discard saved preferences.
-- **CLI & URL entry points:** `lf open` and `loopflow://<repo>/task/<ID>?path=<path>&line=<n>` deep links route directly into `ViewAddress` (opening checkout file references in **Companion → Files** instead of Finder). Future direct CLI subcommands (`lf desktop files`, `lf desktop diff`) remain out of scope for Protocol Rev 33 and require matching CLI/URL contract and DTO tests when added.
+- Back and Forward restore the visit’s focus and scroll position. Changing
+  modes updates that visit in place. Hold **⌃Tab** to cycle by recency.
+- The window remembers each Place’s last selection per mode. Preferences
+  save visit targets, split ratios, sidebar visibility, zoom and Shell tab IDs.
+  Restoring a visit never starts a shell. Legacy `ready` and `page` entries
+  still decode.
+- `lf open` and `loopflow://<repo>/task/<ID>?path=<path>&line=<n>` open
+  checkout files in Companion when the link identifies a single Workspace.
 
 ---
 
@@ -189,7 +173,15 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 33 with
 
 ### Mobile interaction & frame
 
-`MachineConnectionView` handles address and QR pairing before `MobileDeckView`. Home opens on **Waiting** beside **Work** (with `"Open Work"` entering the Work deck directly from a Waiting item). Inside a Work, the deck renders full-bleed on `palette.stage` with Loopflow palette ink on all toolbar icons (zero default system blue), bottom `DeckTabBar` (`Work · Chat · Companion`) with a neutral `selectionEdge` underline, horizontal swipes between panels, a thumb-zone Companion `ModeStrip` (`Brief · Changes · Files · Workflow · Pages · Shell`) directly above `DeckTabBar` (scrolling horizontally with `ScrollViewReader` on compact widths and Accessibility Dynamic Type), a pinch-out `SessionOverviewGridView` from Chat, and `MobileSheetContainerView` for nested readers. Unavailable and failed reads render dated cached content or explicit `StateView` notices (never `EmptyView()`). Hardware-keyboard commands, `ViewAddress` deep links, and Dynamic Type follow iOS conventions.
+After pairing, `MobileDeckView` opens on Waiting beside Work. Inside a Work,
+`DeckTabBar` switches full-bleed panels with a neutral selection underline.
+The scrollable Companion `ModeStrip` sits above the tabs. Shell follows the
+live terminal and stays out of saved reading modes. Pinch inward in Chat for
+`SessionOverviewGridView`. Nested readers use `MobileSheetContainerView`.
+Failed reads show dated cached content or a `StateView` with recovery actions.
+
+Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier
+Runs. Each app supplies the current Run and its own checkpoint navigation.
 
 ---
 

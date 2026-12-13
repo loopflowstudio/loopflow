@@ -168,12 +168,8 @@ Machine is live and healthy.
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-Open a Work from the sidebar or press **⌘K** to jump straight to it: your
-conversation sits beside the five-mode **Companion** pane (**Brief**,
-**Changes**, **Files**, **Workflow**, **Pages**). Press **⌥⌘2** to review the
-branch diff and leave Shift-clicked line notes, **⌘P** to jump into a file,
-**⌘J** to dock a full-width workspace **Shell** below the canvas without
-restarting your terminal, or **⇧⌘↩** to zoom any pane.
+Open a Work from the sidebar or press **⌘K** to find it. Use **Companion**
+to review changes, read files and follow the workflow beside your conversation.
 
 - **Sidebar tree and quiet status.** The sidebar lists your attended Work under
   its parent hierarchy (unattended ancestors appear as quiet group rows so
@@ -230,14 +226,12 @@ restarting your terminal, or **⇧⌘↩** to zoom any pane.
   **Retry** without hiding navigation, `● N`, or Machine health. The sidebar
   toggle icon lives in the top `32 pt` zone clear of the window buttons
   (**⌘\\**).
-- **Command Palette (`⌘K`) and recent switcher (`⌃Tab`).** Press **⌘K**
-  anywhere in the window—including from a terminal or web view—to open the
-  Command Palette and jump to any Work, Session, **Companion** mode, file, or
-  command. Press **Esc** to cancel and return focus cleanly to the exact pane
-  or terminal you came from. Hold **Control** and press **Tab** (**⌃Tab** /
-  **⌃⇧Tab**) to open the same palette shell in recent-visits mode (without a
-  search field) across Repos and Machines; release **Control** to open the
-  highlighted destination or press **Esc** to cancel.
+- **Command Palette.** Press **⌘K** to search Work, Sessions, Companion
+  modes, files in the selected Workspace and available commands. **Esc**
+  returns focus to the previous pane or terminal.
+- **Recent visits.** Hold **Control** and press **Tab** to cycle through
+  recent destinations across repositories and Machines. Add **Shift** to go
+  backward. Release **Control** to open the selection or press **Esc** to cancel.
 - **Next waiting.** Click `● N` in the header to choose a live waiting item, or
   press **⌘⇧U** to cycle through the same list. The list includes unanswered
   checkpoints addressed to you and blocked PR landings across Machines. The
@@ -266,68 +260,38 @@ restarting your terminal, or **⇧⌘↩** to zoom any pane.
   composer for an Area with zero Sessions). Choose **Open** in the confirmation
   to see the draft. File and image references point to this Mac. Text and web
   links work on any Machine.
-- **Companion pane (`Brief · Changes · Files · Workflow · Pages`).** On wide
-  canvases (`>= 840 pt` available canvas width), the Session pane sits beside
-  the five-mode **Companion** pane inside one identity-preserving layout. The
-  default split caps the Session column to the reading measure
-  (`min(62%, 720 pt + insets)`), with snap points at the measure cap and `50%`,
-  and persists per window so switching Work never jumps the divider. Below
-  `840 pt` canvas width, the canvas collapses cleanly to a single framed pane
-  with a **Conversation │ Companion** switcher (plus **Shell** when a Shell
-  dock is open) in the pane header while keeping the wide split ratio and
-  keeping running terminals mounted across resizes, zoom (**⇧⌘↩**), and Shell
-  toggles. The Companion header shows the active mode as icon + label with a
-  neutral bottom underline and keeps inactive modes as quiet icon buttons with
-  shortcut tooltips (`⌥⌘1`–`⌥⌘5`), alongside **Attend**/**Unattend**,
-  **Memory** (search, edit, promote, or retire local and inherited
-  [work memory](work.md#memory)), **Zoom** (**⇧⌘↩**), and `…`:
-  - **Brief (`⌥⌘1`).** Opens with a quiet metadata line (without repeating the
-    header's Work title) followed by the brief, children table, a concise Run
-    status summary with **View Workflow** (avoiding duplicate step lists),
-    Workspaces, Sessions, **Proof-of-work receipts** (refreshing when execution
-    changes), and **Settings & Routing** (showing which scope selected a
-    Skill’s Agent and how much it cost; unpriced spend appears as `—`). Actions
-    without backing server support stay hidden (**Bind to Work…** appears on
-    local unbound Sessions).
-  - **Changes (`⌥⌘2`).** Reviews the Work's checkout diff against its base (or
-    a turn's pinned `(before, after)` snapshots jumped from **Open in Changes**
-    on a Chat turn-diff card). Unknown line counts stay blank (never `0`).
-    Select a line and Shift-click another to pin a line note into the Work's
-    review comments, navigate files and hunks with `j`/`k`/`n`/`p`, and switch
-    between **Whole file** and **Back to diff** without losing your hunk or
-    line. Choose a Workspace for Work on several Machines. If two active
-    Workspaces share a Machine, **Changes** cannot tell their diffs apart.
-    **Changes** requires a bound Work. In an unbound Workspace you can
-    browse directories, search filenames and open **Shell**. Opening file
-    contents and following live edits require a bound Work.
-  - **Files (`⌥⌘3`, `⌘P`).** Hierarchical directory tree paged one directory at
-    a time (`workspace.files.ls`) and updated live on edits
-    (`workspace.files.watch`), with **⌘P** filename search
-    (`workspace.files.find`) and a locally syntax-highlighted source viewer.
-    Binary files, files over `1 MB` (truncated), missing files, empty
-    directories, and drafts retained after an incomplete save show an
-    explanation. Click a checkout file reference in Chat or open a
-    `loopflow://…?path=<file>&line=<n>` link to jump to that line in **Files**.
-  - **Workflow (`⌥⌘4`).** Shows the active Run's executed steps in order
-    (`run.show`) with execution ordinal, state, exit code, verbatim monospace
-    error on failure, links to the step's Session and Checkpoint pointer, and a
-    list of prior Runs (`run.ls`).
-  - **Pages (`⌥⌘5`).** Renders compiled `.lf/scratch/*.html` review pages
-    inline (excluding raw `*.page.html` sources), opened from **Chat** page
-    cards (**Open full page**), Checkpoint `page_path` pointers, or the Pages
-    switcher. Preserves offline content blocking, native confirmation sheets
-    for direct action buttons, and local focus, reading remote pages over the
-    server instead of local `file://` URLs.
-- **Workspace Shell dock (`⌘J`).** Press **⌘J** to open a full-width workspace
-  **Shell** dock beneath the canvas. Zero shells spawn until you explicitly
-  open the dock; the first open starts one shell tab in the Workspace at the
-  dock's measured size. Pressing **⌘J** again hides the dock while keeping the
-  server PTY and mounted terminal alive (suspending input and focus). Closing a
-  tab sends `workspace.shell.close`, and closing the last tab removes the dock.
-  Tab IDs persist per Workspace; if a shell ended while detached, reopening
-  shows its ended state with **New shell** rather than silently spawning a
-  replacement. On narrow canvases (`< 840 pt`), an open Shell is reachable from
-  the pane header switcher alongside **Conversation** and **Companion**.
+- **Companion pane.** Drag the divider beside your conversation to adjust
+  the split. Desktop remembers it across Work. Below 840 pt of canvas width,
+  use the pane header to switch between **Conversation**, **Companion** and
+  an open **Shell**. Resizing and zooming keep terminals mounted.
+  - **Brief (⌥⌘1)** shows the brief, children, Run status, Workspaces,
+    Sessions, verification receipts and routing costs. Use the header to
+    attend Work or manage [memory](work.md#memory). A local unbound Session
+    offers **Bind to Work…**.
+  - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
+    from Chat pins the comparison to that turn’s snapshots. Unknown line
+    counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
+    line, Shift-click the end of the range, then choose **Pin note**.
+    **Whole file** and **Back to diff** keep your place. Choose a Workspace
+    for Work on several Machines. Changes needs a bound Work and cannot
+    distinguish two of its active Workspaces on the same Machine.
+  - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
+    filenames, or click a file reference in Chat to jump to the cited line.
+    The reader flags binary, missing and truncated files and drafts retained
+    after an incomplete save. You can browse and search an unbound Workspace.
+    Reading file contents and following live edits require a bound Work.
+  - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
+    codes, errors and links to conversations and checkpoints. Choose an
+    earlier workflow to inspect its steps.
+  - **Pages (⌥⌘5)** displays compiled HTML from `.lf/scratch`, including
+    pages linked from Chat and checkpoints. Source fragments ending in
+    `.page.html` stay out of the list. Pages load offline and ask for
+    confirmation before running an action.
+- **Workspace Shell (⌘J).** The first open starts a shell in the selected
+  Workspace, even when unbound. Press **⌘J** again to hide the dock and
+  keep the shell running. Closing the last tab removes the dock. Desktop
+  remembers tabs per Workspace. If a shell ended while detached, choose
+  **New shell** to start another.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
@@ -335,8 +299,8 @@ restarting your terminal, or **⇧⌘↩** to zoom any pane.
   to switch or choose **Open beside** to split a second Session horizontally.
   The pane header holds the **Chat │ TUI** switch and `…` for **Activity**,
   **Live tail**, viewer details, and opening a terminal in Ghostty, Herdr, or
-  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work, zooming away, or
-  returning to **Chat** detaches hidden terminal viewers. Desktop retries a
+  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work
+  or returning to **Chat** detaches the Session viewer. Desktop retries a
   transient attachment failure once. Quitting Desktop leaves Sessions on their
   Machines so they enter
   [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
@@ -477,8 +441,8 @@ pointer or scrolling dismisses the hint immediately.
   top-trailing corner without shifting text; scrolling hides it until you move
   the pointer.
 - Click a local or remote checkout file reference in Chat to open it in
-  **Companion → Files** at the cited line. Safe local documents outside the
-  checkout are revealed in Finder. Bare and Markdown `loopflow://`
+  **Companion → Files** at the cited line. Paths outside the Workspace
+  show a notice. Bare and Markdown `loopflow://`
   links in prose jump directly to the target Work, Session, or
   `?path=<file>&line=<n>` location, and matching PR references open the diff or
   pull request.
@@ -593,8 +557,7 @@ Each completed reference stays editable at the caret and travels as typed.
   agent turn. **Cancel** stops it. The shell reads from `/dev/null` and times out
   after 15 seconds. Its removable chip includes the exit code and up to 64 KiB
   of combined output, with truncation marked. For a remote checkout, the
-  composer names the owning Machine and points to the workspace **Shell** dock
-  (**⌘J**).
+  composer names the owning Machine. Use **⌘J** to open a Workspace shell.
 - **Quote a reply.** Select a passage and click **Cite in composer**, or choose
   **Cite** from the turn’s context menu for the whole reply. Click the quote
   chip to jump to its source while that turn is loaded.
@@ -695,7 +658,7 @@ With the transcript focused, use these shortcuts.
 | `/` | Focus the composer |
 | `h` | Save the reading position for iPhone (interactive Sessions) |
 | `v` or **⌘⇧D** | Cycle activity (**Grouped**, **Full**, **Essential**); **⌘⇧D** works from the composer too |
-| `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** stays Navigate) |
+| `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** opens the Command Palette) |
 | `Esc` | Close the nearest layer (Command Palette → command list → completion picker → Find → cite pill → composer focus → turn focus) and return focus to the previous target—composer, transcript, or terminal, with `PageUp`/`PageDown` and `j`/`k` working immediately |
 
 Chat shortcuts (**⌘F**, **⌘S**, **⌘⇧D**, and single-key reading keys) apply only
@@ -733,7 +696,7 @@ ends.
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
 | Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
-| Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the workspace **Shell** dock (**⌘J**). **TUI** stays one toggle away for interactive Sessions |
+| Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. Use **⌘J** for a remote Workspace shell. **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -861,16 +824,11 @@ connection errors from ended rentals.
 
 ## Loopflow Mobile
 
-Loopflow Mobile opens on **Waiting** beside **Work**, speaking the same
-Run-state vocabulary as Desktop (**All**, **Waiting**, **Working**,
-**Stopped**, **Idle**, **Done**) filtered strictly by Run state from live
-`machines.state` reports rather than terminal program status.
+Loopflow Mobile opens on **Waiting**. Tap a checkpoint to review the question
+and choose an answer, or tap a blocked PR landing to see what needs attention.
+**Open Work** takes you to the full conversation and Companion.
 
-In **Waiting**, tap any checkpoint addressed to you or blocked PR landing
-across the paired Machine and its registered peers to read the question, answer
-it directly with full-width `44 pt` neutral touch buttons (no numeral keycaps
-or guessed default accent), or tap **Open Work** to enter the Work's
-three-panel deck directly. Your reply pins the reporting Machine and shows as
+Your reply goes to the reporting Machine and shows as
 **Sending** immediately. If another device answered first, you see its winning
 answer. A refused reply restores the draft and shows the Machine's message. If
 a reply drops before confirmation, it shows **Reply unconfirmed** with **Check
@@ -879,29 +837,23 @@ returns—resolving to the recorded answer, clearing if the step moved on, or
 re-enabling the buttons without ever auto-resending.
 
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
-time and enables replies only when it receives a live report again. Switch to
-**Work** to browse open Work from `work.ls` under the shared status filter.
+time. You can reply again when a live report arrives. In **Work**, choose
+**All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
+**Stopped** and **Idle** use live Run status.
 
-Open a Work on your iPhone or iPad over Tailscale. A Work with a conversation
-opens in **Chat**; until it has one, it opens in **Companion**. The active
-panel renders full-bleed on the stage surface with Loopflow palette ink on all
-toolbar icons. Reading, steering, and switching Work preserve the grid size of
-the terminal on your Machine. [Connect your phone](server.md#phone-access).
+[Connect your phone](server.md#phone-access) over Tailscale. Work opens in
+**Chat** when it has a conversation and in **Companion** otherwise. Reading,
+steering and switching Work preserve the terminal grid on your Machine.
 
-- **Move between panels and Companion modes.** While viewing a Work, use the
-  bottom **Work · Chat · Companion** tab bar (with a neutral underline beneath
-  the active tab, staying below the software keyboard) or swipe right to the
-  Work list and left to **Companion**. Inside **Companion**, a thumb-zone mode
-  strip sits directly above the bottom tab bar for **Brief**, **Changes**,
-  **Files**, **Workflow**, **Pages**, and **Shell** (`44 pt` touch targets,
-  scrolling horizontally when needed on compact screens or larger Dynamic Type
-  sizes). **Brief** and **Workflow** are available before a Workspace exists.
-  **Files**, **Changes**, **Pages**, and **Shell** show **No Workspace yet**
-  until one is available. Failed reads show when cached content was received
-  or offer **Retry**. From the list, tap a tab or swipe
-  left from the trailing edge to return to the selected Work. Swiping a row
-  keeps its usual actions. Panels keep their scroll positions, and a swipe in
-  progress keeps its place when you rotate.
+- **Move between panels.** Tap **Work**, **Chat** or **Companion** at the
+  bottom, or swipe between panels. From the Work list, swipe left from the
+  trailing edge to return to the selected Work. Swiping a row keeps its
+  usual actions. Panels keep their scroll positions through rotation.
+- **Switch Companion modes.** Swipe the strip above the tabs to reach
+  **Brief**, **Changes**, **Files**, **Workflow**, **Pages** and **Shell**.
+  **Brief** and **Workflow** work before a Workspace exists. The other modes
+  show **No Workspace yet**. Returning to a Work restores its last reading
+  mode. Open **Shell** explicitly to connect.
 - **Switch Work.** Tap the top-leading **Overview** grid button or the active
   Work title in the header, pinch inward on the transcript, or press **⌘O** to
   open **Session Overview**. It shows conversations under the list’s current

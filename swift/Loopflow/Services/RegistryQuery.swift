@@ -557,6 +557,12 @@ public struct RegistryQuery: Sendable {
             .decode(TaskFileSnapshot.self)
     }
 
+    /// Scratch metadata is independent of the ranked filename limit.
+    public func scratchPages(_ workspace: WorkspaceId, machine: String) async throws -> [String] {
+        let inventory = try await workspaceFind(workspace, machine: machine, limit: 1)
+        return [inventory.latestScratchPage].compactMap { $0 } + inventory.scratch
+    }
+
     /// Matching paths across a Workspace.
     public func workspaceFind(_ workspace: WorkspaceId, machine: String?, query: String? = nil,
                               limit: UInt? = nil) async throws -> TaskFileInventory {

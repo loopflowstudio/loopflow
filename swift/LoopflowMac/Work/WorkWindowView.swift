@@ -7,7 +7,6 @@ struct WorkWindowView: View {
     let deck: WorkSessionDeckStore
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
-    @FocusState private var filterFocused: Bool
     @State private var sidebarFocused = false
 
     var body: some View {
@@ -47,7 +46,7 @@ struct WorkWindowView: View {
         switch store.canvas {
         case .allWork:
             Pane(isFocused: true) {
-                WorkOutlinerView(store: store, filterFocused: $filterFocused)
+                WorkOutlinerView(store: store)
             }
         case .work, .workspace, .session:
             let selection = store.canvas

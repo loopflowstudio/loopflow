@@ -8,7 +8,6 @@ import ViewInspector
 
 @MainActor
 struct WorkDesktopTests {
-    @FocusState private var filterFocused: Bool
 
     @Test func outlinerPagesDoNotOpenWorkAndClosingHandsBackToTheOpenParent() async throws {
         try await withLiveFixture { store, _ in
@@ -21,7 +20,7 @@ struct WorkDesktopTests {
             let area = try #require(store.projection.ancestors(of: task.id).first)
             let row = WorkTable(store: store, rows: [.work(task)])
             let sidebar = WorkSidebarView(store: store)
-            let outliner = WorkOutlinerView(store: store, filterFocused: $filterFocused)
+            let outliner = WorkOutlinerView(store: store)
             let sentence = "Land the checked head?"
             try row.inspect().find(button: task.work.title).tap()
             #expect(store.canvas == .work(task.id))
@@ -99,21 +98,13 @@ struct WorkDesktopTests {
             window.contentView = host
             defer { window.contentView = nil }
 
-            @MainActor func waitForProof(_ label: String) async throws {
-                try await eventually(label, timeout: .seconds(5)) {
-                    window.layoutIfNeeded()
-                    host.displayIfNeeded()
-                    return showsAXText(label, in: host)
-                }
-            }
-
-            try await waitForProof("Proof-of-work receipts · 1 command")
+            try await host.waitForAX("Proof-of-work receipts · 1 command")
             await fixture.setWorkProof(nil, for: work)
             let unbound = try #require(store.projection.unboundSessions.first)
             let session = ViewAddress.Place.session(machineId: unbound.machine, id: unbound.value.id)
             try await store.bind(session, to: work)
             try await awaitWorkChange { store.projection.workID(for: session) == work }
-            try await waitForProof("No verification commands recorded")
+            try await host.waitForAX("No verification commands recorded")
         }
     }
 
@@ -123,7 +114,7 @@ struct WorkDesktopTests {
             #expect(store.projection.waiting.isEmpty)
             store.navigate(to: .init(place: .allWork))
             #expect(store.canvas == .allWork)
-            let outliner = WorkOutlinerView(store: store, filterFocused: $filterFocused)
+            let outliner = WorkOutlinerView(store: store)
             let content = try outliner.inspect()
             _ = try content.find(text: "Land the checked head?")
             let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
@@ -544,12 +535,12 @@ struct WorkDesktopTests {
             #expect(deck.existingPanes(for: .work(work))?.open.count == 1)
             let first = try #require(stop.checkpoint.options.first)
             try await eventually("the checkpoint dock takes keyboard focus", timeout: .seconds(5), showing: {
-                "key=\(window.isKeyWindow), responder=\(String(describing: window.firstResponder)), question=\(showsAXText(stop.checkpoint.question, in: host))"
+                "key=\(window.isKeyWindow), responder=\(String(describing: window.firstResponder)), question=\(host.axElement(stop.checkpoint.question) != nil)"
             }) {
                 window.layoutIfNeeded()
                 host.displayIfNeeded()
                 return window.firstResponder !== window && !(window.firstResponder is NSTextView)
-                    && showsAXText(stop.checkpoint.question, in: host)
+                    && host.axElement(stop.checkpoint.question) != nil
             }
             window.sendEvent(try terminalKeyEvent("1", 18, windowNumber: window.windowNumber))
             try await awaitWorkChange { store.checkpointReply(for: stop)?.sentence != nil }
@@ -628,7 +619,7 @@ struct WorkDesktopTests {
             }) {
                 window.layoutIfNeeded()
                 host.displayIfNeeded()
-                return showsAXText("Waiting in terminal", in: host) && showsAXText(prompt.displayText, in: host)
+                return host.axElement("Waiting in terminal") != nil && host.axElement(prompt.displayText) != nil
             }
             #expect(store.projection.waitingItems(for: work).isEmpty)
             store.navigate(to: .init(place: .work(reply)))
@@ -637,7 +628,7 @@ struct WorkDesktopTests {
             #expect(store.restoringVisit.focus == .terminal(address))
             try await eventually("history returns to Chat", timeout: .seconds(5)) {
                 window.layoutIfNeeded()
-                return showsAXText("Waiting in terminal", in: host)
+                return host.axElement("Waiting in terminal") != nil
             }
             #expect(WorkAction.nextWaiting.perform(store))
             #expect(store.canvas == .work(reply))
@@ -665,21 +656,8 @@ struct WorkDesktopTests {
             let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = host
             defer { window.contentView = nil }
-            try await eventually("Remote file contents", timeout: .seconds(5)) {
-                window.layoutIfNeeded()
-                host.displayIfNeeded()
-                return showsAXText("func reconnect(to machine: Machine) async throws -> Connection {", in: host)
-            }
+            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
         }
-    }
-
-    private func showsAXText(_ label: String, in element: NSObject) -> Bool {
-        for name in ["accessibilityLabel", "accessibilityValue"] where element.responds(to: NSSelectorFromString(name)) {
-            if element.value(forKey: name) as? String == label { return true }
-        }
-        guard element.responds(to: NSSelectorFromString("accessibilityChildren")),
-              let children = element.value(forKey: "accessibilityChildren") as? [NSObject] else { return false }
-        return children.contains { showsAXText(label, in: $0) }
     }
 
     @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {

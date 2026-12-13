@@ -69,7 +69,9 @@ struct WorkCanvasIdentityTests {
             #expect(terminal.acceptsFirstResponder == (step.frames[.shell] != nil))
             if step.frames[.shell] == nil { #expect(terminal.frame.size == previous) }
         }
-        #expect(pool.lastMountedSizes[id] != nil && pool.lastMountedSizes[other] == nil)
+        let sibling = pool.view(for: other)
+        #expect(sibling !== terminal && sibling.surface == nil)
+        pool.release(other)
     }
     #endif
 

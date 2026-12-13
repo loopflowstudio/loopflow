@@ -36,6 +36,43 @@ struct WorkCanvasIdentityTests {
         #expect(layout(width: 839, focused: .shell, dock: true).frames[.shell]?.height == 700)
     }
 
+    #if canImport(GhosttyKit)
+    @Test(.requiresDisplay)
+    func parkedGhosttyKeepsItsMountAndOwnSizeButRefusesInput() throws {
+        _ = NSApplication.shared
+        let pool = GhosttySurfacePool()
+        let id = TerminalIdentity.shell("tab", workspaceId: .init(rawValue: "ws_a"), machineId: "machine")
+        let other = TerminalIdentity.shell("tab", workspaceId: .init(rawValue: "ws_b"), machineId: "machine")
+        let terminal = pool.view(for: id)
+        func canvas(_ layout: CanvasLayout) -> some View {
+            WorkCanvasHost(mountedPanes: [id], frames: layout.frames[.shell].map { [id: $0] } ?? [:],
+                           dividers: layout.dividers, resize: { _, _ in }) { _, visible in
+                GhosttyTerminalView(workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"],
+                                    terminal: id, surfacePool: pool, isFocused: visible)
+            }
+        }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 841, height: 700),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: canvas(layout(width: 841, dock: true)))
+        window.contentView = host
+        defer { window.contentView = nil; pool.release(id) }
+        host.layoutSubtreeIfNeeded()
+        let mount = try #require(terminal.superview)
+        let surface = try #require(terminal.surface)
+        for step in [layout(width: 840, dock: true), layout(width: 839, dock: true),
+                     layout(width: 839, focused: .shell, dock: true), layout(width: 841),
+                     layout(width: 841, zoomed: true, dock: true), layout(width: 841, dock: true)] {
+            let previous = terminal.frame.size
+            host.rootView = canvas(step)
+            host.layoutSubtreeIfNeeded()
+            #expect(terminal.superview === mount && terminal.surface == surface)
+            #expect(terminal.acceptsFirstResponder == (step.frames[.shell] != nil))
+            if step.frames[.shell] == nil { #expect(terminal.frame.size == previous) }
+        }
+        #expect(pool.lastMountedSizes[id] != nil && pool.lastMountedSizes[other] == nil)
+    }
+    #endif
+
     @Test func resizingZoomAndDockNeverRecreateANativeView() throws {
         _ = NSApplication.shared
         let counts = MountCounts()

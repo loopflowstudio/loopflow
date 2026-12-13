@@ -129,8 +129,8 @@ struct GhosttyTerminalMountTests {
     func detachedOrHiddenTerminalCannotTakeFocus() throws {
         _ = NSApplication.shared
         let pool = GhosttySurfacePool()
-        let activeID = TerminalIdentity.shell("active", machineId: fixtureMachineId)
-        let hiddenID = TerminalIdentity.shell("hidden", machineId: fixtureMachineId)
+        let activeID = TerminalIdentity.shell("active", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
+        let hiddenID = TerminalIdentity.shell("hidden", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let active = pool.view(for: activeID)
         let hidden = pool.view(for: hiddenID)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 400),
@@ -159,7 +159,7 @@ struct GhosttyTerminalMountTests {
     func offWindowTerminalMount() async throws {
         _ = NSApplication.shared
         let pool = GhosttySurfacePool()
-        let identity = TerminalIdentity.shell("off-window-proof", machineId: fixtureMachineId)
+        let identity = TerminalIdentity.shell("off-window-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let terminal = pool.view(for: identity)
         let content = GhosttyTerminalView(
             workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"], env: [:],
@@ -197,7 +197,7 @@ struct GhosttyTerminalMountTests {
     func retainedTerminalRemount() async throws {
         _ = NSApplication.shared
         let pool = GhosttySurfacePool()
-        let identity = TerminalIdentity.shell("remount-proof", machineId: fixtureMachineId)
+        let identity = TerminalIdentity.shell("remount-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let terminal = pool.view(for: identity)
         let content = GhosttyTerminalView(
             workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"], env: [:],
@@ -455,7 +455,7 @@ struct GhosttyTerminalInputTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let reports = directory.appendingPathComponent("visibility")
-        let view = GhosttyMetalView(terminal: .shell("visibility-proof", machineId: fixtureMachineId),
+        let view = GhosttyMetalView(terminal: .shell("visibility-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId),
                                    frame: CGRect(x: 0, y: 0, width: 400, height: 200))
         view.workingDirectory = directory.path
         view.command = "/bin/sh -c " + shellEscape(
@@ -485,7 +485,7 @@ struct GhosttyTerminalInputTests {
         _ = NSApplication.shared
         let manager = GhosttyManager.shared
         manager.initialize()
-        let terminal = GhosttyMetalView(terminal: .shell("find-proof", machineId: fixtureMachineId))
+        let terminal = GhosttyMetalView(terminal: .shell("find-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId))
         terminal.workingDirectory = NSTemporaryDirectory()
         terminal.command = "/bin/cat"
         let mount = GhosttyTerminalMount(terminal: terminal)
@@ -526,7 +526,7 @@ struct GhosttyTerminalInputTests {
             contentRect: CGRect(x: 0, y: 0, width: 600, height: 300),
             styleMask: [.titled], backing: .buffered, defer: false
         )
-        let view = GhosttyMetalView(terminal: .shell("block-copy-proof", machineId: fixtureMachineId), frame: window.contentLayoutRect)
+        let view = GhosttyMetalView(terminal: .shell("block-copy-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId), frame: window.contentLayoutRect)
         window.contentView = view
         view.workingDirectory = NSTemporaryDirectory()
         // Feed known OSC 133 boundaries through a real PTY and Ghostty parser:
@@ -769,7 +769,7 @@ struct GhosttyTerminalInputTests {
         manager.initialize()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 300),
                               styleMask: [.titled], backing: .buffered, defer: false)
-        let view = GhosttyMetalView(terminal: .shell("keyboard-restore", machineId: fixtureMachineId))
+        let view = GhosttyMetalView(terminal: .shell("keyboard-restore", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId))
         window.contentView = view
         view.workingDirectory = NSTemporaryDirectory()
         view.command = buildGhosttyShellCommand(argv: ["/bin/sh", "-c",
@@ -804,7 +804,7 @@ struct GhosttyTerminalInputTests {
         let root = NSView(frame: window.contentLayoutRect)
         window.contentView = root
         let left = GhosttyMetalView(terminal: .session("left", machineId: fixtureMachineId), frame: CGRect(x: 0, y: 0, width: 400, height: 300))
-        let right = GhosttyMetalView(terminal: .shell("right", machineId: fixtureMachineId), frame: CGRect(x: 400, y: 0, width: 400, height: 300))
+        let right = GhosttyMetalView(terminal: .shell("right", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId), frame: CGRect(x: 400, y: 0, width: 400, height: 300))
         left.command = echoingSessionRelay
         right.command = "/bin/cat"
         for view in [left, right] {
@@ -852,7 +852,7 @@ struct GhosttyTerminalInputTests {
         )
         let root = NSView(frame: window.contentLayoutRect)
         let left = GhosttyMetalView(terminal: .session("left", machineId: fixtureMachineId), frame: CGRect(x: 0, y: 0, width: 200, height: 200))
-        let right = GhosttyMetalView(terminal: .shell("right", machineId: fixtureMachineId), frame: CGRect(x: 200, y: 0, width: 200, height: 200))
+        let right = GhosttyMetalView(terminal: .shell("right", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId), frame: CGRect(x: 200, y: 0, width: 200, height: 200))
         var focusedPane = "left"
         left.onFocus = { focusedPane = "left" }
         right.onFocus = { focusedPane = "right" }

@@ -241,8 +241,7 @@ final class GhosttySurfacePool {
     @ObservationIgnored private let runtime: GhosttyManager?
     /// The size mounts last gave a terminal; an unmounted start uses it so the
     /// provider lays out for the pane it will appear in.
-    @ObservationIgnored var lastMountedSize: CGSize?
-    private static let unmountedSize = CGSize(width: 1100, height: 700)
+    @ObservationIgnored var lastMountedSizes: [TerminalIdentity: CGSize] = [:]
 
     init(runtime: GhosttyManager? = nil) { self.runtime = runtime }
 
@@ -260,7 +259,8 @@ final class GhosttySurfacePool {
     @discardableResult
     func start(_ id: TerminalIdentity, workingDirectory: String, argv: [String],
                onSurfaceCreated: @escaping () -> Void, onSurfaceFailed: @escaping (String) -> Void) -> Bool {
-        guard let runtime, let command = buildGhosttyShellCommand(argv: argv, env: [:]) else { return false }
+        guard let runtime, let size = lastMountedSizes[id],
+              let command = buildGhosttyShellCommand(argv: argv, env: [:]) else { return false }
         let view = view(for: id)
         guard view.surface == nil, !view.childExited else { return false }
         view.workingDirectory = workingDirectory
@@ -270,7 +270,7 @@ final class GhosttySurfacePool {
         if case .uninitialized = runtime.state { runtime.initialize() }
         switch runtime.state {
         case .ready:
-            view.sizeDidChange(lastMountedSize ?? Self.unmountedSize)
+            view.sizeDidChange(size)
             view.createSurface(manager: runtime)
             return view.surface != nil
         case .failed(let reason):
@@ -412,6 +412,7 @@ final class GhosttySurfacePool {
     func discard(_ view: GhosttyMetalView) {
         guard views[view.terminal] === view else { return }
         views.removeValue(forKey: view.terminal)
+        lastMountedSizes.removeValue(forKey: view.terminal)
     }
 
     func enterTerminal(_ id: TerminalIdentity, from model: SessionChatModel) {
@@ -436,6 +437,7 @@ final class GhosttySurfacePool {
     /// preparing a replacement, so the old viewer cannot block it with Busy.
     @discardableResult
     func release(_ id: TerminalIdentity) -> Task<Void, Never>? {
+        lastMountedSizes.removeValue(forKey: id)
         guard let view = views.removeValue(forKey: id) else { return retiring[id]?.task }
         view.updateFocus(isFocused: false, isEnabled: false)
         guard view.detachRelay() else {
@@ -603,7 +605,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     let programStatus = ProgramStatusSurface()
     var terminalMarker: String {
         switch terminal {
-        case .shell(let id, _): id
+        case .shell(let id, _, _): id
         case .session: programStatus.incarnation.uuidString.lowercased()
         }
     }
@@ -1267,7 +1269,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         let ids: [String]
         switch terminal {
         case .session(let id, _): ids = [id]
-        case .shell(let id, _):
+        case .shell(let id, _, _):
             guard let session = programStatus.sessionId, measuredSession?.availability == .available else { return }
             ids = [id, session]
         }
@@ -1361,7 +1363,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     func sizeDidChange(_ newSize: CGSize) {
         guard newSize.width > 0, newSize.height > 0 else { return }
-        if window != nil { pool?.lastMountedSize = newSize }
+        if window != nil { pool?.lastMountedSizes[terminal] = newSize }
         if frame.size != newSize { setFrameSize(newSize) }
         updateContentScale()
     }
@@ -2051,7 +2053,7 @@ func terminalPasteText(from pasteboard: NSPasteboard) -> String? {
 // Stub view when GhosttyKit is not available
 @MainActor @Observable
 final class GhosttySurfacePool {
-    var lastMountedSize: CGSize?
+    var lastMountedSizes: [TerminalIdentity: CGSize] = [:]
     init(runtime: GhosttyManager? = nil) {}
     @discardableResult
     func start(_ id: TerminalIdentity, workingDirectory: String, argv: [String],

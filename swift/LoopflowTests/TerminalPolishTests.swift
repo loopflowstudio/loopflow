@@ -11,7 +11,7 @@ struct TerminalPolishTests {
     @Test("Connection feedback never changes terminal geometry")
     @MainActor
     func connectionFeedbackKeepsViewport() {
-        let terminal = GhosttyMetalView(terminal: .shell("geometry", machineId: "fixture"))
+        let terminal = GhosttyMetalView(terminal: .shell("geometry", workspaceId: .init(rawValue: "ws_fixture"), machineId: "fixture"))
         let mount = GhosttyTerminalMount(terminal: terminal)
         mount.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
         mount.addSubview(terminal)
@@ -36,7 +36,7 @@ struct TerminalPolishTests {
     @Test("A long close reason keeps Retry connection inside a narrow pane")
     @MainActor
     func longConnectionMessageKeepsRetryVisible() {
-        let terminal = GhosttyMetalView(terminal: .shell("narrow", machineId: "fixture"))
+        let terminal = GhosttyMetalView(terminal: .shell("narrow", workspaceId: .init(rawValue: "ws_fixture"), machineId: "fixture"))
         let mount = GhosttyTerminalMount(terminal: terminal)
         mount.frame = NSRect(x: 0, y: 0, width: 420, height: 300)
         mount.addSubview(terminal)
@@ -56,7 +56,7 @@ struct TerminalPolishTests {
     func unusedTerminalRelease() {
         weak var released: GhosttyMetalView?
         autoreleasepool {
-            let terminal = GhosttyMetalView(terminal: .shell("unused", machineId: "fixture"))
+            let terminal = GhosttyMetalView(terminal: .shell("unused", workspaceId: .init(rawValue: "ws_fixture"), machineId: "fixture"))
             released = terminal
         }
         #expect(released == nil)

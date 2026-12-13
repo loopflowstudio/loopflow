@@ -300,7 +300,6 @@ struct WorkDetailView: View {
             } else {
                 Text(workspace.branch).contentStrongFont()
             }
-            Text(workspace.path).codeFont().textSelection(.enabled)
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
                 let title = pr.number.map { "PR #\($0)" } ?? "Pull request"

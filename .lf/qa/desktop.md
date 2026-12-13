@@ -1,3 +1,5 @@
+Read when the change touches Loopflow Desktop, its native windows or screenshot fixtures.
+
 # Desktop QA
 
 ## Hermetic offscreen screenshots
@@ -22,6 +24,49 @@ To render a view against a private server (for example, a populated Settings sco
 ## Native journeys
 
 `uv run python scripts/benchmarks/desktop_latency.py --native --runs 1` mounts the real window and PTYs against a copy of the store. It reports only "trial failed" and deletes each trial's `test.log`; to find the failing `#require`, temporarily copy that log out beside the `result.json` read.
+
+## Isolated app bundle
+
+For QA against a private server, build a debug bundle in the same disposable
+runtime root. Use a fresh bundle identifier for isolated preferences and send
+deep links explicitly, so the default `loopflow://` handler stays intact.
+
+```bash
+swift build --package-path swift --product LoopflowMac
+QA_APP="$QA_ROOT/Loopflow QA.app"
+uv run python - "$QA_APP" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+sys.path.insert(0, "scripts")
+from app_bundle import install_app_executable
+from bundle_version import read_build_revision, read_release_version, stamp_bundle_version
+
+contents = Path(sys.argv[1]) / "Contents"
+contents.mkdir(parents=True)
+info = plistlib.loads(Path("swift/LoopflowMac/Info.plist").read_bytes())
+info.update(CFBundleIdentifier=f"com.loopflow.mac.qa.{uuid4().hex}",
+            CFBundleExecutable="Loopflow QA", SUEnableAutomaticChecks=False,
+            SUAutomaticallyUpdate=False)
+info.pop("CFBundleURLTypes", None)
+plist = contents / "Info.plist"
+plist.write_bytes(plistlib.dumps(info))
+stamp_bundle_version(plist, read_release_version(Path.cwd()), read_build_revision(Path.cwd()))
+install_app_executable(Path("swift/.build/debug").absolute(), plist, contents)
+PY
+codesign --force --deep --sign - "$QA_APP"
+open -n -F --env "LF_HOME=$QA_STORE" --env "LF_BIN=$QA_BIN" -a "$QA_APP"
+open -a "$QA_APP" --url "$QA_WORK_LINK"
+```
+
+Set `QA_ROOT` to the disposable runtime directory, `QA_STORE` to the private
+server's `LF_HOME`, and `QA_BIN` to its absolute `lf` path. If the private
+server also uses a disposable `HOME`, pass the same value with `open --env`.
+Keyboard automation requires an unlocked GUI session with Accessibility
+access. On a locked Mac, use explicit deep links and verify transport through
+the served protocol.
 
 ## Loopflow Dev on the live Machine
 

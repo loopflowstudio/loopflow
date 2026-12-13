@@ -3,6 +3,14 @@ import Loopflow
 import LoopflowDesign
 import Observation
 
+extension CompanionMode {
+    @MainActor static var items: [ModeStrip<Self>.Item] {
+        zip(allCases, WorkAction.modes).map { mode, action in
+            .init(mode, mode.rawValue, symbol: mode.symbol, shortcut: action.key.display)
+        }
+    }
+}
+
 extension ViewAddress.Target {
     var mode: CompanionMode {
         switch self {

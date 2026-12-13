@@ -95,7 +95,7 @@ struct TaskWorkspaceView: View {
               let model = sessionStream?.model, model.receivedAt != nil else { return nil }
         return SessionChatView.staleTitle(for: model, session: sessionSeed)
     }
-    private var mode: CompanionMode { terminal.link?.target == .shell ? .shell : deck.mode }
+    private var mode: MobileCompanion { MobileCompanion(deck.mode, terminal: terminal) }
     private var filesAsOf: Date? {
         guard case .value(let listing) = files.listings[""] else { return nil }
         return listing.receivedAt
@@ -174,7 +174,7 @@ struct TaskWorkspaceView: View {
         }
         // A conversation that begins while the screen shows takes the screen.
         .onChange(of: primarySession) { previous, next in
-            if previous == nil, next != nil, deck.allowsHitTesting(.companion), mode == .brief, !inSheet {
+            if previous == nil, next != nil, deck.allowsHitTesting(.companion), mode == .mode(.brief), !inSheet {
                 showPanel(.chat)
             }
         }
@@ -485,7 +485,7 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder private var companion: some View {
         switch mode {
-        case .brief:
+        case .mode(.brief):
             switch brief {
             case .loading: StateView("Reading brief…")
             case .failed(let message):
@@ -510,12 +510,12 @@ struct TaskWorkspaceView: View {
                 }
                 .refreshable { retryDetails += 1 }
             }
-        case .changes:
+        case .mode(.changes):
             TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet,
                             reportsAsOf: link != .connected && deck.resting == .companion,
                             connectionRetry: connectionRetry)
                 .id(workspace)
-        case .files:
+        case .mode(.files):
             TaskFilesTreeView(tree: files, path: "", open: sheet.present)
                 .preference(key: MobilePanelAsOf.self, value: link != .connected && deck.resting == .companion
                             ? MobileConnectionLine.asOf(filesAsOf) : nil)
@@ -524,7 +524,7 @@ struct TaskWorkspaceView: View {
                     if !files.listings.isEmpty { await files.reload() }
                     await files.follow()
                 }
-        case .workflow:
+        case .mode(.workflow):
             MobileWorkflowView(query: client.query, work: work, machine: detailKey.machine,
                                primary: detailKey.run?.id, current: workflow, retry: { retryDetails += 1 },
                                waiting: ready.readyTarget(for: work), open: { id in
@@ -532,7 +532,7 @@ struct TaskWorkspaceView: View {
                 showPanel(.chat)
             })
             .id(detailKey)
-        case .pages:
+        case .mode(.pages):
             MobilePagesView(client: client, row: row, refresh: { Task { await feed.refresh() } },
                             requested: $requestedPage, comments: reviewComments, openDeepLink: openDeepLink)
                 .id(row?.workspace?.workspace.id)

@@ -73,7 +73,7 @@ final class WorkPaletteController {
             ![WorkAction.search.id, WorkAction.reverse.id].contains(action.id) && action.enabled(store)
         }
         let commands = actions.map { action in
-            let mode = CompanionMode.items.first { $0.id.rawValue == action.title }
+            let mode = CompanionMode(rawValue: action.title)
             return Result(row: .init(action.title, symbol: mode?.symbol ?? "command", detail: action.key.display),
                           keywords: (mode == nil ? "Command " : "Companion ") + action.title,
                           destination: .command(action))

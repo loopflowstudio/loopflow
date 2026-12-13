@@ -4,6 +4,20 @@ import LoopflowMobile
 import SwiftUI
 import UIKit
 
+/// Shell follows the live terminal. Only reading modes survive a visit.
+enum MobileCompanion: Hashable {
+    case mode(CompanionMode)
+    case shell
+
+    @MainActor static let items: [ModeStrip<Self>.Item] = CompanionMode.allCases.map {
+        ModeStrip<Self>.Item(.mode($0), $0.rawValue, symbol: $0.symbol)
+    } + [.init(.shell, "Shell", symbol: "terminal")]
+
+    @MainActor init(_ mode: CompanionMode, terminal: MobileTerminal) {
+        self = terminal.link?.target == .shell ? .shell : .mode(mode)
+    }
+}
+
 /// One viewport onto Home, Chat and Companion. Moving the track never
 /// changes a panel's identity or layout.
 struct MobileDeckView: View {
@@ -67,10 +81,11 @@ struct MobileDeckView: View {
             }
             if let task = deck.task, !deck.showingOverview {
                 if deck.resting == .companion {
-                    ModeStrip(items: CompanionMode.items, selection: terminal.link?.target == .shell ? .shell : deck.mode) { mode in
-                        if mode == .shell {
+                    ModeStrip(items: MobileCompanion.items, selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
+                        switch destination {
+                        case .shell:
                             if terminal.link == nil { terminal.open(.shell, client: client, task: task) }
-                        } else {
+                        case .mode(let mode):
                             terminal.close()
                             deck.mode = mode
                         }

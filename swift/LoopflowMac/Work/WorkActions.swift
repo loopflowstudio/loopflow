@@ -94,7 +94,19 @@ struct WorkAction: Identifiable {
         }
     }
 
-    static let go = [search, allWork, sidebar, back, forward, recent, reverse, nextWaiting]
+    static let openFile = Self(id: "open-file", title: "Open File", defaultKey: .init(.character("p"), .command),
+                               enabled: { $0.canvas.selection != nil }) { store in
+        store.companion(for: store.canvas).searchRequest += 1
+        store.navigate(to: .init(place: store.canvas, target: .files))
+    }
+
+    static let modes = CompanionMode.allCases.enumerated().map { index, mode in
+        Self(id: "companion-" + mode.rawValue.lowercased(), title: mode.rawValue,
+             defaultKey: .init(.character(Character(String(index + 1))), [.option, .command]),
+             enabled: { $0.canvas.selection != nil }) { $0.showCompanion(mode) }
+    }
+
+    static let go = [search, openFile, allWork, sidebar, back, forward, recent, reverse, nextWaiting] + modes
     static let all = go + [unattend, undo] + numbered
 
     @discardableResult

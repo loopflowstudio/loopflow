@@ -295,17 +295,18 @@ restarting your terminal, or **⇧⌘↩** to zoom any pane.
     Select a line and Shift-click another to pin a line note into the Work's
     review comments, navigate files and hunks with `j`/`k`/`n`/`p`, and switch
     between **Whole file** and **Back to diff** without losing your hunk or
-    line. Multi-Machine Work offers a Machine picker; an unbound Workspace
-    shows an explicit notice explaining **Changes** requires a bound Work
-    (while **Files** and **Shell** operate directly on the Workspace).
+    line. Choose a Workspace for Work on several Machines. If two active
+    Workspaces share a Machine, **Changes** cannot tell their diffs apart.
+    **Changes** requires a bound Work. **Files** and **Shell** can use an
+    unbound Workspace directly.
   - **Files (`⌥⌘3`, `⌘P`).** Hierarchical directory tree paged one directory at
     a time (`workspace.files.ls`) and updated live on edits
     (`workspace.files.watch`), with **⌘P** filename search
     (`workspace.files.find`) and a locally syntax-highlighted source viewer.
     Binary files, files over `1 MB` (truncated), missing files, empty
-    directories, and dirty drafts render explicit states. Clicking a checkout
-    file reference in Chat or opening a `loopflow://…?path=<file>&line=<n>`
-    link jumps straight to **Files** at that line.
+    directories, and drafts retained after an incomplete save show an
+    explanation. Click a checkout file reference in Chat or open a
+    `loopflow://…?path=<file>&line=<n>` link to jump to that line in **Files**.
   - **Workflow (`⌥⌘4`).** Shows the active Run's executed steps in order
     (`run.show`) with execution ordinal, state, exit code, verbatim monospace
     error on failure, links to the step's Session and Checkpoint pointer, and a

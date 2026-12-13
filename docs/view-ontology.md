@@ -193,7 +193,7 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 33 with
 
 ---
 
-## 8. File-by-file accountability ledger (78 Mac + 23 iOS = 101 files)
+## 8. File-by-file accountability ledger (80 Mac + 23 iOS = 103 files)
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
@@ -201,7 +201,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
-### `swift/LoopflowMac/` (78 files)
+### `swift/LoopflowMac/` (80 files)
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -265,13 +265,14 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/LiveWorkTransport.swift` | Live `work.ls` / `machines.state` / RPC transport | `non-view` |
 | `Work/WorkActions.swift` | Per-window key monitor, window configuration & commands | `non-view` |
 | `Work/WorkCanvasHost.swift` | Stable pane mounts and split dividers for a Work | `framed` |
-| `Work/WorkCheckoutBrowser.swift` | Workspace file/diff browse state store | `non-view` |
-| `Work/WorkCheckoutBrowserView.swift` | Sheet for browsing files and changes | `not yet` |
+| `Work/WorkChangesView.swift` | Companion comparison, hunk navigation and review notes | `framed` |
 | `Work/WorkCheckpointDock.swift` | Checkpoint reply and zero-Session Conversation pane | `framed` |
-| `Work/WorkDetailView.swift` | Brief pane body with `PaneHeader`, `MetaLine`, `DataTable`, and `CheckpointCard(.pointer)` | `framed` |
+| `Work/WorkCompanionStore.swift` | Per-Place Companion targets and checkout resolution | `non-view` |
+| `Work/WorkDetailView.swift` | Companion `PaneHeader`, `ModeStrip` and Brief | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
-| `Work/WorkFilesView.swift` | Workspace file reader at the selected path and line | `framed` |
+| `Work/WorkFilesView.swift` | Paged Workspace tree, search and source reader | `framed` |
 | `Work/WorkOutlinerView.swift` | Place (`All Work` outliner on `DataTable`, `InputField`, and `InlineCallout`) | `framed` |
+| `Work/WorkPagesView.swift` | Compiled page discovery and embedded review reader | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
@@ -282,6 +283,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkTreeProjection.swift` | Work tree, attendance, waiting/working projection | `non-view` |
 | `Work/WorkVisitLog.swift` | Place Back/Forward & MRU history store | `non-view` |
 | `Work/WorkWindowView.swift` | Primary frame host (`WindowScaffold`, `.measuredWindowMetrics()`) | `framed` |
+| `Work/WorkWorkflowView.swift` | Executed steps, checkpoint links and Run history | `framed` |
 | `Work/WorkspaceActionsView.swift` | Brief workspace action controls and confirmations | `not yet` |
 
 ### `swift/LoopflowiOS/` (23 files)

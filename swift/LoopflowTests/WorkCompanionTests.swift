@@ -1,0 +1,231 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Foundation
+import Testing
+@testable import Loopflow
+@testable import LoopflowMac
+
+@MainActor
+struct WorkCompanionTests {
+    typealias Fixture = CompanionFixture
+    let files = WorkCheckoutFiles(workspace: Fixture.workspace, machine: Fixture.machine)
+
+    @Test func treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() async throws {
+        let log = CheckoutReadLog()
+        let tree = WorkFilesTreeStore(files: files, query: Fixture.query { await log.append($0) })
+        await tree.load("")
+        await tree.load("", cursor: tree.listings[""]?.value?.nextCursor)
+        #expect(tree.listings[""]?.value?.entries.map(\.path) == ["Sources", "README.md", "Package.swift"])
+        await tree.toggle("Sources")
+        let frame = try JSONDecoder().decode(TaskFilesRevision.self, from: Data("""
+            {"task_id":"work_review","machine_id":"home_studio","machine_label":null,
+             "checkout":"path","revision":"1","scratch_files":[]}
+            """.utf8))
+        await tree.receive(.available(frame))
+        await tree.receive(.available(frame))
+        #expect(await log.reads.count == 3)
+        await tree.toggle("Sources")
+        await tree.receive(.unavailable(lastGood: frame, reason: "Offline"))
+        #expect(tree.failure == "Offline")
+        await tree.receive(.available(frame))
+        #expect(tree.failure == nil && tree.listings["Sources"] == nil)
+        let reads = await log.reads
+        #expect(reads.count == 4)
+        #expect(reads.last == .workspaceFilesLs(files.workspace, machine: files.machine, path: ".", cursor: nil, showIgnored: false))
+    }
+
+    @Test func latePageCannotOverwriteANewerTree() async throws {
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        let (released, release) = AsyncStream.makeStream(of: Void.self)
+        let tree = WorkFilesTreeStore(files: files, query: Fixture.query { read in
+            if case .workspaceFilesLs(_, _, _, "next", _) = read {
+                signal.yield(())
+                for await _ in released { break }
+            }
+        })
+        await tree.load("")
+        let late = Task { await tree.load("", cursor: "next") }
+        defer { signal.finish(); release.finish(); late.cancel() }
+        for await _ in started { break }
+        await tree.refresh()
+        release.yield(())
+        await late.value
+        #expect(tree.listings[""]?.value?.nextCursor == "next")
+        #expect(tree.listings[""]?.value?.entries.count == 2)
+    }
+
+    @Test func modeShortcutsAndPinnedTurnsStayInOneVisit() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let place = store.canvas
+            let visit = store.restoringVisit.id
+            let companion = store.companion(for: place)
+            let target = ViewAddress.Target.changes(machineId: files.machine, turn: .init(before: "a", after: "b"))
+            store.navigate(to: .init(place: place, target: target))
+            companion.diff = DiffPosition(path: Fixture.path, row: 4)
+            #expect(WorkAction.openFile.perform(store))
+            #expect(companion.target == .files && store.visitFocus == .page)
+            #expect(WorkAction.modes[1].perform(store))
+            #expect(store.restoringVisit.id == visit && companion.target == target)
+            #expect(companion.diff.row == 4)
+            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: place))
+            #expect(store.restoringVisit.target == target)
+            let other = WorkCheckoutFiles(workspace: files.workspace, machine: "elsewhere")
+            #expect(companion.resolve([other]) == nil)
+            #expect(companion.resolve([other, files]) == files)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let place = store.canvas
+            let work = try #require(store.projection.workID(for: place))
+            let checkout = try #require(store.projection.checkouts(for: place).first)
+            let (reads, send) = AsyncStream.makeStream(of: ServedRead.self)
+            defer { send.finish() }
+            let query = Fixture.query { read in send.yield(read) }
+            let target = ViewAddress.Target.changes(machineId: checkout.machine, turn: .init(before: "aaa", after: "bbb"))
+            store.navigate(to: .init(place: place, target: target))
+            let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
+            let frame = NSRect(x: 0, y: 0, width: 500, height: 650)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: view)
+            window.contentView = host
+            defer { window.contentView = nil }
+            var calls: [ServedRead] = []
+            window.layoutIfNeeded()
+            for await read in reads.prefix(2) {
+                calls.append(read)
+                host.displayIfNeeded()
+            }
+            #expect(calls == [
+                .workChanges(work: work, base: "aaa", head: "bbb", machine: checkout.machine),
+                .workDiff(work: work, path: Fixture.path, base: "aaa", head: "bbb", draft: nil, machine: checkout.machine)
+            ])
+        }
+    }
+
+    @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {
+        let query = Fixture.query()
+        let snapshot = try await query.workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
+                                                head: "def", machine: files.machine)
+        let patch = CompanionPatch(snapshot)
+        #expect(patch.hunks == [0])
+        #expect(!patch.rows.contains { $0.text.hasPrefix("diff --git") })
+        var position = DiffPosition(path: Fixture.path)
+        position.moveHunk(1, in: patch)
+        #expect(position.row == 0)
+        let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
+        #expect(patch.source(at: removed).revision == "abc")
+        let added = try #require(patch.rows.firstIndex { $0.old == nil && $0.new != nil })
+        position.row = added
+        position.whole = true
+        let source = patch.source(at: position.row)
+        #expect(source.revision == "def" && source.line == patch.rows[added].new)
+        position.whole = false
+        #expect(position.row == added)
+        let comments = ReviewComments()
+        patch.select(added, path: Fixture.path, comments: comments, extend: false)
+        patch.select(added + 1, path: Fixture.path, comments: comments, extend: true)
+        let selection = try #require(comments.selection)
+        #expect(selection.last == selection.first + 1)
+        comments.draft = "Check both awaits."
+        comments.add(anchor: selection.excerpt(in: try #require(patch.file)))
+        comments.reconcile(path: Fixture.path, revision: "def", file: nil)
+        #expect(comments.items.first?.detached == true)
+        comments.reconcile(path: Fixture.path, revision: "def", file: patch.file)
+        #expect(comments.items.first?.detached == false)
+    }
+
+    @Test func compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() {
+        let path = ".lf/scratch/review.html"
+        #expect(WorkPagesView.compiled([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
+        #expect(WorkPagesView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
+        #expect(WorkPagesView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
+    }
+}
+
+private actor CheckoutReadLog {
+    private(set) var reads: [ServedRead] = []
+    func append(_ read: ServedRead) { reads.append(read) }
+}
+
+enum CompanionFixture {
+    static let workspace = WorkspaceId(rawValue: "ws_review")
+    static let work = WorkId("work_review")
+    static let machine = "home_studio"
+    static let path = "Sources/Transport.swift"
+
+    static let source = """
+        import Foundation
+
+        func reconnect(to machine: Machine) async throws -> Connection {
+            let connection = try await machine.connect()
+            return try await connection.handshake()
+        }
+        """
+
+    static func query(willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
+                      subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil) -> RegistryQuery {
+        RegistryQuery(serve: { read in
+            try await willRead(read)
+            switch read {
+            case .workspaceFilesLs(_, _, ".", nil, _):
+                return ReadOutput("""
+                    {"path":"","next_cursor":"next","entries":[{"path":"Sources","kind":"directory"},
+                    {"path":"README.md","kind":"file"}]}
+                    """)
+            case .workspaceFilesLs(_, _, ".", "next", _):
+                return ReadOutput("""
+                    {"path":"","next_cursor":null,"entries":[{"path":"README.md","kind":"file"},
+                    {"path":"Package.swift","kind":"file"}]}
+                    """)
+            case .workspaceFilesLs(_, _, "Sources", nil, _):
+                return ReadOutput("""
+                    {"path":"Sources","next_cursor":null,"entries":[{"path":"Sources/Transport.swift","kind":"file"},
+                    {"path":"Sources/Welcome.swift","kind":"file"}]}
+                    """)
+            case .workspaceFileRead(_, _, path, _, _):
+                let file: [String: Any] = [
+                    "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
+                    "content": source, "state": "text", "recoveries": [], "size_bytes": source.utf8.count
+                ]
+                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+            case .workChanges:
+                return ReadOutput("""
+                    {"issue_identifier":"Review","task_id":"work_review","base_commit":"abc","head_commit":"def",
+                    "commits":[],"scratch":[],"scratch_truncated":false,"files":[
+                    {"path":"Sources/Transport.swift","old_path":null,"committed":false,"staged":false,
+                    "unstaged":true,"untracked":false,"changes":1,"lines":{"added":2,"removed":1}},
+                    {"path":"README.md","old_path":null,"committed":false,"staged":false,
+                    "unstaged":true,"untracked":false,"changes":1,"lines":{"added":1,"removed":0}}]}
+                    """)
+            case .workDiff(_, let path, let base, let head, _, _):
+                let patch = """
+                    diff --git a/Sources/Transport.swift b/Sources/Transport.swift
+                    --- a/Sources/Transport.swift
+                    +++ b/Sources/Transport.swift
+                    @@ -1,5 +1,6 @@
+                     import Foundation
+                    \u{20}
+                     func reconnect(to machine: Machine) async throws -> Connection {
+                    -    try await machine.connect()
+                    +    let connection = try await machine.connect()
+                    +    return try await connection.handshake()
+                     }
+                    """
+                let diff: [String: Any] = [
+                    "path": path ?? "", "issue_identifier": "Review", "task_id": work.rawValue,
+                    "base_commit": base, "head_commit": head as Any, "patch": patch, "binary": false, "truncated": false
+                ]
+                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: diff), as: UTF8.self))
+            default:
+                throw RegistryQueryError("Unexpected read \(read)")
+            }
+        }, subscribeRead: subscribeRead)
+    }
+}
+#endif

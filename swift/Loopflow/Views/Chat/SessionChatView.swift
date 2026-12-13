@@ -33,6 +33,7 @@ public struct SessionChatActions {
     let openDeepLink: ((URL) -> Void)?
     let reviewComments: ReviewComments?
     let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
+    let openChanges: ((String, String) -> Void)?
     let openPage: ((String) -> Void)?
     let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
     let readPatch: ChatTurnDiffCard.ReadPatch?
@@ -58,6 +59,7 @@ public struct SessionChatActions {
         reviewComments: ReviewComments? = nil,
         readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
         openPage: ((String) -> Void)? = nil,
+        openChanges: ((String, String) -> Void)? = nil,
         readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
         readPatch: ((_ before: String, _ after: String) async throws -> TaskDiffSnapshot)? = nil,
         commands: @escaping () -> [SessionChatCommand] = { [] },
@@ -79,6 +81,7 @@ public struct SessionChatActions {
         self.openDeepLink = openDeepLink
         self.reviewComments = reviewComments
         self.readPage = readPage
+        self.openChanges = openChanges
         self.openPage = openPage
         self.readTurnDiffs = readTurnDiffs
         self.readPatch = readPatch
@@ -382,7 +385,7 @@ public struct SessionChatView: View {
 
     private func diffCards(_ intervals: [SessionTurnDiff]) -> some View {
         ForEach(intervals, id: \.self) { interval in
-            ChatTurnDiffCard(interval: interval, read: actions.readPatch, fork: actions.forkTurn, comments: actions.reviewComments,
+            ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch, fork: actions.forkTurn, comments: actions.reviewComments,
                              model: model, canNote: showsComposer && session?.isEndedHeadless != true,
                              willToggleDisclosure: willToggleDisclosure)
         }

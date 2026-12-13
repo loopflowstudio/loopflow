@@ -196,15 +196,14 @@ struct WorkDesktopTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func onlyLiveUnboundResourcesCanBindAndTheFeedMovesThemUnderWork() async throws {
+    func onlyLiveUnboundLocalSessionsCanBind() async throws {
         try await withFixture { store, _ in
             let report = try #require(store.projection.unboundSessions.first)
             let machine = report.machine
             let session = ViewAddress.Place.session(machineId: machine, id: report.value.id)
             let task = try #require(store.projection.entries(.all, search: "record-run").last?.id)
             let page = WorkDetailView(store: store, selection: session)
-            let unboundButton = try page.inspect().find(button: "Bind to Work…")
-            #expect(unboundButton.isDisabled())
+            #expect(throws: (any Error).self) { try page.inspect().find(button: "Bind to Work…") }
             _ = try page.inspect().find(text: "Explore the fixture")
             #expect(throws: (any Error).self) { try page.inspect().find(text: "Children") }
             await #expect(throws: (any Error).self) { try await store.bind(session, to: task) }
@@ -212,7 +211,7 @@ struct WorkDesktopTests {
             let cached = try #require(store.projection.unboundWorkspaces.first)
             let cachedWorkspace = ViewAddress.Place.workspace(machineId: cached.machine, id: cached.value.id)
             let cachedPage = WorkDetailView(store: store, selection: cachedWorkspace)
-            #expect(try cachedPage.inspect().find(button: "Sync").isDisabled())
+            #expect(throws: (any Error).self) { try cachedPage.inspect().find(button: "Sync") }
             await #expect(throws: (any Error).self) { try await store.perform(.sync, on: cachedWorkspace) }
 
             try await withThrowingTaskGroup(of: Void.self) { group in
@@ -236,14 +235,8 @@ struct WorkDesktopTests {
                 let resource = ViewAddress.Place.workspace(machineId: workspaceMachine, id: workspace.value.id)
                 let workspacePage = WorkDetailView(store: store, selection: resource)
                 _ = try workspacePage.inspect().find(text: workspace.value.path)
-                try await awaitWorkChange { store.canBind(resource) }
-                try await store.bind(resource, to: task)
-                try await awaitWorkChange {
-                    store.projection.workspace(resource)?.value.workId == task
-                }
-                #expect(!store.projection.unboundWorkspaces.contains { $0.value.id == workspace.value.id })
-                #expect(store.projection.waitingItems(for: task).contains { $0.machine == workspaceMachine })
-                _ = try taskPage.inspect().find(text: workspace.value.path)
+                #expect(!store.canBind(resource))
+                #expect(throws: (any Error).self) { try workspacePage.inspect().find(button: "Bind to Work…") }
 
                 let state = try #require(store.projection.states[task]?.first { $0.machine == machine })
                 let position = WorkTreeProjection.RunPosition(machine: machine, status: try #require(state.value.primaryRun))
@@ -656,10 +649,10 @@ struct WorkDesktopTests {
         try await withLiveFixture { store, _ in
             let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
             let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
-            let path = CheckoutBrowserFixture.path
+            let path = CompanionFixture.path
             let destination = try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
                                                     path: path, line: 3)
-            let query = CheckoutBrowserFixture.query { read in
+            let query = CompanionFixture.query { read in
                 #expect(read == .workspaceFileRead(remote.value.id, machine: remote.machine, path: path,
                                                    at: nil, maxBytes: 1_048_576))
             }
@@ -755,56 +748,27 @@ struct WorkDesktopTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func workspaceActionsFollowTheReportedCheckoutAndKeepLandingHeadPinned() async throws {
+    func workspaceActionsFollowTheReportedCheckoutAndHideUnsupportedCommands() async throws {
         try await withLiveFixture { store, fixture in
             let unbound = try #require(store.projection.unboundWorkspaces.first { $0.value.pullRequest == nil })
             let machine = unbound.machine
             let checkout = ViewAddress.Place.workspace(machineId: machine, id: unbound.value.id)
             let page = WorkDetailView(store: store, selection: checkout)
             #expect(try !page.inspect().find(button: "Sync").isDisabled())
-            #expect(try page.inspect().find(button: "Land…").isDisabled())
+            #expect(throws: (any Error).self) { try page.inspect().find(button: "Move…") }
             let synced = try await store.perform(.sync, on: checkout)
             #expect(synced.baseCommit != unbound.value.baseCommit)
             let published = try await store.perform(.publish, on: checkout)
             #expect(published.pullRequest?.phase == .open)
-            let head = try #require(published.pullRequest?.headSha)
             try await awaitWorkChange { store.projection.workspace(checkout)?.value == published }
-            #expect(try !page.inspect().find(button: "Land…").isDisabled())
-            await #expect(throws: (any Error).self) {
-                try await store.perform(.land(expectedHead: synced.baseCommit), on: checkout)
+            #expect(throws: (any Error).self) { try page.inspect().find(button: "Land…") }
+            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != machine })
+            let other = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
+            let remotePage = WorkDetailView(store: store, selection: other)
+            for action in ["Sync", "Publish", "Move…"] {
+                #expect(throws: (any Error).self) { try remotePage.inspect().find(button: action) }
             }
-            #expect(store.projection.workspace(checkout)?.value.landing == nil)
-            let watching = try await store.perform(.land(expectedHead: head), on: checkout)
-            #expect(watching.landing?.requestedHeadSha == head)
-            #expect(watching.landing?.state == .watching)
-
-            let blocked = try #require(store.projection.unboundWorkspaces.first { $0.value.landing?.state == .blocked })
-            let source = blocked.machine
-            let from = ViewAddress.Place.workspace(machineId: source, id: blocked.value.id)
-            let to = ViewAddress.Place.workspace(machineId: machine, id: blocked.value.id)
-            store.navigate(to: .init(place: from))
-            #expect(store.workspaceDestinations(from: from) == [machine])
-            let moved = try await store.perform(.move(to: machine), on: from)
-            #expect(moved.path != blocked.value.path)
-            try await awaitWorkChange {
-                store.projection.workspace(from) == nil && store.projection.workspace(to)?.value == moved
-            }
-            #expect(store.canvas == to)
-            let arrived = WorkDetailView(store: store, selection: to)
-            _ = try arrived.inspect().find(text: moved.path)
-            let movedHead = try #require(moved.pullRequest?.headSha)
-            _ = try await store.perform(.land(expectedHead: movedHead), on: to)
-            try await awaitWorkChange {
-                store.projection.workspace(to)?.value.landing?.state == .watching
-            }
-            _ = try arrived.inspect().find(text: "Watching required checks.")
-
-            await fixture.disconnect(source)
-            try await awaitWorkChange { !store.isLive(source) }
-            #expect(try arrived.inspect().find(button: "Move…").isDisabled())
-            await #expect(throws: (any Error).self) {
-                try await store.perform(.move(to: source), on: to)
-            }
+            #expect(!store.canOperateWorkspace(other))
         }
     }
 

@@ -49,7 +49,23 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         }
     }
 
+    public struct Turn: Codable, Hashable, Sendable {
+        public let before: String
+        public let after: String
+
+        public init(before: String, after: String) {
+            self.before = before
+            self.after = after
+        }
+    }
+
     public enum Target: Codable, Hashable, Sendable {
+        case brief
+        case workflow(machineId: String? = nil)
+        case changes(machineId: String? = nil, turn: Turn? = nil)
+        case pages
+        case page(machineId: String, workspace: WorkspaceId?, path: String)
+        case files
         case file(machineId: String, workspace: WorkspaceId, path: String, line: Int?, revision: String?)
     }
 }

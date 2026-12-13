@@ -34,7 +34,6 @@ public protocol WorkTransport: Sendable {
     func observeFiles(_ workspace: WorkspaceId, on machine: String) async -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error>
     func run(_ id: RunId, on machine: String) async throws -> Run
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws
     func checkpointOutcome(_ stop: WaitingStop) async throws -> CheckpointOutcome
     func reply(_ value: String, to target: WaitingStop, requestID: String) async throws -> CheckpointReplyResult
     func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders?
@@ -76,6 +75,5 @@ public enum WorkTerminalViewer: String, CaseIterable, Sendable {
 /// destination, while the resource address always names the source.
 public enum WorkspaceAction: Equatable, Sendable {
     case sync, publish
-    case land(expectedHead: String)
     case move(to: String)
 }

@@ -171,10 +171,6 @@ actor LiveWorkTransport: WorkTransport {
                             requestID: UUID().uuidString)
     }
 
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws {
-        throw WorkTransportUnavailable(action: "Binding the Workspace", target: machine)
-    }
-
     func perform(_ action: WorkspaceAction, workspace id: WorkspaceId, on machine: String) async throws -> Workspace {
         try await requireLocal(machine, action: "Workspace actions")
         let checkout = try await workspace(id)
@@ -185,10 +181,6 @@ actor LiveWorkTransport: WorkTransport {
         case .publish:
             _ = try await runLf(["ws", "publish", "--json"], checkout.path)
             return try await workspace(id)
-        case .land:
-            // The CLI can publish a new head before arming landing. The Page
-            // confirms an exact PR head, so it needs an operation with that precondition.
-            throw WorkTransportUnavailable(action: "Landing the selected PR head", target: machine)
         case .move(let destination):
             guard let work = checkout.workId else {
                 throw WorkTransportUnavailable(action: "Moving an unbound Workspace", target: machine)

@@ -322,15 +322,6 @@ actor WorkFixtureTransport: WorkTransport {
         publishSession(bound, on: machine)
     }
 
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws {
-        callCount += 1
-        let state = try stateForBinding(on: machine, to: work)
-        guard let workspace = state.unboundWorkspaces.first(where: { $0.id == id }) else { throw FixtureError.notUnbound }
-        var resource = try Self.fields(workspace)
-        resource["work_id"] = work.rawValue
-        try publishBinding(state, collection: "workspaces", id: id.rawValue, bound: resource, work: work, on: machine)
-    }
-
     private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }
@@ -441,7 +432,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     private enum FixtureError: LocalizedError {
         case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer, noRecipients
-        case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent, noOpenPullRequest, landingHeadChanged
+        case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent
         var errorDescription: String? {
             switch self {
             case .missingWork: "Work is absent from the Work fixture."
@@ -454,8 +445,6 @@ actor WorkFixtureTransport: WorkTransport {
             case .workspaceUnavailable: "The fixture Workspace is no longer available."
             case .moveHasExecution: "The fixture moves Workspaces without attached execution."
             case .workspaceAlreadyPresent: "The destination already has this Workspace or a checkout for its Work."
-            case .noOpenPullRequest: "Landing requires an open pull request with a known head."
-            case .landingHeadChanged: "The pull request head changed. Review it before requesting landing."
             }
         }
     }
@@ -771,19 +760,6 @@ extension WorkFixtureTransport {
                 "url": existing?.url ?? "https://example.com/studio/pull/\(number)",
                 "head_sha": existing?.headSha ?? String(repeating: "a", count: 40),
             ]
-        case .land(let expectedHead):
-            guard let pr = workspace.pullRequest, pr.phase == .open, let head = pr.headSha else {
-                throw FixtureError.noOpenPullRequest
-            }
-            guard head == expectedHead else { throw FixtureError.landingHeadChanged }
-            let previous = workspace.landing
-            fields["landing"] = [
-                "id": previous?.id.rawValue ?? "landing_\(id.rawValue)",
-                "generation": (previous?.generation ?? 0) + 1,
-                "state": "watching", "requested_head_sha": head,
-                "sentence": "Watching required checks.",
-            ]
-            fields["ci_incident"] = NSNull()
         case .move(let destination):
             return try moveWorkspace(workspace, from: state, on: machine, to: destination)
         }

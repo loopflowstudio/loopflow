@@ -108,7 +108,7 @@ struct DesignDisciplineTests {
     @Test("Work frame composition uses the scaffold and framed panes")
     func noRetiredFrameParts() throws {
         let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
-            (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape|WorkCommandSlipView|WorkInputLineView|WorkNoticeRow|SearchBox|EmptyState|FailureLine|stateTitleUsesSerif|WorkPageLayoutPicker)\b|\bpaneStage\s*\("#,
+            (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape|WorkCommandSlipView|WorkInputLineView|WorkNoticeRow|SearchBox|EmptyState|FailureLine|stateTitleUsesSerif|WorkPageLayoutPicker|WorkCheckoutBrowser|WorkCheckoutBrowserView|WorkReviewPageSheet)\b|\bpaneStage\s*\("#,
              "a retired Work frame API", false),
         ])
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")

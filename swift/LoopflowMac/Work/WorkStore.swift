@@ -12,7 +12,7 @@ enum WorkTriageAction: String, CaseIterable {
 
 @MainActor @Observable
 final class WorkStore {
-    private let transport: any WorkTransport
+    let transport: any WorkTransport
     private let cache: DesktopSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
     @ObservationIgnored private var preferencesSave: Task<Void, Never>?
@@ -36,6 +36,7 @@ final class WorkStore {
     let switcher = MRUSwitcherController()
     private(set) var visitFocus: PaneFocus?
     @ObservationIgnored private var scrollOffsetY: Double
+    @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]
     @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
     @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
     @ObservationIgnored private(set) var runReadCounts = RunReadCounts()
@@ -50,6 +51,7 @@ final class WorkStore {
     @MainActor @Observable
     final class RunReading {
         fileprivate(set) var value: Run?
+        fileprivate(set) var failure: String?
         @ObservationIgnored fileprivate var request: Task<Void, Never>?
     }
 
@@ -308,6 +310,19 @@ final class WorkStore {
         try await transport.setAgent(agent, for: key, in: work)
     }
 
+    func companion(for place: ViewAddress.Place) -> WorkCompanionStore {
+        if let existing = companions[place] { return existing }
+        let companion = WorkCompanionStore()
+        if place == canvas, let target = restoringVisit.target { companion.select(target) }
+        companions[place] = companion
+        return companion
+    }
+
+    func showCompanion(_ mode: CompanionMode) {
+        guard let place = canvas.selection else { return }
+        navigate(to: .init(place: place, target: companion(for: place).destination(mode)))
+    }
+
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
         let canvas = address.place
         let focus: PaneFocus? = address.target == nil ? focus : .page
@@ -315,7 +330,8 @@ final class WorkStore {
         guard canvas != self.canvas || focus != nil || restoringVisit.target != address.target else { return }
         waitingSelection = nil
         var log = capturedVisits
-        log.record(WorkVisit(canvas: canvas, target: address.target, focus: focus))
+        let target = address.target ?? companions[canvas]?.target
+        log.record(WorkVisit(canvas: canvas, target: target, focus: focus))
         restore(log)
     }
 
@@ -412,6 +428,9 @@ final class WorkStore {
     }
 
     private func restore(_ log: WorkVisitLog) {
+        if let place = log.current.canvas.selection {
+            companion(for: place).select(log.current.target ?? .brief)
+        }
         visitFocus = log.current.focus
         scrollOffsetY = log.current.scrollOffsetY
         preferences.visits = log
@@ -445,13 +464,13 @@ final class WorkStore {
         }
         let work = try await target.workID(using: query)
         guard let path = target.path else { return ViewAddress(place: .work(work)) }
-        let checkouts = (projection.states[work] ?? []).flatMap { report in
-            report.value.workspaces.filter { $0.endedAt == nil }.map { report.withValue($0) }
-        }.filter { target.executionMachine == nil || $0.machine == target.executionMachine }
+        let checkouts = projection.checkouts(for: .work(work)).filter {
+            target.executionMachine == nil || $0.machine == target.executionMachine
+        }
         guard checkouts.count == 1, let checkout = checkouts.first else {
             throw RegistryQueryError("This file link needs one active Workspace on its Machine.")
         }
-        return try fileAddress(in: .work(work), machine: checkout.machine, workspace: checkout.value.id,
+        return try fileAddress(in: .work(work), machine: checkout.machine, workspace: checkout.workspace,
                                path: path, line: target.line.map(Int.init))
     }
 
@@ -639,9 +658,16 @@ final class WorkStore {
 
         let request = Task { [weak self, weak reading, transport] in
             self?.runReadCounts.requests += 1
-            let run = try? await transport.run(position.status.id, on: position.machine)
-            guard !Task.isCancelled else { return }
-            if let run, run.status == position.status { reading?.value = run }
+            do {
+                let run = try await transport.run(position.status.id, on: position.machine)
+                guard !Task.isCancelled else { return }
+                if run.status == position.status {
+                    reading?.value = run
+                    reading?.failure = nil
+                } else { reading?.failure = "Workflow changed. Waiting for a new report." }
+            } catch {
+                if !Task.isCancelled { reading?.failure = error.localizedDescription }
+            }
             reading?.request = nil
         }
         reading.request = request
@@ -649,38 +675,27 @@ final class WorkStore {
     }
 
     func canBind(_ selection: ViewAddress.Place) -> Bool {
-        switch selection {
-        case .allWork, .work: return false
-        case .session(let machine, _):
-            return projection.session(selection) != nil && projection.workID(for: selection) == nil && isLive(machine)
-        case .workspace(let machine, _):
-            guard let workspace = projection.workspace(selection) else { return false }
-            return workspace.value.workId == nil && isLive(machine)
-        }
+        guard case .session(let machine, _) = selection, machine == localMachineId else { return false }
+        return projection.session(selection) != nil && projection.workID(for: selection) == nil && isLive(machine)
     }
 
     func bind(_ selection: ViewAddress.Place, to work: WorkId) async throws {
-        guard canBind(selection), projection.work(work) != nil else {
+        guard case .session(let machine, let id) = selection, canBind(selection), projection.work(work) != nil else {
             throw WorkBindingUnavailable()
         }
-        switch selection {
-        case .allWork, .work: throw WorkBindingUnavailable()
-        case .session(let machine, let id):
-            try await transport.bindSession(id, on: machine, to: work)
-        case .workspace(let machine, let id):
-            try await transport.bindWorkspace(id, on: machine, to: work)
-        }
+        try await transport.bindSession(id, on: machine, to: work)
         if canvas == selection { navigate(to: .init(place: .work(work))) }
     }
 
     func canOperateWorkspace(_ selection: ViewAddress.Place) -> Bool {
         guard case .workspace(let machine, _) = selection,
               let report = projection.workspace(selection) else { return false }
-        return isLive(machine) && report.value.endedAt == nil
+        return machine == localMachineId && isLive(machine) && report.value.endedAt == nil
     }
 
     func workspaceDestinations(from selection: ViewAddress.Place) -> [String] {
-        guard case .workspace(let source, _) = selection else { return [] }
+        guard case .workspace(let source, _) = selection, source == localMachineId,
+              projection.workspace(selection)?.value.workId != nil else { return [] }
         return machines.keys.filter { $0 != source && isLive($0) }.sorted { (machineName($0), $0) < (machineName($1), $1) }
     }
 

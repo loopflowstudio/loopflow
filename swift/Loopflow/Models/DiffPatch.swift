@@ -27,8 +27,7 @@ public struct ReviewDiff: Equatable, Sendable {
                 current = FileBuilder(header: line)
                 continue
             }
-            guard var file = current else { continue }
-            defer { current = file }
+            guard let file = current else { continue }
             if !file.inHunk {
                 if line.hasPrefix("new file mode") { file.status = .added }
                 else if line.hasPrefix("deleted file mode") { file.status = .deleted }
@@ -85,7 +84,7 @@ public struct ReviewDiff: Equatable, Sendable {
         return (old, oldCount, new, newCount)
     }
 
-    private struct FileBuilder {
+    private final class FileBuilder {
         enum Item { case hunk(String), line(ReviewLine) }
         var path: String
         var oldPath: String?

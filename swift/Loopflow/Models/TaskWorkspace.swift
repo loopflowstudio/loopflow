@@ -16,6 +16,14 @@ public struct TaskFileEntry: Decodable, Sendable, Hashable, Identifiable {
 }
 
 public struct TaskFileInventory: Decodable, Sendable {
+    public static func compiledPages(_ paths: [String]) -> [String] {
+        var seen: Set<String> = []
+        return paths.filter {
+            $0.hasSuffix(".html") && !$0.hasSuffix(".page.html") && !$0.hasPrefix("/")
+                && !$0.split(separator: "/").contains("..") && seen.insert($0).inserted
+        }
+    }
+
     public let paths: [String]
     public let scratch: [String]
     public let latestScratchPage: String?

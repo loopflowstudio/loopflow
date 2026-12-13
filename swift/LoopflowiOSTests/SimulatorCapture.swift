@@ -1,0 +1,66 @@
+import SwiftUI
+import UIKit
+import WebKit
+import XCTest
+
+@MainActor
+extension XCTestCase {
+    func webView(in view: UIView) -> WKWebView? {
+        if let page = view as? WKWebView { return page }
+        for child in view.subviews {
+            if let page = webView(in: child) { return page }
+        }
+        return nil
+    }
+
+    func capture<Content: View>(_ view: Content, name: String, width: CGFloat = 390,
+                                interact: ((UIWindow) async throws -> Void)? = nil) async throws {
+        let controller = UIHostingController(rootView: view)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previous?.makeKey()
+        }
+        controller.view.frame = window.bounds
+        controller.view.layoutIfNeeded()
+        // Let SwiftUI install its navigation and safe-area layout.
+        try await Task.sleep(for: .milliseconds(250))
+        try await interact?(window)
+        // UIKit omits WebKit's out-of-process drawing surface from drawHierarchy.
+        let browser = webView(in: window)
+        var page: UIImage?
+        if let browser {
+            // A finished load can precede the first composited frame.
+            _ = try await browser.callAsyncJavaScript("""
+                await document.fonts.ready
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+                """, arguments: [:], in: nil, contentWorld: .page)
+            let config = WKSnapshotConfiguration()
+            config.afterScreenUpdates = true
+            page = try await browser.takeSnapshot(configuration: config)
+            let pixels = try XCTUnwrap(page?.cgImage)
+            var gray = [UInt8](repeating: 0, count: 128 * 128)
+            try gray.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 128, height: 128,
+                    bitsPerComponent: 8, bytesPerRow: 128, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+                context.draw(pixels, in: CGRect(x: 0, y: 0, width: 128, height: 128))
+            }
+            XCTAssertNotEqual(gray.min(), gray.max(), "The review page is blank")
+        }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            if let browser, let page {
+                page.draw(in: browser.convert(browser.bounds, to: window))
+            }
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

@@ -34,7 +34,7 @@ struct SessionOverviewGridView: View {
             .padding(.vertical, Spacing.xs)
             Rectangle().fill(palette.stageEdge).frame(height: 1)
             if cards.isEmpty {
-                StateView(emptyTitle, sentence: "Only Tasks with a conversation appear here.") {
+                StateView(emptyTitle, sentence: "Only Work with a conversation appears here.") {
                     Button("Back to deck", action: close).buttonStyle(LoopflowButtonStyle())
                 }
             } else {

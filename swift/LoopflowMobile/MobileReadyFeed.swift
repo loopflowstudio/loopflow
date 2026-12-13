@@ -40,7 +40,7 @@ public final class MobileReadyFeed {
                     apply(rows)
                 }
             }
-            if !Task.isCancelled, active == id { failure = "Ready updates ended." }
+            if !Task.isCancelled, active == id { failure = "Waiting updates ended." }
         } catch {
             if !Task.isCancelled, active == id { failure = machineConnectionMessage(error) }
         }

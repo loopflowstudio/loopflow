@@ -5,6 +5,23 @@ import Testing
 
 @MainActor
 struct MobileReadyTests {
+    @Test func filtersUseLiveExecutionEvenWhenATerminalIsAvailable() throws {
+        let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
+        let execution = try #require(state.works.first)
+        #expect(execution.sessions.first?.availability == .available)
+        var row = MobileTaskRow(id: execution.workId, title: "Change", placements: [.init(machine: "mini", execution: execution)])
+        for status: WorkExecutionStatus in [.idle, .stopped, .waiting, .working] {
+            row.placements[0].execution.status = status
+            #expect(WorkStatusFilter.allCases.filter(row.belongs).map(\.rawValue) == ["all", status.rawValue])
+        }
+        row.placements[0].cachedAt = state.observedAt
+        #expect(WorkStatusFilter.allCases.filter(row.belongs) == [.all])
+        row.placements = []
+        #expect(!row.belongs(to: .idle))
+        row.ended = true
+        #expect(WorkStatusFilter.allCases.filter(row.belongs) == [.done])
+    }
+
     @Test func cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() throws {
         let original = try loadFixtureData("contract_machine_state.json")
         var body = try #require(JSONSerialization.jsonObject(with: original) as? [String: Any])

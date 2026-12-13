@@ -69,7 +69,11 @@ public struct CheckpointCard: View {
                     Text(verbatim: question).font(Typography.text)
                     if !title.isEmpty { Text(verbatim: detail).font(Typography.meta).foregroundStyle(palette.textSecondary) }
                 }
+                #if os(iOS)
+                .lineLimit(nil)
+                #else
                 .lineLimit(1)
+                #endif
                 Spacer(minLength: Spacing.xs)
                 Image(systemName: "arrow.up.right").accessibilityHidden(true)
             }
@@ -140,8 +144,8 @@ public struct CheckpointCard: View {
                 option(at: index, in: answer)
             }
             #else
-            let button = option(at: index, in: answer)
-                .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+            let button = CheckpointOptionButton(answer.options[index]) { answer.select(index) }
+                .disabled(!answer.allowsAnswer)
             if answer.shortcuts, index < 9, let digit = String(index + 1).first {
                 button.keyboardShortcut(KeyEquivalent(digit), modifiers: [])
             } else {
@@ -155,5 +159,25 @@ public struct CheckpointCard: View {
         Button(answer.options[index]) { answer.select(index) }
             .buttonStyle(LoopflowButtonStyle(.neutral))
             .disabled(!answer.allowsAnswer)
+    }
+}
+
+public struct CheckpointOptionButton: View {
+    private let label: String
+    private let select: () -> Void
+
+    public init(_ label: String, select: @escaping () -> Void) {
+        self.label = label
+        self.select = select
+    }
+
+    public var body: some View {
+        Button(action: select) {
+            Text(verbatim: label)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+        }
+        .buttonStyle(LoopflowButtonStyle(.neutral))
     }
 }

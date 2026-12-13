@@ -94,9 +94,9 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("Desktop Work views compose strictly from shared Design controls")
+    @Test("Desktop and Mobile Work views compose strictly from shared Design controls")
     func workUsesSharedControls() throws {
-        let violations = try Self.violations(in: ["LoopflowMac/Work", Self.catalog], [
+        let violations = try Self.violations(in: ["LoopflowMac/Work", "LoopflowiOS", Self.catalog], [
             (#"\.buttonStyle\(\.borderless\b"#, "a raw borderless button; use LoopflowButtonStyle(.quiet)", false),
             (#"\.menuStyle\(\.borderlessButton\b"#, "a stock accent dropdown; use DropdownMenu or LoopflowButtonStyle(.quiet)", false),
             (#"\.textFieldStyle\(\.(roundedBorder|squareBorder)\b"#, "a stock text field bezel; use InputField", false),

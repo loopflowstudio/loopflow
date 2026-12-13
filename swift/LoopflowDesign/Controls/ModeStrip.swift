@@ -30,6 +30,7 @@ public struct ModeStrip<Mode: Hashable>: View {
         #if os(iOS)
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) { strip }
+                .defaultScrollAnchor(.center, for: .alignment)
                 .onChange(of: selection, initial: true) { _, id in reader.scrollTo(id, anchor: .center) }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -61,6 +62,56 @@ public struct ModeStrip<Mode: Hashable>: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(item.help)
                 .id(item.id)
+            }
+        }
+    }
+}
+
+/// Home and the Work deck both keep every destination named.
+public struct DeckTabBar<Tab: Hashable>: View {
+    private let tabs: [(Tab, String)]
+    private let selection: Tab
+    private let select: (Tab) -> Void
+    @Environment(\.palette) private var palette
+
+    public init(_ tabs: [(Tab, String)], selection: Tab, select: @escaping (Tab) -> Void) {
+        self.tabs = tabs
+        self.selection = selection
+        self.select = select
+    }
+
+    public var body: some View {
+        ViewThatFits(in: .horizontal) {
+            bar
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) { bar }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onChange(of: selection, initial: true) { _, tab in reader.scrollTo(tab, anchor: .center) }
+            }
+        }
+        .background(palette.stage)
+    }
+
+    private var bar: some View {
+        HStack(spacing: 0) {
+            ForEach(tabs, id: \.0) { tab, name in
+                let selected = selection == tab
+                Button { select(tab) } label: {
+                    Text(verbatim: name)
+                        .font(selected ? Typography.textStrong : Typography.text)
+                        .foregroundStyle(selected ? palette.text : palette.textSecondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, Spacing.sm)
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch)
+                        .overlay(alignment: .bottom) {
+                            if selected { Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .id(tab)
+                .accessibilityIdentifier("mobile-tab-\(name.lowercased())")
             }
         }
     }

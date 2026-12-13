@@ -894,22 +894,23 @@ the terminal on your Machine. [Connect your phone](server.md#phone-access).
   strip sits directly above the bottom tab bar for **Brief**, **Changes**,
   **Files**, **Workflow**, **Pages**, and **Shell** (`44 pt` touch targets,
   scrolling horizontally when needed on compact screens or larger Dynamic Type
-  sizes). Before a Work has a Workspace, **Companion** shows **No Workspace
-  yet**; read failures show a dated cached reading or an explicit unavailable
-  state with **Retry** (never a blank view). From the list, tap a tab or swipe
+  sizes). **Brief** and **Workflow** are available before a Workspace exists.
+  **Files**, **Changes**, **Pages**, and **Shell** show **No Workspace yet**
+  until one is available. Failed reads show when cached content was received
+  or offer **Retry**. From the list, tap a tab or swipe
   left from the trailing edge to return to the selected Work. Swiping a row
   keeps its usual actions. Panels keep their scroll positions, and a swipe in
   progress keeps its place when you rotate.
 - **Switch Work.** Tap the top-leading **Overview** grid button or the active
-  Work pill in the header, pinch inward on the transcript, or press **⌘O** to
+  Work title in the header, pinch inward on the transcript, or press **⌘O** to
   open **Session Overview**. It shows conversations under the list’s current
   filter, repository, and Area. Each tile carries a top status bar, with the
   Work title, a Machine badge for remote Work, and a lit stage surface on the
   active Session. An open stream supplies a live snippet. A saved snippet shows
   its time today or its date on earlier days. Cards without either show the
   Run step when available. Tap a tile to open its Chat.
-- **Work actions.** The top header stays one calm row; open its `···` menu for
-  **Run** / **Continue** / **Pause**, **Turn Auto on/off**, **Attend / Stop
+- **Work actions.** Open the header’s `···` menu for
+  **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**, **Attend / Stop
   attending**, **Complete Work**, **Start from…**, and **Abandon Work** (along
   with any refusal reason) alongside Chat activity, **Live tail**, and Session
   switching. **Auto** runs through checkpoints and merges without waiting;
@@ -928,7 +929,7 @@ the terminal on your Machine. [Connect your phone](server.md#phone-access).
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged
   file, its contents. Bare and Markdown `loopflow://` links in prose—and
   `loopflow://` links opened from other apps—resolve on the paired Machine and
-  route to the target Task, Session, or `?path=<file>&line=<n>` file reference
+  route to the target Work, Session, or `?path=<file>&line=<n>` file reference
   (if no Machine is reachable, a Notice explains why and the current pane
   stays). Files, directories, and diffs from the checkout open in
   the same sheet. **Whole file** opens the source from a diff. **Back** returns
@@ -948,7 +949,7 @@ the terminal on your Machine. [Connect your phone](server.md#phone-access).
   show the collapsible **Proof-of-work receipts** strip with exact verification
   commands and **Stale — edited since** markers when edits follow a passing
   check.
-- **Switch Sessions within a Task.** The Chat `···` menu lists interactive
+- **Switch Sessions within Work.** The Chat `···` menu lists interactive
   Sessions, running headless Sessions, and the five most recently ended.
   **All Sessions…** opens the full headless list. A headless Session streams
   in the sheet while the parent Chat keeps its history and scroll position.
@@ -971,11 +972,11 @@ the terminal on your Machine. [Connect your phone](server.md#phone-access).
   Machine wakes or reconnects, the composer says **Wait for a live transcript.**
   Image chips stay on this device for the current app session.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
-  phone with its Task and request ID before sending. If the link drops or a
+  phone with its Work and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
   relaunches: tap **Resend** to retry with the same request ID or **Dismiss**
   to clear it. The Machine that saved a steer remembers its receipt for one
-  day. Resending after the Task moves can save a second steer on the new
+  day. Resending after the Work moves can save a second steer on the new
   Machine. A rejected first send restores your draft.
   Switching to another paired Machine blocks resending steers saved under the
   previous pairing until you reconnect it, and forgetting a Machine deletes its
@@ -994,12 +995,11 @@ the terminal on your Machine. [Connect your phone](server.md#phone-access).
   **Retry**.
 - **Use the raw terminal.** For an interactive prompt or provider picker,
   choose **Use terminal here** in the Chat `···` menu and confirm the grid
-  takeover. For the
-  checkout’s shell, choose **Shell**. If a forwarded attach ticket expires in
+  takeover. For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
-  panel, opening Overview, switching Tasks, or backgrounding the app closes
+  panel, opening Overview, switching Work, or backgrounding the app closes
   the terminal link.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
   Files, Workflow, Pages, and Shell to the Machine running the Work. When the
@@ -1037,7 +1037,7 @@ the terminal on your Machine. [Connect your phone](server.md#phone-access).
 Open the composer’s **+** menu and choose **Continue on iPhone** on Mac (or
 press `h` with the transcript focused in an interactive Session). Chat saves
 any pending draft text and records the bottom-most visible item together in one
-atomic request pinned to the owning Machine; if the Task moved or another
+atomic request pinned to the owning Machine; if the Work moved or another
 device edited the draft first, the handoff returns a conflict and leaves your
 local draft untouched. The action
 becomes available once an item is visible. To hand off in the other direction,
@@ -1070,7 +1070,7 @@ Each Session has one shared draft. Typing saves it after a short pause, and
 sending or emptying the composer clears it immediately. Other devices see the
 holder and character count until they claim it. The owning Machine keeps drafts
 and handoffs in memory and prunes them on writes after 24 idle hours. Requests
-follow a Task when it moves Machines, but its saved position and draft stay on
+follow Work when it moves Machines, but its saved position and draft stay on
 the previous Machine. Local composer text survives a disconnect or server
 restart. Desktop, iPhone, and the Machine server need compatible protocol
 versions for Chat and steers.

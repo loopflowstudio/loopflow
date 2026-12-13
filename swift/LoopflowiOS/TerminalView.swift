@@ -96,7 +96,7 @@ struct TerminalView: View {
         case (.notRunning, _):
             state("The Session is saved, but not running.", action: "Start it") { Task { await link.start() } }
         case (.notStarted, _):
-            state("Not started", sentence: "The Task has no checkout yet.", action: "Try again") { Task { await link.open() } }
+            state("No Workspace yet", action: "Retry") { Task { await link.open() } }
         case (.disconnected(let reason), _):
             state("Disconnected", sentence: reason, action: "Reconnect") { Task { await link.open() } }
         }

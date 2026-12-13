@@ -193,7 +193,7 @@ Loopflow Desktop and Loopflow Mobile build directly against Protocol Rev 33 with
 
 ---
 
-## 8. File-by-file accountability ledger (82 Mac + 23 iOS = 105 files)
+## 8. File-by-file accountability ledger (82 Mac + 24 iOS = 106 files)
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
@@ -288,7 +288,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkWorkflowView.swift` | Executed steps, checkpoint links and Run history | `framed` |
 | `Work/WorkspaceActionsView.swift` | Brief workspace action controls and confirmations | `not yet` |
 
-### `swift/LoopflowiOS/` (23 files)
+### `swift/LoopflowiOS/` (24 files)
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -301,17 +301,18 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MachineConnectionView.swift` | Place (unpaired setup & Machine pairing) | `not yet` |
 | `MachineKeychain.swift` | Paired Machine credential storage | `non-view` |
 | `MachineTheme.swift` | iOS `LoopflowDesign` theme bootstrap & appearance bridge | `non-view` |
-| `MobileDeckView.swift` | Swipeable panel host with bottom tabs and a connection status line | `not yet` |
+| `MobileDeckView.swift` | Swipeable panel host with DeckTabBar, ModeStrip and connection status | `framed` |
 | `MobileNewTaskView.swift` | Layer (sheet for New Work creation and saved requests) | `not yet` |
 | `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
 | `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
 | `MobileReviewPage.swift` | Mode / Layer (interactive review page & bridge) | `not yet` |
 | `MobileSheetContainerView.swift` | Layer (detented nested reader sheet stack) | `not yet` |
+| `MobileWorkflowView.swift` | Mode (executed steps and earlier workflows) | `framed` |
 | `Perf.swift` | Performance signposts | `non-view` |
 | `SessionChatContainerView.swift` | Mode (Session Chat transcript and reply receipts) | `not yet` |
 | `SessionOverviewGridView.swift` | Layer (pinch-out Session overview grid) | `not yet` |
 | `SessionTerminal.swift` | Mode (Session TUI container and takeover) | `not yet` |
-| `TaskFilesTreeView.swift` | Mode (checkout directory tree) | `not yet` |
+| `TaskFilesTreeView.swift` | Mode (Workspace directory tree) | `not yet` |
 | `TaskListView.swift` | Place (Mobile Work list, filters and completion sheets) | `not yet` |
-| `TaskWorkspaceView.swift` | Checkout panel and reader sheets | `not yet` |
+| `TaskWorkspaceView.swift` | Chat and Companion panels with nested readers | `framed` |
 | `TerminalView.swift` | UIKit terminal view & software accessory bar | `non-view` |

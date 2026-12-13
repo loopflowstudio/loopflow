@@ -4,22 +4,16 @@ import LoopflowMobile
 import SwiftUI
 import UIKit
 
-/// One viewport onto the list, Chat and checkout. Moving the track never
+/// One viewport onto Home, Chat and Companion. Moving the track never
 /// changes a panel's identity or layout.
 struct MobileDeckView: View {
-    private enum HomePage: String, CaseIterable {
-        case working = "Working"
-        case ready = "Ready"
-    }
-
     let client: RemoteMobileClient
     let machineTheme: MachineTheme
     let onForget: () -> Void
     let onChangeAddress: () -> Void
     @State private var feed: TaskFeed
     @State private var ready = MobileReadyFeed()
-    @State private var homePage = HomePage.working
-    @State private var deck = MobilePanelDeck()
+    @State private(set) var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
     @State private var connectionRetry = 0
     @State private var sheet = MobileSheetStack()
@@ -53,8 +47,8 @@ struct MobileDeckView: View {
     private var followsReady: Bool {
         guard scenePhase == .active else { return false }
         if sheet.shownSession != nil { return true }
-        if deck.resting == .chat && deck.task != nil && !deck.showingOverview && terminal.link == nil { return true }
-        return deck.resting == .list && homePage == .ready
+        if deck.resting != .list && deck.task != nil && !deck.showingOverview && terminal.link == nil { return true }
+        return deck.resting == .list && deck.homePage == .waiting
     }
 
     var body: some View {
@@ -71,10 +65,25 @@ struct MobileDeckView: View {
                     }
                 }
             }
-            if deck.task != nil && !deck.showingOverview { panelTabs }
+            if let task = deck.task, !deck.showingOverview {
+                if deck.resting == .companion {
+                    ModeStrip(items: CompanionMode.items, selection: terminal.link?.target == .shell ? .shell : deck.mode) { mode in
+                        if mode == .shell {
+                            if terminal.link == nil { terminal.open(.shell, client: client, task: task) }
+                        } else {
+                            terminal.close()
+                            deck.mode = mode
+                        }
+                    }
+                    .accessibilityIdentifier("companion-modes")
+                }
+                DeckTabBar([(.list, "Work"), (.chat, "Chat"), (.companion, "Companion")],
+                           selection: deck.resting, select: rest)
+            }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .background(theme.palette.desk)
+        .background(theme.palette.stage)
+        .tint(theme.palette.text)
         .onPreferenceChange(MobilePanelAsOf.self) { asOf in
             panelAsOf = asOf
         }
@@ -123,30 +132,6 @@ struct MobileDeckView: View {
         }
     }
 
-    /// Tasks · Chat · Checkout: the resting panel carries a 2 pt line under its name.
-    private var panelTabs: some View {
-        HStack(spacing: 0) {
-            ForEach([(MobilePanelDeck.Panel.list, "Tasks"), (.chat, "Chat"), (.checkout, "Checkout")], id: \.1) { panel, name in
-                let selected = deck.resting == panel
-                Button { rest(panel) } label: {
-                    Text(name)
-                        .font(selected ? Typography.textStrong : Typography.text)
-                        .foregroundStyle(selected ? theme.palette.text : theme.palette.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch)
-                        .overlay(alignment: .bottom) {
-                            Rectangle().fill(selected ? theme.palette.accentInk : .clear).frame(height: 2)
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("mobile-tab-\(name.lowercased())")
-            }
-        }
-        .background(theme.palette.desk)
-        .overlay(alignment: .top) { Rectangle().fill(theme.palette.stageEdge).frame(height: 1) }
-    }
-
     private func track(size: CGSize) -> some View {
         let width = size.width
         let pan = MobileDeckPan(admits: { view, start, travel in
@@ -184,24 +169,18 @@ struct MobileDeckView: View {
     }
 
     private var home: some View {
-        ZStack {
-            TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
-                         open: open, repository: repository)
-                .opacity(homePage == .working ? 1 : 0)
-                .allowsHitTesting(homePage == .working)
-                .accessibilityHidden(homePage != .working)
-            if homePage == .ready {
-                MobileReadyView(client: client, ready: ready, feed: feed, retry: { connectionRetry += 1 })
+        VStack(spacing: 0) {
+            DeckTabBar([(.waiting, "Waiting"), (.work, "Work")], selection: deck.homePage) { deck.homePage = $0 }
+            ZStack {
+                TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
+                             open: open, repository: repository)
+                    .opacity(deck.homePage == .work ? 1 : 0)
+                    .allowsHitTesting(deck.homePage == .work)
+                    .accessibilityHidden(deck.homePage != .work)
+                if deck.homePage == .waiting {
+                    MobileReadyView(client: client, ready: ready, feed: feed, retry: { connectionRetry += 1 }, open: open)
+                }
             }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Picker("Home", selection: $homePage) {
-                ForEach(HomePage.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, Spacing.lg)
-            .padding(.vertical, Spacing.sm)
-            .background(theme.palette.background)
         }
     }
 
@@ -230,7 +209,7 @@ struct MobileDeckView: View {
     }
 
     private var connectionLine: MobileConnectionLine? {
-        let asOf = if deck.showingOverview || (deck.resting == .list && homePage == .working) {
+        let asOf = if deck.showingOverview || (deck.resting == .list && deck.homePage == .work) {
             MobileConnectionLine.asOf(feed.receivedAt)
         } else if deck.resting == .list {
             nil as String?
@@ -283,7 +262,7 @@ struct MobileDeckView: View {
                 if let path = target.path {
                     let file = try await client.file(task: task.id, path: path)
                     guard file.state != .missing else {
-                        throw RegistryQueryError("The file could not be found in the Task’s checkout.")
+                        throw RegistryQueryError("The file could not be found in the Workspace.")
                     }
                     guard !Task.isCancelled else { return }
                     if deck.task?.id != task.id { open(task) }
@@ -299,11 +278,11 @@ struct MobileDeckView: View {
                 sheet.dismissAll()
                 repository.wrappedValue = repositoryID
                 feed.wave = target.wave
-                homePage = .working
+                deck.homePage = .work
                 closeOverview()
                 rest(.list)
             } else {
-                throw RegistryQueryError("This link needs a Task checkout or Session on iPhone.")
+                throw RegistryQueryError("This link needs a Workspace or conversation on iPhone.")
             }
         } catch is CancellationError {
         } catch {

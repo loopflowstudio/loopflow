@@ -3,18 +3,6 @@ import Loopflow
 import LoopflowDesign
 import Observation
 
-enum CompanionMode: String, CaseIterable {
-    case brief = "Brief", changes = "Changes", files = "Files", workflow = "Workflow", pages = "Pages"
-
-    @MainActor static let items: [ModeStrip<Self>.Item] = [
-        .init(.brief, "Brief", symbol: "doc.text", shortcut: "⌥⌘1"),
-        .init(.changes, "Changes", symbol: "plus.forwardslash.minus", shortcut: "⌥⌘2"),
-        .init(.files, "Files", symbol: "folder", shortcut: "⌥⌘3"),
-        .init(.workflow, "Workflow", symbol: "list.number", shortcut: "⌥⌘4"),
-        .init(.pages, "Pages", symbol: "book", shortcut: "⌥⌘5")
-    ]
-}
-
 extension ViewAddress.Target {
     var mode: CompanionMode {
         switch self {

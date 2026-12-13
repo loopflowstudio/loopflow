@@ -12,14 +12,6 @@ struct WorkPagesView: View {
     @State private var discovery: Reading<[String]> = .loading
     @State private var attempt = 0
 
-    static func compiled(_ paths: [String]) -> [String] {
-        var seen: Set<String> = []
-        return paths.filter {
-            $0.hasSuffix(".html") && !$0.hasSuffix(".page.html") && !$0.hasPrefix("/")
-                && !$0.split(separator: "/").contains("..") && seen.insert($0).inserted
-        }
-    }
-
     static func baseURL(machine: String, local: String?, directory: String, path: String) -> URL? {
         guard machine == local, directory.hasPrefix("/") else { return nil }
         return URL(fileURLWithPath: directory).appending(path: path)
@@ -33,7 +25,7 @@ struct WorkPagesView: View {
     var body: some View {
         let checkpoints = store.projection.states[work]?.first { $0.machine == files.machine }?.value.checkpoints ?? []
         let pointers = checkpoints.filter { $0.answer == nil }.compactMap(\.pagePath)
-        let paths = Self.compiled([requested].compactMap { $0 } + pointers + (discovery.value ?? []))
+        let paths = TaskFileInventory.compiledPages([requested].compactMap { $0 } + pointers + (discovery.value ?? []))
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let requested, !paths.contains(requested) {
                 StateView("This link does not name a compiled page") {

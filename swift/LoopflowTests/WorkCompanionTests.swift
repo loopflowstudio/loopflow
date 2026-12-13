@@ -142,7 +142,7 @@ struct WorkCompanionTests {
 
     @Test func compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() {
         let path = ".lf/scratch/review.html"
-        #expect(WorkPagesView.compiled([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
+        #expect(TaskFileInventory.compiledPages([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
         #expect(WorkPagesView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
         #expect(WorkPagesView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
     }

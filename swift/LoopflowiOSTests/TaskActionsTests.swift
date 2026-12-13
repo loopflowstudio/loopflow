@@ -25,6 +25,7 @@ final class TaskActionsTests: XCTestCase {
                                     attended: attended)
         let root = MobileDeckView(client: server.client(), machineTheme: MachineTheme(), onForget: {},
                                   onChangeAddress: {})
+        try root.inspect().find(button: "Work").tap()
         let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }
         await feed.start()

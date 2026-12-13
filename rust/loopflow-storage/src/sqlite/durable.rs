@@ -58,7 +58,7 @@ impl SqliteStore {
         }
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE machines SET public_name=?1 WHERE is_local=1",
+            "UPDATE machines SET public_name=?1 WHERE is_local=1 AND public_name IS NOT ?1",
             [name.map(str::trim)],
         )?;
         Ok(())
@@ -497,6 +497,27 @@ mod durable_store_tests {
 
     use crate::work::task::TaskEventKind;
     use crate::work::wave::Wave;
+
+    #[test]
+    fn local_public_name_only_writes_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        let store = crate::test_fixture::open(&path).unwrap();
+        let changes = || store.conn.lock().unwrap().total_changes();
+
+        let before = changes();
+        store.set_local_public_name(None).unwrap();
+        assert_eq!(changes(), before);
+
+        store.set_local_public_name(Some("host")).unwrap();
+        assert_eq!(store.local_public_name().unwrap().as_deref(), Some("host"));
+        let public = changes();
+        store.set_local_public_name(Some(" host ")).unwrap();
+        assert_eq!(changes(), public);
+
+        store.set_local_public_name(None).unwrap();
+        assert_eq!(store.local_public_name().unwrap(), None);
+    }
 
     #[test]
     fn task_events_reject_missing_tasks_without_returning_a_previous_event() {

@@ -127,10 +127,17 @@ loopback browser pages receive a per-page scoped capability instead.
   (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,
   `session.boundary`, `session.status`) are permitted only over the local Unix
   socket; hub replication (`plan.{apply,changes,tracker,watch,replica}`,
-  `repo.checkout`) is permitted only over SSH peer connections; `peer_request`
-  and `peer_subscribe` frames (carrying forwarded `Sender` context and
-  `forward.env` secrets) are admitted only from SSH `machine` peers with local
-  authority; and `rental.*` requires a local or peer connection. Tailscale,
+  `repo.checkout`) is permitted only over SSH peer connections; `peer_read`,
+  `peer_subscribe`, and `peer_request` frames are admitted only from SSH
+  `machine` peers with local authority. `peer_read` and `peer_subscribe` carry
+  only a `repository` ID (their wire schema forbids `sender`, `selection`, and
+  `secrets`, and `peer_read` refuses write operations), while `peer_request`
+  (carrying `Sender` context and `forward.env` secrets) refuses read operations
+  — confining forwarded secrets to launching writes (`run.admit`,
+  `run.continue`, and `work.auto` with `auto: true`). Plain `request` and
+  `subscribe` frames from an SSH peer are admitted only for resident operations
+  that need neither `repository` nor `sender`. `rental.*` requires a local or
+  peer connection. Tailscale,
   loopback, and non-`machine` local clients receive `invalid` for frames or
   operations outside their admitted carriers. Treat a printed loopback URL like
   a capability for that page's declared actions until it is evicted or the

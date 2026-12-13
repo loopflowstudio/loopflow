@@ -25,38 +25,65 @@ One checked table in `catalog.rs` (`CATALOG: &[OperationSpec]`, one row per wire
 `kind`, zero legacy rows) declares every operation's dispatch metadata:
 `effect` (`Read | Write | Inner`), `subscribable`, `callers` (`Client | Local |
 Peer`), `audience` (`Public | Internal`), `replay` (`IdempotencyKey | Body |
-Never`), `settings` and `runs`. `runs` says which Machine answers, from the
-request's `work_id` and `machine`:
+Never`), `peer_context` (`Resident | Repository | Sender`), `pipe` (`Pooled |
+Fresh`), and `runs`. `runs` says which Machine answers, strictly from the
+request's address fields:
 
-| `runs` | Machine |
-|---|---|
-| `here` | the one that received the request |
-| `all_machines` | every connected Machine; local clients only |
-| `on_machine` | the named `machine`, else here |
-| `on_session` | the named `machine`, else where the Session's Work runs |
-| `on_work` | where the Work runs, which a named `machine` pins |
-| `on_pinned_work` | where the Work runs, refused unless that is the named `machine` |
-| `on_hub` | the Machine that writes the Work's ownership |
+| `runs` (`x-runs`) | Address fields | Machine |
+|---|---|---|
+| `here` | — | the Machine that received the request |
+| `all_machines` | — | every connected Machine; local clients only |
+| `on_machine` | `machine` | the named `machine`, else here (Workspace IDs and pinned checkpoints live on one Machine) |
+| `on_machine_or_work` | `work_id`, `machine` | explicit `machine`, else where `work_id` runs, else here |
+| `on_session` | `session_id`, `work_id`, `machine` | explicit `machine`, else where `work_id` runs, else the local Session record's Machine, else here (`session.{open,attach,restart,image.save}`) |
+| `on_work` | `work_id`, `machine` | where `work_id` runs (pinned by `machine` when set), else explicit `machine` |
+| `on_pinned_work` | `work_id`, `machine` | pins `(work_id, machine)` and refuses moved Work with `conflict` (`reason: "moved"`); follows `work_id` when `machine` is `null`; without `work_id`, forwards explicit `machine` for resident continuity (`session.draft.{set,claim}`, `session.reading.handoff`) and refuses remote forwarding on `run.answer` |
+| `on_steer_target` | `target`, `machine` | explicit `machine`, else `target`'s resolved owner (`steer.preview`, `steer.send`) |
+| `on_hub` | `work_id` | the Machine that writes the Work's ownership |
 
-Read and write forwarding follow this column; the server's terminal and
-continuity operations still place themselves. A request from another Machine is
-never sent on. `lf server describe --json` publishes exact-match revision 33
-(`x-revision: 33`, `x-min-revision: 33`), emits `x-effect`, `x-subscribable`,
-`x-callers`, `x-audience`, `x-replay` and `x-runs` from those rows,
-and verifies strict `additionalProperties: false` schema/decoder parity.
+Every routed `Read`, `Write`, and `ServerOperation` (including terminal,
+Workspace shell, continuity, `steer.preview`, and `session.steers`) places
+itself from `runs`; `service.rs` routes all `ServerOperation`s through one
+catalog-driven `place_server_operation` path. A request from another Machine is
+never sent on.
+
+`peer_context` governs SSH peer arrival (`Resident` executes with this Machine's
+own store and environment on plain `request` / `subscribe`; `Repository`
+requires `repository` on `peer_read` / `peer_subscribe`; `Sender` requires
+`sender` on `peer_request`). `pipe` is internal to `catalog.rs` (not emitted as
+an `x-*` schema extension) and governs SSH connection reuse in `peers.rs`:
+`PeerPipe::Fresh` (`run.admit`, `run.answer`, `run.continue`, `run.pause`,
+`work.auto`, `work.claim`, `work.unassign`) bypasses warm idle pipes and opens a
+fresh SSH pipe, while `PeerPipe::Pooled` reuses idle pipes (60s idle TTL, 45s
+`READ_TIME` cap). Catalog invariant tests enforce that every `PeerPipe::Fresh`
+row is a routed `Effect::Write` and no `Effect::Read` row requires
+`PeerContext::Sender`.
+
+`lf server describe --json` publishes exact-match revision 34 (`x-revision: 34`,
+`x-min-revision: 34`), emits `x-effect`, `x-subscribable`, `x-callers`,
+`x-audience`, `x-replay`, and `x-runs` from those rows, and verifies exact
+address-field parity for every `runs` variant (including `run.admit`) alongside
+strict `additionalProperties: false` schema/decoder parity.
 
 ## Work read, attendance, and Run admission
 
 `work.ls`, `work.show`, `work.attend`, `work.auto`, `work.changes`, `steer.send`,
 and `run.admit` speak the target `loopflow-model::contract` wire shapes using
 typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`, `steer_id`) with
-zero client `directory`. Client `request` frames carry `{ type, id, operation,
-idempotency_key }` and `subscribe` frames carry `{ type, id, operation, resume }`
-with neither `select` nor `sender` (SSH peers forwarding launch context send
-`peer_request` / `peer_subscribe` with required `sender`). Every Session-, Run-,
+zero client `directory`. Client `request` frames carry `{ type, id, operation, idempotency_key }` and
+`subscribe` frames carry `{ type, id, operation, resume }` with neither `select`
+nor `sender`. Over SSH, peer Machines send `peer_read` / `peer_subscribe`
+carrying only `repository` for repository-scoped reads and subscriptions,
+`peer_request` carrying required `sender` strictly for forwarded writes needing
+launch context or secrets, and plain `request` / `subscribe` for resident peer
+operations. Every Session-, Run-,
 and Steer-addressed operation (`session.*`, `run.show`, `steer.{get,retract}`)
 carries its typed ID inline alongside required-nullable `work_id` and `machine`;
 `run.pause`, `run.continue` and `run.answer` stay Work-addressed (`work_id`).
+
+```json
+{"type":"peer_read","id":"ws-1","operation":{"kind":"work.show","work_id":"task_30115cfb3a8ecb51494082029703a1fa"},"repository":"repo_30115cfb3a8ecb51494082029703a1fa"}
+```
 
 ```json
 {"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false}}
@@ -263,7 +290,7 @@ to the terminal. Preview text stays in memory.
   server's environment.
 - Never auto-retry `outcome_unknown` writes; distinguish `creation_id` receipts from envelope `idempotency_key` and frame `id`. The server rejects a non-null `idempotency_key` on every read and every `Replay::Body` / `Replay::Never` write.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
-- `Request` and `Subscribe` frames omit `select` and `sender` (unknown keys return `invalid`); `PeerRequest` and `PeerSubscribe` carry required `sender` and are admitted only when `listed.machine && local_authority.is_some()`. `service.rs` enforces admission from `Operation::spec().callers`: `Local`-only rows (`page.url`, `server.diagnostics`, `server.mobile.*`, `plan.sync`, `session.boundary`, `session.status`) and `Peer`-only rows (`plan.{apply,changes,tracker,watch,replica}`, `repo.checkout`) are refused outside their admitted carriers. Routed operations read `Operation::spec().runs`, execute on their destination, and return the owning Machine's `Response.revisions`.
+- `Request` and `Subscribe` frames omit `select` and `sender` (unknown keys return `invalid`). SSH peer frames (`PeerRead`, `PeerSubscribe`, `PeerRequest`) are admitted only when `listed.machine && local_authority.is_some()`: `PeerRead` carries `repository` only (no `idempotency_key`, `sender`, `selection`, or `secrets`) and rejects `Effect::Write`; `PeerSubscribe` carries `repository` only; `PeerRequest` carries required `sender` and rejects `Effect::Read`. Plain `Request` / `Subscribe` from an SSH peer is admitted only when `Operation::spec().peer_context == PeerContext::Resident`. Ticketed uploads admit `Request`, `PeerRequest`, and `PeerRead` within `MAX_BULK` (32 MiB). `service.rs` enforces admission from `Operation::spec().callers`: `Local`-only rows (`page.url`, `server.diagnostics`, `server.mobile.*`, `plan.sync`, `session.boundary`, `session.status`) and `Peer`-only rows (`plan.{apply,changes,tracker,watch,replica}`, `repo.checkout`) are refused outside their admitted carriers. Routed operations read `Operation::spec().runs`, execute on their destination, and return the owning Machine's `Response.revisions`.
 - `run.answer` accepts optional `generation` (`Some(g)` fences that exact generation; `None` applies atomic `(run_step_id, generation)` CAS to the current waiting stop). `addressee` is routing-only and `answered_by` is provenance-only.
 - Loopback HTTP enforces `Host`/`Origin`/CSP/`no-store` and constant-time token comparison.
 - iOS Simulator same-device pairing requires opt-in (`touch ~/.lf/mobile-same-device`).

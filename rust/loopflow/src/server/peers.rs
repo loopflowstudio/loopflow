@@ -420,7 +420,7 @@ printf '%s\n' '{}'
         .unwrap() else {
             panic!("expected a peer write")
         };
-        sender
+        *sender
     }
 
     fn read() -> Read {

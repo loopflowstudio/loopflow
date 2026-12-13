@@ -398,7 +398,7 @@ impl Connection {
             PeerScope::Sender(sender) => ClientMessage::PeerRequest {
                 id: id.clone(),
                 operation,
-                sender: *sender,
+                sender,
                 idempotency_key,
             },
         };

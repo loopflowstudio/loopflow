@@ -1040,7 +1040,7 @@ mod tests {
                 let request = ClientMessage::PeerRequest {
                     id: id.into(),
                     operation,
-                    sender: Sender {
+                    sender: Box::new(Sender {
                         repository: RepositoryId::new(),
                         selection: Selection {
                             profile: Profile {
@@ -1062,7 +1062,7 @@ mod tests {
                             serde_json::json!({"LD_PRELOAD": "/tmp/planted"}),
                         )
                         .unwrap(),
-                    },
+                    }),
                     idempotency_key: None,
                 };
                 client.send(text(&request)).await.unwrap();

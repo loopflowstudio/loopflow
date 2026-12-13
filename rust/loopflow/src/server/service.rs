@@ -1090,7 +1090,7 @@ pub(super) async fn session<C: Carrier>(
             } => (
                 id,
                 Start::Request(operation, idempotency_key),
-                PeerScope::Sender(Box::new(sender)),
+                PeerScope::Sender(sender),
             ),
             ClientMessage::PeerRead {
                 id,

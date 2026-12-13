@@ -82,7 +82,7 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
     PeerRequest {
         id: String,
         operation: O,
-        sender: Sender,
+        sender: Box<Sender>,
         /// As for a request.
         #[serde(deserialize_with = "Option::deserialize")]
         idempotency_key: Option<String>,

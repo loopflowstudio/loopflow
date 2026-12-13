@@ -43,6 +43,8 @@ public protocol WorkTransport: Sendable {
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction
     func observeSession(_ id: String, on machine: String) async -> AsyncThrowingStream<Session, any Error>
     func attachment(for session: String, on machine: String) async throws -> WorkTerminalAttachment?
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) async throws -> WorkTerminalAttachment
+    func closeShell(_ id: String, in workspace: WorkspaceId, on machine: String) async throws
     func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) async throws
 }
 

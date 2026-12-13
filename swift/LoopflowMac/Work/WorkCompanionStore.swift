@@ -27,7 +27,7 @@ extension ViewAddress.Target {
     }
 }
 
-struct WorkCheckoutFiles: Hashable {
+struct WorkCheckoutFiles: Hashable, Codable {
     let workspace: WorkspaceId
     let machine: String
 

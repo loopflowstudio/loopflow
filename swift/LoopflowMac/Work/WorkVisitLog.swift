@@ -2,6 +2,7 @@ import Foundation
 import Loopflow
 
 enum PaneFocus: Codable, Equatable {
+    case shell
     case page
     case composer
     case checkpoint

@@ -106,7 +106,12 @@ struct WorkAction: Identifiable {
              enabled: { $0.canvas.selection != nil }) { $0.showCompanion(mode) }
     }
 
-    static let go = [search, openFile, allWork, sidebar, back, forward, recent, reverse, nextWaiting] + modes
+    static let shell = Self(id: "toggle-shell", title: "Toggle Shell", defaultKey: .init(.character("j"), .command),
+                            enabled: { $0.canvas.selection != nil }) { $0.toggleShell() }
+    static let zoom = Self(id: "zoom-pane", title: "Zoom Pane", defaultKey: .init(.return, [.command, .shift]),
+                           enabled: { $0.canvas.selection != nil }) { $0.preferences.zoomed.toggle() }
+
+    static let go = [search, openFile, shell, zoom, allWork, sidebar, back, forward, recent, reverse, nextWaiting] + modes
     static let all = go + [unattend, undo] + numbered
 
     @discardableResult

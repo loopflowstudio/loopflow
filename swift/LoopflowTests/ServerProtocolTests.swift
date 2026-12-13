@@ -567,6 +567,8 @@ struct ServerProtocolTests {
             ("workspace_files_watch", .read(.workspaceFilesWatch(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"), machine: nil))),
             ("workspace_shell_start", .workspaceShellStart(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
                                                            machine: nil, shellID: "one", rows: 1, cols: 1)),
+            ("workspace_shell_close", .workspaceShellClose(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
+                                                           machine: nil, shellID: "one")),
             ("workspace_shell_attach", .workspaceShellAttach(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
                                                              machine: nil, shellID: "one")),
             ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false, work: nil, machine: nil))),

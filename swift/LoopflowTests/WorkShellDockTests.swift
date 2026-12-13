@@ -1,0 +1,103 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import Loopflow
+@testable import LoopflowMac
+
+@MainActor
+struct WorkShellDockTests {
+    @Test func hideAndReopenReuseThePendingTabAndCloseWaitsForAcknowledgement() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let checkout = try #require(store.projection.checkouts(for: store.canvas).first)
+            store.companion(for: store.canvas).checkout = checkout
+            #expect(store.shellDock == nil && store.preferences.shellTabs.isEmpty)
+            #expect(WorkAction.shell.perform(store))
+            let dock = try #require(store.shellDock)
+            let first = dock.selected
+            #expect(store.visitFocus == .shell && dock.tabs == [first])
+            WorkAction.shell.perform(store)
+            #expect(!dock.visible && store.visitFocus != .shell)
+            WorkAction.shell.perform(store)
+            #expect(store.shellDock === dock && dock.selected == first)
+            #expect(await transport.closedShells.isEmpty)
+            _ = try await dock.attachment(first, using: transport)
+            dock.launched(first)
+            let saved = try JSONDecoder().decode(DesktopPreferences.self, from: JSONEncoder().encode(store.preferences))
+            let restored = WorkShellDockStore(checkout: checkout, saved: try #require(saved.shellTabs[checkout]))
+            _ = try await restored.attachment(first, using: transport)
+            #expect(await transport.shellStarts == [first])
+            dock.add(in: store)
+            let second = dock.selected
+            #expect(second != first && dock.mounted == [first, second])
+            await dock.close(second, in: store)
+            #expect(dock.selected == first && dock.tabs == [first])
+            await transport.failShellClose(ServerError(code: "unavailable", message: "Offline", data: .null))
+            await dock.close(first, in: store)
+            #expect(store.shellDock === dock && dock.closeErrors[first] == "Offline")
+            await transport.failShellClose(nil)
+            await dock.close(first, in: store)
+            #expect(await transport.closedShells == [second, first])
+            #expect(store.shellDock == nil && store.preferences.shellTabs.isEmpty)
+            #expect(store.visitFocus != .shell)
+        }
+    }
+
+    @Test func exactWorkspaceAndBootstrapTravelOnlyOnTheirOwnArguments() async throws {
+        let checkout = WorkspaceId(rawValue: "ws_00000000000000000000000000000001")
+        let live = LiveWorkTransport()
+        let attach = try await live.shellAttachment("tab", in: checkout, on: "remote", create: false)
+        #expect(Array(attach.argv.dropFirst()) == ["desktop", "shell", "--workspace", checkout.rawValue,
+                                                   "--machine", "remote", "--id", "tab"])
+        let create = try await live.shellAttachment("tab", in: checkout, on: "remote", create: true)
+        let bootstrap = try desktopShellBootstrap()
+        #expect(create.argv == attach.argv + ["--create", "--bootstrap", bootstrap])
+    }
+
+    #if canImport(GhosttyKit)
+    @Test(.requiresDisplay, .timeLimit(.minutes(1)))
+    func narrowWorkWindowParksTheMeasuredShellWithoutAnotherLaunch() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let checkout = try #require(store.projection.checkouts(for: store.canvas).first)
+            store.companion(for: store.canvas).checkout = checkout
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 720),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: WorkWindowView(store: store, deck: fixture.deck))
+            window.contentView = host
+            defer { window.contentView = nil }
+            host.layoutSubtreeIfNeeded()
+            #expect(await transport.shellStarts.isEmpty)
+            WorkAction.shell.perform(store)
+            let dock = try #require(store.shellDock)
+            let id = dock.terminal(dock.selected)
+            let view = fixture.deck.surfaces.view(for: id)
+            try await eventually {
+                host.layoutSubtreeIfNeeded()
+                return view.surface != nil && view.frame.height > 400
+            }
+            let mount = try #require(view.superview)
+            let size = view.frame.size
+            store.showCompanion(.brief)
+            try await eventually {
+                host.layoutSubtreeIfNeeded()
+                return !view.acceptsFirstResponder
+            }
+            #expect(view.superview === mount && view.frame.size == size)
+            store.noteFocus(.shell, on: store.canvas)
+            store.preferences.sidebarCollapsed = true
+            try await eventually {
+                host.layoutSubtreeIfNeeded()
+                return view.frame.height < 300 && view.acceptsFirstResponder
+            }
+            #expect(view.superview === mount)
+            #expect(await transport.shellStarts == [dock.selected])
+            fixture.deck.surfaces.release(id)
+        }
+    }
+    #endif
+}
+#endif

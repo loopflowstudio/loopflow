@@ -34,6 +34,7 @@ final class WorkStore {
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
     let switcher = MRUSwitcherController()
+    var shellDock: WorkShellDockStore?
     private(set) var visitFocus: PaneFocus?
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]
@@ -119,7 +120,8 @@ final class WorkStore {
         imageDirectory = directory.appending(path: "work-drops", directoryHint: .isDirectory)
         let savedPreferences = DesktopPreferencesStore.load(from: directory)
         preferences = savedPreferences
-        visitFocus = savedPreferences.visits.current.focus
+        let focus = savedPreferences.visits.current.focus
+        visitFocus = focus == .shell ? .page : focus
         scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
 
         let cachedMachines = snapshot?.machines ?? [:]
@@ -431,7 +433,8 @@ final class WorkStore {
         if let place = log.current.canvas.selection {
             companion(for: place).select(log.current.target ?? .brief)
         }
-        visitFocus = log.current.focus
+        if canvas != log.current.canvas { shellDock = nil }
+        visitFocus = log.current.focus == .shell && shellDock?.visible != true ? .page : log.current.focus
         scrollOffsetY = log.current.scrollOffsetY
         preferences.visits = log
     }

@@ -26,6 +26,9 @@ actor WorkFixtureTransport: WorkTransport {
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
     private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
+    private(set) var closedShells: [String] = []
+    private(set) var shellStarts: [String] = []
+    var closeFailure: ServerError?
     private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
     private var steers: [String: Steer] = [:]
@@ -657,6 +660,17 @@ extension WorkFixtureTransport {
     }
 
     func failAttachments(_ failures: [ServerError]) { attachmentFailures = failures }
+
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) -> WorkTerminalAttachment {
+        if create { shellStarts.append(id) }
+        return WorkTerminalAttachment(workingDirectory: NSTemporaryDirectory(), executable: "/bin/cat")
+    }
+
+    func failShellClose(_ error: ServerError?) { closeFailure = error }
+    func closeShell(_ id: String, in workspace: WorkspaceId, on machine: String) throws {
+        if let closeFailure { throw closeFailure }
+        closedShells.append(id)
+    }
 
     func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) throws {
         callCount += 1

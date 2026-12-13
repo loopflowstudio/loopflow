@@ -204,6 +204,17 @@ actor LiveWorkTransport: WorkTransport {
                                        executable: lf, arguments: args)
     }
 
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) throws -> WorkTerminalAttachment {
+        var args = ["desktop", "shell", "--workspace", workspace.rawValue, "--machine", machine, "--id", id]
+        if create { args += ["--create", "--bootstrap", try desktopShellBootstrap()] }
+        return try WorkTerminalAttachment(workingDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
+                                          executable: LocalWaveAgentLauncher.machineLf().path, arguments: args)
+    }
+
+    func closeShell(_ id: String, in workspace: WorkspaceId, on machine: String) async throws {
+        _ = try await operation(.workspaceShellClose(workspace, machine: machine, shellID: id))
+    }
+
     func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) async throws {
         switch viewer {
         case .ghostty:

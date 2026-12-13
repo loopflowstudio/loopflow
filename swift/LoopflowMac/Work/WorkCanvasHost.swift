@@ -4,6 +4,7 @@ import SwiftUI
 enum WorkCanvasPane: Hashable {
     case session(WorkPanes.Address)
     case empty, companion
+    case shell(TerminalIdentity)
 }
 
 /// A single identity domain for the entire lifetime of the selected Place.

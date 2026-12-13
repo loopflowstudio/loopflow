@@ -863,7 +863,9 @@ struct ServerClientTests {
         })
         let change = ServedWrite.workCreate(creationID: "complete", parent: WorkId("00000000-0000-4000-8000-000000000004"),
                                             title: nil, request: "Start", flow: nil, session: nil, run: true)
-        let payload = try JSONEncoder().encode(change)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .prettyPrinted
+        let payload = try encoder.encode(change)
         _ = try await journal.save(SubmittedCreation(requestID: "complete", destination: "home", payload: payload,
                                                      version: version, submittedAt: Date()))
         let record = try await journal.record(change, requestID: "complete")
@@ -887,15 +889,17 @@ struct ServerClientTests {
 
     @Test func rawOperationForwardsJSONPayloadWithRequestId() async throws {
         let peer = try ServerPeer()
-        let seenRequestID = Mutex<String?>(nil)
-        let seenKind = Mutex<String?>(nil)
+        let workID = "task_00000000000040008000000000000001"
         peer.serve { message, respond in
             guard message["type"] as? String == "request" else { return true }
-            seenRequestID.set(message["idempotency_key"] as? String)
-            seenKind.set((message["operation"] as? [String: Any])?["kind"] as? String)
-            if (message["operation"] as? [String: Any])?["kind"] as? String == "work.create" {
+            let operation = message["operation"] as? [String: Any]
+            if operation?["kind"] as? String == "work.update" {
+                #expect(message["idempotency_key"] as? String == "req-raw-1")
+                #expect(operation?["work_id"] as? String == workID)
+                #expect(operation?["notes"] as? String == "From page")
+                #expect(operation?["rank"] is NSNull)
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace",
-                         "result": ["task": ["identifier": "LOO-1202"]]])
+                         "result": ["id": workID, "sync": ["actions": []]]])
             } else {
                 respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "invalid",
                          "message": "bad operation", "data": NSNull()])
@@ -903,15 +907,11 @@ struct ServerClientTests {
             return true
         }
         let op = JSONValue.object([
-            "kind": .string("work.create"),
-            "parent_id": .string("00000000-0000-4000-8000-000000000004"),
-            "title": .string("From page"),
+            "kind": .string("work.update"), "work_id": .string(workID),
+            "notes": .string("From page"), "rank": .null,
         ])
         let raw = try await ServerClient.rawOperation(op, requestID: "req-raw-1", location: peer.location)
-        let decoded = try raw.decode(JSONValue.self)
-        #expect(decoded["task"]["identifier"] == .string("LOO-1202"))
-        #expect(seenRequestID.get() == "req-raw-1")
-        #expect(seenKind.get() == "work.create")
+        #expect(try raw.decode(JSONValue.self)["id"] == .string(workID))
 
         do {
             _ = try await ServerClient.rawOperation(.object(["kind": .string("unknown.op")]), location: peer.location)

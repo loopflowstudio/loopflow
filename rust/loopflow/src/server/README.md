@@ -47,19 +47,18 @@ and verifies strict `additionalProperties: false` schema/decoder parity.
 
 ## Work read, attendance, and Run admission
 
-`work.ls`, `work.show`, `work.attend`, `work.auto`, `work.changes`, `work.diff`,
-`work.create`, `steer.send`, and `run.admit` speak the target
-`loopflow-model::contract` wire shapes using typed IDs (`work_id`,
-`workspace_id`, `run_id`, `session_id`, `steer_id`) with zero client
-`directory`. `work.changes` and `work.diff` return `work_id` (`WorkId`) and
-`identifier` with required-nullable `files[].old_path`, `head_commit`, and
-`path` (no `task_id`, `issue_identifier`, or Machine-local
-`recovery_directory`). `work.create` returns `CreationAnswer<CreationTask>`
-(`task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`,
-`branch`) without a legacy `row` snapshot. Client `request` frames carry `{ type,
-id, operation, idempotency_key }` and `subscribe` frames carry `{ type, id,
-operation, resume }` with neither `select` nor `sender` (SSH peers forwarding
-launch context send `peer_request` / `peer_subscribe` with required `sender`).
+Operations use typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`,
+`steer_id`). The server resolves the checkout directory. Both `work.changes`
+and `work.diff` return `work_id` (`WorkId`) and `identifier`. Clients must
+accept explicit nulls and reject missing keys for `files[].old_path` and
+`files[].lines` in `work.changes`, and `head_commit` and `path` in `work.diff`.
+`work.create` returns `CreationAnswer<CreationTask>` so clients can open the
+Session before the planning subscription lists the new Work.
+
+Client `request` frames carry `{ type, id, operation, idempotency_key }`.
+Client `subscribe` frames carry `{ type, id, operation, resume }`. SSH peers
+forwarding launch context use `peer_request` or `peer_subscribe` with a
+required `sender`.
 Every Session-, Run-, and Steer-addressed operation (`session.*`, `run.show`,
 `steer.{get,retract}`) carries its typed ID inline alongside required-nullable
 `work_id` and `machine`; `run.pause`, `run.continue` and `run.answer` stay
@@ -136,12 +135,9 @@ or `{"kind":"inline","yaml":"..."}`.
   changed payload field returns `conflict` and mutates nothing. If a primary
   Run is already active on the Workspace, `run.admit` returns `conflict` naming
   that Run without advancing it.
-- **Receipt inspection and live replay.** `creation.get` (taking `creation_id`,
-  `work_id`, and `machine`) returns `CreationReceipt` with canonical
-  `kind = "work.create"` for Work creations alongside `"run.admit"` and
-  `"session.new"` (with required-nullable `task_id`, `session_id`,
-  `artifact_key`, `result`, and `launch`). Historical `'task.create'` rows in
-  `creation_receipts` migrate to `'work.create'`. Replaying a completed
+- **Receipt inspection and live replay.** `creation.get` takes `creation_id`,
+  `work_id`, and `machine`. It returns `null` or a `CreationReceipt` of kind
+  `work.create`, `run.admit`, or `session.new`. Replaying a completed
   `creation_id` for `run.admit` after its Run was replaced or its Workspace
   retired looks up `(workspace_id, run_id)` directly and returns the live
   `RunAdmitResult` (`state: "ended"`, `workspace.ended_at` set when retired, and

@@ -1,27 +1,17 @@
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and Machine servers together
-to Protocol revision 34 (`x-revision: 34`, `x-min-revision: 34`; clients on
-revision 33 or earlier receive `incompatible`). Rebuild any review page made with
-`lf page build` before this release so its embedded protocol revision matches.
+to protocol revision 34. Older clients receive `incompatible`. Rebuild existing
+review pages with `lf page build` to update their embedded revision.
 
-This release removes three legacy wire response shapes:
+- **Checkout diffs.** For `lf work diff <ID> --json` and its `--files` variant,
+  read `work_id` and `identifier` in place of `task_id` and `issue_identifier`.
+  `work.changes` drops `recovery_directory`. Keep explicit nulls for
+  `files[].old_path` in `work.changes` and `head_commit` and `path` in `work.diff`.
+- **Receipt lookup.** `lf server receipt <id> --json` and `creation.get` now
+  report `work.create` for Work creation. SQLite updates existing `task.create`
+  receipts automatically. Keep the original request ID when retrying.
+- **Work creation.** `work.create` no longer returns `row`. Open the conversation
+  from `session` and read planning or execution details from `work.show` or
+  `machine.state`.
 
-- **`work.changes` (`lf work diff <ID> --files --json`) and `work.diff` (`lf work diff <ID> --json`):**
-  `task_id` is renamed to `work_id` (UUID `WorkId`), `issue_identifier` is
-  renamed to `identifier`, and Machine-local `recovery_directory` is removed from
-  `work.changes`. `TaskChangedFile.old_path`, `TaskDiffSnapshot.head_commit`, and
-  `TaskDiffSnapshot.path` are strictly required-nullable (`null` when absent;
-  omitting the key fails decoding).
-- **`creation.get` (`lf server receipt <request-id> --json`):**
-  Work creation receipts return `kind: "work.create"` instead of `"task.create"`.
-  One additive SQLite migration updates existing `'task.create'` rows in
-  `creation_receipts` to `'work.create'` automatically; no manual cleanup is
-  required, and retrying a pre-upgrade `request_id` remains idempotent.
-- **`work.create`:**
-  The wire response omits the legacy `row` (`RoadmapTask`) snapshot and returns
-  `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`,
-  and `branch` directly. Read `work.show` or `machine.state` for planning and
-  execution state.
-
-Unacknowledged Desktop and iPhone creation journal entries recorded on protocol
-revisions 31–33 continue to reconcile after upgrading to revision 34; pre-31
-entries are no longer replayed.
+Loopflow Mobile can recover unconfirmed Work creations saved on revisions 32
+and 33. Earlier phone drafts used checkout paths and cannot be replayed.

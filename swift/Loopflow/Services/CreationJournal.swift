@@ -15,7 +15,6 @@ public struct SubmittedCreation: Codable, Sendable, Identifiable {
     }
 }
 
-
 public struct SubmittedCreationError: LocalizedError {
     public let requestID: String
     public let cause: any Error
@@ -59,11 +58,11 @@ public actor CreationSubmissions {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = url(record.id)
         if FileManager.default.fileExists(atPath: file.path) {
-            let existing = try JSONDecoder().decode(SubmittedCreation.self, from: Data(contentsOf: file))
-            // The encoder does not keep key order, so the same request is compared as JSON.
             let decoder = JSONDecoder()
-            guard try decoder.decode(JSONValue.self, from: existing.payload) == decoder.decode(JSONValue.self, from: record.payload),
-                  existing.destination == record.destination else {
+            let existing = try decoder.decode(SubmittedCreation.self, from: Data(contentsOf: file))
+            // Key order can change. Compare as JSON, then replay the saved bytes and revision.
+            guard existing.destination == record.destination,
+                  try decoder.decode(JSONValue.self, from: existing.payload) == decoder.decode(JSONValue.self, from: record.payload) else {
                 throw RegistryQueryError("This creation identity already has another submitted request")
             }
             return existing
@@ -116,15 +115,16 @@ public actor CreationSubmissions {
         guard try await currentMachine() == record.destination else {
             throw RegistryQueryError("Waiting for the original Machine \(record.destination)")
         }
-        var receipt = try await receipt(record)
-        if receipt == nil || receipt?.disposition == .continue {
-            // Revision 31 introduced the current Work, Run and Session requests.
-            guard (31...ServerProtocol.revision).contains(record.version) else {
-                throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
-            }
-            _ = try await send(record.payload)
-            receipt = try await self.receipt(record)
-            guard receipt != nil else { throw RegistryQueryError("The Machine has no receipt for creation \(record.id)") }
+        if let receipt = try await receipt(record), receipt.disposition != .continue {
+            return receipt
+        }
+        // Revision 31 introduced the current Work, Run and Session requests.
+        guard (31...ServerProtocol.revision).contains(record.version) else {
+            throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
+        }
+        _ = try await send(record.payload)
+        guard let receipt = try await receipt(record) else {
+            throw RegistryQueryError("The Machine has no receipt for creation \(record.id)")
         }
         return receipt
     }

@@ -1,8 +1,4 @@
-// Compiled graphs, execution details and catalogs projected by Rust.
-//
-// Topology, captured node IDs, cursor position, return counts, and control
-// legality all come from the shared read. Clients draw them; they never parse
-// Graph YAML or derive which control is legal.
+// Compiled graphs and catalogs projected by Rust.
 
 import Foundation
 

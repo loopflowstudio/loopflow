@@ -122,9 +122,8 @@ public struct TaskChangesSnapshot: Codable, Sendable, Hashable {
     public let scratchTruncated: Bool
 
     enum CodingKeys: String, CodingKey {
-        case commits, files, scratch
+        case identifier, commits, files, scratch
         case scratchTruncated = "scratch_truncated"
-        case identifier
         case workId = "work_id"
         case baseCommit = "base_commit"
         case headCommit = "head_commit"
@@ -166,10 +165,9 @@ public struct TaskDiffSnapshot: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case path, patch, binary, truncated
+        case identifier, path, patch, binary, truncated
         case baseCommit = "base_commit"
         case headCommit = "head_commit"
-        case identifier
         case workId = "work_id"
     }
 }

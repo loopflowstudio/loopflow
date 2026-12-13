@@ -305,6 +305,18 @@ fn session_history_lists_turns_beside_observations() {
     );
 }
 
+fn assert_required_keys<T: serde::Serialize + serde::de::DeserializeOwned>(
+    value: &T,
+    keys: &[&str],
+) {
+    let wire = serde_json::to_value(value).unwrap();
+    for &key in keys {
+        let mut missing = wire.clone();
+        missing.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(serde_json::from_value::<T>(missing).is_err(), "{key}");
+    }
+}
+
 #[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     #[derive(serde::Serialize, serde::Deserialize)]
@@ -325,20 +337,8 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_eq!(files.changes.work_id, files.diff.work_id);
     assert_eq!(files.changes.identifier, "TEST-1");
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
-    for (pointer, key) in [
-        ("/diff", "head_commit"),
-        ("/diff", "path"),
-        ("/changes/files/0", "old_path"),
-    ] {
-        let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
-        missing
-            .pointer_mut(pointer)
-            .unwrap()
-            .as_object_mut()
-            .unwrap()
-            .remove(key);
-        assert!(serde_json::from_value::<Files>(missing).is_err(), "{key}");
-    }
+    assert_required_keys(&files.diff, &["head_commit", "path"]);
+    assert_required_keys(&files.changes.files[0], &["old_path", "lines"]);
     assert_eq!(files.changes.commits[0].parent, files.changes.base_commit);
     assert_eq!(files.changes.files[0].old_path.as_deref(), Some("old.txt"));
     assert_eq!(files.changes.files[0].changes, 1);
@@ -1344,11 +1344,7 @@ fn task_create_answers_with_the_conversation_without_a_planning_row() {
     // A headless `-b` run has no conversation.
     assert_eq!(answers[1].session_id, None);
     assert!(answers[1].session.is_none());
-    for key in ["session", "parent"] {
-        let mut absent: serde_json::Value = serde_json::from_str(json).unwrap();
-        absent[1].as_object_mut().unwrap().remove(key);
-        assert!(serde_json::from_value::<Vec<TaskCreated>>(absent).is_err());
-    }
+    assert_required_keys(&answers[1], &["session", "parent"]);
     assert_eq!(
         serde_json::to_value(&answers).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -1385,18 +1381,14 @@ fn wave_graph_reports_its_default_with_or_without_a_wave() {
 
 #[test]
 fn creation_recovery_dispositions_round_trip() {
-    let json = include_str!("../../../tests/fixtures/dto/creation_lookup.json");
     use loopflow_execution::store::sqlite::creation::CreationReceipt;
+    let json = include_str!("../../../tests/fixtures/dto/creation_lookup.json");
     let receipts: Vec<CreationReceipt> = serde_json::from_str(json).unwrap();
     assert_eq!(receipts[0].kind, "work.create");
-    for key in ["task_id", "session_id", "artifact_key", "result", "launch"] {
-        let mut missing = serde_json::to_value(&receipts[0]).unwrap();
-        missing.as_object_mut().unwrap().remove(key);
-        assert!(
-            serde_json::from_value::<CreationReceipt>(missing).is_err(),
-            "{key}"
-        );
-    }
+    assert_required_keys(
+        &receipts[0],
+        &["task_id", "session_id", "artifact_key", "result", "launch"],
+    );
     assert_eq!(
         serde_json::to_value(receipts).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

@@ -16,6 +16,7 @@ use crate::session::{LfSession, SessionWork, WorkSource};
 use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
 use crate::store::SharedStore;
 use loopflow_model::id::LfSessionId;
+use loopflow_storage::sqlite::creation::WORK_CREATE_KIND;
 use loopflow_storage::work::task::{Task, TaskId};
 
 struct Table {
@@ -285,13 +286,7 @@ fn adopting_a_checkout_skips_a_conversation_bound_to_another_task() {
         },
         None,
         None,
-        creation::identity(
-            loopflow_storage::sqlite::creation::WORK_CREATE_KIND,
-            "adopt-research",
-            &research,
-            true,
-        )
-        .unwrap(),
+        creation::identity(WORK_CREATE_KIND, "adopt-research", &research, true).unwrap(),
     )
     .unwrap();
     assert_eq!(task.worktree.as_ref(), Some(&research));

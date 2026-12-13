@@ -17,34 +17,16 @@ struct DTOFixtureTests {
         #expect(listing.identifier == "TEST-1")
         #expect(patch.headCommit == nil)
         let paths = try #require(changes["files"] as? [[String: Any]])
-        try requireKeys(TaskChangedFile.self, in: paths[0], ["old_path"])
+        try requireKeys(TaskChangedFile.self, in: paths[0], ["old_path", "lines"])
         try requireKeys(TaskDiffSnapshot.self, in: diff, ["head_commit", "path"])
-    }
-
-    private func roundTrip<T: Codable>(_ type: T.Type, _ object: [String: Any]) throws -> T {
-        let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
-        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSDictionary
-        #expect(encoded == object as NSDictionary)
-        return value
     }
 
     @Test func creationReceiptsRequireNullableKeys() throws {
         let data = try loadFixtureData("creation_lookup.json")
-        let receipts = try JSONDecoder().decode([CreationLookup].self, from: data)
-        #expect(receipts.first?.kind == "work.create")
-        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(receipts))
-                == JSONDecoder().decode(JSONValue.self, from: data))
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let receipts = try roundTrip([CreationLookup].self, objects)
+        #expect(receipts.first?.kind == "work.create")
         try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
-    }
-
-    private func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
-        for key in keys {
-            var missing = object
-            missing.removeValue(forKey: key)
-            let data = try JSONSerialization.data(withJSONObject: missing)
-            #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
-        }
     }
 
     @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
@@ -115,6 +97,22 @@ struct DTOFixtureTests {
         #expect(Set(SteerReached.allCases.map(\.rawValue)) == Set(reached))
     }
 
+    private func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
+        let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
+        #expect(encoded.isEqual(object))
+        return value
+    }
+
+    private func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
+        for key in keys {
+            var missing = object
+            missing.removeValue(forKey: key)
+            let data = try JSONSerialization.data(withJSONObject: missing)
+            #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
+        }
+    }
+
     // Return one mutation at a time, including keys in nested items and
     // tagged cases. An explicit null is still a required field.
     private func mutations(_ value: Any, at path: String) -> [(String, Any)] {
@@ -147,9 +145,7 @@ struct DTOFixtureTests {
     private func check<T: Codable>(_ type: T.Type, _ objects: [Any], name: String) throws {
         let decoder = JSONDecoder()
         for (index, object) in objects.enumerated() {
-            let decoded = try decoder.decode(type, from: JSONSerialization.data(withJSONObject: object))
-            let roundTrip = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? NSDictionary
-            #expect(roundTrip == object as? NSDictionary)
+            _ = try roundTrip(type, object)
             for (field, broken) in mutations(object, at: "\(name)[\(index)]") {
                 let data = try JSONSerialization.data(withJSONObject: broken)
                 #expect(throws: DecodingError.self, "\(field)") { try decoder.decode(type, from: data) }

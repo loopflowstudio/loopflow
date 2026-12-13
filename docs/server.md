@@ -14,28 +14,13 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 34 (`x-revision: 34`, `x-min-revision: 34`) uses one
-four-state `WorkExecution.status` (`waiting`, `working`, `stopped`, `idle`)
-paired with required `failed: bool`, and filters `lf ready` with
-`status: ["waiting"]`. It builds on the unified `<noun>.<verb>` RPC catalog
-matching the CLI (`work.*`, `workspace.*`, `run.*`, `session.*`, `steer.*`,
-`flow.*`, `skill.*`, `memory.*`, `machine.*`, `config.*`, `server.*`, and
-`server.mobile.*`). Client `request` and `subscribe` frames carry a clean
-envelope without `select` or `sender` (SSH peer forwarding uses dedicated
-`peer_request` / `peer_subscribe` frames; CLI `--select` filters at the output
-edge). Every operation uses typed IDs (`work_id`, `workspace_id`, `run_id`,
-`session_id`, `steer_id`) with zero client `directory` parameters, separates
-frame `id`, envelope `idempotency_key`, and body `creation_id` with explicit
-per-operation replay rules, returns canonical Work responses (`work.changes` and
-`work.diff` carry `work_id` and `identifier` with no Machine-local
-`recovery_directory`, `creation.get` returns `kind: "work.create"` for Work
-creations, and `work.create` omits legacy `row`), exposes
-`WorkExecution.attended` and `MachineState.read_at` owner fences, and publishes
-every operation's authority and routing metadata (`x-effect`, `x-subscribable`,
-`x-callers`, `x-audience`, `x-replay`, `x-runs`) from a single checked catalog
-in `lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
-servers on the Machines you connect to together so they speak revision 34
-(clients on revision 33 or earlier receive `incompatible`).
+Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
+servers together. Protocol revision 34 requires an exact match
+(`x-revision: 34`, `x-min-revision: 34`). Older clients receive `incompatible`.
+
+`lf server describe --json` lists the `<noun>.<verb>` operations, typed IDs,
+and each operation's authority, routing, and replay rules. Client requests
+identify Work and Workspaces by ID. The hosting Machine resolves checkout paths.
 
 ## Pick the right command
 
@@ -88,47 +73,27 @@ disk or on GitHub.
 
 ## Recover a submitted creation
 
-Desktop saves Task creations, **Create Task from this conversation**, and
-new-thread requests locally before sending them. If Desktop quits before seeing
-the reply, reopening checks the server's receipt on the original Machine and
-offers **Show result** once confirmed (never duplicating the Task or sending it
-to a different repo). Forwarded `run.admit` requests likewise record their
-destination Machine on the gateway before dispatch: retrying `run.admit` or
-checking `creation.get` after a dropped reply stays pinned to that original
-Machine (reporting an unknown outcome if it is unreachable rather than
-admitting a duplicate Run on a Machine the Work moved to later).
-Use `lf server receipt <request-id> --json` on the gateway to look up that
-receipt without retrying. If you already know its execution Machine ID,
-`--origin-machine <id>` reads only that Machine.
+Loopflow Mobile saves each Work creation before sending it. If the reply is
+lost, **Check status** looks up the receipt on the original Machine. Mobile
+resends the saved request only when the Machine has no receipt or returns
+`continue`.
+
+Before forwarding `run.admit`, the gateway records the destination Machine.
+Retries and `creation.get` lookups go to that Machine even if the Work moves.
+If the original Machine is unreachable, the gateway reports an unknown outcome.
+
+Run `lf server receipt <request-id> --json` on the gateway to inspect a receipt
+without retrying. Pass `--origin-machine <id>` to query one Machine directly.
 
 - **Task created; start unconfirmed:** the Task exists, but launch confirmation
   was lost. Inspect its status and Run history before starting anything.
 - **Conversation change unconfirmed:** a new-thread request was interrupted
-  while stopping the previous provider. Use **Inspect** to check its receipt;
-  recovery never repeats the stop.
+  while stopping the previous provider. Check the receipt before trying again.
+  Recovery never repeats the stop.
 
-CLI scripts get the same guarantee with `lf work create --request-id <id>` and
-`lf server receipt <id> --json`. Work creation receipts return `kind: "work.create"`
-(`null` when no receipt exists):
-
-```text
-$ lf server receipt req-019a --json
-{
-  "disposition": "complete",
-  "explanation": "Task created",
-  "run": true,
-  "creation_id": "req-019a",
-  "kind": "work.create",
-  "milestone": "admitted",
-  "task_id": "task_00000000000040008000000000000012",
-  "session_id": null,
-  "artifact_key": null,
-  "result": { "task": { "id": "task_00000000000040008000000000000012" } },
-  "launch": null,
-  "created_at": 1796507000,
-  "updated_at": 1796507001
-}
-```
+For CLI scripts, pass `--request-id <id>` to `lf work create`. Inspect the
+result with `lf server receipt <id> --json`. A Work creation receipt has
+`kind: "work.create"`. A missing receipt prints `null`.
 
 ## Execution reads and writes
 
@@ -231,9 +196,12 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.show` | Subscribable planning detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`) with no local path, Workspace, or Run. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` covers it. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.{create,update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations (`work.create` carries `creation_id` in the body and returns `{ task, graph, session_id, milestone, session, parent, worktree, branch }` with no legacy `row`; `work.move` takes `{ work_id, machine }`). |
+| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. |
+| `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
-| `work.changes`, `work.diff`, `work.proof` | `work.changes` (`{ work_id, base, head, machine }`, `lf work diff <ID> --files --json`) returns changed files (`work_id`, `identifier`, `base_commit`, `head_commit`, `commits`, `files` with required-nullable `old_path`, `scratch`, `scratch_truncated`) without full diff patches or local `recovery_directory`; `work.diff` (`lf work diff <ID> --json`) returns checkout diff hunks (`work_id`, `identifier`, `base_commit`, required-nullable `head_commit` and `path`, `patch`, `binary`, `truncated`). `work.proof` takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
+| `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
+| `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
+| `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state` (`waiting`, `working`, `stopped`, `idle`). `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |

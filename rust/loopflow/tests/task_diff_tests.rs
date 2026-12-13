@@ -121,7 +121,6 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
     };
 
     let files = query(&["work", "diff", "INF-123", "--files", "--json"], None);
-
     assert_eq!(files["base_commit"], base);
     assert_eq!(files["head_commit"], repo.head_sha());
     let paths = files["files"].as_array().unwrap();

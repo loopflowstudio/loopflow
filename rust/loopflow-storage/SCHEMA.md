@@ -211,7 +211,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Desktop shell
 
-- `desktop_shells`: id, task_id (nullable for unbound Workspaces), checkout, owner, created_at, jobs_settled, ~~close_requested~~ (leaving → LOO-954, unused_store_members), terminal_id, launcher_lf_process_id
+- `desktop_shells`: id, task_id, checkout, owner, created_at, jobs_settled, ~~close_requested~~ (leaving → LOO-954, unused_store_members), terminal_id, launcher_lf_process_id
 
 ## Work memory
 

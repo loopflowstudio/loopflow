@@ -2303,7 +2303,7 @@ pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResu
     )
 }
 
-fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
+pub(super) fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
     match wave {
         Some(_) => {
             let subtree = crate::work::ancestry::wave_work_subtree(parameter);

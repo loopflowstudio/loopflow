@@ -1,4 +1,4 @@
-//! Named Work identity, and legacy area import.
+//! Named Work identity and legacy area import.
 
 use std::path::Path;
 

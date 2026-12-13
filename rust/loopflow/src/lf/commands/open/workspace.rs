@@ -2,7 +2,6 @@
 //! or Wave's started Task tabs, once, in a new Rex session, Herdr workspace or
 //! cmux group: each tab is the Task's Session. The host owns them afterwards: LF
 //! records no host, container, tab, layout or creation state.
-use loopflow_execution::store::selections;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -13,54 +12,22 @@ use serde_json::Value;
 use super::{
     cmux, herdr, rex::Rex, OpenArgs, OpenHost, OpenReceipt, OpenReport, OpenStatus, Resolved,
 };
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId};
+use loopflow_model::id::WaveId;
+use loopflow_storage::sqlite::selections::WorkspaceTask;
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::work::selection::{
-    Selection, SelectionExpression, SelectionFilter, SelectionId, SelectionState, ViewContent,
-    ViewPlan, WorkWorkspaceKind,
-};
 
 /// Where a Task's tab opens: its recorded checkout, else the repository.
-fn tool_cwd<'a>(content: &'a ViewContent, repo: &'a Path) -> &'a Path {
-    content
-        .location
-        .as_ref()
-        .map(|location| Path::new(&location.cwd))
+fn tool_cwd<'a>(task: &'a WorkspaceTask, repo: &'a Path) -> &'a Path {
+    task.checkout
+        .as_deref()
+        .map(Path::new)
         .filter(|cwd| cwd.is_dir())
         .unwrap_or(repo)
 }
 
 fn label(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(80).collect()
-}
-
-fn workspace_plan(
-    store: &SqliteStore,
-    repository: &RepositoryId,
-    selected: Selection,
-) -> Result<ViewPlan> {
-    // Working-set projections know only local execution. Include backlog in the
-    // inventory so the recorded remote Machine can decide whether its Task started.
-    let inventory = Selection {
-        id: selected.id.clone(),
-        expression: match &selected.expression {
-            SelectionExpression::Repository => SelectionExpression::Filter {
-                filter: SelectionFilter::Kind(WorkWorkspaceKind::Task),
-            },
-            SelectionExpression::Wave { wave } => SelectionExpression::Filter {
-                filter: SelectionFilter::Wave(wave.to_string()),
-            },
-            expression => expression.clone(),
-        },
-    };
-    let mut plan = selections::plan_selection(
-        store,
-        repository,
-        inventory,
-        crate::lf::navigation::command_merges,
-    )?;
-    plan.selection = selected;
-    Ok(plan)
 }
 
 // ---------------------------------------------------------------------------
@@ -190,12 +157,12 @@ impl Native {
         &self,
         repo: &Path,
         container: &mut Container,
-        content: &ViewContent,
+        task: &WorkspaceTask,
     ) -> Result<String> {
-        let cwd = tool_cwd(content, repo);
-        let argv = lf_argv(cwd, &["--work", content.work.id.as_str(), "open", "--here"])?;
+        let cwd = tool_cwd(task, repo);
+        let argv = lf_argv(cwd, &["--work", task.id.as_str(), "open", "--here"])?;
         let layout = self.block("Conversation", cwd, argv);
-        self.add_tab(container, &content.title, cwd, layout)
+        self.add_tab(container, &task.title, cwd, layout)
     }
 
     fn focus(&self, container: &Container, tab: &str) -> String {
@@ -275,16 +242,23 @@ fn open_machines(
         .as_deref()
         .context("Repository has no Work identity")?;
     let repository = RepositoryId::parse(repository)?;
-    let selected = scope(store, target)?;
+    let wave = target
+        .wave
+        .as_ref()
+        .map(|wave| {
+            store
+                .resolve_wave_id(wave, Some(&target.repository_path.to_string_lossy()))?
+                .context("Wave is unavailable")
+        })
+        .transpose()?;
     let local = loopflow_execution::store::machines::local_machine(store)?.id;
-    let plan = workspace_plan(store, &repository, selected.clone())?;
-    let routed = route(store, plan.contents.iter(), &local)?;
+    let tasks = store.open_workspace_tasks(&repository, wave.as_ref())?;
+    let routed = route(store, &tasks, &local);
     let mut receipts = Vec::new();
-    let mut unknown = plan.resolution.unavailable.clone();
-    unknown.extend(routed.unknown);
+    let mut unknown = routed.unknown;
     if !args.local_workspace {
         for peer in routed.peers {
-            match remote_open(store, host, &peer, repository.as_str(), &selected, args) {
+            match remote_open(store, host, &peer, repository.as_str(), wave.as_ref(), args) {
                 Ok(mut report) => {
                     receipts.append(&mut report.receipts);
                     unknown.append(&mut report.unknown);
@@ -299,7 +273,7 @@ fn open_machines(
     }
     if !routed.local.is_empty() {
         let result = Native::resolve(host, args.selection.server.as_deref())
-            .and_then(|native| launch(store, &native, target, &selected, args, &routed.local));
+            .and_then(|native| launch(store, &native, target, wave.as_ref(), args, &routed.local));
         match result {
             Ok(mut opened) => receipts.append(&mut opened),
             Err(error) => receipts.push(failed(target, host, format!("{error:#}"))),
@@ -315,31 +289,23 @@ fn open_machines(
     Ok(OpenReport { receipts, unknown })
 }
 
-/// A selection's started, unfinished Tasks by the Machine that runs them. Another
+/// Route unfinished Tasks by the Machine that runs them. Another
 /// Machine decides for itself which of its Tasks started; an unknown route never
 /// becomes a local tab.
 #[derive(Default)]
 struct Routed<'a> {
-    local: Vec<&'a ViewContent>,
+    local: Vec<&'a WorkspaceTask>,
     peers: BTreeSet<String>,
     unknown: Vec<String>,
 }
 
-fn route<'a>(
-    store: &SqliteStore,
-    contents: impl Iterator<Item = &'a ViewContent>,
-    local: &MachineId,
-) -> Result<Routed<'a>> {
+fn route<'a>(store: &SqliteStore, tasks: &'a [WorkspaceTask], local: &MachineId) -> Routed<'a> {
     let mut routed = Routed::default();
-    for content in contents.filter(|content| content.work.kind == WorkWorkspaceKind::Task) {
-        if content.states.contains(&SelectionState::Done) {
-            continue;
-        }
-        let task = TaskId::parse(&content.work.id)?;
-        match loopflow_execution::store::ownership::task_execution_route(store, &task) {
+    for task in tasks {
+        match loopflow_execution::store::ownership::task_execution_route(store, &task.id) {
             Ok(route) if route.machine_id == *local => {
-                if started(content) {
-                    routed.local.push(content);
+                if task.started_here {
+                    routed.local.push(task);
                 }
             }
             Ok(route) => {
@@ -347,11 +313,11 @@ fn route<'a>(
             }
             Err(error) => routed.unknown.push(format!(
                 "{}: execution Machine unavailable: {error}",
-                content.title
+                task.title
             )),
         }
     }
-    Ok(routed)
+    routed
 }
 
 /// Ask `machine` for its part of the overview.
@@ -360,7 +326,7 @@ fn remote_open(
     host: OpenHost,
     machine: &str,
     repository: &str,
-    selection: &Selection,
+    wave: Option<&WaveId>,
     args: &OpenArgs,
 ) -> Result<OpenReport> {
     let machine = loopflow_execution::store::machines::machines(store)?
@@ -375,10 +341,8 @@ fn remote_open(
         "--local-workspace".into(),
         "--json".into(),
     ];
-    match &selection.expression {
-        SelectionExpression::Wave { wave } => argv.extend(["--work".into(), wave.to_string()]),
-        SelectionExpression::Repository => {}
-        _ => bail!("This workspace selection cannot be routed"),
+    if let Some(wave) = wave {
+        argv.extend(["--work".into(), wave.to_string()]);
     }
     if let Some(agent) = loopflow_execution::config::agent_override() {
         argv.extend(["--agent".into(), agent]);
@@ -398,41 +362,14 @@ fn remote_open(
         .context("Remote workspace receipt is unavailable; creation may have succeeded")
 }
 
-fn scope(store: &SqliteStore, target: &Resolved) -> Result<Selection> {
-    let expression = if let Some(wave) = &target.wave {
-        SelectionExpression::Wave {
-            wave: store
-                .resolve_wave_id(wave, Some(&target.repository_path.to_string_lossy()))?
-                .context("Wave is unavailable")?,
-        }
-    } else {
-        SelectionExpression::Repository
-    };
-    Ok(Selection {
-        id: SelectionId("workspace".into()),
-        expression,
-    })
-}
-
-/// The container's name: the Wave, else the repository.
-fn container_name(store: &SqliteStore, target: &Resolved, selected: &Selection) -> Result<String> {
-    let wave = match &selected.expression {
-        SelectionExpression::Wave { wave } => Some(wave.clone()),
-        _ => None,
-    };
-    Ok(
-        match wave
-            .map(|wave| store.get_wave(&wave))
-            .transpose()?
-            .flatten()
-        {
-            Some(wave) => wave.slug().to_owned(),
-            None => target.repository_path.file_name().map_or_else(
-                || target.label.clone(),
-                |name| name.to_string_lossy().into_owned(),
-            ),
-        },
-    )
+fn container_name(store: &SqliteStore, target: &Resolved, wave: Option<&WaveId>) -> Result<String> {
+    if let Some(wave) = wave.map(|id| store.get_wave(id)).transpose()?.flatten() {
+        return Ok(wave.slug().to_owned());
+    }
+    Ok(target.repository_path.file_name().map_or_else(
+        || target.label.clone(),
+        |name| name.to_string_lossy().into_owned(),
+    ))
 }
 
 /// One conversation tab, independent of any saved Task layout.
@@ -456,32 +393,31 @@ pub(super) fn conversation_tab(
     receipt.container = container.id;
     Ok(receipt)
 }
+
 fn launch(
     store: &SqliteStore,
     native: &Native,
     target: &Resolved,
-    selected: &Selection,
+    wave: Option<&WaveId>,
     args: &OpenArgs,
-    local_tasks: &[&ViewContent],
+    local_tasks: &[&WorkspaceTask],
 ) -> Result<Vec<OpenReceipt>> {
     let host = native.open_host();
     let repo = target.repository_path.as_path();
-    let mut container = native.create_container(&container_name(store, target, selected)?, repo)?;
+    let mut container = native.create_container(&container_name(store, target, wave)?, repo)?;
     let mut receipts = Vec::new();
     let mut focused = args.no_focus;
-    for content in local_tasks {
-        let task = store
-            .task(&TaskId::parse(&content.work.id)?)?
-            .context("Task is unavailable")?;
+    for task in local_tasks {
+        let saved = store.task(&task.id)?.context("Task is unavailable")?;
         let mut receipt = target.receipt(Some(host), None, OpenStatus::Opening, None);
-        receipt.label = format!("{} · {}", task.identifier, task.title);
+        receipt.label = format!("{} · {}", saved.identifier, saved.title);
         receipt.url = loopflow_execution::work::link::WorkUrl::new(
             target.url.repository.clone(),
-            loopflow_execution::work::link::WorkTarget::Task(task.identifier.clone()),
+            loopflow_execution::work::link::WorkTarget::Task(saved.identifier.clone()),
         )
         .to_string();
         let opened = native
-            .add_task_tab(repo, &mut container, content)
+            .add_task_tab(repo, &mut container, task)
             .inspect(|tab| {
                 let showing = if focused {
                     "Focus preserved".into()
@@ -516,15 +452,6 @@ fn settle_receipt(receipt: &mut OpenReceipt, opened: Result<String>) {
             ));
         }
     }
-}
-
-fn started(content: &ViewContent) -> bool {
-    content.states.iter().any(|state| {
-        matches!(
-            state,
-            SelectionState::Idle | SelectionState::Active | SelectionState::Moving
-        )
-    })
 }
 
 fn lf_argv(cwd: &Path, words: &[&str]) -> Result<Vec<String>> {
@@ -562,11 +489,6 @@ fn with_machine_home(mut argv: Vec<String>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::started;
-    use loopflow_storage::work::selection::{
-        SelectionState, ViewContent, WorkWorkspaceKey, WorkWorkspaceKind,
-    };
-
     #[test]
     fn real_machine_tools_keep_the_build_that_opened_them() {
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
@@ -576,35 +498,5 @@ mod tests {
         let argv = super::lf_argv(&cwd, &["resume", "existing"]).unwrap();
         assert_eq!(argv[0], std::env::current_exe().unwrap().to_string_lossy());
         assert_eq!(&argv[3..], &["resume", "existing"]);
-    }
-
-    #[test]
-    fn only_started_unfinished_tasks_open_as_tabs() {
-        let mut content = ViewContent {
-            working_group: None,
-            work: WorkWorkspaceKey {
-                repository: "r".into(),
-                kind: WorkWorkspaceKind::Task,
-                id: "t".into(),
-            },
-            title: "Task".into(),
-            states: Default::default(),
-            identifier: None,
-            graph_step: None,
-            primary_session: None,
-            location: None,
-            argv: None,
-            unavailable: vec![],
-            open_children: Some(0),
-        };
-        for (state, expected) in [
-            (SelectionState::Unstarted, false),
-            (SelectionState::Idle, true),
-            (SelectionState::Moving, true),
-            (SelectionState::Done, false),
-        ] {
-            content.states = std::collections::BTreeSet::from([state]);
-            assert_eq!(started(&content), expected);
-        }
     }
 }

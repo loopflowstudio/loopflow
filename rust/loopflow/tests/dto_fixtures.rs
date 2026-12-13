@@ -797,7 +797,6 @@ fn subscribe_frames_carry_each_reads_json_result() {
         }
         match entry["part"].as_str().unwrap() {
             "planning" => read::<RoadmapSnapshot>(&body),
-            "selections" => read::<Vec<loopflow_execution::work::selection::ViewPlan>>(&body),
             // Desktop's Session rows are pinned by `sessions.json`; the subscription carries them as listed.
             "sessions" => assert!(body
                 .as_array()

@@ -1,23 +1,20 @@
 # Desktop shell execution
 
 New Shell creates execution on the Task's recorded Machine and checkout, in a
-terminal that Machine's [holder](../transport/README.md#held-terminals) keeps.
+terminal that Machine's [holder](../transport/README.md) keeps.
 Reconnect reuses that execution; hiding the tab, leaving the workspace and
-quitting Desktop detach its view. Close ends the shell and its ordinary jobs.
+quitting the client detach its view. Close ends the shell and its ordinary jobs.
 Undo restores identity and history; it never restarts a command. The shell is
 plain: no hooks or steers, and an `lf` typed in it is bare.
 
-`desktop::shells` owns creation receipts, startup resources and Close policy.
-The private `lf desktop shell <task> --id <shell>` viewer asks this Machine's
-server for the Task's Workspace where the Task runs (`workspace.ls`), then uses
-`workspace.shell.start`, `.attach` and `.close`; the server bridges the terminal
-back. The held shell is named `<workspace>.<shell>`. It needs no
-macOS UI and works on Linux without the app. Swift supplies Desktop's bundled
-shell integration. An unreachable Machine never opens a local shell. After a
-move, `--close --started-on <machine>` still ends the shell on the Machine that
-started it. The viewer carries terminal bytes and Close status; it is not a GUI
-action and has no Desktop action-result schema. Exact command inspection
-reports a null result schema; public command listings omit the runtime.
+`desktop::shells` owns creation receipts, startup resources and Close policy
+behind the server RPCs (`workspace.shell.start`, `workspace.shell.attach` and
+`workspace.shell.close`), used by Mobile and Task retirement. Clients resolve
+the Task's Workspace on the hosting Machine (`workspace.ls`) and call those
+RPCs directly; the server routes to the hosting Machine and bridges the
+terminal back. The held shell is named `<workspace>.<shell>`. It needs no
+macOS UI and works on Linux without the app. An unreachable Machine never opens
+a local shell.
 
 Creation accepts a JSON bootstrap with a `script` and relative UTF-8 `files`.
 The destination caches resources by payload digest under `shell-resources`.
@@ -32,10 +29,11 @@ before the next pass.
 Shell tabs add no checkout hold, and Rex shells never enter Desktop's execution
 receipts.
 
-Tests use the production entry through `transport_tests::desktop_shell_` and
-`transport_tests::ssh_shells::`, including no-replay, same-execution recovery,
-Close and job settlement. The store's
+Tests exercise `ServerOperation::WorkspaceShell{Start,Attach,Close}` directly
+through `transport_tests::desktop_shell_` (including no-replay, same-execution
+recovery, Close and job settlement), while `transport_tests::ssh_shells::`
+covers held-terminal viewer reuse over SSH. The store's
 `returning_viewers_reset_retirement_and_retry_without_a_sweep` covers a returning
 passive viewer and a brief return/leave before the next sweep.
-See [transport](../transport/README.md#task-shells-and-completed-workspaces)
-for the viewer and retirement timing contract.
+See [transport](../transport/README.md) for the holder and retirement timing
+contract.

@@ -15,9 +15,11 @@ uv run python scripts/benchmarks/desktop-performance/record_live.py summarize /t
 # Benchmark Desktop against a read-only copy of a real store (local + 50 ms RTT).
 uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50
 
-# Compare native workspace journeys on the same host and build mode.
-uv run python scripts/desktop_performance.py run --output /tmp/desktop-baseline
-uv run python scripts/desktop_performance.py run --output /tmp/desktop-after --baseline /tmp/desktop-baseline
+# Check host load/native access and run terminal-feedback, snapshot, or CLI volume helpers.
+uv run python scripts/desktop_performance.py preflight --output /tmp/lf-preflight
+uv run python scripts/desktop_performance.py terminal-feedback --output /tmp/feedback-before
+uv run python scripts/desktop_performance.py snapshot --database ~/.lf/loopflow.db --output /tmp/task-snapshot
+uv run python scripts/desktop_performance.py volume /path/to/perf-receipts
 ```
 
 Keep recordings, snapshots and reports outside the checkout. Snapshots contain
@@ -329,73 +331,56 @@ swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|
 ## Isolated startup and workspace checks
 
 ```sh
+# Isolated app bundle startup against copied state (writes run metadata + timings).
 uv run python scripts/benchmarks/desktop-performance/launch.py run --work /tmp/desktop-launch --output /tmp/desktop-launch/run
 
+# Consistent read-only SQLite backup (prints /tmp/task-snapshot/snapshot.json).
 uv run python scripts/desktop_performance.py snapshot --database /path/to/Home/loopflow.db --output /tmp/task-snapshot
-uv run python scripts/desktop_performance.py run --snapshot /tmp/task-snapshot --lf /path/to/lf --repo /path/to/repo --issue TASK-ID --samples 21 --output /tmp/task-before
-uv run python scripts/desktop_performance.py report /tmp/task-before
+
+# Ghostty terminal-feedback fixture and optional mounted native diagnostics
+# (prints /tmp/feedback-before/terminal-feedback.json).
+uv run python scripts/desktop_performance.py terminal-feedback --output /tmp/feedback-before
+uv run python scripts/desktop_performance.py terminal-feedback --mounted --output /tmp/feedback-after --baseline /tmp/feedback-before
+
+# Summarize LF_PERF_OUTPUT CLI receipts (prints JSON totals; launches nothing).
+uv run python scripts/desktop_performance.py volume /path/to/perf-receipts
 ```
 
 `launch.py` builds an isolated app bundle and measures uncached, saved and failed
 startup reads against copied state. `--built` reuses its bundle; `--home` selects
 a prior private fixture. Native launches need a display host.
 
-The ordinary run uses DTO fixtures and `/bin/cat`. Snapshot runs and
-`verify-fixture` use the supplied `lf` to create a Task and a resumable Session
-in a private `LF_HOME`. A stand-in `claude` echoes input without an account or
-network access.
-
-Workspace journeys use mounted controls, bitmap capture and text recognition.
-They cover hierarchy interactions, retained panes, Task details and file editing.
-Session return also checks focus, draft submission and PTY replies. Capture/OCR
-adds observer overhead; these endpoints are not compositor-paint measurements.
-Use `--samples 1` for a short behavioral check and `--soak-seconds 3600` for the
-longer recorder. Reports retain failed and interrupted attempts and distinguish
-planned observations that never started. Source drift or mismatched populations
-invalidates comparison. `report` reconstructs results after interruption.
-
-Snapshots are copied before each run. Copied production records permit local
-reads only; provider connection and execution are refused. If only indexes
-differ from the candidate schema, prepare a separate fixture:
-
-```sh
-uv run python scripts/desktop_performance.py prepare-snapshot --snapshot /tmp/task-snapshot --schema-database /tmp/candidate/loopflow.db --output /tmp/task-compatible
-```
-
-Preparation verifies typed row equivalence and exact candidate schema. It does
-not convert tables/history or migrate the installed store. Use the same prepared
-fixture on both sides of a comparison. Build and disk capacity are prerequisites
-for the native test runners, not performance results.
+`snapshot` uses SQLite's online backup API to copy a store into a `0700`
+directory alongside `snapshot.json` (capture timestamp, SHA-256, and per-table
+row counts) for read-only inspection or benchmark inputs. `terminal-feedback`
+prepares a paired ANSI renderer fixture without a provider account and, with
+`--mounted`, runs `TerminalFeedbackTests` in release mode and records draw-call
+and resource diagnostics. `volume` validates and sums `lf-*.jsonl` receipts
+written under `LF_PERF_OUTPUT`, exiting nonzero if any receipt is partial or
+malformed.
 
 For focused input profiling, see [agent-input.md](agent-input.md).
 
 ## Compare each reactivity change
 
 Collect the baseline on the parent revision and the candidate on the same quiet
-host. Use identical measurement sources, fixture populations, provider stubs,
-build mode, sampling and recorder settings. Archive the full directories outside
-the checkout. Different application/CLI source builds are expected; changing the
-measurement contract requires collecting both sides again.
+host. Use identical measurement sources, fixture populations, build modes and
+RTT settings, and archive the output directories outside the checkout.
 
 ```sh
-uv run python scripts/desktop_performance.py run --optimized --samples 21 --output /tmp/reactivity-parent
-# Check out and build the candidate, retaining the same harness and fixtures.
-uv run python scripts/desktop_performance.py run --optimized --samples 21 --output /tmp/reactivity-candidate --baseline /tmp/reactivity-parent
-uv run python scripts/desktop_performance.py report /tmp/reactivity-candidate --baseline /tmp/reactivity-parent
+# Qualify the host before a trial (writes preflight.json; exits nonzero if busy or headless).
+uv run python scripts/desktop_performance.py preflight --output /tmp/lf-preflight
+
+# Run parent and candidate against the same copied store and RTT setting.
+uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50 --report /tmp/desktop-measure.html
 ```
 
-Review every scenario's failures and P50/P95 deltas in `report.md`, with raw
-attempts in `attempts.jsonl` and build/host identity in `run.json`. Positive
-deltas are slower. A complete report establishes that these journeys ran, not
-that the whole app is faster. No automatic regression budget is scored. An
-unavailable comparison, failed observation or missing P95 is an open measurement,
-never a passing performance gate. Preserve `preflight/preflight.json` for rejected
-runs too. A post-build preflight qualifies only the period before the trial;
-thermal state, swap and unrelated whole-trial load still require review.
-
-The committed-write fixture changes normalized `tasks` rows and uses the normal
-revision triggers. Its `home-copy-v3-task-rows` contract replaces the obsolete
-planning-JSON fixture; old fixture results cannot be compared with this one.
+Preserve `preflight.json` for rejected runs too. A preflight qualifies only the
+60 seconds before the trial; thermal state, swap and unrelated whole-trial load
+still require review. Positive deltas are slower; an unavailable comparison,
+failed observation or missing P95 is an open measurement, never a passing
+performance gate. For Ghostty renderer feedback changes, compare paired runs
+with `scripts/desktop_performance.py terminal-feedback --baseline`.
 
 ## Reactivity measurement coverage
 

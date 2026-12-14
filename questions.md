@@ -1,0 +1,27 @@
+# Questions (`a7874d`)
+
+Assumptions taken in the 2026-12-14 concept review of the plan. No code exists yet, so each is reversible by editing `plan.md`.
+
+## Q1. A hold on the Machine replaces `lf server run --offline` and `lf install --no-start` (challenged direction)
+
+Recorded direction named `lf server run --offline`, and the Task's second "Done when" says `lf install` "either stops before server start for this upgrade or the runbook replaces it with explicit steps; a test pins which."
+
+Taken: `<LF_HOME>/verification-hold` decides how any server start comes up. `lf install --hold` writes it before the store advances and otherwise installs as usual; a server it or anything else starts is held (reads only, no effects). `lf server resume` ends it. The pinned test is "no starter brings up effects while the hold exists."
+
+Why: launchd `KeepAlive`, Desktop, every agent launch, `lf ready --subscribe`, and another Machine's SSH dial all start the server through `ensure()`. A flag on one install run and one server process leaves the gaps between them open.
+
+If the letter of the Task is required (install must leave no server process at all): keep the hold and add one line, skip `refresh_after_promotion` when held. Do not go back to the two flags.
+
+## Q2. Should `Status` say the server is held? (wire shape)
+
+Taken: no wire change. `lf machine doctor` shows the hold, refusals name `lf server resume`, and `lf server resume` proves the swap by a changed `instance`.
+
+Cost of the other answer: `held: bool` on `Status` is a required key in Rust and Swift plus a fixture in `tests/fixtures/dto/`. It would let Desktop say "held for verification" instead of showing refused subscriptions. Not needed for the cutover, where Desktop stays quit.
+
+## Q3. Desktop against a held server
+
+Not observed: what Desktop does when every `Subscribe` is refused with `Unavailable` (quiet error, or a hot retry). The runbook keeps Desktop quit until resume. `resume_switch_app` can reopen an app the promotion quit; if that happens under `--hold`, check the retry behavior once on a temp home before the cutover, or skip the reopen while held.
+
+## Q4. `LF_INSTALL_HOLD=1` through the released installer
+
+Assumed the released `0.16.1+a9c2ac935` `lf install` passes its environment to `release/install.sh`. `probe_promoted_server` strips `LF_*` from the server probe, so some spawns do drop these. Confirm in `published.rs::run_release_installer`; if it is stripped, the runbook runs `install.sh --hold` directly.

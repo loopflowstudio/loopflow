@@ -1,0 +1,115 @@
+<h1>Concept review: verifying a migrated store before effects start</h1>
+
+<p>Area: how a Machine's server starts after an upgrade, for one laptop running Desktop and agents plus one always-on Machine (mini-heart) that the laptop dials over SSH. Task <code data-no-check>a7874d</code>, plan review. No code exists on this branch yet; the plan was reviewed against <code>HEAD</code> and rewritten in place.</p>
+
+<h2>Verdict</h2>
+
+<p>The plan had the right list of effects to switch off and the wrong owner for the switch. It put the mode on two command lines (<code>lf install --no-start</code>, <code>lf server run --offline</code>). In the domain, the thing that is unverified is the Machine's store, and it stays unverified until a person says otherwise. Nothing in the plan held that state between the two commands, and at least six other callers start the server.</p>
+
+<p><code>.lf/scratch/plan.md</code> now describes a <strong>hold</strong> on the Machine home. Two questions for a person are at the bottom; the first one changes a recorded direction.</p>
+
+<h2>Domain concepts and where the code holds them</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>At HEAD</th><th>Earlier plan</th><th>Match?</th></tr></thead>
+  <tbody>
+    <tr><td>"May a server start on this store now?"</td><td><code>authorize_server_start</code>, asked by both <code>ensure()</code> and <code>service::run</code> under the admission lock. Today it only knows about a planning-epoch switch.</td><td>Not used. Mode travels as <code>--offline</code> on a hidden command.</td><td>Mismatch. The single owner exists and the plan went around it.</td></tr>
+    <tr><td>A stopped Machine stays stopped</td><td>Not a concept. launchd is <code>RunAtLoad</code> + <code>KeepAlive</code>; <code>ensure()</code> starts on demand.</td><td>Assumed, via <code>--no-start</code> and a stale-socket check in one of the starters.</td><td>Mismatch. See the biggest finding.</td></tr>
+    <tr><td>The effects a server boot has</td><td>Seven subsystems started in <code>service::run</code> before "ready".</td><td>A boot table naming each one and what it writes.</td><td>Match. Kept as written.</td></tr>
+    <tr><td>What a read-only client may ask</td><td><code>server/catalog.rs</code> gives every operation an <code>effect</code> and <code>callers</code>.</td><td>A hand list of eight <code>ServerOperation</code> variants to reject and four to allow.</td><td>Mismatch. One catalog rule replaces the list.</td></tr>
+    <tr><td>"Offline"</td><td>Already means the CLI reading with no server: <code>machines::read_offline</code>, <code>Read::read()</code>.</td><td>Second meaning: a server with effects off. Adds <code>read_local_only</code> beside <code>read</code> and <code>read_offline</code>.</td><td>Overloaded name. The new mode is "held".</td></tr>
+    <tr><td>Old server writing through the migration</td><td><code>plan_switch_fence</code> arms only on an epoch change.</td><td>Left to Task <code data-no-check>ed2bc9</code>.</td><td>Correct boundary. Noted under deferred findings.</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: nothing keeps the server from starting</h2>
+
+<p>The supervisor restarts the server whenever it is loaded:</p>
+<lf-file path="swift/LaunchAgents/com.loopflow.server.plist" lines="6-8"></lf-file>
+
+<p>Another Machine's dial starts it. With the laptop running and mini-heart installed with <code>--no-start</code>, the laptop's next all-Machines read does this on mini-heart:</p>
+<lf-file path="rust/loopflow/src/server/connect.rs" lines="10-20"></lf-file>
+
+<p>Every agent launch starts it:</p>
+<lf-file path="rust/loopflow-execution/src/harness/agent_process.rs" lines="160-165"></lf-file>
+
+<p>So do Desktop (<code>ServerClient.swift:188</code> runs <code>lf install server</code>), <code>lf ready --subscribe</code>, <code>lf page</code>, transcript reads, and mobile enable. All of them go through one function, and that function already asks for permission before it registers anything:</p>
+<lf-file path="rust/loopflow-execution/src/installation/server.rs" lines="21-39"></lf-file>
+
+<p>The earlier plan closed one of these doors (a leftover socket file in <code>refresh_after_promotion</code>). An offline server does block the rest while it is listening, because <code>ensure()</code> sees a ready server of the right build. The gaps are before it binds, between the two starts of the "reopen twice" check, and after it stops. In any gap the first caller brings up recovery, tracker sends and Hub sync on a store nobody has finished checking, which is the failure the Task was filed for (8 Sessions ended, 722 tracker actions attempted, <code>history.db</code> upgraded, in 95 seconds on the mini-heart copy).</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Earlier plan: two flags</h4>
+    <pre>install.sh --no-start        # this run starts nothing
+lf server run --offline      # this process has effects off
+  ... verify ...
+^C
+lf install server            # go live</pre>
+    <p>Between any two lines, launchd, Desktop, an agent or the other Machine can start a normal server. Guarded by runbook discipline.</p>
+    <p>Code: <code>ServerMode</code> argument, <code>--offline</code>, a SIGINT handler, <code>--no-start</code> through <code>lf install</code>, <code>install promote</code>, <code>published.rs</code>, <code>install.sh</code>, a new <code>finish_switch</code> parameter, skipped schedule and app reopen, a listener check.</p>
+  </div>
+  <div slot="after">
+    <h4>Proposed: one hold on the Machine</h4>
+    <pre>install.sh --hold            # writes ~/.lf/verification-hold, installs as usual
+  # whatever starts the server now gets a held server:
+  # local reads only, no recovery, trackers, Hub, retention
+  ... verify, stop and start it freely ...
+lf server resume             # removes the hold, swaps in a normal server</pre>
+    <p>No gap: the mode is read from the home at every start. The other Machine's dial gets "held for store verification" instead of a booted server.</p>
+    <p>Code: <code>ServerStart::{Normal, Held}</code> read once in <code>service::run</code>, <code>set_hold</code>, two commands, one install flag that writes a file. Install's start logic is untouched.</p>
+  </div>
+</lf-component>
+
+<p>Where the mode would be read, right after the check that is already there:</p>
+<lf-file path="rust/loopflow/src/server/service.rs" lines="352-359"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Hold on the Machine instead of --no-start and --offline" recommendation="Fix here">
+  <p><em>This work.</em> Applied to <code>plan.md</code>. It changes the spelling in a recorded direction (<code>lf server run --offline</code>) and how the Task's second "Done when" is met: install still starts a server if it would have, and that server is held. If install must leave no process at all, that is one extra line on top of the hold. Reversible until code lands; see question 1.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Admission while held comes from the catalog, not a list of variants" recommendation="Fix here">
+  <p><em>This work.</em> Applied. Refuse peers, subscriptions and anything whose <code>effect</code> is not <code>Read</code>. Reads that spawn processes (<code>HarnessCatalog</code> today) are the only named exceptions. Operations that need a terminal registry, loopback or plan handle already fail on the <code>None</code> a held server gives them. A new operation added next month is covered without anyone remembering this list.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. The zero-mutation test must send the reads the runbook sends" recommendation="Fix here">
+  <p><em>This work.</em> Applied. The earlier demo proved four reads leave the store unchanged; the runbook runs eight commands, including <code>machine doctor</code>, <code>ready</code>, <code>session ls</code>, <code>worktree ls</code> and <code>config show</code>. Step 5E observed boot with no client connected, so what served reads write is unmeasured. The demo also now stops and starts the held server twice, which is where Step 5E saw <code>planning_scope_checks.attempted_at</code> move.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Call the mode &quot;held&quot;; &quot;offline&quot; is taken" recommendation="Fix here">
+  <p><em>This work.</em> Applied. <code>machines::read_offline</code> is the CLI path with no server and it still dials peers through a default <code>PeerPool</code>. A second "offline" that promises zero SSH would sit beside it.</p>
+  <lf-file path="rust/loopflow/src/server/machines.rs" lines="57-59"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Stale-socket start in refresh_after_promotion" recommendation="File Task">
+  <p><em>Separate outcome</em>, about ten lines and a test. A leftover socket file makes an ordinary install start a server that was stopped. Under a hold that server is held, so this no longer blocks the cutover. Moved to <code>## Deferred findings</code>.</p>
+  <lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="3164-3174"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. The fence arms only on a planning-epoch change" recommendation="File Task">
+  <p><em>Separate outcome, owned by <code data-no-check>ed2bc9</code>.</em> This upgrade migrates with the old server still running. Arming the fence on any pending store migration would make stop, migrate, hold one sequence. Note for that Task, not a change here.</p>
+  <lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="2389-2401"></lf-file>
+</lf-component>
+
+<h2>Questions for a person</h2>
+
+<div data-choice="q1" data-label="1. Hold, or the two flags as recorded?">
+  <p>1. Under a hold you run <code>install.sh --hold</code>, verify against a server that cannot have effects however it was started, then <code>lf server resume</code>. Under the recorded flags you run <code>install.sh --no-start</code>, then <code>lf server run --offline</code> in a terminal, and keep Desktop, agents and the other Machine away by hand.</p>
+  <button data-value="a">1a. Hold; install may start the held server (plan as rewritten)</button>
+  <button data-value="b">1b. Hold, and install starts nothing while held</button>
+  <button data-value="c">1c. Two flags as recorded</button>
+</div>
+
+<div data-choice="q2" data-label="2. Should lf server status say the Machine is held?">
+  <p>2. Without it, you learn the Machine is held from <code>lf machine doctor</code> and from refusals that name <code>lf server resume</code>; Desktop would show refused subscriptions with no explanation. With it, <code>Status</code> gains a required <code>held</code> key in Rust, Swift and the DTO fixtures, and Desktop can say so. The plan takes the first because Desktop stays quit during the cutover.</p>
+  <button data-value="a">2a. No wire change (plan as rewritten)</button>
+  <button data-value="b">2b. Add <code>held</code> to <code>Status</code></button>
+</div>
+
+<h3>Notes, not findings</h3>
+<ul>
+  <li>What Desktop does when every subscription is refused was not observed. The runbook keeps it quit until resume.</li>
+  <li><code>LF_INSTALL_HOLD=1</code> assumes the released installer passes its environment through; some spawns strip <code>LF_*</code>. Check <code>run_release_installer</code> during Pass 2.</li>
+</ul>

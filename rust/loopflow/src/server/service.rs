@@ -2316,9 +2316,9 @@ async fn operate(
                             steering,
                             idempotency_key.as_deref(),
                             |machine, sender, write| {
-                                let response =
+                                let mut response =
                                     peers.save(machine, sender, write, idempotency_key.clone())?;
-                                *owner = response.revisions.clone();
+                                *owner = response.revisions.take();
                                 Ok(response)
                             },
                         )?,

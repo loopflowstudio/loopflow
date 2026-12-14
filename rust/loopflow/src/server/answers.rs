@@ -162,46 +162,35 @@ mod tests {
     use loopflow_execution::journal::TestLedgerGuard;
     use loopflow_execution::ops::machine_state::machine_state;
     use loopflow_execution::ops::{run, task};
+    use loopflow_execution::store::{default_db_path, opening::open_ephemeral};
     use loopflow_model::id::WorkId;
     use serde_json::{json, Value};
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn store() -> (TestLedgerGuard, SqliteStore) {
         let ledger = TestLedgerGuard::new();
-        let store =
-            loopflow_execution::store::opening::open_ephemeral(&ledger.home().join("loopflow.db"))
-                .unwrap();
+        let store = open_ephemeral(&default_db_path()).unwrap();
         (ledger, store)
     }
 
     #[test]
     fn a_repeated_idempotency_key_returns_the_first_answer_without_running_again() {
         let _fixture = store();
-        let runs = AtomicUsize::new(0);
-        let run = |_: &mut Option<Revisions>| {
-            runs.fetch_add(1, Ordering::SeqCst);
-            Ok(json!({ "run": runs.load(Ordering::SeqCst) }))
-        };
-        let operation = json!({"kind": "task.complete", "issue": "LOO-1"});
-        let first = write(Some(Remembered::new("r".into(), &operation)), run);
-        let again = write(Some(Remembered::new("r".into(), &operation)), run);
-        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        let request = || Some(Remembered::new("r".into(), &"work.complete"));
+        let first = write(request(), |_| Ok(json!("done")));
+        let again = write(request(), |_| panic!("a repeat never runs"));
         assert_eq!(first.result.unwrap(), again.result.unwrap());
         assert_eq!(first.revisions, again.revisions);
-        // A write without a request ID always runs.
-        write(None, run);
-        assert_eq!(runs.load(Ordering::SeqCst), 2);
+        let fresh = write(None, |_| Ok(json!("fresh")));
+        assert_eq!(fresh.result.unwrap(), json!("fresh"));
     }
 
     #[test]
     fn a_different_change_under_a_key_is_invalid() {
         let _fixture = store();
-        let complete = json!({"kind": "task.complete", "issue": "LOO-1"});
-        let abandon = json!({"kind": "task.abandon", "issue": "LOO-1"});
-        write(Some(Remembered::new("r".into(), &complete)), |_| {
+        write(Some(Remembered::new("r".into(), &"work.complete")), |_| {
             Ok(Value::Null)
         });
-        let refused = write(Some(Remembered::new("r".into(), &abandon)), |_| {
+        let refused = write(Some(Remembered::new("r".into(), &"work.abandon")), |_| {
             panic!("a mismatched repeat never runs")
         });
         assert_eq!(refused.result.unwrap_err().code, ErrorCode::Invalid);
@@ -210,7 +199,7 @@ mod tests {
     #[test]
     fn a_success_that_changed_nothing_names_the_current_planning_revision() {
         let (_home, other) = store();
-        let current = other.revisions().unwrap().planning;
+        let current = other.planning_revision().unwrap();
         let answer = write(None, |_| {
             advance_other_domains(&other);
             Ok(Value::Null)
@@ -220,22 +209,18 @@ mod tests {
 
     // Commit inside the write window on a different connection, including history.db.
     fn advance_other_domains(store: &SqliteStore) {
-        let conn = store.conn.lock().unwrap();
-        assert_eq!(
-            conn.execute(
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
                 "UPDATE store_revisions SET revision=revision+1 WHERE domain <> 'planning'",
                 [],
             )
-            .unwrap(),
-            6
-        );
-        drop(conn);
-        assert_eq!(
-            store
-                .execute_history("UPDATE history_revision SET revision=revision+1", [])
-                .unwrap(),
-            1
-        );
+            .unwrap();
+        store
+            .execute_history("UPDATE history_revision SET revision=revision+1", [])
+            .unwrap();
     }
 
     #[test]
@@ -267,11 +252,15 @@ mod tests {
                 [planning - 1],
             )
             .unwrap();
+        let before = other.revisions().unwrap();
         let answer = write(None, |_| {
             advance_other_domains(&other);
             other.set_work_attended(&work, true, None).unwrap();
             Ok(Value::Null)
         });
+        let after = other.revisions().unwrap();
+        assert!(after.sessions > before.sessions);
+        assert!(after.history > before.history);
         let answered = answer.revisions.unwrap();
         assert_eq!(json!(answered), fixture["revisions"]);
         let machine = machine_state(&other).unwrap();
@@ -301,7 +290,7 @@ mod tests {
             });
             assert_eq!(
                 answer.revisions,
-                moved.then(|| Revisions::planning(other.revisions().unwrap().planning))
+                moved.then(|| Revisions::planning(other.planning_revision().unwrap()))
             );
         }
     }
@@ -352,24 +341,27 @@ mod tests {
         let run = other.task_graph_row(task).unwrap().unwrap().run_id;
 
         // With no live carrier an interrupt has nothing to stop.
+        let before = other.planning_revision().unwrap();
         let interrupt = write(None, |_| Ok(json!(run::pause(&work, &run, true).unwrap())));
-        let before = other.revisions().unwrap().planning;
         assert_eq!(interrupt.revisions, Some(Revisions::planning(before)));
         let pause = write(None, |_| {
             advance_other_domains(&other);
             Ok(json!(run::pause(&work, &run, false).unwrap()))
         });
         assert!(other.is_task_held(task).unwrap());
-        let held = other.revisions().unwrap().planning;
+        let held = other.planning_revision().unwrap();
         assert!(held > before);
         assert_eq!(pause.revisions, Some(Revisions::planning(held)));
+        assert_eq!(
+            machine_state(&other).unwrap().read_at,
+            pause.revisions.unwrap()
+        );
 
         // The same admission as run.continue, with this test as the carrier.
         loopflow_execution::journal::with_runtime(
             repo.path(),
             &["lf".into(), "run".into()],
             || {
-                let before = other.revisions()?.planning;
                 let resumed = write(None, |_| {
                     advance_other_domains(&other);
                     task::task_place(
@@ -386,8 +378,8 @@ mod tests {
                     Ok(Value::Null)
                 });
                 assert!(!other.is_task_held(task)?);
-                let after = other.revisions()?.planning;
-                assert!(after > before);
+                let after = other.planning_revision()?;
+                assert!(after > held);
                 assert_eq!(resumed.revisions, Some(Revisions::planning(after)));
                 assert_eq!(machine_state(&other)?.read_at, resumed.revisions.unwrap());
                 Ok(())

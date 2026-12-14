@@ -23,15 +23,15 @@ pub struct Revisions(pub BTreeMap<String, i64>);
 
 impl Revisions {
     /// The domain shared by MachineState and WorkList.
-    pub const FENCE: &str = "planning";
+    pub const PLANNING: &str = "planning";
 
     pub fn planning(revision: i64) -> Self {
-        Self(BTreeMap::from([(Self::FENCE.to_owned(), revision)]))
+        Self(BTreeMap::from([(Self::PLANNING.to_owned(), revision)]))
     }
 
     /// Older owners and remembered answers may include unrelated domains.
     pub fn into_fence(mut self) -> Option<Self> {
-        self.0.retain(|domain, _| domain == Self::FENCE);
+        self.0.retain(|domain, _| domain == Self::PLANNING);
         (!self.0.is_empty()).then_some(self)
     }
 
@@ -39,7 +39,7 @@ impl Revisions {
     pub fn to_store_revisions(&self) -> StoreRevisions {
         let domain = |name: &str| self.0.get(name).copied().unwrap_or(0);
         StoreRevisions {
-            planning: domain(Self::FENCE),
+            planning: domain(Self::PLANNING),
             sessions: domain("sessions"),
             graphs: domain("graphs"),
             processes: domain("processes"),

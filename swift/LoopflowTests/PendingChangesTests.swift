@@ -98,11 +98,19 @@ struct PendingChangesTests {
         #expect(changes.memoryChange(id: id, readAt: at(5)) == nil)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func pauseWaitsForBothPartsOfThePhoneReading(refused: Bool) async throws {
-        let changes = changes()
-        let answer = try workAnswerRevisions()
-        let fence = try #require(answer.domains["planning"])
+    enum PauseReply: CaseIterable {
+        case accepted, refused, refusedAfterPlanningAdvanced
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: PauseReply.allCases)
+    func pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply: PauseReply) async throws {
+        let (answer, fence) = try workAnswerRevisions()
+        let changes = PendingChanges { _, _ in
+            if reply == .accepted { return answer }
+            throw ServerError(code: "conflict", message: "Run changed", data: .null,
+                              revisions: reply == .refused ? nil : answer)
+        }
+
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -116,6 +124,12 @@ struct PendingChangesTests {
         }
         defer { observation.close() }
         var readings = observation.readings.makeAsyncIterator()
+        func nextReading() async throws -> Reading<MobileTaskTree> {
+            let reading = try #require(try await readings.next(isolation: MainActor.shared))
+            changes.read("tasks", reading)
+            return reading
+        }
+
         func frame(_ body: Any) throws -> RawJSON {
             RawJSON(try JSONSerialization.data(withJSONObject: [
                 "answers": NSNull(), "unavailable": NSNull(), "read_at": NSNull(), "body": body,
@@ -123,7 +137,7 @@ struct PendingChangesTests {
         }
         func fleet(_ planning: Int64) throws -> RawJSON {
             var state = try loadFixture("contract_machine_state.json")
-            state["read_at"] = ["planning": planning]
+            state["read_at"] = at(planning).domains
             if planning < fence {
                 var rows = try #require(state["works"] as? [[String: Any]])
                 var run = try #require(rows[0]["primary_run"] as? [String: Any])
@@ -140,55 +154,35 @@ struct PendingChangesTests {
         list["revisions"] = at(fence - 1).domains
         works.continuation.yield(try frame(list))
         machines.continuation.yield(try fleet(fence - 1))
-        let initial = try #require(try await readings.next(isolation: MainActor.shared))
-        changes.read("tasks", initial)
+        let initial = try await nextReading()
         let row = try #require(initial.current?.repositories.first?.tasks.first)
         let run = try #require(row.runningRun)
         let id = row.identifier ?? row.id.rawValue
         let pause = changes.make(.pause(task: id), subject: row.title, verb: "paused",
                                  write: .runPause(work: row.id, run: run.status.id, machine: run.machine),
                                  notices: notices, show: nil)
-        if refused {
-            await machine.fail(ServerError(code: "conflict", message: "Run changed", data: .null, revisions: answer))
-        } else {
-            await machine.answer(answer)
-        }
+        #expect(changes.apply(to: [row], readAt: initial.readAt).first?.placements.first?.execution.status == .stopped)
         await pause.value
+        if reply == .refused {
+            #expect(changes.controlRequest(for: id) == nil)
+            #expect(changes.apply(to: [row], readAt: initial.readAt) == [row])
+            return
+        }
 
         list["revisions"] = answer.domains
         works.continuation.yield(try frame(list))
-        let lagging = try #require(try await readings.next(isolation: MainActor.shared))
-        changes.read("tasks", lagging)
+        let lagging = try await nextReading()
         #expect(lagging.readAt == at(fence - 1))
         #expect(changes.controlRequest(for: id) == PendingChanges.pausing)
         #expect(changes.apply(to: [row], readAt: lagging.readAt).first?.placements.first?.execution.status == .stopped)
 
         machines.continuation.yield(try fleet(fence))
-        let current = try #require(try await readings.next(isolation: MainActor.shared))
-        changes.read("tasks", current)
+        let current = try await nextReading()
         #expect(current.readAt == answer)
         #expect(changes.controlRequest(for: id) == nil)
         let reported = try #require(current.current?.repositories.first?.tasks.first)
         #expect(reported.placements.first?.execution.status == .waiting)
         #expect(changes.apply(to: [reported], readAt: current.readAt) == [reported])
-    }
-
-    @Test func aRefusedPauseWithoutRevisionsRestoresTheRowImmediately() async throws {
-        let changes = changes()
-        let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
-        let execution = try #require(state.works.first)
-        let row = MobileTaskRow(id: execution.workId, title: "Review",
-                                placements: [.init(machine: "Laptop", execution: execution)])
-        let run = try #require(row.primaryRun)
-        changes.read("tasks", reading(4))
-        let pause = changes.make(.pause(task: row.id.rawValue), subject: row.title, verb: "paused",
-                                 write: .runPause(work: row.id, run: run.status.id, machine: run.machine),
-                                 notices: notices, show: nil)
-        #expect(changes.apply(to: [row], readAt: at(4)) != [row])
-        await machine.fail(ServerError(code: "conflict", message: "Run changed", data: .null))
-        await pause.value
-        #expect(changes.controlRequest(for: row.id.rawValue) == nil)
-        #expect(changes.apply(to: [row], readAt: at(4)) == [row])
     }
 
     @Test func aChangeWaitsForEveryLiveReadingOfItsMachine() async {

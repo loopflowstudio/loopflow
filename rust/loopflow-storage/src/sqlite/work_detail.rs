@@ -11,6 +11,7 @@ use loopflow_model::durable::{MemoryId, TaskId, TaskOwner};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, Row};
 
+use super::revisions::planning_revision;
 use super::usage_rollups::subtree_spend;
 use super::work_tree::WorkLink;
 use crate::work::ancestry::full_lineage;
@@ -182,7 +183,7 @@ impl super::SqliteStore {
         let works = project_works(&snapshot, entities)?;
         Ok(WorkList {
             works,
-            revisions: super::Revisions::planning(super::revisions::planning_revision(&snapshot)?),
+            revisions: super::Revisions::planning(planning_revision(&snapshot)?),
         })
     }
 }

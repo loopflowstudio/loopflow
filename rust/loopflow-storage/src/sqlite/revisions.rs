@@ -32,7 +32,7 @@ impl Drop for ReadSnapshot<'_> {
 pub(super) fn planning_revision(conn: &rusqlite::Connection) -> StoreResult<i64> {
     Ok(conn
         .prepare_cached("SELECT revision FROM store_revisions WHERE domain=?1")?
-        .query_row([Revisions::FENCE], |row| row.get(0))?)
+        .query_row([Revisions::PLANNING], |row| row.get(0))?)
 }
 
 impl SqliteStore {

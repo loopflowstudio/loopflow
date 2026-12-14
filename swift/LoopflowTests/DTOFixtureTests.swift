@@ -54,10 +54,7 @@ struct DTOFixtureTests {
                                     "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
         try check(SessionContinuity.self, [held, empty], name: "continuity")
 
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let envelope = RawJSON(try Data(contentsOf: root.appendingPathComponent(
-            "rust/loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json")))
+        let envelope = RawJSON(try serverFixture("session_draft_claim_answer"))
         let result = try #require(envelope.fields()["result"])
         try check(SessionDraftClaim.self, [try JSONSerialization.jsonObject(with: result.bytes)], name: "claim")
     }
@@ -81,10 +78,7 @@ struct DTOFixtureTests {
 
     @Test func steerRepliesRoundTripAndRejectEveryMissingOrUnknownKey() throws {
         let taskReceipt = try loadFixture("task_steer_receipt.json")
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let envelope = RawJSON(try Data(contentsOf: root.appendingPathComponent(
-            "rust/loopflow-execution/tests/fixtures/dto/server/steer_sent.json")))
+        let envelope = RawJSON(try serverFixture("steer_sent"))
         let result = try #require(envelope.fields()["result"])
         let sessionReceipt = try JSONSerialization.jsonObject(with: result.bytes)
         try check(SteerReceipt.self, [taskReceipt, sessionReceipt], name: "SteerReceipt")
@@ -534,10 +528,10 @@ private func serverFixture(_ name: String) throws -> Data {
         "rust/loopflow-execution/tests/fixtures/dto/server/\(name).json"))
 }
 
-func workAnswerRevisions() throws -> Revisions {
-    guard case .response(_, _, _, let revisions) = try ServerMessage(line: serverFixture("work_attended"))
+func workAnswerRevisions() throws -> (revisions: Revisions, planning: Int64) {
+    guard case .response(_, _, _, let revisions?) = try ServerMessage(line: serverFixture("work_attended"))
     else { throw RegistryQueryError("Expected a work.attend response") }
-    return try #require(revisions)
+    return (revisions, try #require(revisions.domains["planning"]))
 }
 
 func loadSteerReading() throws -> RawJSON {

@@ -281,21 +281,16 @@ Every `request` frame carries three distinct identities with separate roles:
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
 envelope `idempotency_key` and are not safe to retry automatically.
 
-Write answers use the envelope's `revisions` field to fence optimistic state on
-the `planning` domain — the same domain carried by `MachineState.read_at` and
-`WorkList.revisions` — and never include concurrent advances in `sessions`,
-`history`, or other store domains:
+A successful write returns `revisions: { "planning": N }` with the owning
+Machine's revision after the write, even if the counter stayed put. Forwarded
+writes carry the owner's revision too. Desktop keeps the Attend preview until
+the owner's live `MachineState.read_at` reaches `N`. Mobile joins the paired
+Machine's live state with `WorkList.revisions` and uses the lower revision.
+Changes to `sessions`, `history`, or other domains never delay release.
 
-- **Succeeded write (`type: "response"`):** `revisions` is `{ "planning": N }`,
-  naming where `planning` stood after the write finished (even if the write did
-  not advance `planning`). Reads return `revisions: null`.
-- **Refused write (`type: "error"`):** `revisions` is `null` when `planning` did
-  not advance during the write, so clients roll back optimistic state at once.
-  If `planning` advanced before the refusal, `revisions` is `{ "planning": N }`
-  so clients wait for a reading at `planning >= N` before releasing.
-- **Forwarded write:** `revisions` carries the owning Machine's `planning`
-  revision so clients can fence against that owner's next live
-  `MachineState.read_at`.
+A refused write also returns `{ "planning": N }` if `planning` advanced while
+it ran. Otherwise it returns `revisions: null` and clients roll back immediately.
+Reads also return `revisions: null`.
 
 ```json
 {
@@ -337,6 +332,7 @@ the `planning` domain — the same domain carried by `MachineState.read_at` and
     "execution": {
       "work_id": "task_00000000000040008000000000000015",
       "attended": true,
+      "auto": false,
       "status": "waiting",
       "failed": false,
       "primary_run": null,
@@ -348,17 +344,6 @@ the `planning` domain — the same domain carried by `MachineState.read_at` and
     }
   },
   "revisions": { "planning": 13 }
-}
-```
-
-```json
-{
-  "type": "error",
-  "id": "wa-2",
-  "code": "not_found",
-  "message": "Work task_00000000000040008000000000000099 was not found.",
-  "data": null,
-  "revisions": null
 }
 ```
 

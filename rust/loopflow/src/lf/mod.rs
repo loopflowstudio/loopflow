@@ -1178,6 +1178,18 @@ pub enum PageHost {
 
 #[derive(Debug, Subcommand)]
 pub enum ServerCommand {
+    /// Relay a Workspace shell to Desktop. Only the first attachment sends a bootstrap.
+    #[command(hide = true)]
+    Shell {
+        #[arg(long)]
+        workspace: loopflow_model::id::WorkspaceId,
+        #[arg(long)]
+        machine: loopflow_model::durable::MachineId,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        bootstrap: Option<String>,
+    },
     /// Look up a submitted creation without retrying it
     #[command(hide = true)]
     Receipt {
@@ -3010,6 +3022,37 @@ mod tests {
         for option in ["--workspace", "--available", "--no-focus"] {
             assert!(Cli::try_parse_from(["lf", "open", option]).is_ok());
         }
+    }
+
+    #[test]
+    fn desktop_shell_targets_one_workspace_without_work_lookup() {
+        let workspace = "ws_00000000000000000000000000000001";
+        let machine = "home_00000000000000000000000000000001";
+        let parse = |extra: &[&str]| {
+            Cli::try_parse_from(
+                ["lf", "server", "shell", "--id", "one", "--machine", machine]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            )
+        };
+        let cli = parse(&["--workspace", workspace, "--bootstrap", "{}"]).unwrap();
+        let Some(Commands::Server {
+            cmd:
+                ServerCommand::Shell {
+                    workspace: id,
+                    machine: host,
+                    bootstrap,
+                    ..
+                },
+        }) = cli.command
+        else {
+            panic!("Expected a Workspace shell");
+        };
+        assert_eq!(id.as_str(), workspace);
+        assert_eq!(host.as_str(), machine);
+        assert_eq!(bootstrap.as_deref(), Some("{}"));
+        assert!(parse(&["--workspace", workspace]).is_ok());
+        assert!(parse(&["task-id"]).is_err());
     }
 
     #[test]

@@ -111,7 +111,7 @@ struct WorkSidebarView: View {
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(title).font(Typography.meta).foregroundStyle(palette.textSecondary)
                         if filter == .all {
-                            Button("Browse All Work") { store.show(.allWork) }
+                            Button("Browse All Work") { store.navigate(to: .init(place: .allWork)) }
                                 .buttonStyle(LoopflowButtonStyle(.quiet))
                         }
                     }
@@ -140,7 +140,7 @@ struct WorkSidebarView: View {
             .accessibilityLabel("Work tree")
             .onChange(of: treeFocused) { _, focused in
                 if focused, cursor.map(ids.contains) != true {
-                    cursor = ids.first { store.canvas == .page(.work($0)) } ?? ids.first
+                    cursor = ids.first { store.canvas == .work($0) } ?? ids.first
                 }
             }
             .onChange(of: cursor) { _, id in
@@ -221,7 +221,7 @@ private struct WorkSidebarRow: View {
     @Environment(\.palette) private var palette
     @State private var dropTargeted = false
 
-    private var selected: Bool { store.canvas == .page(.work(entry.id)) }
+    private var selected: Bool { store.canvas == .work(entry.id) }
     private var marked: Bool { store.isSelectedForTriage(entry.id) }
     private var shortTitle: String? {
         guard let short = entry.work.shortName,

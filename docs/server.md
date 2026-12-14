@@ -204,7 +204,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
 | `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
-| `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. |
+| `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state` (`waiting`, `working`, `stopped`, `idle`). `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, with `generation` optional). |
@@ -617,15 +617,16 @@ lf server mobile --status   # show the saved approval and current readiness
 lf server mobile --off      # close phone connections
 ```
 
-A phone signed into the same Tailscale account can open **Session**, **Files**
-(the whole tree), **Changes** and **Shell** for each Task.
-The paired server routes them to the Machine running the Task. **Session**
+A phone signed into the same Tailscale account can open **Chat** and
+**Companion** (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**, and
+**Shell**) for each Work.
+The paired server routes them to the Machine running the Work. **Chat**
 streams a reflowed transcript for interactive and headless Sessions and saves
 steers while they are active. Reading on the phone preserves a held terminal’s
 size; interactive Sessions also offer **Use terminal here** for raw terminal
-access. [Loopflow for iPhone](surfaces.md#loopflow-for-iphone)
+access. [Loopflow Mobile](surfaces.md#loopflow-mobile)
 
-Before a Task has a checkout, its workspace shows **Not started**. If its
+Before a Work has a Workspace, its Companion shows **No Workspace yet**. If its
 Machine stops answering, the error names the Machine and offers a retry. When
 a Task moves, its views follow it. An open Shell keeps running on the old
 Machine. Reopening it after the move shows it as ended and offers **New shell**.

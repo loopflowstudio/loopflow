@@ -337,10 +337,10 @@ public final class MobileTaskCreation: Identifiable {
             }
             try Task.checkCancellation()
             if let previous, previous.taskId != outcome.taskId {
-                throw RegistryQueryError("The Machine returned a different Task for this request")
+                throw RegistryQueryError("The Machine returned a different Work for this request")
             }
             if let receipt = outcome.receipt, receipt.task.id != outcome.taskId {
-                throw RegistryQueryError("The Machine returned a receipt for a different Task")
+                throw RegistryQueryError("The Machine returned a receipt for a different Work")
             }
             var next = draft
             if let savedRequestID {
@@ -373,7 +373,7 @@ public final class MobileTaskCreation: Identifiable {
         do {
             let task = try await client.createdTask(submission, taskID: outcome.taskId)
             try Task.checkCancellation()
-            guard task.id == outcome.taskId else { throw RegistryQueryError("The Machine returned a different Task") }
+            guard task.id == outcome.taskId else { throw RegistryQueryError("The Machine returned a different Work") }
             return MobileTaskOpening(task: task, presented: presented)
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }

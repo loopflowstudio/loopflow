@@ -13,6 +13,13 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public struct Placement: Equatable, Sendable {
         public let machine: String
         public var execution: WorkExecution
+        var cachedAt: UnixSeconds?
+
+        public init(machine: String, execution: WorkExecution, cachedAt: UnixSeconds? = nil) {
+            self.machine = machine
+            self.execution = execution
+            self.cachedAt = cachedAt
+        }
     }
 
     public let id: WorkId
@@ -41,7 +48,11 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         self.lineage = lineage
         self.openChildren = openChildren
         self.placements = placements
-        self.unread = unread
+        if placements.allSatisfy({ $0.cachedAt != nil }), let date = placements.compactMap(\.cachedAt).max(by: { $0.rawValue < $1.rawValue }) {
+            self.unread = MachineReport.asOf(date)
+        } else {
+            self.unread = unread
+        }
         self.ended = ended
         self.owned = owned ?? (owner != nil)
         auto = placements.contains { $0.execution.auto }
@@ -77,7 +88,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     /// The primary Run and the Machine carrying it, the owner's first.
     public var primaryRun: (machine: String, status: RunStatus)? {
-        for placement in ordered {
+        for placement in ordered where placement.cachedAt == nil {
             if let status = placement.execution.primaryRun { return (placement.machine, status) }
         }
         return nil
@@ -93,32 +104,22 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     /// The most pressing of the Machines' answers.
     private var execution: WorkExecution? {
-        ordered.map(\.execution).max { $0.statusPriority < $1.statusPriority }
+        ordered.lazy.filter { $0.cachedAt == nil }.map(\.execution).max { $0.statusPriority < $1.statusPriority }
     }
 
     public var state: WorkExecutionStatus? { execution?.status }
 
-    private var started: Bool {
-        owned && (unread != nil || placements.contains { placement in
-            placement.execution.primaryRun != nil || !placement.execution.workspaces.isEmpty
-                || !placement.execution.sessions.isEmpty
-        })
-    }
-
-    public func belongs(to list: TaskList) -> Bool {
-        if list == .done { return ended }
-        guard !ended else { return false }
-        return switch list {
-        case .started: started
-        case .backlog: !started
-        case .available:
-            state == .waiting || placements.contains { $0.execution.sessions.contains { $0.availability == .available } }
-        case .busy: state == .working
-        case .done: false
+    public func belongs(to filter: WorkStatusFilter) -> Bool {
+        if ended { return filter == .done }
+        switch filter {
+        case .all: return true
+        case .done: return false
+        case .waiting: return state == .waiting
+        case .working: return state == .working
+        case .stopped: return state == .stopped
+        case .idle: return state == .idle
         }
     }
-
-    public var workingGroup: WorkingGroup { auto && state != .stopped ? .shipping : .active }
 
     public var status: TaskRowStatus? {
         if let unread { return .unavailable([unread]) }
@@ -175,14 +176,20 @@ public struct MobileTaskTree: Equatable, Sendable {
         for machine in machines {
             labels[machine.machine] = machine.label
             let state: MachineState
+            let cachedAt: UnixSeconds?
             switch machine.reading {
-            case .live(let value), .cached(_, let value): state = value
+            case .live(let value):
+                state = value
+                cachedAt = nil
+            case .cached(let at, let value):
+                state = value
+                cachedAt = at
             case .unreachable(_, let reason):
                 unread[machine.machine] = reason
                 continue
             }
             for execution in state.works {
-                placements[execution.workId, default: []].append(.init(machine: machine.machine, execution: execution))
+                placements[execution.workId, default: []].append(.init(machine: machine.machine, execution: execution, cachedAt: cachedAt))
             }
         }
 

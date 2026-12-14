@@ -8,25 +8,24 @@ import SwiftUI
 struct TaskFilesTreeView: View {
     let tree: TaskFilesTree
     let path: String
-    let link: PendingChanges.Link
     let open: (MobileSheetStack.Page) -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
         Group {
             if tree.notStarted {
-                StateView("Not started", sentence: "The Task has no checkout yet. Files appear once it starts.")
+                StateView("No Workspace yet") {
+                    Button("Retry") { Task { await tree.load(path) } }.buttonStyle(LoopflowButtonStyle())
+                }
             } else {
                 switch tree.listings[path] {
                 case nil: ProgressView()
                 case .loading: ProgressView()
-                case .failed(let message) where link == .connected:
-                    StateView("Couldn’t load", sentence: message) {
-                        Button("Try again") { Task { await tree.load(path) } }.buttonStyle(LoopflowButtonStyle(.accent))
+                case .failed(let message):
+                    StateView("Files unavailable", sentence: message) {
+                        Button("Retry") { Task { await tree.load(path) } }.buttonStyle(LoopflowButtonStyle())
                     }
-                case .failed:
-                    EmptyView()
-                case .value(let listing) where listing.entries.isEmpty:
+                case .value(let listing) where listing.entries.isEmpty && tree.unavailable == nil:
                     StateView("Empty folder")
                 case .value(let listing):
                     list(listing)
@@ -40,8 +39,8 @@ struct TaskFilesTreeView: View {
 
     private func list(_ listing: TaskFilesTree.Listing) -> some View {
         List {
-            if link == .connected, let unavailable = tree.unavailable {
-                Text(unavailable)
+            if let unavailable = tree.unavailable {
+                Text("\(unavailable) · as of \(listing.receivedAt.formatted())")
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.warning)
                     .listRowBackground(theme.palette.stage)
@@ -63,6 +62,7 @@ struct TaskFilesTreeView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .refreshable { await tree.load(path) }
     }
 }

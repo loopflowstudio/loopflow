@@ -10,18 +10,30 @@ struct MobilePanelDeckTests {
         return row
     }
 
-    @Test func aTaskOpensItsConversationOrCheckoutAndWithoutOneTheTrackCannotMove() {
+    @Test func aTaskOpensItsConversationOrCompanionAndWithoutOneTheTrackCannotMove() {
         let deck = MobilePanelDeck()
         deck.drag(deltaX: -300, width: 300)
-        deck.rest(on: .checkout)
+        deck.rest(on: .companion)
         #expect(deck.position == -1)
         #expect(deck.resting == .list)
         #expect(!deck.isDragging)
 
         deck.select(task(session: nil))
-        #expect(deck.resting == .checkout)
+        #expect(deck.resting == .companion)
         deck.select(task())
         #expect(deck.resting == .chat)
+    }
+
+    @Test func homeStartsOnWaitingAndModesStayWithTheirWork() {
+        let deck = MobilePanelDeck()
+        #expect(deck.homePage == .waiting)
+        deck.select(task())
+        #expect(deck.homePage == .work)
+        deck.mode = .workflow
+        deck.select(MobileTask(MobileTaskRow(id: WorkId("other"), title: "Other")))
+        #expect(deck.mode == .brief)
+        deck.select(task())
+        #expect(deck.mode == .workflow)
     }
 
     @Test func resizingDuringADragPreservesTravelAlreadyMade() {
@@ -33,15 +45,15 @@ struct MobilePanelDeckTests {
         #expect(abs(deck.position - 0.30) < 0.0001)
         #expect(!deck.allowsHitTesting(.chat))
         deck.endDrag(predictedRemainingX: -100, width: 800)
-        #expect(deck.resting == .checkout)
-        #expect(deck.allowsHitTesting(.checkout))
+        #expect(deck.resting == .companion)
+        #expect(deck.allowsHitTesting(.companion))
     }
 
     @Test func listRowsKeepTheirSwipeActionExceptAtTheTrailingEdge() {
         #expect(!MobilePanelDeck.admitsSwipe(from: .list, startX: 200, width: 390, x: -50, y: 4))
         #expect(MobilePanelDeck.admitsSwipe(from: .list, startX: 380, width: 390, x: -50, y: 4))
         #expect(!MobilePanelDeck.admitsSwipe(from: .chat, startX: 390, width: 390, x: 30, y: 70))
-        #expect(!MobilePanelDeck.admitsSwipe(from: .checkout, startX: 200, width: 390, x: -50, y: 4))
+        #expect(!MobilePanelDeck.admitsSwipe(from: .companion, startX: 200, width: 390, x: -50, y: 4))
     }
 
     @Test func dragClampsAndPredictionCannotSkipAPanel() {

@@ -166,7 +166,7 @@ final class WorkComposer {
 
 struct WorkSessionComposerView: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     var workspaceSession: (WorkTreeProjection.SessionAddress, String)? = nil
     var focusRequest = 0
     var showsField = true
@@ -223,13 +223,13 @@ struct WorkSessionComposerView: View {
                 .padding(.vertical, Spacing.sm)
             }
             .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-                if store.canvas.selection == selection, store.restoringVisit.focus == .composer {
+                if store.canvas.selection == selection, store.visitFocus == .composer {
                     composerFocused = true
                 }
             }
             .onChange(of: focusRequest) { _, _ in composerFocused = true }
             .onChange(of: composerFocused) { _, focused in
-                if focused { store.noteFocus(.composer, on: .page(selection)) }
+                if focused { store.noteFocus(.composer, on: selection) }
             }
             .task(id: previewScope) {
                 previewedTarget = nil
@@ -255,6 +255,7 @@ struct WorkSessionComposerView: View {
 
     private var steerTarget: WorkSteerTarget? {
         switch selection {
+        case .allWork: return nil
         case .work(let id):
             guard let work = store.projection.work(id) else { return nil }
             return WorkSteerTarget(.work(workId: id), title: work.title, machine: nil)

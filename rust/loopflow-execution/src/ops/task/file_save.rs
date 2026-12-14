@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{
-    file_context, file_snapshot, file_store, git_output, task_error, validate_task_relative_path,
+    file_snapshot, git_output, task_error, validate_task_relative_path, workspace_checkout,
     TaskFileSnapshot, TaskFileState, TaskWorkspace, MAX_FILE_BYTES,
 };
 use crate::machine::files::{open_file, parent_directory};
@@ -39,12 +39,12 @@ struct Receipt {
 }
 
 pub fn task_save(
-    issue: &str,
+    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
     path: &str,
     revision: &str,
     content: &str,
 ) -> OpsResult<TaskFileSave> {
-    let checkout = file_context(&file_store()?, issue)?;
+    let checkout = workspace_checkout(record)?;
     save(TaskWorkspace::from(&checkout), path, revision, content)
 }
 

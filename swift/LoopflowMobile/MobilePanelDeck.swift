@@ -1,12 +1,16 @@
 import Foundation
 import Observation
+import Loopflow
 
 /// The resting panel and the position of the same track while a drag is underway.
 @MainActor
 @Observable
 public final class MobilePanelDeck {
+    public enum HomePage { case waiting, work }
+    public var homePage = HomePage.waiting
+
     public enum Panel: Int {
-        case list = -1, chat = 0, checkout = 1
+        case list = -1, chat = 0, companion = 1
     }
 
     public private(set) var resting: Panel = .list
@@ -15,12 +19,20 @@ public final class MobilePanelDeck {
     public private(set) var task: MobileTask?
     public var showingOverview = false
 
+    private var modes: [String: CompanionMode] = [:]
+
+    public var mode: CompanionMode {
+        get { task.flatMap { modes[$0.id] } ?? .brief }
+        set { if let task { modes[task.id] = newValue } }
+    }
+
     public init() {}
 
     public func select(_ task: MobileTask) {
+        homePage = .work
         self.task = task
         showingOverview = false
-        rest(on: task.primarySession == nil ? .checkout : .chat)
+        rest(on: task.primarySession == nil ? .companion : .chat)
     }
 
     public func rest(on panel: Panel) {
@@ -42,7 +54,7 @@ public final class MobilePanelDeck {
         switch panel {
         case .list: return x < 0 && startX >= width - 24
         case .chat: return true
-        case .checkout: return x > 0
+        case .companion: return x > 0
         }
     }
 

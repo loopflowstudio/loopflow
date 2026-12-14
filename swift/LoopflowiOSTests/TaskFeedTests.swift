@@ -67,8 +67,20 @@ actor HeldServer: ServerCarrier {
                 executions[0]["primary_run"] = ["id": Self.run, "state": run, "current_step_id": NSNull()]
             }
         }
+        if run == "waiting" {
+            executions[0]["status"] = "waiting"
+            executions[0]["sentence"] = "Waiting for review before publishing."
+            executions[0]["checkpoints"] = [Self.checkpoint]
+        }
         self.works = works
         self.executions = executions
+    }
+
+    private static var checkpoint: [String: Any] {
+        ["stop_id": "stop_00000000000000000000000000000001", "run_id": run, "work_id": task(1),
+         "run_step_id": "step_00000000000000000000000000000001", "generation": 2,
+         "question": "Publish the input changes for review?", "page_path": NSNull(), "answer": NSNull(),
+         "addressee": ["kind": "person"], "options": [["value": "continue", "label": "Publish for review"]]]
     }
 
     private static func work(_ id: String, parent: String?, title: String, identifier: String? = nil,
@@ -100,9 +112,10 @@ actor HeldServer: ServerCarrier {
 
     private func listBody(_ kind: String) -> Any {
         if kind == "work.ls" { return ["works": works, "revisions": ["planning": 4]] }
+        let rows = kind == "waiting" ? executions.filter { $0["status"] as? String == "waiting" } : executions
         return [["machine": machineID, "label": "studio",
                  "reading": ["kind": "live", "value": [
-                    "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": executions,
+                    "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
                     "unbound_workspaces": [Any](), "unbound_sessions": [Any](), "provider_limits": [Any](),
                     "disk": NSNull()] as [String: Any]] as [String: Any]]]
     }
@@ -149,7 +162,7 @@ actor HeldServer: ServerCarrier {
         let id = json["id"] as? String
         let operation = json["operation"] as? [String: Any]
         let kind = operation?["kind"] as? String ?? ""
-        if ["session.attach", "session.open"].contains(kind) {
+        if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
             terminalOperations.append(kind)
         }
         switch json["type"] as? String {
@@ -166,9 +179,10 @@ actor HeldServer: ServerCarrier {
             switch kind {
             case "work.ls", "machines.state":
                 let id = try XCTUnwrap(id)
-                listReaders[id] = kind
+                let filter = operation?["status"] as? [String] == ["waiting"] ? "waiting" : kind
+                listReaders[id] = filter
                 answer(id, result: NSNull())
-                listReading(id, kind: kind, answers: nil)
+                listReading(id, kind: filter, answers: nil)
             case "session.ls":
                 let sessions: [[String: Any]] = []
                 answer(id, result: NSNull())
@@ -222,11 +236,31 @@ actor HeldServer: ServerCarrier {
             let url = try XCTUnwrap(operation?["url"] as? String)
             guard let link = workLinks[url] else { notFound(id); return }
             answer(id, result: try JSONSerialization.jsonObject(with: JSONEncoder().encode([link])))
+        case "request" where kind == "work.proof":
+            answer(id, result: ["receipts": [Any](), "availability": ["kind": "available"], "truncated": false])
+        case "request" where kind == "run.ls":
+            answer(id, result: ["entries": [Any](), "next": NSNull()])
+        case "request" where kind == "run.show":
+            let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
+                .url(forResource: "run_got", withExtension: "json", subdirectory: "server"))
+            let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            var run = try XCTUnwrap(response["result"] as? [String: Any])
+            run["work_id"] = Self.task(1)
+            run["status"] = executions[0]["primary_run"]
+            var steps = try XCTUnwrap(run["steps"] as? [[String: Any]])
+            steps[0]["session_id"] = "session_fixture_1"
+            steps[3]["stop"] = Self.checkpoint.merging(["kind": "checkpoint"]) { _, kind in kind }
+            run["steps"] = steps
+            answer(id, result: run)
+        case "request" where kind == "workspace.files.find":
+            answer(id, result: ["paths": [], "scratch": ["notes.md", "study.page.html", "study.html"],
+                                "latest_scratch_page": "study.html", "truncated": false])
         case "request" where kind == "work.show":
             let id = try XCTUnwrap(operation?["work_id"] as? String)
             let work = try XCTUnwrap(works.first { $0["id"] as? String == id })
             answer(json["id"] as? String, result: [
-                "work": work, "lineage": [work], "brief": "", "memory": [Any](), "settings": [Any](),
+                "work": work, "lineage": [work], "brief": "Keep the original draft when a connection drops.\n\n## Verify on iPhone\n\n- Disconnect during a reply.\n- Reconnect and check the draft before sending.",
+                "memory": [Any](), "settings": [Any](),
                 "comments": [Any](), "spend": ["machines": [Any]()], "execution": NSNull()])
         case "request" where kind == "machines.state":
             answer(json["id"] as? String, result: listBody(kind))
@@ -238,7 +272,12 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "workspace.file.read":
             let path = try XCTUnwrap(operation?["path"] as? String)
             fileReads.append(path)
-            let content = "First line\nRequested line\nThird line"
+            let content = path == "study.html" ? """
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>body{font:17px/1.5 system-ui;margin:16px;color:#282422;background:#fffdfa}h1{font-size:21px}</style>
+                <h1>Draft recovery</h1><p>A reply stays on the phone until the Machine confirms delivery.</p>
+                <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
+                """ : "First line\nRequested line\nThird line"
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
                 "state": "text", "content": content, "revision": "revision", "size_bytes": content.utf8.count,
@@ -324,7 +363,7 @@ final class TaskFeedTests: XCTestCase {
         }
     }
 
-    func testAHeldTaskStaysInWorkingWhileRunIsPending() async throws {
+    func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, paused: true)
         let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
@@ -340,7 +379,6 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .stopped)
         try await until { feed.notices.current != nil }
-        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].workingGroup, .active)
         XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Stopped")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
@@ -350,6 +388,7 @@ final class TaskFeedTests: XCTestCase {
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
         let root = MobileDeckView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        try root.inspect().find(button: "Work").tap()
         let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }
         await feed.start()
@@ -392,9 +431,13 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
-        feed.filter = .busy
+        feed.filter = .working
         XCTAssertEqual(identifiers(feed), ["LOO-1"], "only LOO-1 is running")
-        feed.filter = .backlog
+        feed.filter = .idle
+        XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"])
+        feed.filter = .waiting
+        XCTAssertEqual(identifiers(feed), [])
+        feed.filter = .stopped
         XCTAssertEqual(identifiers(feed), [])
         feed.filter = .done
         XCTAssertEqual(identifiers(feed), [])

@@ -1,5 +1,9 @@
 # Workspace shells
 
+Desktop's private `lf server shell` relay takes the exact Workspace and Machine
+IDs. Only the initial launch sends `--bootstrap`. Reopening a tab attaches to
+the same terminal, including in a Workspace without Work.
+
 Mobile resolves the Workspace on the hosting Machine with `workspace.ls`.
 The local server routes `workspace.shell.start`, `workspace.shell.attach` and
 `workspace.shell.close` to that Machine. Its [holder](../transport/README.md)

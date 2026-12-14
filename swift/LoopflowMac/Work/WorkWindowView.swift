@@ -7,7 +7,6 @@ struct WorkWindowView: View {
     let deck: WorkSessionDeckStore
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
-    @FocusState private var filterFocused: Bool
     @State private var sidebarFocused = false
 
     var body: some View {
@@ -28,14 +27,11 @@ struct WorkWindowView: View {
         .background { WorkKeyMonitor(store: store, sidebarFocused: sidebarFocused).frame(width: 0, height: 0) }
         .overlay {
             if store.switcher.mode != nil {
-                Rectangle().fill(.black.opacity(0.12))
-                    .onTapGesture { store.switcher.cancel() }
-                MRUSwitcherHUD(store: store)
+                WorkPaletteView(store: store, query: deck.query)
             }
         }
         .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .focusedSceneValue(\.workStore, store)
-        .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
         .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in
             deck.pruneStatuses(keeping: sessions)
         }
@@ -50,9 +46,10 @@ struct WorkWindowView: View {
         switch store.canvas {
         case .allWork:
             Pane(isFocused: true) {
-                WorkOutlinerView(store: store, filterFocused: $filterFocused)
+                WorkOutlinerView(store: store)
             }
-        case .page(let selection):
+        case .work, .workspace, .session:
+            let selection = store.canvas
             WorkPage(store: store, selection: selection, deck: deck)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .id(selection)
@@ -108,11 +105,11 @@ private struct WorkVisitScroll: ViewModifier {
     }
 
     let store: WorkStore
-    let canvas: WorkCanvas
+    let canvas: ViewAddress.Place
     @State private var position: ScrollPosition
     @State private var restoringOffset: Double?
 
-    init(store: WorkStore, canvas: WorkCanvas) {
+    init(store: WorkStore, canvas: ViewAddress.Place) {
         self.store = store
         self.canvas = canvas
         let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
@@ -147,7 +144,7 @@ private struct WorkVisitScroll: ViewModifier {
 }
 
 extension View {
-    func workVisitScroll(_ store: WorkStore, canvas: WorkCanvas) -> some View {
+    func workVisitScroll(_ store: WorkStore, canvas: ViewAddress.Place) -> some View {
         modifier(WorkVisitScroll(store: store, canvas: canvas))
     }
 }

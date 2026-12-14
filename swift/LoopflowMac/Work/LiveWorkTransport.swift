@@ -139,6 +139,11 @@ actor LiveWorkTransport: WorkTransport {
         try await write(.steerRetract(steer: id, task: nil, machine: machine), requestID: requestID).decode()
     }
 
+    nonisolated func observeFiles(_ workspace: WorkspaceId, on machine: String)
+        -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
+        readings(.workspaceFilesWatch(workspace, machine: machine), retry: .persistent())
+    }
+
     func run(_ id: RunId, on machine: String) async throws -> Run {
         try await read(.runShow(id, task: nil, machine: machine))
     }
@@ -162,10 +167,6 @@ actor LiveWorkTransport: WorkTransport {
                             requestID: UUID().uuidString)
     }
 
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws {
-        throw WorkTransportUnavailable(action: "Binding the Workspace", target: machine)
-    }
-
     func perform(_ action: WorkspaceAction, workspace id: WorkspaceId, on machine: String) async throws -> Workspace {
         try await requireLocal(machine, action: "Workspace actions")
         let checkout = try await workspace(id)
@@ -176,10 +177,6 @@ actor LiveWorkTransport: WorkTransport {
         case .publish:
             _ = try await runLf(["ws", "publish", "--json"], checkout.path)
             return try await workspace(id)
-        case .land:
-            // The CLI can publish a new head before arming landing. The Page
-            // confirms an exact PR head, so it needs an operation with that precondition.
-            throw WorkTransportUnavailable(action: "Landing the selected PR head", target: machine)
         case .move(let destination):
             guard let work = checkout.workId else {
                 throw WorkTransportUnavailable(action: "Moving an unbound Workspace", target: machine)
@@ -201,6 +198,22 @@ actor LiveWorkTransport: WorkTransport {
         let args = try await terminalArguments(session: session, machine: machine)
         return WorkTerminalAttachment(workingDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
                                        executable: lf, arguments: args)
+    }
+
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) throws -> WorkTerminalAttachment {
+        let args = try Self.shellArguments(id, in: workspace, on: machine, create: create)
+        return try WorkTerminalAttachment(workingDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
+                                          executable: LocalWaveAgentLauncher.machineLf().path, arguments: args)
+    }
+
+    static func shellArguments(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) throws -> [String] {
+        var args = ["server", "shell", "--workspace", workspace.rawValue, "--machine", machine, "--id", id]
+        if create { args += ["--bootstrap", try desktopShellBootstrap()] }
+        return args
+    }
+
+    func closeShell(_ id: String, in workspace: WorkspaceId, on machine: String) async throws {
+        _ = try await operation(.workspaceShellClose(workspace, machine: machine, shellID: id))
     }
 
     func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) async throws {

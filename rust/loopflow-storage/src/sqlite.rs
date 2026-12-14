@@ -97,9 +97,6 @@ pub const SQLITE_WRITE_BUSY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Bytes of write-ahead log kept on disk after a checkpoint resets it.
 const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 
-/// The first rollback-to-WAL transition can return BUSY immediately even with
-/// a busy handler: two readers cannot both upgrade their journal lock. Reuse
-/// migration exclusion only for that transition; ordinary WAL opens stay reads.
 /// Why an ordinary open refuses a shared store this build is ahead of, and the fix.
 fn unapplied_message(path: &Path, pending: &str) -> String {
     if super::migration_runner::unmerged_migrations().contains(&pending) {
@@ -117,16 +114,9 @@ fn unapplied_message(path: &Path, pending: &str) -> String {
     }
 }
 
-fn configure_write_connection(
-    conn: &mut Connection,
-    path: &Path,
-    busy: Duration,
-) -> StoreResult<()> {
-    conn.busy_timeout(busy)?;
-    // A deferred transaction that reads, then writes after another process
-    // committed, fails at once with SQLITE_BUSY_SNAPSHOT: the busy handler
-    // never runs. Taking the write lock at BEGIN makes it wait instead.
-    conn.set_transaction_behavior(TransactionBehavior::Immediate);
+/// Writers that skip the migration runner still need WAL. An open on an
+/// existing WAL database can stay a read without taking the migration lock.
+fn ensure_wal(conn: &Connection, path: &Path) -> StoreResult<()> {
     let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
     if mode != "wal" {
         let _lock = super::migration_runner::migration_lock(path)?;
@@ -135,6 +125,15 @@ fn configure_write_connection(
             conn.pragma_update(None, "journal_mode", "WAL")?;
         }
     }
+    Ok(())
+}
+
+fn configure_write_connection(conn: &mut Connection, busy: Duration) -> StoreResult<()> {
+    conn.busy_timeout(busy)?;
+    // A deferred transaction that reads, then writes after another process
+    // committed, fails at once with SQLITE_BUSY_SNAPSHOT: the busy handler
+    // never runs. Taking the write lock at BEGIN makes it wait instead.
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
     conn.pragma_update(None, "foreign_keys", "ON")?;
     super::write_holds::watch_write_holds(conn)?;
     // A WAL file never shrinks by itself: one migration or burst leaves its
@@ -733,7 +732,8 @@ impl SqliteStore {
         conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
         crate::instrumentation::record_connection_open();
         crate::instrumentation::observe_sqlite(&conn);
-        configure_write_connection(&mut conn, path, SQLITE_WRITE_BUSY_TIMEOUT)?;
+        configure_write_connection(&mut conn, SQLITE_WRITE_BUSY_TIMEOUT)?;
+        ensure_wal(&conn, path)?;
         super::migration_runner::apply_sqlite(build, &conn, observers)?;
         #[cfg(test)]
         crate::leaving_guard::install(&conn);
@@ -792,9 +792,12 @@ impl SqliteStore {
             conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
             crate::instrumentation::record_connection_open();
             crate::instrumentation::observe_sqlite(&conn);
-            // Install the handler before journal-mode negotiation: that pragma can
-            // itself meet another process opening the same WAL database.
-            configure_write_connection(&mut conn, path, busy)?;
+            configure_write_connection(&mut conn, busy)?;
+            // Migrating opens set WAL under the migration lock. Even reading
+            // journal_mode here can race another opener switching to WAL.
+            if require_shared {
+                ensure_wal(&conn, path)?;
+            }
             let history = crate::history::HistoryFile::beside(Some(path));
             let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::Write);
             (conn, history, key, true)
@@ -1715,7 +1718,8 @@ mod wal_tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("loopflow.db");
         let mut conn = rusqlite::Connection::open(&path).unwrap();
-        configure_write_connection(&mut conn, &path, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+        configure_write_connection(&mut conn, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+        super::ensure_wal(&conn, &path).unwrap();
         conn.execute_batch("CREATE TABLE history (payload BLOB)")
             .unwrap();
         let wal = directory.path().join("loopflow.db-wal");
@@ -1739,7 +1743,8 @@ mod wal_tests {
         let path = directory.path().join("loopflow.db");
         let open = || {
             let mut conn = rusqlite::Connection::open(&path).unwrap();
-            configure_write_connection(&mut conn, &path, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+            configure_write_connection(&mut conn, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+            super::ensure_wal(&conn, &path).unwrap();
             conn
         };
         let mut first = open();
@@ -1791,14 +1796,17 @@ mod wal_tests {
             let second = scope.spawn(open);
             let first = first.join().unwrap().unwrap();
             let second = second.join().unwrap().unwrap();
-            let timeout: i64 = first
-                .conn
-                .lock()
-                .unwrap()
-                .pragma_query_value(None, "busy_timeout", |row| row.get(0))
-                .unwrap();
-            assert_eq!(timeout, 50);
-            drop(second);
+            for store in [&first, &second] {
+                let conn = store.conn.lock().unwrap();
+                let mode: String = conn
+                    .pragma_query_value(None, "journal_mode", |row| row.get(0))
+                    .unwrap();
+                let timeout: i64 = conn
+                    .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+                    .unwrap();
+                assert_eq!(mode, "wal");
+                assert_eq!(timeout, 50);
+            }
         });
         assert!(crate::migration_runner::migration_backups(&path).is_empty());
     }

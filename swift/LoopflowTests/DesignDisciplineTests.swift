@@ -94,9 +94,9 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("Desktop Work views compose strictly from shared Design controls")
+    @Test("Desktop and Mobile Work views compose strictly from shared Design controls")
     func workUsesSharedControls() throws {
-        let violations = try Self.violations(in: ["LoopflowMac/Work", Self.catalog], [
+        let violations = try Self.violations(in: ["LoopflowMac/Work", "LoopflowiOS", Self.catalog], [
             (#"\.buttonStyle\(\.borderless\b"#, "a raw borderless button; use LoopflowButtonStyle(.quiet)", false),
             (#"\.menuStyle\(\.borderlessButton\b"#, "a stock accent dropdown; use DropdownMenu or LoopflowButtonStyle(.quiet)", false),
             (#"\.textFieldStyle\(\.(roundedBorder|squareBorder)\b"#, "a stock text field bezel; use InputField", false),
@@ -108,7 +108,7 @@ struct DesignDisciplineTests {
     @Test("Work frame composition uses the scaffold and framed panes")
     func noRetiredFrameParts() throws {
         let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
-            (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape|WorkCommandSlipView|WorkInputLineView|WorkNoticeRow|SearchBox|EmptyState|FailureLine|stateTitleUsesSerif|WorkPageLayoutPicker)\b|\bpaneStage\s*\("#,
+            (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape|WorkCommandSlipView|WorkInputLineView|WorkNoticeRow|SearchBox|EmptyState|FailureLine|stateTitleUsesSerif|WorkPageLayoutPicker|WorkCheckoutBrowser|WorkCheckoutBrowserView|WorkReviewPageSheet|MRUSwitcherHUD)\b|\bpaneStage\s*\("#,
              "a retired Work frame API", false),
         ])
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")

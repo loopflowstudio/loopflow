@@ -64,8 +64,8 @@ public struct PaneHeader<Mode: Hashable & Sendable, Trailing: View>: View {
 }
 
 public extension PaneHeader where Mode == Never {
-    init(label: String, focused: Bool, @ViewBuilder trailing: () -> Trailing) {
-        self.init(leading: .label(label), focused: focused, select: { (_: Never) in }, trailing: trailing)
+    init(label: String, focused: Bool, titleControl: AnyView? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.init(leading: .label(label), focused: focused, titleControl: titleControl, select: { (_: Never) in }, trailing: trailing)
     }
 }
 

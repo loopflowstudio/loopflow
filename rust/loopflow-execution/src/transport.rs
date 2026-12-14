@@ -1300,6 +1300,25 @@ pub fn relay_args(args: &[String]) -> Option<Relay> {
     })
 }
 
+/// An attach refusal arrives before the relay can publish its own status.
+pub fn report_shell_ended() {
+    if let Some(mut desktop) = connection::Status::from_env() {
+        desktop.ended(Some("Shell ended"));
+    }
+}
+
+/// Paint an ended Desktop shell's retained screen without starting execution.
+pub fn shell_history(terminal: &TerminalId) -> Result<()> {
+    if let Some(screen) = snapshot::last_screen(terminal.as_str()) {
+        if std::env::var_os(STREAM_ENV).is_some() {
+            io::stdout().write_all(&wire::frame(Tag::Snapshot, &screen))?;
+        } else {
+            io::stdout().write_all(&screen)?;
+        }
+    }
+    Ok(())
+}
+
 pub const OPEN_RECEIPT_ENV: &str = "LF_OPEN_RECEIPT";
 
 /// Where this process answers the `lf open` that started it. Only the viewer

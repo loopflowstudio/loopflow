@@ -53,14 +53,14 @@ public final class RemoteTaskObservation {
                         guard let self, !self.closed else { return }
                         self.receive(part, decoded.content, answers: decoded.answers, wire: frame.bytes)
                     }
-                    throw RegistryQueryError("Task updates ended. Refresh to reconnect.")
+                    throw RegistryQueryError("Work updates ended. Refresh to reconnect.")
                 } catch { self?.close(error: error) }
             })
         }
     }
 
     public func refresh() async throws {
-        guard !closed else { throw RegistryQueryError("Task updates disconnected; reconnect for current Tasks") }
+        guard !closed else { throw RegistryQueryError("Work updates disconnected. Reconnect for current Work.") }
         guard refreshing == nil else { return }
         nextCheckpoint += 1
         let checkpoint = nextCheckpoint
@@ -118,7 +118,7 @@ public final class RemoteTaskObservation {
             let frame = try frame.decode(SubscriptionFrame<Body>.self)
             let answers = frame.answers.map(UInt64.init)
             if let reason = frame.unavailable { return (answers, .unavailable(reason)) }
-            guard let body = frame.body else { throw RegistryQueryError("Task reading is missing its contents") }
+            guard let body = frame.body else { throw RegistryQueryError("Work reading is missing its contents") }
             return (answers, content(body))
         }
         return switch part {

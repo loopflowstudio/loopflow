@@ -41,7 +41,7 @@ impl SqliteStore {
     pub fn create_desktop_shell(
         &self,
         id: &str,
-        task: &TaskId,
+        task: Option<&TaskId>,
         checkout: &str,
         launcher: Option<&LfProcessId>,
     ) -> StoreResult<bool> {
@@ -49,7 +49,7 @@ impl SqliteStore {
         Ok(conn.execute(
             "INSERT INTO desktop_shells(id,task_id,checkout,launcher_lf_process_id,created_at)
              VALUES(?1,?2,?3,?4,unixepoch()) ON CONFLICT(id) DO NOTHING",
-            params![id, task.as_str(), checkout, launcher],
+            params![id, task.map(TaskId::as_str), checkout, launcher],
         )? == 1)
     }
 
@@ -142,6 +142,13 @@ mod tests {
     fn desktop_shell_creation_is_once_even_after_lost_acknowledgement_or_exit() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        assert!(store
+            .create_desktop_shell("unbound", None, "/repo.checkout", None)
+            .unwrap());
+        assert_eq!(
+            store.desktop_shell("unbound").unwrap().unwrap().checkout,
+            "/repo.checkout"
+        );
         let repo = RepositoryId::new();
         store
             .conn
@@ -160,10 +167,10 @@ mod tests {
             repo = repo.as_str(),
         )).unwrap();
         assert!(store
-            .create_desktop_shell("shell", &task, "/repo.task", None)
+            .create_desktop_shell("shell", Some(&task), "/repo.task", None)
             .unwrap());
         assert!(!store
-            .create_desktop_shell("shell", &task, "/repo.task", None)
+            .create_desktop_shell("shell", Some(&task), "/repo.task", None)
             .unwrap());
         assert!(!store.desktop_shell("shell").unwrap().unwrap().started);
         let terminal = TerminalId::new();
@@ -180,7 +187,7 @@ mod tests {
         assert!(!super::jobs_settled(&store, &task).unwrap());
         store.settle_shell_jobs(&terminal).unwrap();
         assert!(store
-            .create_desktop_shell("unacknowledged", &task, "/repo.task", None)
+            .create_desktop_shell("unacknowledged", Some(&task), "/repo.task", None)
             .unwrap());
         store.close_desktop_shell("unacknowledged").unwrap();
         assert!(store

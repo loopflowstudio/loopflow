@@ -25,6 +25,7 @@ final class TaskActionsTests: XCTestCase {
                                     attended: attended)
         let root = MobileDeckView(client: server.client(), machineTheme: MachineTheme(), onForget: {},
                                   onChangeAddress: {})
+        try root.inspect().find(button: "Work").tap()
         let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }
         await feed.start()
@@ -62,8 +63,8 @@ final class TaskActionsTests: XCTestCase {
         XCTAssertEqual(operation["kind"], .string("run.continue"))
     }
 
-    func testTheMenuAttendsAndStopsAttendingByTheRowsState() async throws {
-        for (button, attended) in [("Attend", false), ("Stop attending", true)] {
+    func testTheMenuOffersAttendOrUnattendByTheRowsState() async throws {
+        for (button, attended) in [("Attend", false), ("Unattend", true)] {
             let operation = try await sent(by: button, attended: attended)
             XCTAssertEqual(operation["kind"], .string("work.attend"))
             XCTAssertEqual(operation["work_id"], .string(HeldServer.task(1)))

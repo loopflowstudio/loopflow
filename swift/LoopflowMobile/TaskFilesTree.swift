@@ -51,6 +51,7 @@ public final class TaskFilesTree {
                 return
             }
             let page = try await client.query.workspaceFiles(workspace, machine: machine, directory: path)
+            guard !Task.isCancelled, workspace == found?.workspace?.id, machine == found?.machine else { return }
             notStarted = false
             listings[path] = .value(Listing(entries: page.entries, nextCursor: page.nextCursor, receivedAt: .now))
         } catch {
@@ -64,6 +65,8 @@ public final class TaskFilesTree {
         do {
             guard let (workspace, machine) = try await workspace() else { return }
             let page = try await client.query.workspaceFiles(workspace, machine: machine, directory: path, cursor: cursor)
+            guard !Task.isCancelled, workspace == found?.workspace?.id, machine == found?.machine,
+                  case .value(let current) = listings[path], current == listing else { return }
             listing.entries += page.entries
             listing.nextCursor = page.nextCursor
             listings[path] = .value(listing)
@@ -73,7 +76,12 @@ public final class TaskFilesTree {
     }
 
     private func failed(_ path: String, _ error: any Error) {
-        if ServerLink.lostLink(error), case .value = listings[path] { return }
+        guard !Task.isCancelled else { return }
+        notStarted = false
+        if ServerLink.lostLink(error), case .value = listings[path] {
+            unavailable = machineConnectionMessage(error)
+            return
+        }
         listings[path] = .failed(machineConnectionMessage(error))
     }
 
@@ -101,7 +109,7 @@ public final class TaskFilesTree {
 
     /// Follow the Task's checkout until cancelled. The first reading is the
     /// tree already read; a later revision, Machine or checkout re-reads it.
-    /// A Task with no checkout is **Not started**, and Files fills in once it
+    /// A Task without a checkout shows **No Workspace yet**, and Files fills in once it
     /// has one. An outage keeps what was listed and says which Machine is away.
     public func follow() async {
         let machines = client.observeMachines()

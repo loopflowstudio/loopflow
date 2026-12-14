@@ -91,7 +91,6 @@ private struct WindowChromeReader: NSViewRepresentable {
 
         @objc func scheduleRead() {
             guard pendingRead == nil else { return }
-            // The key monitor merges the title bar during the same attachment pass.
             pendingRead = Task { @MainActor [weak self] in
                 guard let self, !Task.isCancelled else { return }
                 pendingRead = nil

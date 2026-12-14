@@ -4,18 +4,6 @@ import Observation
 import SwiftUI
 import LoopflowMobile
 
-extension TaskList {
-    var title: String {
-        switch self {
-        case .started: "Working"
-        case .available: "Ready for you"
-        case .busy: "Working now"
-        case .backlog: "Backlog"
-        case .done: "Done"
-        }
-    }
-}
-
 /// The Machine's Tasks under one filter, kept current while the list is on screen.
 @MainActor
 @Observable
@@ -23,7 +11,7 @@ final class TaskFeed {
     /// The last reading; while reads fail it keeps what the list showed and the Notice says why.
     private(set) var tasks: Reading<MobileTaskTree> = .loading {
         didSet {
-            notices.read("tasks", "Tasks", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
+            notices.read("tasks", "Work", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
     }
@@ -33,7 +21,7 @@ final class TaskFeed {
     /// The app's one Notice.
     let notices: NoticeCenter
     let sessionChats: SessionChats
-    var filter = TaskList.started {
+    var filter = WorkStatusFilter.all {
         didSet {
             guard filter != oldValue else { return }
             requested?.finish(.superseded)
@@ -66,7 +54,13 @@ final class TaskFeed {
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
     var loaded: Bool { tasks.value != nil }
     var failed: Bool { tasks.failure != nil }
-    var emptyTitle: String { "No \(filter.title.lowercased()) Tasks" }
+    var emptyTitle: String {
+        switch filter {
+        case .all: "No open Work"
+        case .done: "No completed Work"
+        default: "No Work is \(filter.title.lowercased())"
+        }
+    }
 
     /// The filtered Tasks with this phone's pending changes made.
     func shownRepositories(in repository: String = "") -> [RepositoryTasks] {
@@ -180,7 +174,7 @@ final class TaskFeed {
                     Perf.launch("tasks_current")
                     self.reading += 1
                 }
-                throw RegistryQueryError("Task updates ended.")
+                throw RegistryQueryError("Work updates ended.")
             } catch {
                 guard let self, current == self.generation else { return }
                 self.waiting?.finish(.failed)
@@ -241,28 +235,15 @@ struct TaskListView: View {
     @State private var captureError: String?
     @Environment(\.theme) private var theme
 
-    private struct TaskSectionRows: Identifiable {
-        let repository: String
-        let group: WorkingGroup?
-        let tasks: [MobileTaskRow]
-        var id: String { repository + "/" + (group?.rawValue ?? "") }
-    }
-
-    private var sections: [TaskSectionRows] {
+    private var sections: [RepositoryTasks] {
         feed.project()
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return feed.shownRepositories(in: repository).flatMap { entry -> [TaskSectionRows] in
+        return feed.shownRepositories(in: repository).compactMap { entry in
             let tasks = term.isEmpty ? entry.tasks : entry.tasks.filter {
                 $0.title.localizedStandardContains(term) || $0.location?.worktree.localizedStandardContains(term) == true
             }
-            guard !tasks.isEmpty else { return [] }
-            guard feed.filter == .started else {
-                return [TaskSectionRows(repository: entry.repository, group: nil, tasks: tasks)]
-            }
-            let groups = Dictionary(grouping: tasks, by: \.workingGroup)
-            return WorkingGroup.allCases.compactMap { group in
-                groups[group].map { TaskSectionRows(repository: entry.repository, group: group, tasks: $0) }
-            }
+            guard !tasks.isEmpty else { return nil }
+            return RepositoryTasks(repository: entry.repository, name: entry.name, tasks: tasks)
         }
     }
 
@@ -279,7 +260,7 @@ struct TaskListView: View {
         @Bindable var feed = feed
         return NavigationStack {
             List {
-                ForEach(sections) { section in
+                ForEach(sections, id: \.repository) { section in
                     let quiet = section.tasks.filter { $0.primarySession == nil }
                     Section {
                         ForEach(section.tasks.filter { $0.primarySession != nil }) { link($0) }
@@ -290,13 +271,11 @@ struct TaskListView: View {
                             }
                             .font(Typography.meta)
                             .foregroundStyle(theme.palette.textSecondary)
-                            .listRowBackground(theme.palette.background)
+                            .listRowBackground(theme.palette.stage)
                         }
                     } header: {
-                        let title = [repository.isEmpty ? name(section.repository) : nil, section.group?.title]
-                            .compactMap { $0 }.joined(separator: " · ")
-                        if !title.isEmpty {
-                            Text(title)
+                        if repository.isEmpty {
+                            Text(section.name)
                                 .font(Typography.meta)
                                 .foregroundStyle(theme.palette.textSecondary)
                                 .textCase(nil)
@@ -306,14 +285,14 @@ struct TaskListView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(theme.palette.background)
+            .background(theme.palette.stage)
             .overlay {
                 if !feed.loaded && !feed.failed {
                     ProgressView()
                 } else if sections.isEmpty && feed.loaded {
                     if search.isEmpty {
                         StateView(feed.emptyTitle) {
-                            Button("New Task", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
+                            Button("New Work", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
                         }
                     } else {
                         StateView("No results for “\(search)”") {
@@ -333,7 +312,7 @@ struct TaskListView: View {
                     }
                 }
             }
-            .searchable(text: $search, prompt: "Search Tasks")
+            .searchable(text: $search, prompt: "Search Work")
             .textInputAutocapitalization(.never)
             .onChange(of: feed.reading) { _, _ in feed.observed() }
             .sheet(item: $creation, onDismiss: {
@@ -350,7 +329,7 @@ struct TaskListView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Picker("Show", selection: $feed.filter) {
-                            ForEach(TaskList.allCases) { Text($0.title).tag($0) }
+                            ForEach(WorkStatusFilter.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         if !waves.isEmpty {
                             Picker("Wave", selection: $feed.wave) {
@@ -359,7 +338,7 @@ struct TaskListView: View {
                             }
                         }
                     } label: {
-                        Image(systemName: feed.filter == .started && feed.wave == nil
+                        Image(systemName: feed.filter == .all && feed.wave == nil
                             ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityLabel("Show")
@@ -367,7 +346,7 @@ struct TaskListView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: newTask) { Image(systemName: "plus") }
-                        .accessibilityLabel("New Task")
+                        .accessibilityLabel("New Work")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -396,7 +375,7 @@ struct TaskListView: View {
         }
         .confirmationDialog(
             feed.completing.map { TaskChildPolicy.question(issue: $0.identifier ?? $0.id.rawValue, openChildren: $0.openChildren) }
-                ?? "Complete Task?",
+                ?? "Complete Work?",
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,
             presenting: feed.completing
@@ -412,7 +391,7 @@ struct TaskListView: View {
         .alert("Visual timing unavailable", isPresented: Binding(get: { captureError != nil }, set: { if !$0 { captureError = nil } })) {
             Button("OK") { captureError = nil }
         } message: { Text(captureError ?? "") }
-        .tint(theme.palette.accentInk)
+        .tint(theme.palette.text)
     }
 
     private func newTask() {
@@ -444,6 +423,6 @@ struct TaskListView: View {
             }
             // With the row's own padding the title starts where the section header does.
             .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-            .listRowBackground(theme.palette.background)
+            .listRowBackground(theme.palette.stage)
     }
 }

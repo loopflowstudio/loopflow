@@ -4,7 +4,6 @@ import SwiftUI
 
 struct WorkOutlinerView: View {
     let store: WorkStore
-    let filterFocused: FocusState<Bool>.Binding
     @State private var filter = WorkStatusFilter.all
     @State private var query = ""
 
@@ -56,8 +55,7 @@ struct WorkOutlinerView: View {
     }
 
     private var searchField: some View {
-        InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass",
-                   focus: filterFocused)
+        InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
             .accessibilityIdentifier("work-tree-filter")
             .frame(maxWidth: 360)
     }
@@ -88,9 +86,9 @@ struct WorkOutlinerView: View {
 struct WorkTable: View {
     enum Row: Identifiable {
         case work(WorkTreeProjection.Entry)
-        case unbound(WorkPageSelection, String, String)
+        case unbound(ViewAddress.Place, String, String)
 
-        var id: WorkPageSelection {
+        var id: ViewAddress.Place {
             switch self {
             case .work(let entry): .work(entry.id)
             case .unbound(let selection, _, _): selection
@@ -202,9 +200,9 @@ struct WorkTable: View {
         }
     }
 
-    private func link(_ selection: WorkPageSelection, title: String, subtitle: String?, depth: Int) -> some View {
+    private func link(_ selection: ViewAddress.Place, title: String, subtitle: String?, depth: Int) -> some View {
         let indent = CGFloat(min(depth, 5)) * Spacing.sm
-        return Button { store.show(.page(selection)) } label: {
+        return Button { store.navigate(to: .init(place: selection)) } label: {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(verbatim: title).foregroundStyle(palette.text)
                 if let subtitle, subtitle.caseInsensitiveCompare(title) != .orderedSame {

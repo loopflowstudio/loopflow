@@ -278,7 +278,7 @@ struct GhosttyModifierInputTests {
         let app = try #require(ghostty_app_new(&runtime, config))
         defer { ghostty_app_free(app) }
 
-        let view = GhosttyMetalView(terminal: .shell("modifiers", machineId: fixtureMachineId),
+        let view = GhosttyMetalView(terminal: .shell("modifiers", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId),
                                    frame: CGRect(x: 0, y: 0, width: 400, height: 200))
         // Mount before attaching the surface so a responder test needs no display link.
         let window = focused ? NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true) : nil

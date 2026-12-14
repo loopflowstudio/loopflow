@@ -9,7 +9,7 @@ struct WorkTopBarView: View {
         let health = WorkHealthSummary(machines: store.machines)
         WindowHeader(location: location, navigation: .init(sidebarCollapsed: store.preferences.sidebarCollapsed,
             canGoBack: store.canStep(.back), canGoForward: store.canStep(.forward)),
-            perform: perform, openCrumb: { store.show($0) }) {
+            perform: perform, openCrumb: { store.navigate(to: .init(place: $0)) }) {
                 HStack(spacing: Spacing.xs) {
                     if !store.projection.waiting.isEmpty {
                         WaitingPopover(store: store)
@@ -22,7 +22,7 @@ struct WorkTopBarView: View {
             .accessibilityIdentifier("work-top-bar")
     }
 
-    var location: WindowHeaderLocation<WorkCanvas> {
+    var location: WindowHeaderLocation<ViewAddress.Place> {
         if let message = Self.alert(workList: store.workListError, fleet: store.fleetError) {
             return .alert(message)
         }
@@ -34,7 +34,7 @@ struct WorkTopBarView: View {
             ancestors = store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
         }
         let crumbs = [.init(.allWork, "All Work")] + ancestors.map {
-            WindowHeaderLocation<WorkCanvas>.Crumb(.page(.work($0.id)), $0.title)
+            WindowHeaderLocation<ViewAddress.Place>.Crumb(.work($0.id), $0.title)
         }
         let title: String
         if case .work(let id) = selection, let work = store.projection.work(id) { title = work.title }
@@ -204,74 +204,5 @@ struct MachineHealthPopover: View {
         }
         .foregroundStyle(palette.text)
         .textSelection(.enabled)
-    }
-}
-
-struct MRUSwitcherHUD: View {
-    let store: WorkStore
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: Spacing.xxs) {
-                    ForEach(store.switcher.targets, id: \.self) { target in
-                        let highlighted = store.switcher.highlighted == target
-                        Button {
-                            store.switcher.cancel()
-                            store.show(.page(target))
-                        } label: {
-                            Label(store.navigationLabel(for: target), systemImage: target.icon)
-                                .lineLimit(1)
-                                .padding(.horizontal, Spacing.sm)
-                                .frame(maxWidth: .infinity, minHeight: HitTarget.comfortable, alignment: .leading)
-                                .background(highlighted ? palette.selectionFill : .clear)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(highlighted ? .isSelected : [])
-                    }
-                }
-            }
-            .onChange(of: store.switcher.highlighted, initial: true) { _, selected in
-                if let selected { proxy.scrollTo(selected) }
-            }
-        }
-        .font(Typography.text)
-        .padding(Spacing.sm)
-        .frame(width: 380, height: min(CGFloat(store.switcher.targets.count) * 34 + 16, 280))
-        .background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
-        .overlay {
-            RoundedRectangle(cornerRadius: CornerRadius.floating)
-                .strokeBorder(palette.borderStrong, lineWidth: Mark.hairline)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.22), radius: 8, y: 2)
-        .accessibilityIdentifier("work-recent-switcher")
-    }
-}
-
-private extension WorkPageSelection {
-    var icon: String {
-        switch self {
-        case .work: "doc.text"
-        case .workspace: "folder"
-        case .session: "terminal"
-        }
-    }
-}
-
-private extension WorkStore {
-    func navigationLabel(for selection: WorkPageSelection) -> String {
-        let title = projection.title(for: selection)
-        switch selection {
-        case .work(let id):
-            if let repo = projection.work(id)?.repository?.remoteUrl {
-                return "\(title) · \(URL(string: repo)?.deletingPathExtension().lastPathComponent ?? repo)"
-            }
-            return title
-        case .workspace(let machine, _), .session(let machine, _):
-            return "\(title) · \(machineName(machine))"
-        }
     }
 }

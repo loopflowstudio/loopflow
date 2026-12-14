@@ -331,6 +331,12 @@ public enum ServerOperation: Encodable, Sendable {
             // A login shell with no Ghostty startup: the phone draws it itself.
             try box.encodeNil(forKey: .bootstrap)
             try box.encode([String](), forKey: .command)
+        case .workspaceShellClose(let workspace, let machine, let shellID):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("workspace.shell.close", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
+            try box.encode(shellID, forKey: .shellID)
         case .workspaceShellAttach(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("workspace.shell.attach", forKey: .kind)

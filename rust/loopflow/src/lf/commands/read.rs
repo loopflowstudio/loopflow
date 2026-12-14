@@ -22,10 +22,10 @@ use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
-use loopflow_execution::ops::machine_state;
 use loopflow_execution::ops::task::{
     task_changes, task_diff, task_file, task_files, task_find, task_grep, task_symbols,
 };
+use loopflow_execution::ops::{machine_state, workspace};
 use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
@@ -580,11 +580,6 @@ macro_rules! address_of {
     };
 }
 
-/// The Task whose checkout a Workspace file read names.
-fn task_of(id: &WorkspaceId) -> anyhow::Result<String> {
-    Ok(loopflow_execution::ops::workspace::task_of(id)?.to_string())
-}
-
 impl Read {
     pub(crate) fn reading_clock(&self) -> ReadingClock {
         match self {
@@ -1106,7 +1101,7 @@ impl Read {
                 max_bytes,
                 ..
             } => value(&task_file(
-                &task_of(workspace_id)?,
+                &workspace::live(workspace_id)?,
                 path,
                 at.as_deref(),
                 *max_bytes,
@@ -1118,7 +1113,7 @@ impl Read {
                 limit,
                 ..
             } => value(&task_find(
-                &task_of(workspace_id)?,
+                &workspace::live(workspace_id)?.path,
                 query.as_deref(),
                 *limit,
             )?),
@@ -1128,7 +1123,7 @@ impl Read {
                 whole_word,
                 ..
             } => value(&task_grep(
-                &task_of(workspace_id)?,
+                &workspace::live(workspace_id)?.path,
                 query,
                 *whole_word,
                 cancelled,
@@ -1139,7 +1134,7 @@ impl Read {
                 path,
                 ..
             } => value(&task_symbols(
-                &task_of(workspace_id)?,
+                &workspace::live(workspace_id)?.path,
                 name,
                 path.as_deref(),
                 cancelled,
@@ -1151,7 +1146,7 @@ impl Read {
                 show_ignored,
                 ..
             } => value(&task_files(
-                &task_of(workspace_id)?,
+                &workspace::live(workspace_id)?.path,
                 path,
                 cursor.as_deref(),
                 *show_ignored,

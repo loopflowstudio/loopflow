@@ -46,7 +46,7 @@ struct MobileNewTaskView: View {
                             .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
                             .focused($editing)
                             .disabled(model.draft.submission != nil || model.storageUnavailable)
-                            .accessibilityLabel("Task instructions")
+                            .accessibilityLabel("Work instructions")
                         if model.instructionsTooLong {
                             Text("Shorten these instructions before starting.")
                                 .font(Typography.meta).foregroundStyle(theme.palette.warning)
@@ -70,7 +70,7 @@ struct MobileNewTaskView: View {
             .background(theme.palette.background)
             .foregroundStyle(theme.palette.text)
             .safeAreaInset(edge: .bottom) { actions }
-            .navigationTitle("New Task")
+            .navigationTitle("New Work")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -138,10 +138,10 @@ struct MobileNewTaskView: View {
         VStack(spacing: Spacing.sm) {
             if model.busy {
                 ProgressView(model.starting ? "Starting…"
-                    : model.draft.submission == nil ? "Loading destinations…" : "Checking your Task…")
+                    : model.draft.submission == nil ? "Loading destinations…" : "Checking your Work…")
                     .frame(minHeight: HitTarget.touch)
             } else if model.settled {
-                Button("Open Task") { action = Task { if let task = await model.openTask() { onOpen(task) } } }
+                Button("Open Work") { action = Task { if let task = await model.openTask() { onOpen(task) } } }
                     .buttonStyle(LoopflowButtonStyle(.accent))
             } else if model.draft.submission != nil {
                 Button("Check status") { editing = false; action = Task { await submit() } }
@@ -188,10 +188,10 @@ private struct MobileCreationResult: View {
 
     static func title(_ outcome: MobileTaskOutcome) -> String {
         switch outcome.state {
-        case .inProgress: "Your Task is starting"
-        case .started: "Your Task is ready"
-        case .failed: "Task created; start needs attention"
-        case .unknown: "Task created; start could not be confirmed"
+        case .inProgress: "Your Work is starting"
+        case .started: "Work started"
+        case .failed: "Work created. Start needs attention."
+        case .unknown: "Work created. Start could not be confirmed."
         }
     }
 }
@@ -221,7 +221,7 @@ struct MobileSavedRequestsView: View {
                     .listRowBackground(theme.palette.surface)
                 }
             } footer: {
-                Text("Saving a request does not cancel it. Reconnect its original Machine to check the result or open the Task. Your new draft stays separate.")
+                Text("Saving a request does not cancel it. Reconnect its original Machine to check the result or open the Work. Your new draft stays separate.")
                     .font(Typography.meta)
             }
         }
@@ -274,10 +274,10 @@ struct MobileSavedTaskRequestView: View {
         .safeAreaInset(edge: .bottom) {
             VStack {
                 if model.busy {
-                    ProgressView("Checking your Task…").frame(minHeight: HitTarget.touch)
+                    ProgressView("Checking your Work…").frame(minHeight: HitTarget.touch)
                 } else if let request = model.savedRequest(id) {
                     if let outcome = request.outcome, outcome.state != .inProgress {
-                        Button("Open Task") { action = Task { await open() } }
+                        Button("Open Work") { action = Task { await open() } }
                             .buttonStyle(LoopflowButtonStyle(.accent))
                     } else {
                         Button("Check status") {

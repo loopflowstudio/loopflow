@@ -30,9 +30,9 @@ public protocol WorkTransport: Sendable {
     /// A nil Agent clears the declaration at this Work, so it inherits again.
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
     func perform(_ action: WorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
+    func observeFiles(_ workspace: WorkspaceId, on machine: String) async -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error>
     func run(_ id: RunId, on machine: String) async throws -> Run
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws
     func checkpointOutcome(_ stop: WaitingStop) async throws -> CheckpointOutcome
     func reply(_ value: String, to target: WaitingStop, requestID: String) async throws -> CheckpointReplyResult
     func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders?
@@ -42,6 +42,8 @@ public protocol WorkTransport: Sendable {
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction
     func observeSession(_ id: String, on machine: String) async -> AsyncThrowingStream<Session, any Error>
     func attachment(for session: String, on machine: String) async throws -> WorkTerminalAttachment?
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) async throws -> WorkTerminalAttachment
+    func closeShell(_ id: String, in workspace: WorkspaceId, on machine: String) async throws
     func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) async throws
 }
 
@@ -74,6 +76,5 @@ public enum WorkTerminalViewer: String, CaseIterable, Sendable {
 /// destination, while the resource address always names the source.
 public enum WorkspaceAction: Equatable, Sendable {
     case sync, publish
-    case land(expectedHead: String)
     case move(to: String)
 }

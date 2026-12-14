@@ -83,7 +83,7 @@ struct MachineAddressView: View {
                         Text(enteringAddress
                             ? "Enter or paste the Tailscale address shown in Desktop’s Mobile settings."
                             : replacing == nil
-                            ? "Connect to your Loopflow Machine to open Tasks and continue their Sessions."
+                            ? "Connect to your Loopflow Machine to open Work and continue conversations."
                             : "Scan the new code in Desktop’s Mobile settings. Your saved connection stays until the new address is verified.")
                             .font(Typography.text)
                             .foregroundStyle(theme.palette.textSecondary)

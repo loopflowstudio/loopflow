@@ -1581,7 +1581,7 @@ async fn start_session(
     }
 }
 
-/// Resolve the Workspace's Task on the Machine holding the shell.
+/// The catalog has already routed the shell to its Workspace's Machine.
 async fn shell_here(
     id: String,
     shell: ServerOperation,
@@ -1603,7 +1603,7 @@ async fn shell_here(
             | ServerOperation::WorkspaceShellClose { workspace_id, .. } => workspace_id,
             _ => unreachable!("only Workspace shell requests reach here"),
         };
-        let issue = loopflow_execution::ops::workspace::task_of(workspace).map_err(unavailable)?;
+        let checkout = loopflow_execution::ops::workspace::live(workspace).map_err(unavailable)?;
         let held = |workspace, shell_id| format!("{workspace}.{shell_id}");
         Ok(match shell {
             ServerOperation::WorkspaceShellStart {
@@ -1618,13 +1618,7 @@ async fn shell_here(
                 let terminals = terminals.ok_or_else(no_held_terminals)?;
                 let shell = held(workspace_id, shell_id);
                 Shell::Started(served::start(
-                    &terminals,
-                    issue.as_str(),
-                    &shell,
-                    rows,
-                    cols,
-                    &bootstrap,
-                    &command,
+                    &terminals, checkout, &shell, rows, cols, &bootstrap, &command,
                 )?)
             }
             ServerOperation::WorkspaceShellAttach {

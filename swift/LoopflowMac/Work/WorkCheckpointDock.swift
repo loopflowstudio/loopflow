@@ -53,19 +53,24 @@ struct WorkCheckpointDock: View {
 
 struct EmptyWorkSession: View {
     let store: WorkStore
-    let selection: WorkPageSelection
+    let selection: ViewAddress.Place
     let checkpoint: WaitingStop?
     let focusRequest: Int?
+    let focused: Bool
+    let visible: Bool
+    let destinationSwitcher: AnyView?
     let zoomed: Bool
     let toggleZoom: () -> Void
     @State private var steerFocus = 0
 
     var body: some View {
-        Pane(isFocused: true) {
+        Pane(isFocused: focused, isVisible: visible) {
             VStack(spacing: 0) {
-                PaneHeader(label: "Conversation", focused: true) {
-                    RexIconButton(zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                PaneHeader(label: "Conversation", focused: focused, titleControl: destinationSwitcher) {
+                    if destinationSwitcher == nil {
+                        RexIconButton(zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                   zoomed ? "Restore panes (⇧⌘↩)" : "Zoom conversation (⇧⌘↩)", action: toggleZoom)
+                    }
                 }
                 StateView("No conversation yet").frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let checkpoint {

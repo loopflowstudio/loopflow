@@ -9,11 +9,11 @@
   },
   "LoopflowMac": {
     "plainButtonStyle": 7,
-    "literalFrameDimension": 40,
+    "literalFrameDimension": 35,
     "middleDotJoin": 14,
-    "progressView": 10,
-    "shapeConstructor": 23,
-    "paletteReference": 148
+    "progressView": 8,
+    "shapeConstructor": 19,
+    "paletteReference": 132
   },
   "LoopflowMobile": {
     "plainButtonStyle": 0,
@@ -24,11 +24,11 @@
     "paletteReference": 0
   },
   "LoopflowiOS": {
-    "plainButtonStyle": 4,
-    "literalFrameDimension": 6,
-    "middleDotJoin": 1,
+    "plainButtonStyle": 3,
+    "literalFrameDimension": 3,
+    "middleDotJoin": 0,
     "progressView": 14,
-    "shapeConstructor": 24,
-    "paletteReference": 123
+    "shapeConstructor": 18,
+    "paletteReference": 117
   }
 }

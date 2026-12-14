@@ -43,7 +43,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     ) async -> UNNotificationPresentationOptions { [.banner, .list] }
 
     private func openNotification(work: WorkId) {
-        workStore.show(.page(.work(work)))
+        workStore.navigate(to: .init(place: .work(work)))
         NSApp.activate()
         openWorkWindow?()
     }
@@ -126,8 +126,7 @@ struct LoopflowApp: App {
             .uiTestWindowWidth()
             .uiTestSnapshot()
         }
-        .windowStyle(.automatic)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
         .commands {
             ConsoleCommands(appearance: appearance)
@@ -216,7 +215,7 @@ struct LoopflowApp: App {
         do {
             let repository = try await RegistryQueryLocal.shared.workDetail(selector: "repository", directory: url.path)
             try Task.checkCancellation()
-            if navigation == workStore.navigationGeneration { workStore.show(.page(.work(repository.work.id))) }
+            if navigation == workStore.navigationGeneration { workStore.navigate(to: .init(place: .work(repository.work.id))) }
         } catch is CancellationError {
             return
         } catch {
@@ -251,13 +250,15 @@ struct LoopflowApp: App {
             linkRequest = request
             Task {
                 do {
-                    let resolved = try await RegistryQueryLocal.shared.workLink(url)
-                    let id = try await resolved.target.workID(using: RegistryQueryLocal.shared)
+                    let address = try await delegate.workStore.resolveLink(url, using: RegistryQueryLocal.shared)
                     // A later link wins over a slower earlier one.
                     guard request == linkRequest else { return }
-                    delegate.workStore.show(.page(.work(id)))
+                    delegate.workStore.navigate(to: address)
                     openWindow(id: "workspace")
-                } catch { reportOpeningError(error) }
+                } catch {
+                    guard request == linkRequest else { return }
+                    reportOpeningError(error)
+                }
             }
         }
     }

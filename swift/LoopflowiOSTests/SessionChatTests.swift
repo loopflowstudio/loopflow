@@ -1,15 +1,61 @@
 import Foundation
+import LoopflowDesign
 @testable import Loopflow
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import ViewInspector
+import WebKit
 import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testMobileHomeChatAndCompanion() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for (scene, theme, size) in [
+            ("waiting", ThemeDefinition.light, DynamicTypeSize.large),
+            ("work", .dark, .large), ("chat", .light, .large), ("brief", .dark, .large),
+            ("changes", terracotta, .large), ("workflow", .light, .accessibility2),
+            ("files", .dark, .large), ("pages", .light, .large)
+        ] {
+            let fixture = try await Fixture(waiting: true)
+            defer { fixture.forget() }
+            let root = fixture.root
+            XCTAssertEqual(root.deck.homePage, .waiting)
+            await fixture.server.showTranscript(try fixture.page(message:
+                "I kept the draft on this device and checked that it survives a reconnect. The reply is sent only once."))
+            if scene != "waiting" { root.deck.homePage = .work }
+            if !["waiting", "work"].contains(scene) {
+                root.deck.select(fixture.task)
+                if scene != "chat" {
+                    root.deck.mode = try XCTUnwrap(CompanionMode.allCases.first { $0.rawValue.lowercased() == scene })
+                    root.deck.rest(on: .companion)
+                }
+            }
+            let view = root.environment(\.scenePhase, .active).environment(\.theme, theme)
+                .environment(\.colorScheme, theme.colorScheme).environment(\.palette, theme.palette)
+                .environment(\.dynamicTypeSize, size)
+            try await capture(view, name: "mobile-" + scene, width: 375) { window in
+                if scene == "pages" {
+                    try await Self.until {
+                        guard let page = self.webView(in: window), !page.isLoading else { return false }
+                        return (try? await page.evaluateJavaScript("document.querySelector('h1')?.textContent") as? String) == "Draft recovery"
+                    }
+                    let reads = await fixture.server.fileReads
+                    XCTAssertEqual(reads, ["study.html"])
+                }
+                if scene == "chat" {
+                    let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+                    try await Self.until { stream.isLive }
+                }
+            }
+            let operations = await fixture.server.terminalOperations
+            XCTAssertTrue(operations.isEmpty)
+        }
+    }
+
     func testCheckoutSnapshotsUseTheConversationRoute() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -324,7 +370,7 @@ final class SessionChatTests: XCTestCase {
         XCTAssertThrowsError(try workspace.inspect().find(text: SessionChatView.staleTitle(for: stream.model)))
         XCTAssertTrue(try workspace.inspect().find(button: "Send").isDisabled())
 
-        workspace.showPanel(.checkout)
+        workspace.showPanel(.companion)
         XCTAssertEqual(try connectionLines().count, 1)
         workspace.showPanel(.list)
         let asOf = try XCTUnwrap(MobileConnectionLine.asOf(fixture.feed.receivedAt))
@@ -717,9 +763,10 @@ final class SessionChatTests: XCTestCase {
         let sessionID: String
         let cache: SessionTranscriptCache
 
-        @MainActor init(remoteMachine: String? = nil, route: ControlRoute? = nil) async throws {
+        @MainActor init(remoteMachine: String? = nil, route: ControlRoute? = nil, waiting: Bool = false) async throws {
             let id = "home_\(UUID().uuidString.lowercased())"
-            server = try HeldServer(machineID: id, placement: (remoteMachine ?? id, Self.checkout))
+            server = try HeldServer(machineID: id, placement: (remoteMachine ?? id, Self.checkout),
+                                    run: waiting ? "waiting" : nil)
             if let route {
                 await route.point(to: server)
                 client = server.client(control: { try await route.open() })
@@ -727,6 +774,7 @@ final class SessionChatTests: XCTestCase {
                 client = server.client()
             }
             root = MobileDeckView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+            if !waiting { try root.inspect().find(button: "Work").tap() }
             feed = try root.inspect().find(TaskListView.self).actualView().feed
             cache = SessionTranscriptCache(machineID: id)
             await feed.start()

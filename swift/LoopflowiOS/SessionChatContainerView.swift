@@ -29,7 +29,7 @@ struct SessionChatContainerView: View {
     var body: some View {
         VStack(spacing: 0) {
             if stream.sessionMissing {
-                StateView("Session not found", sentence: "The Task’s Machine couldn’t find this conversation.") {
+                StateView("Session not found", sentence: "The Work’s Machine couldn’t find this conversation.") {
                     if link == .connected {
                         Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
                     }
@@ -75,7 +75,7 @@ struct SessionChatContainerView: View {
         switch reference {
         case .file(let path, _):
             guard let relative = Self.relativePath(path, checkout: checkout) else {
-                notices.post(Notice("This file reference is outside the Task’s checkout.", key: "session-reference"))
+                notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
                 return
             }
             openFile(relative)

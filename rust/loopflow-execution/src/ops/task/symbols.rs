@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::grep::{literal_matcher, scan_checkout, MAX_HITS};
-use super::{file_context, file_store, task_error};
+use super::task_error;
 use crate::ops::OpsResult;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -25,13 +25,12 @@ pub struct TaskSymbols {
 }
 
 pub fn task_symbols(
-    issue: &str,
+    worktree: &Path,
     name: &str,
     path: Option<&str>,
     cancelled: &dyn Fn() -> bool,
 ) -> OpsResult<TaskSymbols> {
-    let checkout = file_context(&file_store()?, issue)?;
-    let inventory = crate::observe::checkout_files(&checkout.worktree)?;
+    let inventory = crate::observe::checkout_files(worktree)?;
     let mut result = TaskSymbols {
         hits: vec![],
         truncated: false,
@@ -51,7 +50,7 @@ pub fn task_symbols(
     let whole_word = name.chars().all(|c| c.is_alphanumeric() || c == '_');
     let matcher = literal_matcher(name, whole_word)?;
     let mut matched_path = false;
-    let stopped = scan_checkout(&checkout.worktree, paths, cancelled, |path, source| {
+    let stopped = scan_checkout(worktree, paths, cancelled, |path, source| {
         matched_path = true;
         let candidate = matcher
             .is_match(source.as_bytes())

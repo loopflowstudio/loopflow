@@ -306,9 +306,9 @@ that same directory.
   checkout. Closed or headless Sessions cannot become primary, and binding a
   Session to a Work is bind-once: once bound, it cannot be rebound to another
   Work.
-- In Loopflow Desktop, use **Create Task from this conversation**, **Bind to
-  Task**, or **Make primary Task conversation** from the Task menu or command
-  palette. The conversation and its files stay in their current directory.
+- In Loopflow Desktop, use **Bind to Work…** on a local unbound Session from
+  **Companion → Brief**. The conversation and its files stay in their
+  current directory.
 
 ## File follow-ups from a Task
 

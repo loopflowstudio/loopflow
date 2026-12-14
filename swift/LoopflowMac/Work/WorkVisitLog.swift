@@ -1,47 +1,24 @@
 import Foundation
 import Loopflow
 
-enum WorkCanvas: Codable, Hashable {
-    case allWork, page(WorkPageSelection)
+enum PaneFocus: Codable, Equatable {
+    case shell
+    case companion
+    case composer
+    case checkpoint
+    case terminal(WorkTreeProjection.SessionAddress)
 
-    private enum Key: String, CodingKey { case allWork, ready, page }
-    private enum PageKey: String, CodingKey { case _0 }
-
-    init(from decoder: Decoder) throws {
-        guard let fields = try? decoder.container(keyedBy: Key.self) else {
-            let legacy = try decoder.singleValueContainer()
-            guard try legacy.decode(String.self) == "ready" else {
-                throw DecodingError.dataCorruptedError(in: legacy, debugDescription: "Unknown Work canvas")
-            }
-            self = .allWork
-            return
-        }
-        if fields.contains(.page) {
-            let page = try fields.nestedContainer(keyedBy: PageKey.self, forKey: .page)
-            self = .page(try page.decode(WorkPageSelection.self, forKey: ._0))
-        } else if fields.contains(.allWork) || fields.contains(.ready) {
-            self = .allWork
-        } else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown Work canvas"))
-        }
-    }
-
-    var selection: WorkPageSelection? {
-        if case .page(let selection) = self { selection } else { nil }
+    private enum CodingKeys: String, CodingKey {
+        case shell, composer, checkpoint, terminal
+        case companion = "page" // Keep existing Desktop preferences readable.
     }
 }
 
 struct WorkVisit: Codable, Equatable, Identifiable {
-    enum Focus: Codable, Equatable {
-        case page
-        case composer
-        case checkpoint
-        case terminal(WorkTreeProjection.SessionAddress)
-    }
-
     var id = UUID()
-    let canvas: WorkCanvas
-    var focus: Focus?
+    let canvas: ViewAddress.Place
+    var target: ViewAddress.Target?
+    var focus: PaneFocus?
     var scrollOffsetY: Double = 0
 }
 
@@ -52,7 +29,7 @@ struct WorkVisitLog: Codable, Equatable {
     private var trail: [UUID]
     private var cursor = 0
 
-    init(canvas: WorkCanvas = .allWork) {
+    init(canvas: ViewAddress.Place = .allWork) {
         let first = WorkVisit(canvas: canvas)
         visits = [first]
         trail = [first.id]
@@ -76,8 +53,8 @@ struct WorkVisitLog: Codable, Equatable {
     var canGoBack: Bool { cursor > 0 }
     var canGoForward: Bool { cursor + 1 < trail.count }
 
-    var recent: [WorkPageSelection] {
-        var seen: Set<WorkPageSelection> = []
+    var recent: [ViewAddress.Place] {
+        var seen: Set<ViewAddress.Place> = []
         return visits.compactMap { visit in
             guard let selection = visit.canvas.selection, seen.insert(selection).inserted else { return nil }
             return selection
@@ -86,6 +63,7 @@ struct WorkVisitLog: Codable, Equatable {
 
     mutating func record(_ visit: WorkVisit) {
         guard current.canvas != visit.canvas else {
+            visits[0].target = visit.target
             visits[0].focus = visit.focus
             return
         }
@@ -102,7 +80,7 @@ struct WorkVisitLog: Codable, Equatable {
         }
     }
 
-    mutating func updateCurrent(focus: WorkVisit.Focus?, scrollOffsetY: Double) {
+    mutating func updateCurrent(focus: PaneFocus?, scrollOffsetY: Double) {
         visits[0].focus = focus
         visits[0].scrollOffsetY = scrollOffsetY
     }

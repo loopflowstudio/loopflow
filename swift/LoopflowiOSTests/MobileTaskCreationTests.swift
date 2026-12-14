@@ -555,33 +555,6 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertTrue(client.requests.isEmpty)
     }
 
-    private func capture<Content: View>(_ view: Content, name: String,
-                                       interact: ((UIWindow) async throws -> Void)? = nil) async throws {
-        let controller = UIHostingController(rootView: view)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let previous = scene.keyWindow
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        defer {
-            window.isHidden = true
-            previous?.makeKey()
-        }
-        controller.view.frame = window.bounds
-        controller.view.layoutIfNeeded()
-        // Let SwiftUI install its navigation and safe-area layout.
-        try await Task.sleep(for: .milliseconds(250))
-        try await interact?(window)
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
-        }
-        let attachment = XCTAttachment(image: image)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
     private func searchField(in view: UIView) -> UITextField? {
         if let search = view as? UITextField { return search }
         return view.subviews.lazy.compactMap { self.searchField(in: $0) }.first

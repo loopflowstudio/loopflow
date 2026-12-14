@@ -175,7 +175,7 @@ struct WorkStoreTests {
         let address = WorkTreeProjection.SessionAddress(machine: laptop, id: try #require(execution.sessions.first?.id))
         try seedWorkCache(snapshot, in: directory)
         let store = WorkStore(transport: fixture, directory: directory)
-        let selection = WorkPageSelection.work(execution.workId)
+        let selection = ViewAddress.Place.work(execution.workId)
         #expect(store.projection.chatSessions(for: selection).contains(address))
         #expect(store.projection.sessionStatus(at: address)?.cachedAt != nil)
         #expect(!store.projection.hasLiveSession(address))
@@ -227,7 +227,7 @@ struct WorkStoreTests {
 
             await fixture.publishState(.live(value: opened), to: owner)
             try await awaitWorkChange { store.canSetAttended(work) }
-            store.show(.page(.work(work)))
+            store.navigate(to: .init(place: .work(work)))
 
             let closed = try #require(initial.works.first)
             let fence = planning(opened) + 1
@@ -271,19 +271,19 @@ struct WorkStoreTests {
             throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
-        let page = WorkCanvas.page(.work(work))
+        let page = ViewAddress.Place.work(work)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.attendedWork.contains(work) && store.canSetAttended(work) }
-            store.show(page)
+            store.navigate(to: .init(place: page))
             let closing = try #require(store.unattend(work))
             #expect(!store.attendedWork.contains(work))
             #expect(store.canvas == .allWork)
             #expect(store.canvas.selection == nil)
 
-            if navigateToAllWork { store.show(.allWork) }
+            if navigateToAllWork { store.navigate(to: .init(place: .allWork)) }
             #expect(!(await closing.value))
 
             #expect(store.attendedWork.contains(work))
@@ -302,23 +302,23 @@ struct WorkStoreTests {
         let seed = await fixture.snapshot()
         try seedWorkCache(seed, in: directory)
         let work = try #require(seed.machines.values.first { $0.label == "Laptop" }?.state?.works.first?.workId)
-        let previousPage = WorkPageSelection.work(try #require(seed.work?.works.first?.id))
+        let previousPage = ViewAddress.Place.work(try #require(seed.work?.works.first?.id))
         let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw failure }
         let store = WorkStore(transport: fixture, directory: directory)
         #expect(!store.attendedWork.contains(work))
         #expect(store.projection.work(work)?.owner?.machineId == nil)
-        store.show(.page(previousPage))
-        store.show(.allWork)
+        store.navigate(to: .init(place: previousPage))
+        store.navigate(to: .init(place: .allWork))
         let previousVisits = store.preferences.visits
 
         let opening = try #require(store.attend(work))
         #expect(store.attendedWork.contains(work))
-        #expect(store.canvas == .page(.work(work)))
+        #expect(store.canvas == .work(work))
         #expect(!(await opening.value))
 
         #expect(!store.attendedWork.contains(work))
-        #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .allWork))
+        #expect(store.canvas == (code == .outcomeUnknown ? .work(work) : .allWork))
         #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
         if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
         #expect(store.notices.current?.text == "Attend · \(failure.localizedDescription)")
@@ -391,7 +391,7 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.attendedWork.contains(work) && store.canSetAttended(work) }
-            store.show(.page(.work(work)))
+            store.navigate(to: .init(place: .work(work)))
             let closing = try #require(store.unattend(work))
             #expect(!store.attendedWork.contains(work))
             #expect(!(await closing.value))
@@ -532,7 +532,7 @@ struct WorkStoreTests {
         #expect(store.projection.entries(.all).isEmpty)
         let snapshot = await fixture.snapshot()
         let work = try #require(snapshot.work?.works.first?.id)
-        store.show(.page(.work(work)))
+        store.navigate(to: .init(place: .work(work)))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }

@@ -10,7 +10,7 @@ public struct TaskCheckout: Equatable, Sendable {
 
 /// A Task with no Workspace yet, so nothing to read or open.
 public struct TaskNotStarted: LocalizedError {
-    public var errorDescription: String? { "The Task has no checkout yet." }
+    public var errorDescription: String? { "No Workspace yet." }
 }
 
 extension RemoteMobileClient {

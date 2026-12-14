@@ -2218,6 +2218,69 @@ fn desktop_shell_bootstrap() -> String {
 }
 
 #[test]
+fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let task = "task_5e55105e000040008000000000000009";
+    let machine = fixture.shell_task(task);
+    let shell = fixture.shell(task, "unbound");
+    fixture
+        .sql()
+        .execute(
+            "UPDATE workspaces SET work_id=NULL WHERE id=?1",
+            [shell.workspace.as_str()],
+        )
+        .unwrap();
+    let launch = || {
+        let mut cmd = fixture.command(&[
+            "server",
+            "shell",
+            "--workspace",
+            shell.workspace.as_str(),
+            "--machine",
+            machine.as_str(),
+            "--id",
+            &shell.id,
+        ]);
+        cmd.current_dir(fixture.home.path());
+        cmd
+    };
+    let bootstrap = json!({"script": "exec /bin/sh -i", "files": {}});
+    let mut start = launch();
+    start.args(["--bootstrap", &bootstrap.to_string()]);
+    let mut first = Terminal::spawn(start);
+    // The startup script can run before the server records the terminal.
+    // Only an attached viewer can send this command to the shell.
+    first
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"pwd -P > \"$HOME/checkout\"; echo $$ > \"$HOME/first-pid\"\r")
+        .unwrap();
+    let pid = fixture.wait_file("first-pid");
+    assert_eq!(
+        Path::new(fixture.wait_file("checkout").trim()),
+        fixture.repo.path().canonicalize().unwrap()
+    );
+    let owner = shell.ticket().unwrap().terminal_id;
+    first.stop();
+
+    let mut second = Terminal::spawn(launch());
+    second
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"echo $$ > \"$HOME/second-pid\"\r")
+        .unwrap();
+    assert_eq!(fixture.wait_file("second-pid"), pid);
+    shell.close();
+    second.wait_exit();
+    fixture.shell_settles(owner.as_str());
+}
+
+#[test]
 fn desktop_shell_reconnects_without_replay_and_close_settles_its_jobs() {
     shell_reconnects_and_settles(false);
     shell_reconnects_and_settles(true);

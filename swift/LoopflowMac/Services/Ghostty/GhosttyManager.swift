@@ -28,11 +28,11 @@ extension Notification.Name {
 
 enum TerminalIdentity: Hashable, Sendable {
     case session(String, machineId: String)
-    case shell(String, machineId: String)
+    case shell(String, workspaceId: WorkspaceId, machineId: String)
 
     var machineId: String {
         switch self {
-        case .session(_, let machineId), .shell(_, let machineId): machineId
+        case .session(_, let machineId), .shell(_, _, let machineId): machineId
         }
     }
 }
@@ -156,7 +156,6 @@ final class GhosttyManager: ObservableObject {
     keybind = super+end=scroll_to_bottom
     keybind = super+page_up=scroll_page_up
     keybind = super+page_down=scroll_page_down
-    keybind = performable:super+j=scroll_to_selection
     keybind = super+==increase_font_size:1
     keybind = super++=increase_font_size:1
     keybind = super+-=decrease_font_size:1
@@ -217,6 +216,7 @@ final class GhosttyManager: ObservableObject {
     image-storage-limit = 67108864
     keybind = super+arrow_up=jump_to_prompt:-1
     keybind = super+arrow_down=jump_to_prompt:1
+    keybind = super+j=unbind
     keybind = super+q=unbind
     keybind = super+,=unbind
     keybind = super+comma=unbind

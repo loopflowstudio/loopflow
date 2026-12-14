@@ -89,7 +89,10 @@ struct MobileReviewPage: View {
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.add(rules)
-            configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: ReviewPageBridge.handlerName)
+            if html.contains(ReviewPageBridge.stamp) {
+                configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page,
+                                                                            name: ReviewPageBridge.handlerName)
+            }
             let view = WKWebView(frame: .zero, configuration: configuration)
             view.navigationDelegate = context.coordinator
             return view

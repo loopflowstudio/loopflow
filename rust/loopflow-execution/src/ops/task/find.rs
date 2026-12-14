@@ -6,7 +6,6 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use super::{file_context, file_store};
 use crate::git::scratch;
 use crate::ops::OpsResult;
 
@@ -23,12 +22,11 @@ pub struct TaskFileInventory {
 }
 
 pub fn task_find(
-    issue: &str,
+    worktree: &Path,
     query: Option<&str>,
     limit: Option<usize>,
 ) -> OpsResult<TaskFileInventory> {
-    let checkout = file_context(&file_store()?, issue)?;
-    let inventory = crate::observe::checkout_files(&checkout.worktree)?;
+    let inventory = crate::observe::checkout_files(worktree)?;
     Ok(inventory.matches(query.unwrap_or(""), limit))
 }
 

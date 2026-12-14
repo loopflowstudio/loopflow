@@ -8,6 +8,8 @@ struct MobileReadyView: View {
     let ready: MobileReadyFeed
     let feed: TaskFeed
     let retry: () -> Void
+    let open: (MobileTask) -> Void
+    @State private var opening: MobileTask?
     @State private var selected: Entry?
     @Environment(\.palette) private var palette
 
@@ -31,7 +33,7 @@ struct MobileReadyView: View {
                                     Text(report.stateReach.freshness(observedAt: report.state?.observedAt))
                                         .font(Typography.meta)
                                         .foregroundStyle(palette.textSecondary)
-                                        .listRowBackground(palette.background)
+                                        .listRowBackground(palette.stage)
                                 }
                                 ForEach(works, id: \.workId) { work in
                                     let entry = Entry(machine: machine, title: ready.titles[work.workId] ?? work.workId.rawValue, work: work)
@@ -44,7 +46,7 @@ struct MobileReadyView: View {
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     }
-                                    .listRowBackground(palette.background)
+                                    .listRowBackground(palette.stage)
                                 }
                             } header: {
                                 Text(report.label)
@@ -58,17 +60,17 @@ struct MobileReadyView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(palette.background)
+            .background(palette.stage)
             .overlay {
                 if !ready.loaded && ready.failure == nil {
                     ProgressView()
                 } else if let failure = ready.failure, ready.reports.isEmpty {
-                    StateView("Couldn’t load Ready", sentence: failure) {
+                    StateView("Couldn’t load Waiting", sentence: failure) {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                 } else if ready.loaded && ready.failure == nil
                             && ready.reports.values.allSatisfy({ $0.stateReach.isLive && $0.state?.works.isEmpty == true }) {
-                    StateView("Nothing ready")
+                    StateView("Nothing waiting")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -85,10 +87,12 @@ struct MobileReadyView: View {
                 }
             }
             .refreshable { retry() }
-            .navigationTitle("Ready")
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .sheet(item: $selected) { entry in
+        .sheet(item: $selected, onDismiss: {
+            if let opening { open(opening) }
+            opening = nil
+        }) { entry in
             NavigationStack {
                 detail(entry)
                     .toolbar {
@@ -105,52 +109,60 @@ struct MobileReadyView: View {
         let landing = entry.work.workspaces.compactMap(\.landing).filter { $0.state == .blocked }
         let checkpoints = entry.work.checkpoints.filter { $0.addressee == .person && $0.answer == nil }
         return List {
+            Button("Open Work") {
+                let row = feed.row(entry.work.workId.rawValue) ?? MobileTaskRow(
+                    id: entry.work.workId, title: entry.title, placements: [.init(machine: entry.machine, execution: entry.work)])
+                opening = MobileTask(row)
+                selected = nil
+            }
+            .buttonStyle(LoopflowButtonStyle())
+            .listRowBackground(palette.stage)
             ForEach(checkpoints, id: \.stopId) { checkpoint in
                 Section {
-                    ReadyCheckpointView(checkpoint: checkpoint, entry: entry, ready: ready, client: client, feed: feed)
+                    let target = WaitingStop(machine: entry.machine, work: entry.work.workId, checkpoint: checkpoint)
+                    ReadyCheckpointView(target: target, ready: ready, client: client, feed: feed).id(target.id)
                 } header: {
                     Text(checkpoint.question)
                         .font(Typography.meta)
-                        .foregroundStyle(palette.accentInk)
+                        .foregroundStyle(palette.text)
                         .textCase(nil)
                 }
-                .listRowBackground(palette.background)
+                .listRowBackground(palette.stage)
             }
             ForEach(landing, id: \.id) { landing in
-                Text(landing.sentence).listRowBackground(palette.background)
+                Text(landing.sentence).listRowBackground(palette.stage)
             }
             if !entry.work.sessions.isEmpty {
-                Section("Sessions") {
+                Section("Conversations") {
                     ForEach(entry.work.sessions, id: \.id) { session in
                         NavigationLink(session.title) {
                             ReadySessionView(entry: entry, session: session, feed: feed)
                         }
                     }
                 }
-                .listRowBackground(palette.background)
+                .listRowBackground(palette.stage)
             }
         }
         .scrollContentBackground(.hidden)
-        .background(palette.background)
+        .background(palette.stage)
         .navigationTitle(entry.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-private struct ReadyCheckpointView: View {
+struct ReadyCheckpointView: View {
     let ready: MobileReadyFeed
     let client: RemoteMobileClient
     let feed: TaskFeed
     @State private var reply: CheckpointReply
     @Environment(\.palette) private var palette
 
-    init(checkpoint: Checkpoint, entry: MobileReadyView.Entry, ready: MobileReadyFeed,
+    init(target: WaitingStop, ready: MobileReadyFeed,
          client: RemoteMobileClient, feed: TaskFeed) {
         self.ready = ready
         self.client = client
         self.feed = feed
-        _reply = State(initialValue: CheckpointReply(target: WaitingStop(
-            machine: entry.machine, work: entry.work.workId, checkpoint: checkpoint)))
+        _reply = State(initialValue: CheckpointReply(target: target))
     }
 
     var body: some View {
@@ -161,8 +173,7 @@ private struct ReadyCheckpointView: View {
         } else {
             let options = reply.target.checkpoint.options
             ForEach(options, id: \.value) { option in
-                Button(option.label) { submit(option.value) }
-                    .buttonStyle(LoopflowButtonStyle(options.count == 1 ? .accent : .neutral))
+                CheckpointOptionButton(option.label) { submit(option.value) }
                     .disabled(!canReply)
             }
             if !canReply {
@@ -201,7 +212,7 @@ private struct ReadySessionView: View {
                 SessionChatContainerView(notices: feed.notices, stream: stream, session: nil, machine: nil,
                                          checkout: nil, directory: { nil }, pullRequest: nil,
                                          link: feed.pendingChanges.link, openFile: { _ in
-                    feed.notices.post(Notice("Open the Task in Working to view checkout files."))
+                    feed.notices.post(Notice("Choose Open Work to view files."))
                 })
             } else {
                 ProgressView()

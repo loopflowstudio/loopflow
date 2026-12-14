@@ -1,17 +1,20 @@
 #if os(macOS)
 import LoopflowDesign
+import Loopflow
+@testable import LoopflowMac
 import SwiftUI
 
 /// These specimens compile against the same public controls as the apps.
 struct DesignCatalogView: View {
     enum Page: String, CaseIterable {
-        case foundations, chrome = "frame-and-chrome", controls, themes = "theme-contact-sheet"
+        case foundations, chrome = "frame-and-chrome", controls, companion, themes = "theme-contact-sheet"
 
         var size: CGSize {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
             case .controls: CGSize(width: 720, height: 700)
+            case .companion: CGSize(width: 980, height: 640)
             case .themes: CGSize(width: 1000, height: 690)
             }
         }
@@ -21,6 +24,7 @@ struct DesignCatalogView: View {
             case .foundations: "Foundations"
             case .chrome: "Frame and chrome"
             case .controls: "Controls"
+            case .companion: "Companion and navigation"
             case .themes: "Bundled themes"
             }
         }
@@ -39,6 +43,7 @@ struct DesignCatalogView: View {
     }
 
     let page: Page
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -49,6 +54,7 @@ struct DesignCatalogView: View {
             case .foundations: foundations
             case .chrome: chrome
             case .controls: controls
+            case .companion: companion
             case .themes: themes
             }
         }
@@ -166,6 +172,56 @@ struct DesignCatalogView: View {
                 Button("Retry") {}
             }
             StateView("No matching Work", compact: true)
+        }
+    }
+
+    private var companion: some View {
+        VStack(spacing: Spacing.lg) {
+            GeometryReader { geometry in
+                let layout = CanvasLayout(size: geometry.size, density: density, focused: .companion,
+                                          zoomed: false, sessionCount: 1, primarySplitRatio: 0.5,
+                                          sessionSplitRatio: 0.5, shellHeightRatio: nil)
+                HStack(spacing: Spacing.gutter) {
+                    Pane(isFocused: false) {
+                        VStack(alignment: .leading, spacing: Spacing.md) {
+                            PaneHeader(label: "Transport.swift", focused: false) {}
+                            CodeSurface(source: """
+                                func resume() async throws {
+                                    let socket = try await connect()
+                                    try await socket.handshake()
+                                }
+                                """, path: "Transport.swift", line: 3)
+                            RunRail(ordinal: 1, name: "verify", state: "Succeeded", exit: 0, error: nil) {}
+                            RunRail(ordinal: 2, name: "review", state: "Waiting", exit: nil, error: nil) {
+                                Button("Open conversation") {}.buttonStyle(LoopflowButtonStyle(.quiet))
+                            }
+                        }
+                        .padding(Spacing.md)
+                    }
+                    .frame(width: layout.frames[.conversation]?.width)
+                    Pane(isFocused: true) {
+                        VStack(alignment: .leading, spacing: Spacing.md) {
+                            ModeStrip(items: CompanionMode.items, selection: .changes) { _ in }
+                            DiffSurface(rows: [
+                                .init(old: nil, new: nil, text: "@@ -98,3 +98,4 @@"),
+                                .init(old: 98, new: 98, text: "func resume() async throws {"),
+                                .init(old: 99, new: nil, text: "    try await connect()"),
+                                .init(old: nil, new: 99, text: "    let socket = try await connect()"),
+                                .init(old: nil, new: 100, text: "    try await socket.handshake()"),
+                                .init(old: 100, new: 101, text: "}")
+                            ], maximum: 101, selected: nil) { _ in }
+                            CheckpointOptionButton("Keep the handshake") {}
+                            DeckTabBar([(0, "Work"), (1, "Chat"), (2, "Companion")], selection: 2) { _ in }
+                        }
+                        .padding(Spacing.md)
+                    }
+                }
+            }
+            PaletteShell(search: .constant("resume"), placeholder: "Search", rows: [
+                .init("Resume after sleep", symbol: "doc.text", detail: "Connections"),
+                .init("Resume workflow", symbol: "play")
+            ], selection: 0, message: nil, choose: { _ in }, cancel: {})
+            .frame(height: 180)
         }
     }
 

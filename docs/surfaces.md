@@ -34,7 +34,7 @@ lf open --work LOO-12 --host desktop          # open in Loopflow Desktop
   `loopflow://loopflow/task/LOO-12?path=src/parser.rs&line=42`. Generate a
   Markdown link with `lf --work LOO-12 open --link --format markdown` (paste
   into PRs, Slack, or notes; installing `lf` registers the `loopflow:` URL
-  handler on Mac, and Loopflow for iPhone registers `loopflow:` and resolves
+  handler on Mac, and Loopflow Mobile registers `loopflow:` and resolves
   links through the paired Machine).
 
 `lf session rename SESSION 'Resume repair'` updates the
@@ -58,7 +58,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Where you work | `lf page show` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server`; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in your browser, and renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat** | Notes, choices, and answers from the card or the full page go with your next message |
+| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Pages** | Notes, choices, and answers from the card or the full page go with your next message |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
@@ -97,9 +97,9 @@ On the page:
   queue only on success (even when a headless Graph worker built the page,
   `steer.send` reaches the Task's active work or primary interactive Session).
   In Desktop, the browser dock stays hidden so Desktop's comments strip and
-  conversation input remain the single queue; drafts survive switching to code
-  files
-  and clear when sent. Side-by-side HTML diffs in **Diff** stay read-only.
+  conversation input remain the single queue; drafts survive switching
+  **Companion** modes and clear when sent. HTML diffs in **Changes** stay
+  read-only.
 - **Direct action buttons.** A button wired to a Loopflow operation (for
   example, **File Task now**) is separate from the reply queue. Clicking it
   shows the operation kind and fields inline in the browser or in a native
@@ -119,7 +119,8 @@ page referenced by a turn's `lf page build` or `lf page show` (or historical
 inline card built from the page's `#lf-page` stamp (`controls`) without parsing
 HTML. Picking an option in the card writes to the same saved selection state as
 the full page—so choices made inline appear selected when you click **Open full
-page**, and the reverse—and adds the note to your next message. Pages built
+page** (opening **Companion → Pages**), and the reverse—and adds the note to
+your next message. Pages built
 without `controls` in their stamp, missing files, or files larger than 256 KiB
 appear as plain links. If `lf server` stops or restarts while a
 page is open in a browser (or a stale URL fails to reconnect), the page shows a
@@ -152,7 +153,7 @@ Machine is live and healthy.
 ┌───────────────────────────┬────────────────────────────────────────────────────────┐
 │ ● ● ●                  ◧  │ ‹ ›  Studio / Delivery  Wire server         ● 3   ⚠ 1  │
 │ Search                ⌘K  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ Waiting 3  Working 2      │ │ Wire server ▾ Act▾ Chat│TUI …│ │ Brief    ★ ▤ ⤢ … │ │
+│ Waiting 3  Working 2      │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
 │                           │ ├──────────────────────────────┤ ├───────────────────┤ │
 │ ▾ platform                │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
 │   ● wire-server     mini  │ │ the transport suite.         │ │                   │ │
@@ -160,12 +161,15 @@ Machine is live and healthy.
 │   ○ delivery              │ │                              │ │ ▸ Proof-of-work   │ │
 │     Ship PR landing       │ ├──────────────────────────────┤ │   receipts · 4    │ │
 │ ▸ billing                 │ │ Checkpoint · ship-review     │ │                   │ │
-│                           │ │ [ 1 Continue ] Steer instead │ │ Run, Children,    │ │
-│                           │ ├──────────────────────────────┤ │ Workspace,        │ │
-│                           │ │ Steer …                      │ │ Sessions,         │ │
+│                           │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
+│                           │ ├──────────────────────────────┤ │ Children,         │ │
+│                           │ │ Steer …                      │ │ Workspaces,       │ │
 │ ⚙                         │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
+
+Open a Work from the sidebar or press **⌘K** to find it. Use **Companion**
+to review changes, read files and follow the workflow beside your conversation.
 
 - **Sidebar tree and quiet status.** The sidebar lists your attended Work under
   its parent hierarchy (unattended ancestors appear as quiet group rows so
@@ -222,10 +226,12 @@ Machine is live and healthy.
   **Retry** without hiding navigation, `● N`, or Machine health. The sidebar
   toggle icon lives in the top `32 pt` zone clear of the window buttons
   (**⌘\\**).
-- **Recent visits.** Hold **Control** and press **Tab** (`⌃Tab` / `⌃⇧Tab`) to
-  cycle through recent destinations across Repos and Machines, even from a
-  terminal or web view. Release **Control** to open the highlighted Page or
-  press **Esc** to cancel.
+- **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
+  modes, files in the selected bound Workspace and available commands. **Esc**
+  returns focus to the previous pane or terminal.
+- **Recent visits.** Hold **Control** and press **Tab** to cycle through
+  recent destinations across repositories and Machines. Add **Shift** to go
+  backward. Release **Control** to open the selection or press **Esc** to cancel.
 - **Next waiting.** Click `● N` in the header to choose a live waiting item, or
   press **⌘⇧U** to cycle through the same list. The list includes unanswered
   checkpoints addressed to you and blocked PR landings across Machines. The
@@ -254,29 +260,49 @@ Machine is live and healthy.
   composer for an Area with zero Sessions). Choose **Open** in the confirmation
   to see the draft. File and image references point to this Mac. Text and web
   links work on any Machine.
-- **Brief pane.** The docked right-hand **Brief** pane opens with a quiet
-  metadata line (without repeating the header's Work title) followed by the
-  brief, children table, Runs (with checkpoint pointers), Workspaces, Sessions,
-  **Proof-of-work receipts** (refreshing when execution changes), and
-  **Settings & Routing** (showing which scope selected a Skill’s Agent and how
-  much it cost; unpriced spend appears as `—`). Its header holds compact icon
-  buttons for **Attend**/**Unattend**, **Memory** (search, edit, promote, or
-  retire local and inherited [work memory](work.md#memory)), **Zoom**
-  (**⇧⌘↩**), and `…`.
-- **Checkout files and changes.** In a placed Work’s **Workspace** section,
-  choose **Files** to browse folders and read source or **Changes** to review
-  the checkout against the Work’s base. Select a changed path for its patch,
-  then choose **Whole file** to read the current source. The sheet reads from
-  the Machine named in its header. Use **Refresh** to see newer edits.
+- **Companion pane.** Drag the divider beside your conversation to adjust
+  the split. Desktop remembers it across Work. Below 840 pt of canvas width,
+  use the pane header to switch between **Conversation**, **Companion** and
+  an open **Shell**. Resizing and zooming keep terminals mounted.
+  - **Brief (⌥⌘1)** shows the brief, children, Run status, Workspaces,
+    Sessions, verification receipts and routing costs. Use the header to
+    attend Work or manage [memory](work.md#memory). A local unbound Session
+    offers **Bind to Work…**.
+  - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
+    from Chat pins the comparison to that turn’s snapshots. Unknown line
+    counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
+    line, Shift-click the end of the range, then choose **Pin note**.
+    **Whole file** and **Back to diff** keep your place. Choose a Machine
+    for Work on several Machines. Changes needs a bound Work and cannot
+    distinguish two of its active Workspaces on the same Machine.
+  - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
+    filenames, or click a file reference in Chat to jump to the cited line.
+    The reader flags binary, missing and truncated files and drafts retained
+    after an incomplete save. You can browse and search an unbound Workspace.
+    Reading file contents and following live edits require a bound Work.
+  - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
+    codes, errors and links to conversations and checkpoints. Choose an
+    earlier workflow to inspect its steps.
+  - **Pages (⌥⌘5)** displays compiled HTML from `.lf/scratch`, including
+    pages linked from Chat and checkpoints. Source fragments ending in
+    `.page.html` stay out of the list. Pages load offline and ask for
+    confirmation before running an action.
+- **Workspace Shell (⌘J).** The first open starts a shell in the selected
+  Workspace, even when unbound. If several are available, choose one when
+  prompted or switch using the Machine and branch in the Shell header.
+  **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
+  visible, **⌘J** hides it and keeps it running. Closing the last tab removes
+  the dock. Desktop remembers tabs per Workspace. **New shell** replaces
+  an ended tab in place.
 - **Session panes.** At rest, a Work shows one primary Session pane in
-  [**Chat**](#chat-and-tui-in-a-session-pane) beside **Brief** (never
+  [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
   sheet. When a Work has more than one Session, click the conversation title
   to switch or choose **Open beside** to split a second Session horizontally.
   The pane header holds the **Chat │ TUI** switch and `…` for **Activity**,
   **Live tail**, viewer details, and opening a terminal in Ghostty, Herdr, or
-  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work, zooming away, or
-  returning to **Chat** detaches hidden terminal viewers. Desktop retries a
+  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work
+  or returning to **Chat** detaches the Session viewer. Desktop retries a
   transient attachment failure once. Quitting Desktop leaves Sessions on their
   Machines so they enter
   [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
@@ -287,7 +313,7 @@ Machine is live and healthy.
   composer (mounting a Session pane even when the Work has no Sessions yet).
   Press `1`–`9` (or click an option) to answer in served order with the exact
   displayed generation; no option is pre-selected as a guessed default.
-  **Waiting** popovers, **Brief**, **Run**, and active **TUI** panes show a
+  **Waiting** popovers, **Brief**, **Workflow**, and active **TUI** panes show a
   compact one-row pointer that jumps straight to that answering card (switching
   **TUI** → **Chat** when clicked). Choose **Steer instead** to focus the
   composer below. The composer is dedicated to steering (and for an Area with
@@ -306,10 +332,13 @@ Machine is live and healthy.
 
 | Key | Does |
 |---|---|
-| **⌘K** | Focus the **All Work** filter by title, ID, or Area |
+| **⌘K** | Open the Command Palette (Work, Conversations, Companion modes, Files, and Commands) |
+| **⌘P** | Quick-open a file in **Companion → Files** |
+| **⌘J** | Toggle the full-width workspace **Shell** dock |
+| **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**) |
 | `M` | Switch to **All Work** |
 | **⌘\\** | Toggle the sidebar |
-| **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
+| **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
@@ -413,10 +442,9 @@ pointer or scrolling dismisses the hint immediately.
   and its recorded start time (`HH:MM`, `Yesterday`, or date) at the
   top-trailing corner without shifting text; scrolling hides it until you move
   the pointer.
-- In the primary window, click a local file reference to reveal it in Finder.
-  In repository windows, a checkout file opens in **Files** at the cited line.
-  Remote paths there resolve on the Task’s Machine. Safe local documents
-  outside the checkout are revealed in Finder. Bare and Markdown `loopflow://`
+- Click a local or remote checkout file reference in Chat to open it in
+  **Companion → Files** at the cited line. Paths outside the Workspace
+  show a notice. Bare and Markdown `loopflow://`
   links in prose jump directly to the target Work, Session, or
   `?path=<file>&line=<n>` location, and matching PR references open the diff or
   pull request.
@@ -461,8 +489,8 @@ Checkpoint · ship-review                         Steer instead
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
-  beside **Open full page** (opening an offline review sheet in the primary
-  Desktop window and on iPhone, or **Files** in a repository window). Picking an
+  beside **Open full page** (opening the compiled page inline in
+  **Companion → Pages** on Desktop and Mobile). Picking an
   option adds the same pending note to your next message and syncs selection
   state with the full page.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
@@ -471,7 +499,8 @@ Checkpoint · ship-review                         Steer instead
   files · +A −D** (intervals without a matching turn appear in time order;
   empty intervals show no card; changes are never attributed to a specific agent
   because the checkout is shared). Expand the card to inspect hunks with
-  token-level intraline highlights. Select a line, then Shift-click a second
+  token-level intraline highlights or choose **Open in Changes** to jump to
+  **Companion → Changes** pinned to that turn's snapshot revisions. Select a line, then Shift-click a second
   line on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
   **Diff** and review pages. After the Machine saves the message, the note
@@ -530,8 +559,7 @@ Each completed reference stays editable at the caret and travels as typed.
   agent turn. **Cancel** stops it. The shell reads from `/dev/null` and times out
   after 15 seconds. Its removable chip includes the exit code and up to 64 KiB
   of combined output, with truncation marked. For a remote checkout, the
-  composer names the owning Machine (and points to the Shell tab in repository
-  windows).
+  composer names the owning Machine. Use **⌘J** to open a Workspace shell.
 - **Quote a reply.** Select a passage and click **Cite in composer**, or choose
   **Cite** from the turn’s context menu for the whole reply. Click the quote
   chip to jump to its source while that turn is loaded.
@@ -632,8 +660,8 @@ With the transcript focused, use these shortcuts.
 | `/` | Focus the composer |
 | `h` | Save the reading position for iPhone (interactive Sessions) |
 | `v` or **⌘⇧D** | Cycle activity (**Grouped**, **Full**, **Essential**); **⌘⇧D** works from the composer too |
-| `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** stays Navigate) |
-| `Esc` | Close the nearest layer (command list → completion picker → Find → cite pill → composer focus → turn focus) and return focus to the previous target—composer or transcript, with `PageUp`/`PageDown` and `j`/`k` working immediately |
+| `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** opens the Command Palette) |
+| `Esc` | Close the nearest layer (Command Palette → command list → completion picker → Find → cite pill → composer focus → turn focus) and return focus to the previous target—composer, transcript, or terminal, with `PageUp`/`PageDown` and `j`/`k` working immediately |
 
 Chat shortcuts (**⌘F**, **⌘S**, **⌘⇧D**, and single-key reading keys) apply only
 when a Chat-mode Session pane has focus, so **Files** keeps its own **⌘F** and
@@ -670,7 +698,7 @@ ends.
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
 | Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
-| Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
+| Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. Use **⌘J** for a remote Workspace shell. **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -703,15 +731,15 @@ Machine refuses, the row returns and a single bottom Notice explains why
 which reopens the Task).
 
 Completing a parent with open children asks before writing. In Desktop,
-**Complete Task…** opens a dialog naming the open children: when any open
+**Complete Work…** opens a dialog naming the open children: when any open
 descendant would be abandoned, **Complete & Move Children to \<ancestor\>** (or
 **Complete & Move Children to Top Level**) is the default action and
 **Complete & Abandon Children** is destructive; when every open descendant
 already has a merged PR, **Complete & Finish Children** is the default with
 **Complete & Move Children to …** beside it. On iOS, swiping a parent left and
 tapping **Complete** keeps the row in place and asks between **Move Children
-Up** and **Abandon Children**. **Reopen Task** works on both done and abandoned
-Tasks.
+Up** and **Abandon Children**. **Reopen Work** works on both done and abandoned
+Work.
 
 If the Machine pauses briefly, edits still show immediately and flush once it
 reconnects. After ~10 seconds offline, mutation controls disable until the
@@ -796,51 +824,50 @@ Command, Control, or Option to keep them clear of typing.
 it checks up to four registered identities at once and distinguishes
 connection errors from ended rentals.
 
-## Loopflow for iPhone
+## Loopflow Mobile
 
-Loopflow for iPhone opens on **Working**, listing open Tasks from `work.ls`
-alongside live execution state from `machines.state`. The **Show** menu filters
-the Task list, including **Ready for you**.
+Loopflow Mobile opens on **Waiting**. Tap a checkpoint to review the question
+and choose an answer, or tap a blocked PR landing to see what needs attention.
+**Open Work** takes you to the full conversation and Companion.
 
-Tap **Ready** beside **Working** for checkpoints addressed to you and blocked
-PR landings across the paired Machine and its registered peers. Tap a row to
-read the question, answer it, or open a reported Session's transcript in Chat.
-Your reply pins the reporting Machine and shows as **Sending** immediately. If
-another device answered first, you see its winning answer. A refused reply
-restores the draft and shows the Machine's message. If a reply drops before
-confirmation, it shows **Reply unconfirmed** with **Check status** and queries
-the origin Machine automatically when the link returns—resolving to the
-recorded answer, clearing if the step moved on, or re-enabling the buttons
-without ever auto-resending.
+Your reply goes to the reporting Machine and shows as
+**Sending** immediately. If another device answered first, you see its winning
+answer. A refused reply restores the draft and shows the Machine's message. If
+a reply drops before confirmation, it shows **Reply unconfirmed** with **Check
+status** and queries the origin Machine automatically when the link
+returns—resolving to the recorded answer, clearing if the step moved on, or
+re-enabling the buttons without ever auto-resending.
 
-If a Machine goes offline, Ready keeps its last report with an **as of** time
-and enables replies only when it receives a live report again. The Session
-transcript in Ready is read-only. Open a Task in Working to use the composer
-or its checkout.
+If a Machine goes offline, **Waiting** keeps its last report with an **as of**
+time. You can reply again when a live report arrives. In **Work**, choose
+**All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
+**Stopped** and **Idle** use live Run status.
 
-Open a Task on your iPhone or iPad over Tailscale. A Task with a conversation
-opens in **Chat**. Until it has one, it opens in **Changes**. Reading, steering,
-and switching Tasks preserve the grid size of the terminal on your Machine.
-[Connect your phone](server.md#phone-access).
+[Connect your phone](server.md#phone-access) over Tailscale. Work opens in
+**Chat** when it has a conversation and in **Companion** otherwise. Reading,
+steering and switching Work preserve the terminal grid on your Machine.
 
-- **Move between panels.** While viewing a Task, use the bottom **Tasks · Chat ·
-  Checkout** tab bar (which stays beneath the software keyboard) or swipe right
-  to the Task list and left to the checkout (**Changes**, **Files**, **Shell**).
-  From the list, tap a tab or swipe left from the trailing edge to return to the
-  selected Task. Swiping a row keeps its usual actions. Panels keep their scroll
-  positions, and a swipe in progress keeps its place when you rotate.
-- **Switch Tasks.** Tap the top-leading **Overview** grid button or the active
-  Task pill in the header, pinch inward on the transcript, or press **⌘O** to
+- **Move between panels.** Tap **Work**, **Chat** or **Companion** at the
+  bottom, or swipe between panels. From the Work list, swipe left from the
+  trailing edge to return to the selected Work. Swiping a row keeps its
+  usual actions. Panels keep their scroll positions through rotation.
+- **Switch Companion modes.** Swipe the strip above the tabs to reach
+  **Brief**, **Changes**, **Files**, **Workflow**, **Pages** and **Shell**.
+  **Brief** and **Workflow** work before a Workspace exists. The other modes
+  show **No Workspace yet**. Returning to a Work restores its last reading
+  mode. Open **Shell** explicitly to connect.
+- **Switch Work.** Tap the top-leading **Overview** grid button or the active
+  Work title in the header, pinch inward on the transcript, or press **⌘O** to
   open **Session Overview**. It shows conversations under the list’s current
-  filter, repository, and Wave. Each tile carries a top status bar, with the
-  Task title, a Machine badge for remote Tasks, and a lit stage surface on the
+  filter, repository, and Area. Each tile carries a top status bar, with the
+  Work title, a Machine badge for remote Work, and a lit stage surface on the
   active Session. An open stream supplies a live snippet. A saved snippet shows
   its time today or its date on earlier days. Cards without either show the
-  Graph step when available. Tap a tile to open its Chat.
-- **Task workflow actions.** The top header stays one calm row; open its `···`
-  menu for **Run** / **Continue** / **Pause**, **Turn Auto on/off**, **Attend /
-  Stop attending**, **Complete**, **Start from…**, and **Abandon** (along with
-  any refusal reason) alongside Chat activity, **Live tail**, and Session
+  Run step when available. Tap a tile to open its Chat.
+- **Work actions.** Open the header’s `···` menu for
+  **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
+  **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
+  with any refusal reason) alongside Chat activity, **Live tail**, and Session
   switching. **Auto** runs through checkpoints and merges without waiting;
   **Attend** routes checkpoints to you.
 - **Read a conversation.** Switch activity between **Grouped**, **Full**, and
@@ -857,26 +884,27 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged
   file, its contents. Bare and Markdown `loopflow://` links in prose—and
   `loopflow://` links opened from other apps—resolve on the paired Machine and
-  route to the target Task, Session, or `?path=<file>&line=<n>` file reference
+  route to the target Work, Session, or `?path=<file>&line=<n>` file reference
   (if no Machine is reachable, a Notice explains why and the current pane
   stays). Files, directories, and diffs from the checkout open in
   the same sheet. **Whole file** opens the source from a diff. **Back** returns
   one page. **Close** or a downward drag on the sheet header dismisses it.
-- **Checkpoints, review cards, turn diffs, and proof receipts.** Task Chat on
-  iPhone renders the same inline Flow Checkpoint card (tap an option or press
-  `1`–`9` with a hardware keyboard, or toggle **Steer instead** without losing
-  your draft) gated on the same live Machine report as **Ready**—cached
-  checkpoints are not surfaced for answering while offline or waking, replies
-  pin the reporting Machine, and an unconfirmed reply resolves via **Check
-  status** or automatic reconnect readback without auto-resending. Task Chat
-  also renders inline `lf page` cards with **Open full page** in an
-  offline sheet, collapsed per-turn **Checkout changes observed between
-  snapshots** diff cards with intraline highlights and line-range notes, and
-  collapsed provenance disclosures (**Continued automatically**, **Retried after
-  step failed**). **Changes** shows the collapsible **Proof-of-work receipts**
-  strip at the top of its scroll stream with exact verification commands and
-  **Stale — edited since** markers when edits follow a passing check.
-- **Switch Sessions within a Task.** The Chat `···` menu lists interactive
+- **Checkpoints, review cards, turn diffs, and proof receipts.** Work Chat on
+  iPhone renders the same inline Flow Checkpoint card (tap a `44 pt` neutral
+  option or press `1`–`9` with a hardware keyboard, or toggle **Steer instead**
+  without losing your draft) gated on the same live Machine report as
+  **Waiting**—cached checkpoints are not surfaced for answering while offline
+  or waking, replies pin the reporting Machine, and an unconfirmed reply
+  resolves via **Check status** or automatic reconnect readback without
+  auto-resending. Chat also renders inline `lf page` cards with **Open full
+  page** opening **Companion → Pages**, collapsed per-turn **Checkout changes
+  observed between snapshots** diff cards with intraline highlights and
+  line-range notes, and collapsed provenance disclosures (**Continued
+  automatically**, **Retried after step failed**). **Brief** and **Changes**
+  show the collapsible **Proof-of-work receipts** strip with exact verification
+  commands and **Stale — edited since** markers when edits follow a passing
+  check.
+- **Switch Sessions within Work.** The Chat `···` menu lists interactive
   Sessions, running headless Sessions, and the five most recently ended.
   **All Sessions…** opens the full headless list. A headless Session streams
   in the sheet while the parent Chat keeps its history and scroll position.
@@ -899,11 +927,11 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   Machine wakes or reconnects, the composer says **Wait for a live transcript.**
   Image chips stay on this device for the current app session.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
-  phone with its Task and request ID before sending. If the link drops or a
+  phone with its Work and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
   relaunches: tap **Resend** to retry with the same request ID or **Dismiss**
   to clear it. The Machine that saved a steer remembers its receipt for one
-  day. Resending after the Task moves can save a second steer on the new
+  day. Resending after the Work moves can save a second steer on the new
   Machine. A rejected first send restores your draft.
   Switching to another paired Machine blocks resending steers saved under the
   previous pairing until you reconnect it, and forgetting a Machine deletes its
@@ -922,15 +950,15 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   **Retry**.
 - **Use the raw terminal.** For an interactive prompt or provider picker,
   choose **Use terminal here** in the Chat `···` menu and confirm the grid
-  takeover. For the
-  checkout’s shell, choose **Shell**. If a forwarded attach ticket expires in
+  takeover. For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
-  panel, opening Overview, switching Tasks, or backgrounding the app closes
+  panel, opening Overview, switching Work, or backgrounding the app closes
   the terminal link.
-- **Tasks on another Machine.** The paired server routes Chat, Changes, Files,
-  and Shell to the Machine running the Task. When the Task moves, the live
+- **Work on another Machine.** The paired server routes Chat, Brief, Changes,
+  Files, Workflow, Pages, and Shell to the Machine running the Work. When the
+  Work moves, the live
   transcript and live tail follow it. While waiting for the first live reading
   over a connected link, Chat shows its cached tail under **Waking Machine…**.
   **Hold** queues one message to send when the live reading arrives. **Cancel**
@@ -950,7 +978,7 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   | Key | Does |
   |---|---|
   | `1`–`9` | Answer an open Flow Checkpoint option in served order |
-  | **⌘[** / **⌘]** | Move left or right across the three panels (Task list · Chat · Checkout) |
+  | **⌘[** / **⌘]** | Move left or right across the three panels (Work · Chat · Companion) |
   | **⌘O** | Open the Session Overview grid |
   | **⌘F** | Find in the loaded transcript |
   | **⌘⇧D** | Cycle transcript activity (**Grouped**, **Full**, **Essential**) |
@@ -964,7 +992,7 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
 Open the composer’s **+** menu and choose **Continue on iPhone** on Mac (or
 press `h` with the transcript focused in an interactive Session). Chat saves
 any pending draft text and records the bottom-most visible item together in one
-atomic request pinned to the owning Machine; if the Task moved or another
+atomic request pinned to the owning Machine; if the Work moved or another
 device edited the draft first, the handoff returns a conflict and leaves your
 local draft untouched. The action
 becomes available once an item is visible. To hand off in the other direction,
@@ -997,7 +1025,7 @@ Each Session has one shared draft. Typing saves it after a short pause, and
 sending or emptying the composer clears it immediately. Other devices see the
 holder and character count until they claim it. The owning Machine keeps drafts
 and handoffs in memory and prunes them on writes after 24 idle hours. Requests
-follow a Task when it moves Machines, but its saved position and draft stay on
+follow Work when it moves Machines, but its saved position and draft stay on
 the previous Machine. Local composer text survives a disconnect or server
 restart. Desktop, iPhone, and the Machine server need compatible protocol
 versions for Chat and steers.

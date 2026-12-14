@@ -10,6 +10,7 @@ struct ChatTurnDiffCard: View {
     typealias Fork = SessionChatActions.ForkTurn
 
     let interval: SessionTurnDiff
+    var openChanges: ((String, String) -> Void)? = nil
     let read: ReadPatch?
     let fork: Fork?
     let comments: ReviewComments?
@@ -77,6 +78,9 @@ struct ChatTurnDiffCard: View {
     }
 
     @ViewBuilder private var content: some View {
+        if let openChanges, let before = interval.beforeOID, let after = interval.afterOID {
+            Button("Open in Changes") { openChanges(before, after) }.buttonStyle(LoopflowButtonStyle())
+        }
         if let patch = patch.value {
             if patch.snapshot.truncated { Text("Patch preview is truncated").foregroundStyle(palette.warning) }
             if patch.diff.files.isEmpty {

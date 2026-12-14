@@ -1312,15 +1312,14 @@ fn url_target(
 fn check_link_file(checkout: &Path, path: &str) -> Result<()> {
     let root = checkout
         .canonicalize()
-        .with_context(|| format!("Checkout {} is unavailable", checkout.display()))?;
+        .context("The Workspace checkout is unavailable")?;
     let file = root
         .join(path)
         .canonicalize()
-        .with_context(|| format!("File {path:?} is unavailable in {}", root.display()))?;
+        .with_context(|| format!("File {path:?} is unavailable in this Workspace"))?;
     anyhow::ensure!(
         file.starts_with(&root) && loopflow_execution::observe::is_file(&file),
-        "{path:?} does not resolve to a file inside {}",
-        root.display()
+        "{path:?} does not resolve to a file inside this Workspace"
     );
     Ok(())
 }

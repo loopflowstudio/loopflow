@@ -405,6 +405,17 @@ pub fn file_store() -> OpsResult<SqliteStore> {
         .map_err(|error| task_error(format!("cannot read Task registry: {error}")))
 }
 
+fn workspace_checkout(
+    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
+) -> OpsResult<TaskCheckout> {
+    let task_id = super::workspace::file_owner(record)?;
+    Ok(TaskCheckout {
+        issue_identifier: file_store()?.work_label(task_id).map_err(task_error)?,
+        task_id: task_id.clone(),
+        worktree: record.path.clone(),
+    })
+}
+
 pub fn file_context(store: &SqliteStore, issue: &str) -> OpsResult<TaskCheckout> {
     let task_id = crate::store::children::resolve_task_id(store, issue, None)
         .map_err(task_error)?

@@ -265,7 +265,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
         let receipt = try lookup.result.map { try JSONDecoder().decode(TaskCreateReceipt.self, from: JSONEncoder().encode($0)) }
         guard receipt == nil || receipt?.task.id == taskID else {
-            throw RegistryQueryError("The creation receipt names a different Task")
+            throw RegistryQueryError("The creation receipt names a different Work")
         }
         return MobileTaskOutcome(taskId: taskID,
             state: lookup.disposition == .complete ? .started : .unknown,

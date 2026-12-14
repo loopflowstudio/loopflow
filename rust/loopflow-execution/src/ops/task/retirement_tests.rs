@@ -143,7 +143,7 @@ fn retirement_waits_for_final_work_and_shell_job_settlement() {
             .sqlite
             .create_desktop_shell(
                 "shell",
-                &fixture.task.id,
+                Some(&fixture.task.id),
                 fixture.checkout.to_str().unwrap(),
                 None,
             )

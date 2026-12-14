@@ -285,9 +285,11 @@ pub(super) fn waiting_checkpoints_in(
         Some(_) => "AND s.run_id IN (SELECT value FROM json_each(?1))",
         None => "",
     };
+    // Stale statistics can make all standing Runs look cheaper than the
+    // handful of open stops. Keep the stop index on the outside of the join.
     let mut query = conn.prepare_cached(&format!(
         "SELECT s.id,s.stop_generation,r.task_id,r.step,s.run_id
-         FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
+         FROM run_steps s INDEXED BY run_steps_open_stops CROSS JOIN runs r USING(run_id)
          WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
            AND r.is_primary=1 AND r.replaced_at IS NULL {scope}
          ORDER BY s.seq",
@@ -1706,6 +1708,20 @@ mod tests {
                 store.waiting_checkpoints().unwrap();
             });
         });
+        let scans = crate::query_plans::growing_scans(&store, &statements);
+        assert!(scans.is_empty(), "{scans:#?}");
+        // A Machine last analyzed with one primary and no waiting stops can
+        // have many primaries by the time a Session asks who needs an answer.
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "UPDATE sqlite_stat1 SET stat='1 1' WHERE idx='runs_standing_work';
+             UPDATE sqlite_stat1 SET stat='0 0' WHERE idx='run_steps_open_stops';
+             ANALYZE sqlite_schema;",
+            )
+            .unwrap();
         let scans = crate::query_plans::growing_scans(&store, &statements);
         assert!(scans.is_empty(), "{scans:#?}");
     }

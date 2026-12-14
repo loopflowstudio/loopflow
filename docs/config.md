@@ -309,8 +309,17 @@ stderr prints `repository <name> has no checkout on this Machine`.
 For `machine.tasks` and `machine.session`, the effective value is the Machine
 ID. The explanation layers still show the declared alias.
 
-`lf config get` reads the declaration at the selected Work. `lf config show`
-shows the effective values, including those it inherits.
+`lf config get` reads the declaration at the selected Work. With `--global`,
+portable keys read `My Work` first and fall back per leaf to `~/.lf/config.yaml`
+(reporting the file's path in `--json`) unless `My Work` cleared the key:
+
+```bash
+lf config get --global default_agent      # codex (from ~/.lf/config.yaml when My Work has no row)
+lf config unset --global default_agent    # My Work: default_agent unset
+lf config get --global default_agent      # My Work: no default_agent
+```
+
+`lf config show` shows the effective values, including those it inherits.
 
 `lf set` validates keys and types strictly. File edits preserve YAML comments.
 Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.
@@ -330,7 +339,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 |---|---|---|
 | `My Work` & Org Area settings (`work_settings`, `lf set --global` for portable keys) | Personal global defaults and optional org areas above repositories | Syncs across your Machines (Personal channel) |
 | Work settings (`work_settings`, `lf set` / `--work`) | The repository root or selected Work and its descendants | Syncs across your Machines (Repository channel) |
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `portfolio`, `chrome`, `machine.jobs`, `machine.public`, `logs.*`, `approvers`, pools, rentals) | Machine file (never synced) |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `portfolio`, `chrome`, `machine.jobs`, `machine.public`, `logs.*`, `approvers`, pools, rentals) and standing per-leaf fallback for portable global keys unset on `My Work` | Machine file (never synced) |
 | `.lf/config.local.yaml` (`--local`) | Machine-local repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
@@ -345,7 +354,7 @@ lowest:
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
 4. Repository config (`.lf/config.yaml`, Skill frontmatter, Flow step, and legacy Wave declarations before import)
 5. Ancestor Org Areas above the repository (nearest Org Area up toward `My Work`)
-6. Personal global defaults on `My Work` (`~/.lf/config.yaml` supplies Machine-local and not-yet-imported declarations)
+6. Personal global defaults: `My Work`, falling back per leaf to `~/.lf/config.yaml` unless `My Work` cleared it (Machine-local keys live only in `~/.lf/config.yaml`)
 7. Built-in defaults
 
 Position comes first, then target: within one position, a Flow step wins over a
@@ -756,8 +765,11 @@ defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 repository defaults (`.lf/config.yaml`) and Machine-local settings
 (`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
 Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
-approvers). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`)
-also holds live state, Tasks, work memory, Sessions, turns, and usage rollups.
-Desktop pane layouts live locally on each Mac.
+approvers). Existing portable keys in `~/.lf/config.yaml` stay active as a
+standing per-leaf fallback on that Machine without touching the file; setting or
+unsetting a key with `--global` moves that leaf to `My Work`. SQLite
+(`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks, work
+memory, Sessions, turns, and usage rollups. Desktop pane layouts live locally on
+each Mac.
 
 Next: [Native authentication](subscriptions.md) · [Security](security.md).

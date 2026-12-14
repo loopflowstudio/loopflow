@@ -1263,6 +1263,8 @@ exec env -i HOME={home} LF_HOME={home} PATH=/usr/bin:/bin bash -c "$command"
         String::from_utf8(output.stdout).unwrap()
     };
     let reply = |args: &[&str]| serde_json::from_str::<Value>(&remote(args)).unwrap();
+    let refused_here =
+        |args: &[&str]| rejected(isolated_lf(repo, &mini, args).wait_with_output().unwrap());
     let duplicate = |run: &str, previous: &str, within_run: bool| {
         let step = restore_legacy_checkpoint(&mini, previous);
         let exact = format!("lf run {step} --generation 1");
@@ -1270,10 +1272,12 @@ exec env -i HOME={home} LF_HOME={home} PATH=/usr/bin:/bin bash -c "$command"
         assert!(ready.contains(&exact), "{ready}");
         let ready = remote(&["ready"]);
         assert!(ready.contains(&format!("lf run {run}@1")), "{ready}");
-        let check = |args: &[&str]| {
-            let error = rejected(isolated_lf(repo, &mini, args).wait_with_output().unwrap());
+        let check_here = |args: &[&str]| {
+            let error = refused_here(args);
             assert!(error.contains(&format!("`lf run show {run}`")), "{error}");
             assert!(error.contains(&format!("`{exact}`")), "{error}");
+        };
+        let check_peer = |args: &[&str]| {
             let error = rejected(cli_output(repo, &laptop, &path, args));
             assert!(
                 error.contains(&format!("`lf --machine {mini_id} run show {run}`")),
@@ -1284,9 +1288,13 @@ exec env -i HOME={home} LF_HOME={home} PATH=/usr/bin:/bin bash -c "$command"
                 "{error}"
             );
         };
-        check(&["run", work, "--generation", "1"]);
+        check_here(&["run", work, "--generation", "1"]);
+        check_here(&["run", &format!("{work}@1")]);
+        check_peer(&["run", work, "--generation", "1"]);
         if within_run {
-            check(&["run", &format!("{run}@1")]);
+            check_here(&["run", run, "--generation", "1"]);
+            check_here(&["run", &format!("{run}@1")]);
+            check_peer(&["run", &format!("{run}@1")]);
         }
         let show = remote(&["--machine", mini_id.as_str(), "run", "show", run]);
         assert!(
@@ -1317,6 +1325,7 @@ exec env -i HOME={home} LF_HOME={home} PATH=/usr/bin:/bin bash -c "$command"
     let verify = waiting_step(repo, &mini, run, 3);
     let receipt = reply(&["run", &format!("{run}@1"), "--json"]);
     assert_eq!(receipt["kind"], "already_answered");
+    assert_eq!(here(&["run", &format!("{run}@1"), "--json"]), receipt);
     assert_eq!(receipt["answer"]["run_step_id"], publish);
     assert!(receipt["answer"]["answered_at"].is_number());
     assert_eq!(
@@ -1347,6 +1356,11 @@ exec env -i HOME={home} LF_HOME={home} PATH=/usr/bin:/bin bash -c "$command"
         here(&["run", &verify, "--generation", "1", "--json"]),
         again
     );
+
+    // Both matches are closed. Don't suggest answering the later ship step.
+    let error = refused_here(&["run", &format!("{run}@1")]);
+    assert!(error.contains(&format!("lf run show {run}")), "{error}");
+    assert!(!error.contains("--generation"), "{error}");
 
     // A failed history read must leave the next step for an explicit reply.
     std::fs::write(mini.join("offline"), "").unwrap();

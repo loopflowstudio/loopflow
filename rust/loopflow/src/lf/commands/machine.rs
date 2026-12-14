@@ -20,7 +20,7 @@ use loopflow_model::contract::{
 };
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
-use loopflow_storage::sqlite::runs::{CheckpointLookup, CheckpointScope};
+use loopflow_storage::sqlite::runs::CheckpointScope;
 use loopflow_storage::sqlite::SqliteStore;
 
 use super::read::Read;
@@ -158,17 +158,13 @@ fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> 
                 "  {label}{attended}: {} is waiting for your answer.",
                 checkpoint.question
             );
-            println!("    inspect: lf work show {}", shell_word(label));
+            let label = shell_word(label);
+            println!("    inspect: lf work show {label}");
             let generation = checkpoint.generation;
             let stop = if let Some(store) = here {
-                let target = match store
+                let target = store
                     .checkpoint_step(CheckpointScope::Work(&work.work_id), generation)?
-                {
-                    CheckpointLookup::Unique { step, .. } if step == checkpoint.run_step_id => {
-                        shell_word(label)
-                    }
-                    _ => checkpoint.run_step_id.to_string(),
-                };
+                    .reply_target(&checkpoint.run_step_id, &label);
                 format!("{target} --generation {generation}")
             } else {
                 // A Run id routes to another Machine without a saved label here.

@@ -497,12 +497,11 @@ excluded from Git across the clone.
 Completing or abandoning Work closes any waiting stop, ends its live
 primary Run, and clears `attended` on its Machine, so its waiting checkpoints
 leave `lf ready` (`machines.state` with `status: ["waiting"]`) immediately.
-Reopening restores a paused Run by opening a fresh waiting step with a new
-`run_step_id` and the Work's next `generation`, so a delayed reply naming the
-pre-completion step, `RUN_ID@N`, or `WORK --generation N` cannot advance the
-reopened checkpoint (`conflict` for an interrupted stop, `already_answered` for
-an earlier answered stop). A Workspace or Session can still keep it in `machine.state` /
-`machines.state`. When `lf work abandon` removes the checkout, it retires the
+Reopening a paused Run creates a waiting step with a new `run_step_id` and
+the Work's next `generation`. A reply to an interrupted step returns `conflict`.
+A replay of an earlier answer returns `already_answered`. A Workspace or
+Session can still keep the Work in `machine.state` or `machines.state`.
+When `lf work abandon` removes the checkout, it retires the
 Workspace at once.
 
 ```text

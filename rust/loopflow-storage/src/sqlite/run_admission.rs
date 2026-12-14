@@ -253,28 +253,29 @@ impl SqliteStore {
                 ),
             )?;
         }
+        let (arrival, answer) = match primary {
+            PrimaryRun::Continue {
+                arrival, answer, ..
+            } => (arrival, answer),
+            PrimaryRun::Refuse(_) => (None, None),
+        };
         // Reopening preserves the arrival payload. Capture the open step
         // before the cursor moves and closes it.
-        let checkpoint = match primary {
-            PrimaryRun::Continue {
-                arrival: Some(arrival),
-                answer: Some(answer),
-                ..
-            } => {
-                let (step, generation) = tx
-                    .query_row(
-                        "SELECT id,stop_generation FROM run_steps
+        let checkpoint = if let Some((arrival, answer)) = arrival.zip(answer) {
+            let (step, generation) = tx
+                .query_row(
+                    "SELECT id,stop_generation FROM run_steps
                      WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1)
                        AND stop_kind='checkpoint' AND ended_at IS NULL
                        AND json_extract(stop_payload,'$.id')=?2",
-                        params![task.as_str(), arrival.as_str()],
-                        |row| Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?)),
-                    )
-                    .optional()?
-                    .ok_or_else(|| StoreError::Stale("The checkpoint no longer waits".into()))?;
-                Some((step, generation, answer))
-            }
-            _ => None,
+                    params![task.as_str(), arrival.as_str()],
+                    |row| Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(|| StoreError::Stale("The checkpoint no longer waits".into()))?;
+            Some((step, generation, answer))
+        } else {
+            None
         };
         match initial {
             InitialRun::At(step) => {
@@ -290,10 +291,6 @@ impl SqliteStore {
                 id,
                 started,
             } => {
-                let arrival = match primary {
-                    PrimaryRun::Continue { arrival, .. } => arrival,
-                    PrimaryRun::Refuse(_) => None,
-                };
                 let from = task_work::TaskGraphClaim {
                     graph: existing.as_ref().map_or(graph, |row| row.graph.as_str()),
                     step: existing.as_ref().map_or(START, |row| row.step.as_str()),
@@ -741,10 +738,14 @@ mod tests {
             store.checkpoint(&closed.run_step_id, Some(1), None),
             Err(StoreError::Stale(_))
         ));
-        assert!(
-            matches!(store.checkpoint(&restored.run_step_id, Some(2), None),
-            Ok(CheckpointReading::Answered(answer)) if answer.answered_value == "advance" && answer.answered_from == from)
-        );
+        let CheckpointReading::Answered(answer) = store
+            .checkpoint(&restored.run_step_id, Some(2), None)
+            .unwrap()
+        else {
+            panic!("restored checkpoint still waiting");
+        };
+        assert_eq!(answer.answered_value, "advance");
+        assert_eq!(answer.answered_from, from);
     }
 
     #[test]

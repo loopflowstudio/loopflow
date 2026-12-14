@@ -43,6 +43,16 @@ pub enum CheckpointLookup {
     Ambiguous { run: RunId, open: Option<RunStepId> },
 }
 
+impl CheckpointLookup {
+    /// Use the Work label only when it still names this exact step.
+    pub fn reply_target<'a>(&self, step: &'a RunStepId, label: &'a str) -> &'a str {
+        match self {
+            Self::Unique { step: found, .. } if found == step => label,
+            _ => step.as_str(),
+        }
+    }
+}
+
 fn checkpoint_step_in(
     conn: &Connection,
     scope: CheckpointScope<'_>,
@@ -68,7 +78,7 @@ fn checkpoint_step_in(
     };
     let step = RunStepId::parse(&row.get::<_, String>(0)?)
         .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-    let work: String = row.get(1)?;
+    let work: WorkId = row.get(1)?;
     let run: String = row.get(2)?;
     let waiting: bool = row.get(3)?;
     if rows.next()?.is_some() {
@@ -77,10 +87,7 @@ fn checkpoint_step_in(
             open: waiting.then_some(step),
         });
     }
-    Ok(CheckpointLookup::Unique {
-        step,
-        work: WorkId::parse(&work).map_err(|error| StoreError::InvalidData(error.to_string()))?,
-    })
+    Ok(CheckpointLookup::Unique { step, work })
 }
 
 pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
@@ -245,16 +252,9 @@ impl SqliteStore {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
             let work = checkpoint.work_id.as_ref().expect("primary Run has Work");
-            let target = match checkpoint_step_in(
-                &tx,
-                CheckpointScope::Work(work),
-                checkpoint.generation,
-            )? {
-                CheckpointLookup::Unique { step, .. } if step == checkpoint.run_step_id => {
-                    &identifier
-                }
-                _ => checkpoint.run_step_id.as_str(),
-            };
+            let target =
+                checkpoint_step_in(&tx, CheckpointScope::Work(work), checkpoint.generation)?
+                    .reply_target(&checkpoint.run_step_id, &identifier);
             let text = format!(
                 "{identifier} {title:?}, which this conversation conducts, waits at checkpoint \
                  {:?} and is closed, so it is yours to answer. Read it with \
@@ -836,20 +836,19 @@ pub(super) fn record_answer_in(
     tx: &Transaction<'_>,
     step: &RunStepId,
     generation: u64,
-    answer: ArrivalAnswer<'_>,
+    ArrivalAnswer { value, from, by }: ArrivalAnswer<'_>,
 ) -> StoreResult<CheckpointAnswer> {
-    let ArrivalAnswer { value, from, by } = answer;
     let answered_at = crate::rows::now_unix();
     let written = tx.execute(
-        "UPDATE run_steps SET answered_at=?2,answered_value=?3,answered_from=?4,
+        "UPDATE run_steps SET answered_at=?3,answered_value=?4,answered_from=?5,
                 answered_by_session=?6
-         WHERE id=?1 AND stop_generation=?5 AND answered_at IS NULL AND ended_at IS NOT NULL",
+         WHERE id=?1 AND stop_generation=?2 AND answered_at IS NULL AND ended_at IS NOT NULL",
         params![
             step.as_str(),
+            generation,
             answered_at,
             value,
             from.as_str(),
-            generation as i64,
             by.map(LfSessionId::as_str),
         ],
     )?;
@@ -1204,21 +1203,17 @@ mod tests {
         let restored = reopen_review(&store, &task);
         let run = CheckpointScope::Run(&first.run_id);
         let work = CheckpointScope::Work(first.work_id.as_ref().unwrap());
-        let rows: Vec<(u64, bool)> = store
-            .conn
-            .lock()
-            .unwrap()
-            .prepare(
-                "SELECT stop_generation,ended_at IS NULL FROM run_steps
-                 WHERE run_id=?1 ORDER BY seq",
-            )
-            .unwrap()
-            .query_map([first.run_id.as_str()], |row| {
-                Ok((row.get(0)?, row.get(1)?))
+        let history = store.run(&first.run_id).unwrap().unwrap();
+        let rows: Vec<_> = history
+            .steps
+            .into_iter()
+            .map(|step| {
+                let Some(RecordedStop::Checkpoint { checkpoint, .. }) = step.stop else {
+                    panic!("expected a checkpoint");
+                };
+                (checkpoint.generation, !step.ended)
             })
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
+            .collect();
         assert_eq!(rows, [(1, false), (2, false), (3, true)]);
         assert_eq!(
             store.checkpoint_step(run, 4).unwrap(),

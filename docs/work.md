@@ -441,11 +441,9 @@ Run, clears `attended` on its Machine, and removes its waiting checkpoints from
 
 `lf work reopen` works on both done and abandoned Tasks. It restores the Task
 to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
-was parked mid-Flow when it finished and no newer primary Run exists, reopening
-restores that Run by opening a fresh waiting step with a new `run_step_id` and
-the Work's next `generation` — so a delayed reply naming the pre-completion
-`run_step_id`, `RUN_ID@N`, or `WORK --generation N` never advances the reopened
-Run. The abandoned attempt's closed PR stays
+was parked mid-Flow and no newer primary Run exists, reopening restores the
+Run with a fresh step ID and the Work's next generation. A delayed reply to
+the old checkpoint cannot advance it. The abandoned attempt's closed PR stays
 in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
 are scoped strictly to one Workspace, so a fresh Workspace never inherits an
 unsettled PR from a retired predecessor; if an unsettled PR for the same Work is

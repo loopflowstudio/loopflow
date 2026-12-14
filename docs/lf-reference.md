@@ -174,17 +174,15 @@ Read commands print concise plain text by default and carry the same facts in `-
   step. An unanswered step has a null `stop.answer`.
 
 Each admission creates a Run recording its frozen Flow definition, steps,
-attempts, exit codes, and errors. Checkpoint generations count up per Work
-across all of its primary Runs (including reopens and replaced Flows). Fenced
-aliases (`RUN_ID@N` within one Run, `WORK --generation N` across the Work's
-primary Runs) resolve against full Run history — reading remote Run history
-for another Machine and failing closed if unreachable or if an older store
-holds duplicate generations, printing `lf run show <run-id>` and the explicit
-`lf run <step-id> --generation <n>` command when a matching checkpoint is open.
-A stopped or failed Run is history and never
-resumes in place: inspect it with `lf run show <run-id>`, fix the cause, and
-run `lf run <work>` to continue from the step it stopped on. To allow or hold
-automatic checkpoint continuation and merge on a Work, set its auto mark with
+attempts, exit codes, and errors. `RUN_ID@N` addresses generation N in one
+Run. `WORK --generation N` checks all primary Runs of that Work on the Machine,
+including replaced Runs. If history is unavailable or the generation matches
+several checkpoints, the command stops. For a duplicate with a waiting step,
+the error gives the [exact reply command](orchestration.md#where-a-person-takes-part).
+
+A stopped or failed Run stays in history. Inspect it with `lf run show <run-id>`,
+fix the cause, and run `lf run <work>` to continue from the step it stopped on.
+To allow or hold automatic checkpoint continuation and merge, use
 `lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the
 mark without starting a Run; `--auto off` also disarms any auto-merge armed on
 GitHub, and `lf run pause <run-id>` disarms without writing a hold mark).
@@ -199,11 +197,11 @@ mini
     lf run run_8f2a@1
 ```
 
-`lf ready` lists checkpoints addressed to you and blocked landings across this
-Machine and registered peers, using Machine labels rather than raw IDs, with an
-inspect hint and copy-pasteable `lf run` commands (`<work> --generation <n>`
-here, `<step-id> --generation <n>` when a local Work holds historical duplicate
-generations, and `<run-id>@<n>` for another Machine). Pass `--subscribe --json` to stream updates.
+`lf ready` groups your checkpoints and blocked landings by Machine label.
+It prints an inspection hint and a reply command for each checkpoint.
+Local replies use `<work> --generation <n>` or the step ID if that number is
+ambiguous. Remote replies use `<run-id>@<n>`. Pass `--subscribe --json` to
+stream updates.
 
 ```bash
 lf machine ls                                # saved Machines plus local Machine marked `(this machine)`

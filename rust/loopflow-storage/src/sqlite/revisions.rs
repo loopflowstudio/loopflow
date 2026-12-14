@@ -29,7 +29,18 @@ impl Drop for ReadSnapshot<'_> {
     }
 }
 
+pub(super) fn planning_revision(conn: &rusqlite::Connection) -> StoreResult<i64> {
+    Ok(conn
+        .prepare_cached("SELECT revision FROM store_revisions WHERE domain=?1")?
+        .query_row([Revisions::FENCE], |row| row.get(0))?)
+}
+
 impl SqliteStore {
+    /// The revision that both Work readings and write answers carry.
+    pub fn planning_revision(&self) -> StoreResult<i64> {
+        planning_revision(&self.conn.lock().expect("store mutex poisoned"))
+    }
+
     /// Workflow observation excludes transcript, usage and ordinary tool traffic.
     pub fn task_update_revision(&self) -> StoreResult<i64> {
         Ok(self.conn.lock().expect("store mutex poisoned").query_row(

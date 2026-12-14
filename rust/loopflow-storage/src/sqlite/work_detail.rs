@@ -180,13 +180,9 @@ impl super::SqliteStore {
             )?
             .collect::<Result<_, _>>()?;
         let works = project_works(&snapshot, entities)?;
-        let revisions = snapshot
-            .prepare_cached("SELECT domain,revision FROM store_revisions WHERE domain='planning'")?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<_, _>>()?;
         Ok(WorkList {
             works,
-            revisions: loopflow_model::revisions::Revisions(revisions),
+            revisions: super::Revisions::planning(super::revisions::planning_revision(&snapshot)?),
         })
     }
 }

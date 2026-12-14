@@ -527,11 +527,21 @@ func loadFixtureData(_ name: String) throws -> Data {
     return try Data(contentsOf: fixtures)
 }
 
-func loadSteerReading() throws -> RawJSON {
+private func serverFixture(_ name: String) throws -> Data {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-    let envelope = RawJSON(try Data(contentsOf: root.appendingPathComponent(
-        "rust/loopflow-execution/tests/fixtures/dto/server/steer_got.json")))
+    return try Data(contentsOf: root.appendingPathComponent(
+        "rust/loopflow-execution/tests/fixtures/dto/server/\(name).json"))
+}
+
+func workAnswerRevisions() throws -> Revisions {
+    guard case .response(_, _, _, let revisions) = try ServerMessage(line: serverFixture("work_attended"))
+    else { throw RegistryQueryError("Expected a work.attend response") }
+    return try #require(revisions)
+}
+
+func loadSteerReading() throws -> RawJSON {
+    let envelope = RawJSON(try serverFixture("steer_got"))
     return try #require(envelope.fields()["result"])
 }
 

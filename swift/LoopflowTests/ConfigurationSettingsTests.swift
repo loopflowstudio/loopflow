@@ -37,15 +37,22 @@ struct ConfigurationSettingsTests {
         let scope = try JSONDecoder().decode(ConfigurationScope.self, from: JSONEncoder().encode(fixture["scope"]))
         #expect(try json(scope) == fixture["scope"])
         let mine = try #require(scope.files.first { $0.owner == .personalRepository })
+        #expect(mine.editable)
+        let shared = try #require(scope.files.first { $0.owner == .sharedRepository })
+        #expect(!shared.editable)
+        guard case .object(var incomplete) = try json(shared) else { Issue.record("Expected a file"); return }
+        incomplete.removeValue(forKey: "editable")
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(ConfigurationScope.File.self, from: JSONEncoder().encode(incomplete))
+        }
         #expect(try json(ServedRead.configScope(directory: "/project", workId: nil, target: .general)) == fixture["read"])
         #expect(try json(ConfigOperation.configEdit(destination: mine.destination, key: "context.diff", expected: try #require(mine.slots["context.diff"]).entries, change: .reset)) == fixture["write"])
         #expect(try json(ConfigOperation.configPreview(destination: mine.destination, key: "context.diff", expected: try #require(mine.slots["context.diff"]).entries, change: .reset)) == fixture["preview"])
         let result = try JSONDecoder().decode(MoveResult.self, from: JSONEncoder().encode(fixture["move_result"]))
         guard case .preview(let preview) = result else { Issue.record("Expected a move preview"); return }
-        #expect(try json(ConfigOperation.configPromote(destination: mine.destination, key: "context.diff", work: nil, action: .confirm(preview))) == fixture["promote"])
-        #expect(try json(ConfigOperation.configPromote(destination: mine.destination, key: "context.diff", work: nil, action: .dismiss)) == fixture["dismiss"])
-        let dismissed = try JSONDecoder().decode(MoveResult.self, from: JSONEncoder().encode(fixture["dismissed"]))
-        guard case .dismissed = dismissed else { Issue.record("Expected a dismissed move"); return }
+        let id = "8ae21a68-8940-4553-a3ab-135133925e35"
+        let wave = JSONValue.object(["kind": .string("personal_wave"), "repo": .string("/project"), "wave": .string(id)])
+        #expect(try json(ConfigOperation.configPromote(destination: wave, key: "context.diff", work: WorkId(id), action: .confirm(preview))) == fixture["promote"])
         let receipt = try JSONDecoder().decode(ConfigurationEditReceipt.self, from: JSONEncoder().encode(fixture["receipt"]))
         #expect(try json(receipt) == fixture["receipt"])
     }
@@ -92,8 +99,8 @@ struct ConfigurationSettingsTests {
 
     @Test func destinationKindsMatchTheRustFiles() throws {
         let files = try JSONDecoder().decode([JSONValue].self, from: loadFixtureData("configuration_destinations.json"))
-        let owners = files.map { ConfigurationScope.File(destination: $0, path: "", readPath: "", slots: [:]).owner }
-        #expect(owners == [.personalGlobal, .personalRepository, .sharedRepository, .personalWave, .sharedWave])
+        let owners = files.map { ConfigurationScope.File(destination: $0, editable: true, path: "", readPath: "", slots: [:]).owner }
+        #expect(owners == [.personalGlobal, .personalRepository, .sharedRepository, .personalWave])
     }
 }
 #endif

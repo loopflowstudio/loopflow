@@ -19,32 +19,6 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "const": "resume",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "dismiss",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
               "const": "confirm",
               "type": "string"
             },
@@ -277,18 +251,6 @@
           "required": [
             "kind",
             "destination"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "resume",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
           ],
           "type": "object"
         }
@@ -2514,27 +2476,6 @@
         },
         {
           "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "shared_wave",
-              "type": "string"
-            },
-            "repo": {
-              "type": "string"
-            },
-            "wave": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "repo",
-            "wave"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
           "description": "A setting declared on Work, which no file holds.",
           "properties": {
             "kind": {
@@ -4348,42 +4289,6 @@
           "required": [
             "kind",
             "receipt"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "pending",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "recovered",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "dismissed",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
           ],
           "type": "object"
         }
@@ -9662,7 +9567,7 @@
       ]
     },
     "Scope": {
-      "description": "One resolver reading for the selected work and each editable declaration.",
+      "description": "One resolver reading for the selected work and its contributing files.",
       "properties": {
         "files": {
           "items": {
@@ -9688,8 +9593,10 @@
         "destination": {
           "$ref": "#/$defs/Destination"
         },
+        "editable": {
+          "type": "boolean"
+        },
         "path": {
-          "description": "Destination for checked edits.",
           "type": "string"
         },
         "read_path": {
@@ -9706,6 +9613,7 @@
       },
       "required": [
         "destination",
+        "editable",
         "path",
         "read_path",
         "slots"
@@ -20303,16 +20211,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Preview, confirm or undo a move to the next broader configuration file.",
+          "description": "Preview, confirm or undo a move from personal Wave to personal repository settings.",
           "examples": [
             {
               "action": {
-                "kind": "dismiss"
+                "kind": "preview"
               },
               "destination": {
-                "kind": "personal_global"
+                "kind": "personal_wave",
+                "repo": "/project",
+                "wave": "product"
               },
-              "key": "key",
+              "key": "context.diff",
               "kind": "config.promote",
               "work_id": null
             }
@@ -20413,8 +20323,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 35,
-  "x-revision": 35,
+  "x-min-revision": 36,
+  "x-revision": 36,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -15,8 +15,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 35 requires an exact match
-(`x-revision: 35`, `x-min-revision: 35`). Older clients receive `incompatible`.
+servers together. Protocol revision 36 requires an exact match
+(`x-revision: 36`, `x-min-revision: 36`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility

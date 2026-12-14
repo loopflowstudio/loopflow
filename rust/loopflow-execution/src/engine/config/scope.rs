@@ -13,7 +13,7 @@ use crate::config::files::{edit, Destination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
 
-/// One resolver reading for the selected work and each editable declaration.
+/// One resolver reading for the selected work and its contributing files.
 #[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Scope {
     pub settings: BTreeMap<String, EffectiveSetting>,
@@ -23,7 +23,7 @@ pub struct Scope {
 #[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScopeFile {
     pub destination: Destination,
-    /// Destination for checked edits.
+    pub editable: bool,
     pub path: PathBuf,
     /// Document supplying these slots, or the destination when no document exists.
     pub read_path: PathBuf,
@@ -212,13 +212,14 @@ pub fn scope(
                 );
             }
             files.push(ScopeFile {
+                editable: !destination.is_shared(),
                 destination,
                 path: address.path,
                 read_path: read_path.clone(),
                 slots,
             });
         }
-        promotion::offer_moves(&mut files)?;
+        promotion::offer_moves(&mut files);
         Ok(Scope { settings, files })
     })
 }

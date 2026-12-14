@@ -152,13 +152,14 @@ struct ConfigurationScope: Codable {
 
     struct File: Codable, Identifiable {
         let destination: JSONValue
+        let editable: Bool
         let path: String
         let readPath: String
         let slots: [String: Slot]
         var id: JSONValue { destination }
 
         private enum CodingKeys: String, CodingKey {
-            case destination, path, slots
+            case destination, editable, path, slots
             case readPath = "read_path"
         }
 

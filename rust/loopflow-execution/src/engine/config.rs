@@ -37,9 +37,9 @@ pub fn checked_edit(
     expected: &[edit::Entry],
     change: &edit::Change,
 ) -> Result<edit::Applied> {
-    let address = destination.resolve()?;
+    let address = destination.editable()?;
     validate_edit(&address, key)?;
-    edit::Setting::catalogued(&address, key).apply(expected, change)
+    address.apply(key, expected, change)
 }
 
 /// Render the exact YAML patch the checked edit would write.
@@ -49,7 +49,7 @@ pub fn preview_edit(
     expected: &[edit::Entry],
     change: &edit::Change,
 ) -> Result<String> {
-    let address = destination.resolve()?;
+    let address = destination.editable()?;
     validate_edit(&address, key)?;
     let mut document = edit::Document::read(&address)?;
     edit::Setting::catalogued(&address, key).prepare(&mut document.value, expected, change)?;
@@ -418,8 +418,7 @@ fn import_work_settings(
     Ok(true)
 }
 
-/// Plain config commands edit declarations, without the legacy Desktop
-/// checked-edit path that can still edit a shared file.
+/// CLI and served declarations can read every file and edit personal settings.
 pub fn destination_declaration(
     destination: &Destination,
     key: &str,
@@ -428,11 +427,12 @@ pub fn destination_declaration(
     if matches!(destination, Destination::PersonalGlobal {}) {
         return global_declaration(key, edit);
     }
-    anyhow::ensure!(
-        !destination.is_shared() || !edit.is_write(),
-        ".lf/config.yaml is read-only to lf; edit the file in Git"
-    );
-    file_declaration(destination.resolve()?, key, edit)
+    if edit.is_write() {
+        let address = destination.editable()?;
+        file_declaration(&address, key, edit)
+    } else {
+        file_declaration(&destination.resolve()?, key, edit)
+    }
 }
 
 /// Write synced keys to My Work and keep host-local bootstrap settings in its file.
@@ -445,7 +445,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         .portability
         == catalog::Portability::HostLocal
     {
-        let declaration = file_declaration(address, key, edit)?;
+        let declaration = file_declaration(&address, key, edit)?;
         if edit.is_write() && matches!(preference.as_str(), "machine" | "machine.public") {
             crate::store::copy_public_name()?;
         }
@@ -484,7 +484,7 @@ pub fn work_declaration(
         let id = saved.id.clone();
         let destination = work_address(work.checkout.as_deref(), Some(&saved), local)?;
         return if local {
-            file_declaration(destination, key, edit)
+            file_declaration(&destination, key, edit)
         } else {
             stored_declaration(destination, key, edit, || Ok(Some(saved)), |_| Ok(id))
         };
@@ -494,7 +494,7 @@ pub fn work_declaration(
     let saved = walk.repository_work();
     let destination = work_address(Some(repo), saved, local)?;
     if local {
-        return file_declaration(destination, key, edit);
+        return file_declaration(&destination, key, edit);
     }
     let registered = saved.map(|work| work.id.clone());
     stored_declaration(
@@ -621,14 +621,14 @@ fn declaration_value(document: &Value, parts: &[&str]) -> Value {
 }
 
 fn file_declaration(
-    destination: ResolvedDestination,
+    destination: &ResolvedDestination,
     key: &str,
     edit: SettingEdit<'_>,
 ) -> Result<Declaration> {
     let spelled: Vec<_> = key.split('.').collect();
     if let Some(fields) = crate::config::keys::tracker_path(&spelled) {
         crate::config::settings::validate_scope("planning", destination.source, destination.scope)?;
-        return tracker_declaration(&destination, fields, edit);
+        return tracker_declaration(destination, fields, edit);
     }
     let key = &crate::config::keys::typed_key(key);
     crate::config::settings::validate_scope(key, destination.source, destination.scope)?;
@@ -659,7 +659,7 @@ fn file_declaration(
         _ => None,
     };
     Ok(Declaration {
-        path: destination.path,
+        path: destination.path.clone(),
         key: canonical.unwrap_or_else(|| crate::config::keys::canonical(&parts, root).join(".")),
         value,
         lifecycle: crate::config::catalog::definition(&preference.join("."))
@@ -886,9 +886,85 @@ mod tests {
     }
 
     #[test]
+    fn checkout_scope_shows_shared_defaults_but_only_offers_personal_edits() {
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let repo = TestRepo::new();
+        repo.create_file(".lf/config.yaml", "context: {diff: false}\n");
+        repo.create_file(".lf/config.local.yaml", "yolo: false\n");
+
+        let scope =
+            super::scope(Some(repo.path()), None, None, &super::ScopeTarget::General).unwrap();
+        let shared = scope
+            .files
+            .iter()
+            .find(|file| file.destination.is_shared())
+            .unwrap();
+        assert!(!shared.editable);
+        assert_eq!(shared.slots["context.diff"].entries[0].value, false);
+        let personal = scope
+            .files
+            .iter()
+            .find(|file| matches!(file.destination, Destination::PersonalRepository { .. }))
+            .unwrap();
+        assert!(personal.editable);
+        assert_eq!(personal.slots["yolo"].entries[0].value, false);
+        for file in scope.files {
+            assert!(file
+                .slots
+                .values()
+                .all(|slot| matches!(slot.promotion, super::promotion::Availability::None)));
+        }
+    }
+
+    #[test]
+    fn repro_5e_a_served_checked_edit_leaves_the_committed_config_alone() {
+        use crate::config::files::edit::{Change, Entry};
+        let repo = TestRepo::new();
+        let destination = Destination::SharedRepository {
+            repository: repo.path().into(),
+        };
+        let path = repo.path().join(".lf/config.yaml");
+        let change = Change::Set {
+            value: "true".into(),
+        };
+        let key = "context.diff";
+        let refused = ".lf/config.yaml is read-only to lf; edit the file in Git";
+        assert_eq!(
+            super::checked_edit(&destination, key, &[], &change)
+                .unwrap_err()
+                .to_string(),
+            refused
+        );
+        assert!(!path.exists());
+
+        let original = "context:\n  diff: false\n";
+        repo.create_file(".lf/config.yaml", original);
+        let expected = [Entry {
+            path: vec!["context".into(), "diff".into()],
+            value: false.into(),
+        }];
+        assert_eq!(get(&destination, key).unwrap().value, false);
+        assert_eq!(
+            super::checked_edit(&destination, key, &expected, &change)
+                .unwrap_err()
+                .to_string(),
+            refused
+        );
+        assert_eq!(
+            super::preview_edit(&destination, key, &expected, &change)
+                .unwrap_err()
+                .to_string(),
+            refused
+        );
+        assert_eq!(std::fs::read(path).unwrap(), original.as_bytes());
+    }
+
+    #[test]
     fn checked_graph_edits_validate_both_spellings_in_the_checkout() {
         let repo = tempfile::tempdir().unwrap();
-        let destination = Destination::SharedRepository {
+        let destination = Destination::PersonalRepository {
             repository: repo.path().into(),
         };
         let change = super::edit::Change::Set {

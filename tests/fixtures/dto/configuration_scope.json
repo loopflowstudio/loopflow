@@ -36,7 +36,8 @@
               "kind": "none"
             }
           }
-        }
+        },
+        "editable": true
       },
       {
         "destination": {
@@ -64,7 +65,8 @@
               "kind": "none"
             }
           }
-        }
+        },
+        "editable": false
       }
     ],
     "settings": {
@@ -132,22 +134,19 @@
   "promote": {
     "kind": "config.promote",
     "destination": {
-      "kind": "personal_repo",
-      "repo": "/project"
+      "kind": "personal_wave",
+      "repo": "/project",
+      "wave": "8ae21a68-8940-4553-a3ab-135133925e35"
     },
     "key": "context.diff",
-    "work_id": null,
+    "work_id": "8ae21a68-8940-4553-a3ab-135133925e35",
     "action": {
       "kind": "confirm",
       "review": {
         "changes": [
           {
-            "path": "/project/.lf/config.yaml",
-            "patch": "+ diff: false"
-          },
-          {
             "path": "/project/.lf/config.local.yaml",
-            "patch": "- context: {diff: false}"
+            "patch": "- waves:\\n-   8ae21a68-8940-4553-a3ab-135133925e35:\\n-     context: {diff: false}\\n+ context: {diff: false}"
           }
         ],
         "effective": {
@@ -182,6 +181,8 @@
             "before": [
               {
                 "path": [
+                  "waves",
+                  "8ae21a68-8940-4553-a3ab-135133925e35",
                   "context",
                   "diff"
                 ],
@@ -211,12 +212,8 @@
     "review": {
       "changes": [
         {
-          "path": "/project/.lf/config.yaml",
-          "patch": "+ diff: false"
-        },
-        {
           "path": "/project/.lf/config.local.yaml",
-          "patch": "- context: {diff: false}"
+          "patch": "- waves:\\n-   8ae21a68-8940-4553-a3ab-135133925e35:\\n-     context: {diff: false}\\n+ context: {diff: false}"
         }
       ],
       "effective": {
@@ -251,6 +248,8 @@
           "before": [
             {
               "path": [
+                "waves",
+                "8ae21a68-8940-4553-a3ab-135133925e35",
                 "context",
                 "diff"
               ],
@@ -293,20 +292,5 @@
       "kind": "reset"
     },
     "key": "context.diff"
-  },
-  "dismiss": {
-    "kind": "config.promote",
-    "destination": {
-      "kind": "personal_repo",
-      "repo": "/project"
-    },
-    "key": "context.diff",
-    "work_id": null,
-    "action": {
-      "kind": "dismiss"
-    }
-  },
-  "dismissed": {
-    "kind": "dismissed"
   }
 }

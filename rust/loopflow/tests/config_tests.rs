@@ -18,10 +18,13 @@ fn write_config(dir: &Path, content: &str) {
 
 #[test]
 fn git_config_stays_byte_unchanged_across_mutating_cli() {
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    use serde_json::json;
+
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/config.yaml",
-        "# This spelling belongs to Git.\nagent: claude\n",
+        "# This spelling belongs to Git.\nagent: claude\ncontext:\n  diff: false\n",
     );
     repo.stage_all();
     repo.commit("Config fixture");
@@ -62,6 +65,7 @@ fn git_config_stays_byte_unchanged_across_mutating_cli() {
         guarded(args);
     }
 
+    let refused = ".lf/config.yaml is read-only to lf; edit the file in Git";
     for args in [
         &[
             "config",
@@ -81,9 +85,38 @@ fn git_config_stays_byte_unchanged_across_mutating_cli() {
                 .output()
                 .unwrap();
             assert!(!output.status.success());
-            assert!(String::from_utf8_lossy(&output.stderr).contains("read-only"));
+            assert!(String::from_utf8_lossy(&output.stderr).contains(refused));
         });
     }
+
+    let mut client = Connection::open_at(&socket_path_at(home.path()).unwrap()).unwrap();
+    let mut request =
+        |operation| assert_git_config_unchanged(repo.path(), || client.request(operation));
+    let shared = json!({"kind": "shared_repo", "repo": repo.path()});
+    let personal = json!({"kind": "personal_repo", "repo": repo.path()});
+    let key = "context.diff";
+    let expected = json!([{"path": ["context", "diff"], "value": false}]);
+    let change = json!({"kind": "set", "value": "true"});
+    let applied = request(json!({
+        "kind": "config.edit", "destination": personal, "key": key,
+        "expected": [], "change": change,
+    }))
+    .unwrap();
+    assert_eq!(applied.result["after"][0]["value"], true);
+    let local = repo.path().join(".lf/config.local.yaml");
+    let before = fs::read(&local).unwrap();
+    for operation in [
+        json!({"kind": "config.edit", "destination": shared, "key": key, "expected": expected, "change": change}),
+        json!({"kind": "config.preview", "destination": shared, "key": key, "expected": expected, "change": change}),
+        json!({"kind": "config.set", "destination": shared, "key": key, "value": "true"}),
+        json!({"kind": "config.unset", "destination": shared, "key": key}),
+        json!({"kind": "config.promote", "destination": personal, "key": key, "work_id": null, "action": {"kind": "preview"}}),
+        json!({"kind": "config.promote", "destination": shared, "key": key, "work_id": null, "action": {"kind": "preview"}}),
+    ] {
+        let error = request(operation.clone()).unwrap_err();
+        assert!(error.to_string().contains(refused), "{operation}: {error}");
+    }
+    assert_eq!(fs::read(local).unwrap(), before);
 }
 
 // =============================================================================

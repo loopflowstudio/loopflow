@@ -244,13 +244,6 @@ impl<'a> Setting<'a> {
         Ok(())
     }
 
-    pub fn apply(&self, expected: &[Entry], change: &Change) -> Result<Applied> {
-        super::update(&self.destination.path, |document| {
-            self.prepare(document, expected, change)
-                .map_err(|error| Error::refused(&error, ErrorCode::Invalid).into())
-        })
-    }
-
     pub fn prepare(
         &self,
         document: &mut Value,
@@ -304,6 +297,17 @@ impl<'a> Setting<'a> {
         Ok(Applied {
             before,
             after: self.entries(document)?,
+        })
+    }
+}
+
+impl super::Editable {
+    pub(crate) fn apply(&self, key: &str, expected: &[Entry], change: &Change) -> Result<Applied> {
+        let setting = Setting::catalogued(self, key);
+        super::update(&self.path, |document| {
+            setting
+                .prepare(document, expected, change)
+                .map_err(|error| Error::refused(&error, ErrorCode::Invalid).into())
         })
     }
 }
@@ -379,21 +383,23 @@ mod tests {
 
     #[test]
     fn legacy_fields_edit_in_place_and_undo_restores_every_spelling() {
-        let repo = tempfile::tempdir().unwrap();
-        let shared = Destination::SharedRepository {
+        let repo = loopflow_test_support::TestRepo::new();
+        let personal = Destination::PersonalRepository {
             repository: repo.path().into(),
         };
-        let address = shared.resolve().unwrap();
+        let address = personal.editable().unwrap();
         let path = &address.path;
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let original = "diff: true\ncontext: [README.md] # always include\n";
         std::fs::write(path, original).unwrap();
-        let diff = Setting::catalogued(&address, "context.diff");
+        let key = "context.diff";
+        let diff = Setting::catalogued(&address, key);
         let before = diff
             .entries(&Document::read(&address).unwrap().value)
             .unwrap();
-        let changed = diff
+        let changed = address
             .apply(
+                key,
                 &before,
                 &Change::Set {
                     value: "false".into(),
@@ -404,7 +410,7 @@ mod tests {
             std::fs::read_to_string(path).unwrap(),
             original.replace("true", "false")
         );
-        diff.apply(&changed.after, &Change::Reset).unwrap();
+        address.apply(key, &changed.after, &Change::Reset).unwrap();
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
             "context: [README.md] # always include\n"
@@ -417,22 +423,24 @@ mod tests {
         let before = diff
             .entries(&Document::read(&address).unwrap().value)
             .unwrap();
-        let reset = diff.apply(&before, &Change::Reset).unwrap();
+        let reset = address.apply(key, &before, &Change::Reset).unwrap();
         assert!(reset.after.is_empty());
         std::fs::write(path, "context:\n  docs: [guide.md] # changed externally\n").unwrap();
-        diff.apply(
-            &reset.after,
-            &Change::Restore {
-                entries: reset.before,
-            },
-        )
-        .unwrap();
+        address
+            .apply(
+                key,
+                &reset.after,
+                &Change::Restore {
+                    entries: reset.before,
+                },
+            )
+            .unwrap();
         assert_eq!(
             diff.entries(&Document::read(&address).unwrap().value)
                 .unwrap(),
             before
         );
-        assert_eq!(get(&shared, "context.diff").unwrap().value, true);
+        assert_eq!(get(&personal, "context.diff").unwrap().value, true);
         assert!(std::fs::read_to_string(path)
             .unwrap()
             .contains("docs: [guide.md] # changed externally"));

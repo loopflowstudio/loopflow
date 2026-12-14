@@ -180,6 +180,8 @@ impl Mapping<'_> {
                 |r| r.get(0),
             )?,
         )?;
+        // A Workspace can be reserved before it has Work. Check every
+        // assigned ID, including dangling references, on both sides.
         for (table, owner, channel) in [
             ("work_links", "work_id", "repo_id"),
             ("workspaces", "work_id", "repo_id"),
@@ -187,7 +189,8 @@ impl Mapping<'_> {
         ] {
             let sql = format!(
                 "SELECT count(*) FROM {table} c LEFT JOIN tasks t ON t.id=c.{owner}
-                 WHERE (c.{channel} IN (?1,?2) OR t.sync_channel IN (?1,?2))
+                 WHERE c.{owner} IS NOT NULL
+                   AND (c.{channel} IN (?1,?2) OR t.sync_channel IN (?1,?2))
                    AND c.{channel} IS NOT t.sync_channel"
             );
             reject(

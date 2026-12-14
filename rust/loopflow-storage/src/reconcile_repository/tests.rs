@@ -54,7 +54,10 @@ impl Pair {
                 VALUES('{LOCAL}','{SOURCE}','title','brief','{SHARED}');
              INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,created_at,updated_at)
                 VALUES('link_1','{SOURCE}','{SHARED}','tracker','linear','issue','ext',1,2);
-             INSERT INTO workspaces(work_id,repo_id,path) VALUES('{LOCAL}','{SOURCE}','/checkout/branch');
+             INSERT INTO workspaces(work_id,repo_id,path,ended_at)
+                VALUES('{LOCAL}','{SOURCE}','/checkout/branch',NULL),
+                      (NULL,'{SOURCE}','/checkout/reserved',NULL),
+                      (NULL,'{SOURCE}','/checkout/ended',42);
              INSERT INTO task_comments(id,task_id,body,author) VALUES('comment','{LOCAL}','body','{{}}');
              INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
                 VALUES('memory','/checkout','wave','{SHARED}','memo','stub',1,2);
@@ -145,7 +148,7 @@ fn hub_republishes_every_moved_owner_and_keeps_a_reusable_rollback_file() {
             }),
             tasks: 2,
             work_links: 1,
-            workspaces: 1,
+            workspaces: 3,
             task_creation_intents: 1,
             published: 7,
         }
@@ -166,6 +169,8 @@ fn hub_republishes_every_moved_owner_and_keeps_a_reusable_rollback_file() {
         format!("SELECT 1 FROM tasks WHERE id='{SHARED}' AND parent_task_id='{TARGET}'"),
         format!("SELECT 1 FROM tasks WHERE id='{TARGET}' AND remote_url='https://example.test/project'"),
         format!("SELECT 1 FROM workspaces WHERE repo_id='{TARGET}' AND work_id='{LOCAL}' AND path='/checkout/branch'"),
+        format!("SELECT 1 FROM workspaces WHERE repo_id='{TARGET}' AND work_id IS NULL AND path='/checkout/reserved' AND ended_at IS NULL"),
+        format!("SELECT 1 FROM workspaces WHERE repo_id='{TARGET}' AND work_id IS NULL AND path='/checkout/ended' AND ended_at=42"),
         format!("SELECT 1 FROM task_creation_intents WHERE repository_id='{TARGET}' AND task_id='{LOCAL}' AND description='brief'"),
         format!("SELECT 1 FROM work_links WHERE repo_id='{TARGET}' AND work_id='{SHARED}' AND external_id='ext'"),
         format!("SELECT 1 FROM plan_received WHERE repository_id='{TARGET}' AND seq=41 AND not_taken='[]'"),
@@ -356,6 +361,7 @@ fn unsafe_root_state_channels_and_collisions_stop_before_backup() {
               VALUES('here','day','{SOURCE}','test','test',0,0,0,0,0,0,0,0,1)")),
         ("tasks", format!("INSERT INTO tasks(id,repository_id,issue_identifier,created_at,short_name) VALUES('other','{TARGET}','other',1,'WAVE')")),
         ("workspaces", format!("INSERT INTO workspaces(work_id,repo_id,path) VALUES('{LOCAL}','{TARGET}','/elsewhere')")),
+        ("workspaces", format!("UPDATE workspaces SET work_id='{TARGET}' WHERE ended_at IS NOT NULL")),
         ("work_links", format!("UPDATE work_links SET repo_id='{TARGET}'")),
         ("tasks", format!("UPDATE tasks SET parent_task_id='{}' WHERE id='{LOCAL}'",loopflow_model::id::WorkId::PERSONAL_ROOT_ID)),
         ("tasks", format!("UPDATE tasks SET superseded_by_id='{SOURCE}' WHERE id='{LOCAL}'")),

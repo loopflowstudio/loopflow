@@ -882,43 +882,34 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func syncChatPlace() {
-        guard let model = pendingChatPlace, let bar = scrollbar, let surface, connectionAcceptsInput else { return }
+        guard let model = pendingChatPlace, let bar = scrollbar, surface != nil, connectionAcceptsInput else { return }
         pendingChatPlace = nil
         let bottom = max(0, bar.total - bar.visible)
         let entry = model.terminalReadingMatch().map { match in
-            findReadingRow(surface: surface, from: bar.offset, bottom: bottom, step: max(1, bar.visible / 2), match: match)
+            findReadingRow(from: bar.offset, bottom: bottom, step: max(1, bar.visible / 2), match: match)
         } ?? bar.offset
         scrollbar?.offset = entry
         model.enteredTerminal(offset: entry, atBottom: entry >= bottom)
     }
 
-    private func findReadingRow(surface: ghostty_surface_t, from original: Int, bottom: Int, step: Int,
+    private func findReadingRow(from original: Int, bottom: Int, step: Int,
                                 match: (String) -> Bool) -> Int {
         // The text API unwraps lines and clamps exact coordinates to a viewport.
         // Sample overlapping viewports by physical row, newest first (256 KiB max).
         var offset = original
-        func scroll(to row: Int) {
-            guard offset != row else { return }
-            let action = "scroll_to_row:\(row)"
-            if action.withCString({ ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }) {
-                offset = row
-            }
-        }
         var row = bottom
         for _ in 0..<16 {
-            scroll(to: row)
-            guard offset == row else { break }
+            guard offset == row || performBinding("scroll_to_row:\(row)") else { break }
+            offset = row
             if case .available(let text, _) = try? readText(region: .screen, maxBytes: 16 * 1024), match(text) {
                 return row
             }
             guard row > 0 else { break }
             row = max(0, row - step)
         }
-        if original >= bottom, offset != original {
+        if offset != original {
             // A retained surface may have received output since its last draw.
-            performBinding("scroll_to_bottom")
-        } else {
-            scroll(to: original)
+            performBinding(original >= bottom ? "scroll_to_bottom" : "scroll_to_row:\(original)")
         }
         return original
     }
@@ -1859,9 +1850,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_set_feedback(surface, visible, reduceMotion)
     }
 
-    func performBinding(_ action: String) {
-        guard let surface else { return }
-        action.withCString { _ = ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
+    @discardableResult
+    func performBinding(_ action: String) -> Bool {
+        guard let surface else { return false }
+        return action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
     }
 
     @objc override func selectAll(_ sender: Any?) {

@@ -3672,3 +3672,283 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         0
     );
 }
+
+#[test]
+fn held_server_verifies_the_store_across_ordinary_starts() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::{Operation, ServerOperation, MIN_REVISION, REVISION};
+    use loopflow_execution::installation::server::EpochFence;
+    use loopflow_execution::machine::client::{status, Connection};
+    use loopflow_model::durable::MachineId;
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let home = home.path();
+    let _env = EnvGuard::with_home(&[], Some(home));
+    std::env::set_var("LF_HOME", home);
+    let repo = TestRepo::new();
+    let repo = repo.path();
+    let cli = |args: &[&str]| read(repo, home, args, None);
+    let db = home.join("loopflow.db");
+    let history = home.join("history.db");
+    let session = "session_00000000000040008000000000000000";
+    let work = repository_work(home, repo);
+    let peer = MachineId::new();
+    {
+        let store = loopflow_execution::store::open_sqlite(&db).unwrap();
+        loopflow_execution::store::machines::add_machine(&store, &peer, "offline.invalid", "Mini")
+            .unwrap();
+        store.test_session(
+            session,
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "UPDATE machines SET public_name='preserve' WHERE is_local=1;
+             INSERT INTO held_terminals(id,holder_build,created_at)
+             VALUES('00000000-0000-4000-8000-000000000004','fixture',1);",
+        )
+        .unwrap();
+        conn.execute(
+            r#"INSERT INTO runs(task_id,graph,step,updated_at,run_pid,run_os_started_at,run_start,lf_process_id)
+               VALUES(?1,'{"name":"verify","steps":[]}','start',1,2147483647,456,'{"index":0}',?2)"#,
+            rusqlite::params![work.as_str(), loopflow_model::id::LfProcessId::new()],
+        ).unwrap();
+        conn.execute(r#"INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
+             VALUES('edit',?1,'task_title','field','{"field":"task_title","value":"Pending"}','queued','linear')"#,
+             [work.as_str()]).unwrap();
+        rusqlite::Connection::open(&history)
+            .unwrap()
+            .execute_batch("DROP INDEX IF EXISTS turns_usage; PRAGMA user_version=6;")
+            .unwrap();
+    }
+    // Keep the same read-only connections so data_version catches commits
+    // even in WAL files and even if later writes undo them.
+    let monitors = [&db, &history].map(|path| {
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap()
+    });
+    let versions = || {
+        monitors.each_ref().map(|conn| {
+            conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        })
+    };
+    let before = versions();
+    let bytes = fs::read(&history).unwrap();
+    struct Stop<'a>(&'a Path);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            EpochFence::lock(self.0).unwrap().stop_server().unwrap();
+        }
+    }
+    let _stop = Stop(home);
+    cli(&["server", "hold"]);
+    assert!(!status().unwrap().listening);
+    let rename = || {
+        Operation::Write(Write::SessionRename {
+            session_id: session.into(),
+            work_id: None,
+            machine: None,
+            name: "Verified".into(),
+        })
+    };
+    let tool = |name: &str, script: &str| {
+        let path = home.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let launcher = tool(
+        "launch",
+        &format!(
+            "echo $$ > \"$LF_HOME/pid\"\nexec '{}' \"$@\"",
+            env!("CARGO_BIN_EXE_lf")
+        ),
+    );
+    let probe = tool("ssh", "touch \"$LF_HOME/unexpected-probe\"; exit 1");
+    let mut last = None;
+    for _ in 0..2 {
+        // A cold SSH relay goes through ensure(), just like install server.
+        let mut relay = isolated_lf::isolated_command(repo, home)
+            .args(["server", "connect"])
+            .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
+            .env("SHELL", &probe)
+            .env("LF_BIN", &launcher)
+            .spawn()
+            .unwrap();
+        let input = relay.stdin.as_mut().unwrap();
+        let mut output = BufReader::new(relay.stdout.take().unwrap()).lines();
+        writeln!(
+            input,
+            "{}",
+            serde_json::json!({"type":"hello","revision":REVISION,"min_revision":MIN_REVISION,
+            "client":{"kind":"machine","platform":"test","name":"peer","version":"1"}})
+        )
+        .unwrap();
+        let welcome: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        assert_eq!(welcome["type"], "welcome", "{welcome}");
+        writeln!(
+            input,
+            "{}",
+            serde_json::json!({"type":"peer_read","id":"p",
+            "operation":Read::MachineStateGet { status: None },
+            "repository":loopflow_model::durable::RepositoryId::new()})
+        )
+        .unwrap();
+        let answer: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        assert_eq!(answer["code"], "unavailable", "{answer}");
+        assert!(answer["message"]
+            .as_str()
+            .unwrap()
+            .contains("lf server resume"));
+        assert!(relay.wait().unwrap().success());
+        let running = status().unwrap();
+        assert!(running.ready);
+        assert_ne!(last, running.instance);
+        last = running.instance;
+        assert_eq!(running.revision, Some(REVISION));
+        assert_eq!(
+            fs::metadata(&running.socket).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!running.socket.with_file_name("held.sock").exists());
+        let mut client = Connection::open().unwrap();
+        for query in [
+            Read::ConfigCatalog {},
+            Read::MachineDoctor {},
+            Read::MachineStateGet { status: None },
+            Read::WorkList {
+                root: None,
+                depth: None,
+                include_ended: false,
+            },
+            Read::MachinesState { status: None },
+            Read::WorkspaceList {
+                work_id: None,
+                machine: None,
+            },
+            Read::SessionInventory {
+                work_id: None,
+                machine: None,
+                headless: false,
+                finished: false,
+                since: None,
+                after: None,
+                limit: 100,
+            },
+            Read::ConfigShow {
+                directory: repo.to_owned(),
+                skill: None,
+                flow: None,
+                step: None,
+            },
+        ] {
+            client
+                .query(&query)
+                .unwrap_or_else(|error| panic!("{query:?}: {error:#}"));
+        }
+        for args in [
+            &["server", "status"][..],
+            &["machine", "doctor", "--json"],
+            &["work", "ls", "--json"],
+            &["machine", "state", "--json"],
+            &["ready", "--json"],
+            &["session", "ls", "--json"],
+            &["worktree", "ls", "--json"],
+            &["config", "show", "--json"],
+        ] {
+            let result: Value = serde_json::from_str(&cli(args)).unwrap();
+            if args[1] == "doctor" {
+                assert_eq!(result["checks"][0]["status"], "ok", "{result}");
+                assert_eq!(result["checks"][1]["name"], "verification-hold");
+                assert_eq!(result["checks"][1]["status"], "warn");
+            }
+            if args[1] == "state" {
+                assert_eq!(result[0]["reading"]["kind"], "live", "{result}");
+                assert_eq!(
+                    result[1]["reading"]["reason"], "held for store verification",
+                    "{result}"
+                );
+            }
+            assert_eq!(versions(), before, "{args:?}");
+        }
+        for operation in [
+            rename(),
+            Operation::Server(ServerOperation::PlanSync { directory: None }),
+            Operation::Read(Read::HarnessCatalog {
+                work_id: None,
+                machine: None,
+                refresh: true,
+            }),
+            Operation::Read(Read::WorkspaceList {
+                work_id: None,
+                machine: Some(peer.clone()),
+            }),
+        ] {
+            let error = client.request(operation).unwrap_err();
+            assert!(error.to_string().contains("lf server resume"), "{error:#}");
+        }
+        let error = client
+            .subscribe(Read::MachinesState { status: None })
+            .unwrap_err();
+        assert!(error.to_string().contains("lf server resume"), "{error:#}");
+        let rejected = isolated_lf(repo, home, &["work", "create", "should-fail"])
+            .wait_with_output()
+            .unwrap();
+        assert!(!rejected.status.success());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("lf server resume"));
+        drop(client);
+        let pid = fs::read_to_string(home.join("pid")).unwrap();
+        assert!(std::process::Command::new("/bin/kill")
+            .args(["-TERM", pid.trim()])
+            .status()
+            .unwrap()
+            .success());
+        let lock = fs::File::open(running.socket.with_extension("lock")).unwrap();
+        fs2::FileExt::lock_exclusive(&lock).unwrap();
+        assert!(!running.socket.exists());
+        assert!(!home.join("unexpected-probe").exists());
+        assert_eq!(versions(), before);
+        assert_eq!(fs::read(&history).unwrap(), bytes);
+    }
+    // Keep the normal boot isolated from recovery and outbound delivery.
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("DELETE FROM runs; DELETE FROM tracker_actions;")
+        .unwrap();
+    cli(&["server", "resume"]);
+    assert!(!home.join("verification-hold").exists());
+    assert_ne!(status().unwrap().instance, last);
+    Connection::open().unwrap().request(rename()).unwrap();
+    let normal = status().unwrap().instance;
+    cli(&["server", "hold"]);
+    assert_ne!(status().unwrap().instance, normal);
+    assert!(Connection::open().unwrap().request(rename()).is_err());
+}
+
+#[test]
+fn held_server_reads_never_initialize_a_missing_file_or_finish_a_migration() {
+    use loopflow_execution::installation::server::{start_mode, ServerStart};
+    use loopflow_execution::store::{migrations, opening::open_read_only_validated};
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let path = home.path().join("loopflow.db");
+    fs::write(home.path().join("verification-hold"), "incomplete").unwrap();
+    assert_eq!(start_mode(home.path()).unwrap(), ServerStart::Held);
+    assert!(open_read_only_validated(&path).is_err());
+    assert!(!path.exists());
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    migrations::apply_before_migration(&conn, "unify_work_tree");
+    let before = migrations::latest_applied_version_sqlite(&conn).unwrap();
+    assert!(open_read_only_validated(&path).is_err());
+    assert_eq!(
+        migrations::latest_applied_version_sqlite(&conn).unwrap(),
+        before
+    );
+    assert!(!home.path().join("history.db").exists());
+}

@@ -57,6 +57,25 @@ pub fn report() -> Result<DoctorReport> {
         Some(error) => Check::fail("store", error.clone()),
         None => Check::ok("store", "selected database is compatible with this build"),
     }];
+    // The cutover audit must not run external diagnostics (Git, process
+    // inspection, etc.) on behalf of a held server.
+    let hold = loopflow_execution::installation::server::held_since(
+        &loopflow_execution::store::lf_home_dir(),
+    );
+    let check = match hold {
+        Ok(None) => None,
+        Ok(Some(since)) => Some(Check::warn("verification-hold", format!(
+            "Machine is held for store verification since {since}. Run `lf server resume` to start effects"
+        ))),
+        Err(error) => Some(Check::fail("verification-hold", format!("Cannot read verification hold: {error:#}"))),
+    };
+    if let Some(check) = check {
+        checks.push(check);
+        return Ok(DoctorReport {
+            store: store_report,
+            checks,
+        });
+    }
     // Binary freshness remains useful when the store cannot open.
     checks.extend(check_installation(&database_path));
     checks.push(check_history(

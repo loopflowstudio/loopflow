@@ -431,11 +431,15 @@ fn commit<T>(
 
 /// Attach the history of the store at `store` to `conn` read-only as
 /// `history`, so readers name `history.session_history` and `history.turns`,
-/// making a missing file and its schema first. A file a store cannot reach is
+/// creating a missing file only on a writable open. An unreachable file is
 /// a recording gap, never a failed open: readers then see it empty.
 pub(crate) fn attach(conn: &Connection, store: &Path) {
     let attached = (|| -> StoreResult<()> {
         if !history_path(store).exists() {
+            if conn.is_readonly("main")? {
+                attach_empty(conn);
+                return Ok(());
+            }
             open_writer(store)?;
         }
         attach_existing(conn, store)

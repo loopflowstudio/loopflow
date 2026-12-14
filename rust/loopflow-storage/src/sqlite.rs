@@ -895,6 +895,12 @@ impl SqliteStore {
         if require_shared {
             validate_shared_read_only(path, build, &conn)?;
         } else if super::migration_runner::requires_migration_sqlite(build, &conn)? {
+            if !may_apply_migrations {
+                return Err(StoreError::InvalidData(format!(
+                    "{} needs migration before read-only verification",
+                    path.display()
+                )));
+            }
             drop(conn);
             drop(Self::open_prepared(
                 path,

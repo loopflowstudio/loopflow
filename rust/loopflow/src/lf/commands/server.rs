@@ -95,7 +95,16 @@ pub(super) fn print_subscription(
 }
 
 pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
+    use loopflow_execution::installation::server::{self, ServerStart};
     match command {
+        ServerCommand::Hold | ServerCommand::Resume => {
+            server::delegate_selected()?;
+            server::set_hold(if matches!(command, ServerCommand::Hold) {
+                ServerStart::Held
+            } else {
+                ServerStart::Normal
+            })
+        }
         ServerCommand::Receipt {
             request_id,
             task,

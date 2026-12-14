@@ -1372,6 +1372,57 @@ fn checkout_task(directory: &Path, wave: Option<&str>) -> anyhow::Result<Option<
     }
 }
 
+// Some CLI commands admit a Process, reconnect a repository, or execute
+// locally before they reach server admission. Check before those paths too.
+fn verification_command(cli: &Cli) -> bool {
+    use loopflow::lf::{
+        ConfigCommand, MachineCommand, SelfCommand, ServerCommand, SessionCommand, WorktreeCommand,
+    };
+    match &cli.command {
+        Some(Commands::Server { cmd }) => matches!(
+            cmd,
+            ServerCommand::Hold
+                | ServerCommand::Resume
+                | ServerCommand::Run
+                | ServerCommand::Connect
+                | ServerCommand::Status { .. }
+                | ServerCommand::Describe { .. }
+        ),
+        Some(
+            Commands::Self_ {
+                cmd: SelfCommand::Install { .. },
+            }
+            | Commands::Help { .. },
+        ) => true,
+        Some(
+            Commands::Machine {
+                cmd:
+                    MachineCommand::Doctor {
+                        planning: false,
+                        prune: false,
+                        retention: false,
+                    }
+                    | MachineCommand::State { subscribe: false },
+            }
+            | Commands::Ready { subscribe: false }
+            | Commands::Config {
+                cmd: Some(ConfigCommand::Show { .. }),
+                ..
+            }
+            | Commands::Worktree {
+                cmd: WorktreeCommand::Ls { sync: false },
+            },
+        ) => true,
+        Some(Commands::Task {
+            cmd: TaskCommand::List(args),
+        }) => !args.subscribe,
+        Some(Commands::Session {
+            cmd: SessionCommand::List(args),
+        }) => !args.subscribe && !args.finished && args.work.is_none(),
+        _ => false,
+    }
+}
+
 fn run() -> anyhow::Result<()> {
     loopflow_execution::installation::dispatch_entry_gate(
         &loopflow_execution::installation::ArtifactRole::Cli,
@@ -1435,10 +1486,13 @@ fn run() -> anyhow::Result<()> {
         repository.is_none() || remote_repo.is_none(),
         "select one destination repository"
     );
+    use loopflow_execution::installation::server::{start_mode, ServerStart, HELD};
+    let held = start_mode(&loopflow_execution::store::lf_home_dir())? == ServerStart::Held;
     let mut local_address = None;
     if let Some((machine, command)) =
         loopflow::lf::navigation::machine_invocation(&raw_args).map_err(usage_exit)?
     {
+        anyhow::ensure!(!held, HELD);
         anyhow::ensure!(
             std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_none(),
             "an addressed Machine command cannot select a second Machine"
@@ -1482,6 +1536,10 @@ fn run() -> anyhow::Result<()> {
     if let Ok(normalized) = loopflow::lf::navigation::normalize_args(raw_args.clone()) {
         if let Ok(mut cli) = Cli::try_parse_from(reorder_args(normalized)).and_then(Cli::checked) {
             select_repository(&mut cli);
+            if held {
+                anyhow::ensure!(verification_command(&cli), HELD);
+                journal::mark_effect_free_read();
+            }
             match &cli.command {
                 Some(Commands::Config { cmd: None, matrix }) => {
                     let _settings = loopflow_execution::config::settings::select_invocation(
@@ -1830,7 +1888,7 @@ fn run() -> anyhow::Result<()> {
             )
         )
         || matches!(&cli.command, Some(Commands::Session { .. }));
-    if reads_work && !cli.explain && !reads_task_checkout(&cli) {
+    if !held && reads_work && !cli.explain && !reads_task_checkout(&cli) {
         loopflow_execution::repository::location::reconnect_current()?;
     }
     loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;

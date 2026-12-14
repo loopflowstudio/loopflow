@@ -1505,7 +1505,9 @@ while IFS= read -r ignored; do :; done"#,
 
                 let held = registry.clone();
                 let once = tokio::task::spawn_blocking(move || {
-                    super::super::machines::read(None, &Default::default(), || held.held_machines())
+                    super::super::machines::read(None, Some(&Default::default()), || {
+                        held.held_machines()
+                    })
                 })
                 .await
                 .unwrap()

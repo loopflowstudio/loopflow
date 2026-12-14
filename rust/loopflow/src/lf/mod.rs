@@ -1208,6 +1208,10 @@ pub enum ServerCommand {
     /// needed; another Machine runs it over SSH to reach the server.
     #[command(hide = true)]
     Connect,
+    /// Hold this Machine for read-only store verification across server starts.
+    Hold,
+    /// End the verification hold and start normal service, including recovery and sync.
+    Resume,
     /// Report local readiness without registering or starting anything.
     Status {
         /// Read the running server's counters instead: threads, SQLite opens, spawns, held facts

@@ -632,7 +632,9 @@ pub fn list_sessions(args: &SessionListArgs, json: bool) -> anyhow::Result<()> {
         return subscribe_list(filter, loopflow_execution::read_stream::Transport::Stdio).map(drop);
     }
     loopflow_execution::runtime::block_on(async {
-        let store = open_shared_store().await?;
+        let store = Arc::new(loopflow_execution::store::open_read_only_store(
+            &storage_config_from_env()?,
+        )?);
         list(&store, json, &filter).await
     })
 }
@@ -808,7 +810,9 @@ pub(crate) fn read_once(
     filter: &loopflow_execution::session::SessionFilter,
 ) -> anyhow::Result<serde_json::Value> {
     loopflow_execution::runtime::block_on(async {
-        let store = open_shared_store().await?;
+        let store = Arc::new(loopflow_execution::store::open_read_only_store(
+            &storage_config_from_env()?,
+        )?);
         read_list(&store, filter).await
     })
 }

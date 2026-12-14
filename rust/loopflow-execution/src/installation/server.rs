@@ -18,24 +18,95 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::SupervisorJob;
 
+const HOLD: &str = "verification-hold";
+pub const HELD: &str =
+    "This Machine is held for store verification. Run `lf server resume` to start it.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerStart {
+    Normal,
+    Held,
+}
+
+/// Presence alone holds the Machine, even if the timestamp is unreadable.
+pub fn start_mode(home: &Path) -> Result<ServerStart> {
+    match fs::symlink_metadata(home.join(HOLD)) {
+        Ok(_) => Ok(ServerStart::Held),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ServerStart::Normal),
+        Err(error) => Err(error).context("check Machine verification hold"),
+    }
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Hold {
+    held_at: String,
+}
+
+pub fn held_since(home: &Path) -> Result<Option<String>> {
+    if start_mode(home)? == ServerStart::Normal {
+        return Ok(None);
+    }
+    let hold: Hold = serde_json::from_slice(&fs::read(home.join(HOLD))?)?;
+    Ok(Some(hold.held_at))
+}
+
+/// Change mode with registration and direct starts excluded. A server can
+/// own admission before its socket is listening, or while draining after unlink.
+pub fn set_hold(mode: ServerStart) -> Result<()> {
+    let home = crate::store::lf_home_dir();
+    fs::create_dir_all(&home)?;
+    let mut fence = EpochFence::lock(&home)?;
+    if start_mode(&home)? == mode {
+        drop(fence);
+        if mode == ServerStart::Normal {
+            ensure()?;
+        }
+        return Ok(());
+    }
+    let running = fence.was_running()?;
+    fence.stop_server()?;
+    match mode {
+        ServerStart::Held => {
+            let held_at = time::OffsetDateTime::now_utc()
+                .format(&time::format_description::well_known::Rfc3339)?;
+            let mut bytes = serde_json::to_vec(&Hold { held_at })?;
+            bytes.push(b'\n');
+            crate::config::files::atomic_write(&home.join(HOLD), &bytes)?;
+        }
+        ServerStart::Normal => {
+            fs::remove_file(home.join(HOLD))?;
+            super::sync_directory(&home)?;
+        }
+    }
+    drop(fence.admission.take());
+    if running || mode == ServerStart::Normal {
+        ensure_locked(&fence.home, &fence.socket)?;
+    }
+    Ok(())
+}
+
 pub fn ensure() -> Result<crate::machine::client::Status> {
     let home = crate::store::lf_home_dir();
     fs::create_dir_all(&home).with_context(|| format!("create Machine home {}", home.display()))?;
     let home = home.canonicalize()?;
     let socket = crate::machine::socket_path_at(&home)?;
     let _lock = install_lock(&socket)?;
+    ensure_locked(&home, &socket)
+}
+
+fn ensure_locked(home: &Path, socket: &Path) -> Result<crate::machine::client::Status> {
     // A server that answers is ready for every client; only this command
     // also asks that it be the selected installation, replacing one left
     // running by the build before a promotion.
     let selected = super::file_sha256(&std::env::current_exe()?)?;
     super::authorize_server_start(&selected)?;
-    let before = crate::machine::client::status_at(&socket)?;
+    let before = crate::machine::client::status_at(socket)?;
     if ready_at_build(&before, &selected) {
         return Ok(before);
     }
     let executable = crate::os_process::resolve_lf_binary()?;
-    register(&home, &executable, before.listening)?;
-    wait_until_ready(&socket, &selected)
+    register(home, &executable, before.listening)?;
+    wait_until_ready(socket, &selected)
 }
 
 fn ready_at_build(status: &crate::machine::client::Status, sha256: &str) -> bool {

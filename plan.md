@@ -80,9 +80,7 @@ Pass 1 complete in 5147141e5f and 6128f06cfc. Both held_server tests in rust/loo
 
 Pass 2 complete in 9be7d9079d. 59 install tests passed (two fixture entry points ignored), four stubbed shell/runbook checks passed, and .lf/scratch/released-handoff.py verified a9c2ac935 passes LF_INSTALL_HOLD without selecting the new installer or pinning the reviewed build. Explicit held promotions require a settled install, drain the server under both locks before advancement, leave Desktop closed and preserve the marker through failure. Start the candidate with lf install server for verification.
 
-### Pass 3: Cutover verification runbook & repo gates
-- Verify and finish existing docs/dev/cutover-verification.md against the fixture, verify SQL including ledger against the actual candidate and review references. Add release/unreleased/ note if needed. Check incoming docs/dev/cutover-writers.md link from ed2bc9.
-- Run `cargo fmt --check`, `uv run python scripts/check_repo_rules.py`, and `uv run python scripts/check_architecture.py` (no full suites).
+Pass 3 complete in 9b7183598a. Runbook SQL and comparison passed on a synthetic 158 → 165 replay, including changed action, receipt and cycle detection. Two isolated held starts kept matching hashes. Darwin/Linux staged candidate fixtures, formatting, repo rules and architecture passed. Review the sibling links when ed2bc9 and 7dddca land and align ed2bc9's Doctor expectations with the manual held inventory before cutover.
 
 ## Deferred findings
 

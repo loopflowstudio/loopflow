@@ -37,8 +37,8 @@ A Machine home is held whenever `<LF_HOME>/verification-hold` exists beside
 `loopflow.db`. Because the file lives inside `<LF_HOME>` rather than `/tmp`, it
 survives a reboot.
 
-While the hold file exists, every server start comes up held. This includes
-`launchd` or `systemd`, `lf install server`, Loopflow Desktop and a peer's
+While the hold file exists, the candidate always starts held.
+This includes `launchd` or `systemd`, `lf install server`, Loopflow Desktop and a peer's
 `lf server connect`.
 
 - **Enabled:** local Unix socket (`0o600`), local `Status`/`Hello`, and
@@ -154,9 +154,10 @@ Perform this sequence on **both Machines** so both are held before either is
 resumed.
 
 Quit Loopflow Desktop and keep it quit. Complete writer exclusion and the
-paired backup. Use a terminal outside any running Session, with the default
-Machine home. Keep the verified candidate files available until verification
-finishes.
+paired backup. Start from a settled installation. A held promotion refuses
+an unfinished switch because recovery could run a different build. Use a
+terminal outside any running Session, with the default Machine home. Keep
+the verified candidate files available until verification finishes.
 
 **Do not run the old `lf install` for this cutover.** At `a9c2ac935`, stable
 and preview choose a stream release and use the script embedded in the old
@@ -195,7 +196,9 @@ lf machine doctor
 
 Expect `store` to report `ok` and `verification-hold` to report `warn` with
 the start time. If the Machine already runs the verified build, `lf server hold`
-can place the hold without a promotion.
+can place the hold without a promotion. If promotion fails, keep older
+binaries stopped and follow the paired restore procedure. Do not resume a
+partially promoted installation.
 
 ## 3. Held verification pass (C.2.2)
 
@@ -209,8 +212,8 @@ connections for as long as the hold exists.
 lf server status
 ```
 
-If `ready` is `false` because no server was running prior to the install, start
-it the normal way:
+The held promotion stops the previous server. If `ready` is `false`, start
+the selected server under the hold:
 
 ```bash
 lf install server

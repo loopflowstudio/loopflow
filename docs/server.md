@@ -549,24 +549,30 @@ and read the store. An inactive server stays off until needed.
 
 ### Hold a Machine for store verification
 
-To verify a migrated store before recovery, retention, tracker sends, Hub sync,
-or peer SSH start, install or run under a verification hold:
+Use a verification hold to check a migrated store before recovery, retention,
+tracker sends, Hub sync, or peer SSH start.
 
 ```bash
 lf install --hold        # place <LF_HOME>/verification-hold before migrating
 lf machine doctor        # confirms the Machine is held
+lf install server        # start the selected server under the hold
 lf server status         # check revision and executable against the candidate
-lf server resume         # remove the hold and replace with a normal server
 ```
 
-While `<LF_HOME>/verification-hold` exists, every server start on that Machine
-(`launchd`/`systemd`, `lf install server`, agent launches, or a peer's
-`lf server connect`) comes up held. The server accepts the local verification
+A held promotion stops the previous server before migration and leaves
+Desktop closed. It requires a settled installation. If a switch fails after
+the hold is placed, keep the Machine held and older builds stopped.
+
+While `<LF_HOME>/verification-hold` exists, the selected build starts held
+under `launchd` or `systemd`, through `lf install server`, on an agent launch,
+or when a peer runs `lf server connect`. The server accepts the local verification
 reads in the runbook and diagnostics. Writes, subscriptions, peer connections
 and background workers stay off. Doctor reports only the store and hold. Use
 `lf server hold` to place the hold without installing, or promote the staged
 candidate directly for a cutover to an exact build. See
 [Cutover verification](dev/cutover-verification.md) for the full runbook.
+
+After verification, run `lf server resume`. Recovery starts immediately.
 
 To restore disabled background access, enable Loopflow in macOS System
 Settings or enable its user service on Linux. Status checks, Retry, and

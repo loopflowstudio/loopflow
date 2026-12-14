@@ -64,16 +64,10 @@ pub fn set_hold(mode: ServerStart) -> Result<()> {
         return Ok(());
     }
     let running = fence.was_running()?;
-    fence.stop_server()?;
     match mode {
-        ServerStart::Held => {
-            let held_at = time::OffsetDateTime::now_utc()
-                .format(&time::format_description::well_known::Rfc3339)?;
-            let mut bytes = serde_json::to_vec(&Hold { held_at })?;
-            bytes.push(b'\n');
-            crate::config::files::atomic_write(&home.join(HOLD), &bytes)?;
-        }
+        ServerStart::Held => fence.hold()?,
         ServerStart::Normal => {
+            fence.stop_server()?;
             fs::remove_file(home.join(HOLD))?;
             super::sync_directory(&home)?;
         }
@@ -244,8 +238,25 @@ impl EpochFence {
         Ok(self.prior_server.is_some() || !self.running_supervisors()?.is_empty())
     }
 
+    /// Drain an existing normal server, then keep every subsequent start held.
+    /// A promotion keeps this fence until the candidate owns the store.
+    pub fn hold(&mut self) -> Result<()> {
+        self.stop_server()?;
+        if start_mode(&self.home)? == ServerStart::Held {
+            return Ok(());
+        }
+        let held_at = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)?;
+        let mut bytes = serde_json::to_vec(&Hold { held_at })?;
+        bytes.push(b'\n');
+        crate::config::files::atomic_write(&self.home.join(HOLD), &bytes)
+    }
+
     /// Stop supervised and detached servers, then hold admission until selection commits.
     pub fn stop_server(&mut self) -> Result<()> {
+        if self.admission.is_some() {
+            return Ok(());
+        }
         let admission = open_lock(&self.socket.with_extension("lock"))?;
         let mut processes: Vec<_> = self.prior_server.take().into_iter().collect();
         processes.extend(serving_process(&self.socket)?);

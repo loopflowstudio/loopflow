@@ -46,10 +46,23 @@ mod published;
 pub(crate) use published::rental_cli;
 pub use published::Stream;
 
-pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>, json: bool) -> Result<()> {
+pub fn run(
+    stream: Option<Stream>,
+    command: Option<&InstallCommand>,
+    hold: bool,
+    json: bool,
+) -> Result<()> {
     let private_bin = select_private_bin()?;
+    if hold
+        && private_bin.is_some()
+        && matches!(command, None | Some(InstallCommand::Promote { .. }))
+    {
+        anyhow::bail!(
+            "private installs only copy the CLI. Use `lf server hold` in the selected Home"
+        );
+    }
     let Some(command) = command else {
-        return published::install(stream, private_bin.as_deref());
+        return published::install(stream, private_bin.as_deref(), hold);
     };
     let private = private_bin.is_some();
     match command {
@@ -97,6 +110,7 @@ pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>, json: bool)
             },
             *sync_skills,
             *preview,
+            hold,
         ),
     }
 }
@@ -2023,7 +2037,15 @@ fn quiesce_switch_app(
 
 #[cfg(target_os = "macos")]
 fn resume_switch_app(receipt: &loopflow_execution::installation::SwitchReceipt) -> Result<()> {
-    if !receipt.app_was_running {
+    if !receipt.app_was_running
+        || installation::server::start_mode(
+            receipt
+                .target
+                .store
+                .parent()
+                .context("switch store has no Machine home")?,
+        )? == installation::server::ServerStart::Held
+    {
         return Ok(());
     }
     let app = receipt
@@ -2386,15 +2408,33 @@ fn lock_switch_server(store: &Path) -> Result<EpochFence> {
     EpochFence::lock(store.parent().context("switch store has no Machine home")?)
 }
 
-fn plan_switch_fence(receipt: &mut SwitchReceipt) -> Result<Option<EpochFence>> {
+fn hold_installation(store: &Path) -> Result<EpochFence> {
+    let mut fence = lock_switch_server(store)?;
+    fence.hold()?;
+    eprintln!("Machine held for verification. Run `lf server resume` after verification.");
+    Ok(fence)
+}
+
+fn plan_switch_fence(receipt: &mut SwitchReceipt, hold: bool) -> Result<Option<EpochFence>> {
+    let hold = hold
+        .then(|| hold_installation(&receipt.target.store))
+        .transpose()?;
     let Some(target_planning_epoch) = installation::pending_planning_epoch(&receipt.target.store)?
     else {
-        return Ok(None);
+        return Ok(hold);
     };
-    let fence = lock_switch_server(&receipt.target.store)?;
+    // Never restore an older executable that may ignore the marker.
+    let (fence, was_running) = match hold {
+        Some(fence) => (fence, false),
+        None => {
+            let fence = lock_switch_server(&receipt.target.store)?;
+            let running = fence.was_running()?;
+            (fence, running)
+        }
+    };
     receipt.server_fence = Some(ServerFence {
         target_planning_epoch,
-        was_running: fence.was_running()?,
+        was_running,
     });
     receipt.recovery_owner = installation::RecoveryOwner::Candidate;
     Ok(Some(fence))
@@ -2601,6 +2641,28 @@ fn advance_switch_store(root: &Path, receipt: &mut SwitchReceipt, verdict: &Verd
             receipt.id
         )),
     }
+}
+
+fn advance_installation(
+    root: &Path,
+    switch: &mut SwitchReceipt,
+    hold: bool,
+    in_place: bool,
+    verdict: &Verdict,
+) -> Result<Option<EpochFence>> {
+    let fence = plan_switch_fence(switch, hold)?;
+    installation::write_switch(root, switch)?;
+    if !in_place {
+        if let Err(error) = quiesce_switch_app(root, switch) {
+            return Err(restore_after_error(root, switch, fence, error));
+        }
+    }
+    if switch.server_fence.is_some() {
+        let fence = fence.context("planning epoch change requires a server fence")?;
+        return advance_fenced_store(root, switch, fence, fenced_switch_verdict).map(Some);
+    }
+    advance_switch_store(root, switch, verdict)?;
+    Ok(fence)
 }
 
 fn fenced_switch_verdict(receipt: &SwitchReceipt) -> Result<Verdict> {
@@ -2936,6 +2998,7 @@ fn promote_from_installation(
     artifacts: PromotionArtifacts<'_>,
     candidate_binary: &Path,
     preview_only: bool,
+    hold: bool,
 ) -> Result<Option<PromotedBuild>> {
     let lock = loopflow_execution::promotion_lock::acquire_exclusive()
         .context("acquire the exclusive promotion lock")?;
@@ -2946,7 +3009,7 @@ fn promote_from_installation(
         loopflow_execution::installation::InstallationState::Settled(active) => Some(*active),
         loopflow_execution::installation::InstallationState::Switching(receipt) => {
             return Err(anyhow!(
-                "install switch {} became active while waiting for the promotion lock; rerun promotion to recover it",
+                "install switch {} is unfinished. Recover that switch before starting a new promotion",
                 receipt.id
             ))
         }
@@ -3020,6 +3083,10 @@ fn promote_from_installation(
                 &store_path,
             )?
         {
+            // A matching executable can still be serving in normal mode.
+            if hold {
+                hold_installation(&store_path)?;
+            }
             if let Some(app) = artifacts.app_target {
                 converge_release_app(app);
             }
@@ -3091,26 +3158,8 @@ fn promote_from_installation(
         disposable_store_owned: false,
         server_fence: None,
     };
-    let fence = plan_switch_fence(&mut switch)?;
-    loopflow_execution::installation::write_switch(&root, &switch)?;
     let in_place = artifacts.app_source.is_some() && artifacts.app_source == artifacts.app_target;
-    if !in_place {
-        if let Err(error) = quiesce_switch_app(&root, &mut switch) {
-            return Err(restore_after_error(&root, &switch, fence, error));
-        }
-    }
-    let fence = match fence {
-        Some(fence) => Some(advance_fenced_store(
-            &root,
-            &mut switch,
-            fence,
-            fenced_switch_verdict,
-        )?),
-        None => {
-            advance_switch_store(&root, &mut switch, &preview.verdict)?;
-            None
-        }
-    };
+    let fence = advance_installation(&root, &mut switch, hold, in_place, &preview.verdict)?;
     activate_switch_targets(&root, &mut switch, prepared.staged_app.as_deref())?;
     finish_switch(
         &root,
@@ -3232,11 +3281,20 @@ fn verify_promoted_server(
     Ok(())
 }
 
-fn promote(artifacts: PromotionArtifacts<'_>, sync_skills: bool, preview_only: bool) -> Result<()> {
-    recover_switch(None)?;
+fn promote(
+    artifacts: PromotionArtifacts<'_>,
+    sync_skills: bool,
+    preview_only: bool,
+    hold: bool,
+) -> Result<()> {
+    // An unrelated interrupted switch can advance a different candidate before
+    // this one is validated. A held promotion requires a settled installation.
+    if !hold {
+        recover_switch(None)?;
+    }
     let current = fs::canonicalize(std::env::current_exe()?)?;
     let app_target = artifacts.app_target;
-    let promoted = promote_from_installation(artifacts, &current, preview_only)?;
+    let promoted = promote_from_installation(artifacts, &current, preview_only, hold)?;
     if !preview_only && !promoted.as_ref().is_some_and(|build| build.fenced) {
         if let Err(error) = refresh_after_promotion() {
             eprintln!("warning: installed Loopflow server is unavailable ({error:#}); `lf server status` reports readiness");

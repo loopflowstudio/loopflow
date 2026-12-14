@@ -2468,6 +2468,9 @@ pub enum SelfCommand {
 A stream whose build cannot open this Machine's store keeps the installed lf until it can."
     )]
     Install {
+        /// Hold the Machine for verification before migration until `lf server resume`
+        #[arg(long, global = true, env = "LF_INSTALL_HOLD", value_parser = clap::builder::BoolishValueParser::new())]
+        hold: bool,
         /// Follow the newest green main build (needs `gh` auth)
         #[arg(long, group = "stream")]
         dev: bool,
@@ -3319,6 +3322,7 @@ mod tests {
                     dev: false,
                     preview: false,
                     stable: false,
+                    hold: false,
                     cmd: None
                 }
             })
@@ -3338,6 +3342,7 @@ mod tests {
                     dev: false,
                     preview: true,
                     stable: false,
+                    hold: false,
                     cmd: None
                 }
             })

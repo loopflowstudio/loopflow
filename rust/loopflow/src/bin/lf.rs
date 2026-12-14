@@ -1974,6 +1974,7 @@ fn run() -> anyhow::Result<()> {
                 dev,
                 preview,
                 stable,
+                hold,
                 cmd,
             },
     }) = &cli.command
@@ -1986,7 +1987,7 @@ fn run() -> anyhow::Result<()> {
         ]
         .into_iter()
         .find_map(|(chosen, stream)| chosen.then_some(stream));
-        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), cli.json);
+        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), *hold, cli.json);
     }
 
     {

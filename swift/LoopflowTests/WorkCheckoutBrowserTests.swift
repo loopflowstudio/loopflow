@@ -159,7 +159,7 @@ enum CheckoutBrowserFixture {
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workChanges:
                 return ReadOutput("""
-                    {"issue_identifier":"Review","task_id":"work_review","base_commit":"abc","head_commit":"def",
+                    {"identifier":"Review","work_id":"\(work.rawValue)","base_commit":"abc","head_commit":"def",
                     "commits":[],"scratch":[],"scratch_truncated":false,"files":[
                     {"path":"Sources/Transport.swift","old_path":null,"committed":false,"staged":false,
                     "unstaged":true,"untracked":false,"changes":1,"lines":{"added":2,"removed":1}},
@@ -181,8 +181,8 @@ enum CheckoutBrowserFixture {
                      }
                     """
                 let diff: [String: Any] = [
-                    "path": path ?? "", "issue_identifier": "Review", "task_id": work.rawValue,
-                    "base_commit": "abc", "patch": patch, "binary": false, "truncated": false
+                    "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
+                    "base_commit": "abc", "head_commit": NSNull(), "patch": patch, "binary": false, "truncated": false
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: diff), as: UTF8.self))
             default:

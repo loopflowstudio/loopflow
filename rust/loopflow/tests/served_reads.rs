@@ -1888,13 +1888,12 @@ fn served_session_adoption_matches_cli_without_new_execution() {
             let cli = cli();
             (cli, adopt())
         };
-        let row = answer.as_object_mut().unwrap().remove("row").unwrap();
-        assert_eq!(row["task"]["id"], answer["task"]["id"]);
-        // The served envelope retains the released evidence keys for Desktop.
+        assert!(answer.get("row").is_none(), "{answer}");
+        // The served envelope retains the released evidence keys on `task`/`parent`.
         // The CLI flattens the same evidence beside the saved Work.
         let mut common = cli.clone();
         let fields = common.as_object_mut().unwrap();
-        assert_eq!(fields.remove("runtime").unwrap(), row["runtime"]);
+        fields.remove("runtime");
         for (served, current) in [
             ("state", "lifecycle"),
             ("graph", "position"),
@@ -1921,7 +1920,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         );
         let first = &cli["task"];
         assert_eq!(first["title"], "Keep the conversation");
-        assert_eq!(first["parent_id"], row["task"]["repo_id"]);
+        assert_eq!(first["parent_id"], cli["parent"]["id"]);
         assert!(
             cli["worktree"].is_null(),
             "repository conversation must not adopt the shared checkout"
@@ -3512,7 +3511,8 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     // A repeat returns the same receipt; the reads beside it are taken again.
     let receipt = |mut answer: serde_json::Value| {
         let fields = answer.as_object_mut().unwrap();
-        for read in ["session", "row", "parent"] {
+        assert!(!fields.contains_key("row"));
+        for read in ["session", "parent"] {
             fields.remove(read).unwrap();
         }
         answer
@@ -3543,6 +3543,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         }))
         .unwrap()
         .result;
+    assert_eq!(found["kind"], "work.create");
     assert_eq!(found["result"]["task"]["id"], first["task"]["id"]);
     assert_eq!(found["result"]["task"]["title"], first["task"]["title"]);
     assert_eq!(found["result"]["milestone"], first["milestone"]);

@@ -22,6 +22,23 @@ public struct CreationLookup: Codable, Sendable {
         case creationId = "creation_id", taskId = "task_id", sessionId = "session_id"
     }
 
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        disposition = try fields.decode(Disposition.self, forKey: .disposition)
+        explanation = try fields.decode(String.self, forKey: .explanation)
+        run = try fields.decode(Bool.self, forKey: .run)
+        artifactKey = try fields.decode(String?.self, forKey: .artifactKey)
+        launch = try fields.decode(JSONValue?.self, forKey: .launch)
+        createdAt = try fields.decode(Int64.self, forKey: .createdAt)
+        updatedAt = try fields.decode(Int64.self, forKey: .updatedAt)
+        creationId = try fields.decode(String.self, forKey: .creationId)
+        kind = try fields.decode(String.self, forKey: .kind)
+        milestone = try fields.decode(String.self, forKey: .milestone)
+        result = try fields.decode(JSONValue?.self, forKey: .result)
+        taskId = try fields.decode(String?.self, forKey: .taskId)
+        sessionId = try fields.decode(String?.self, forKey: .sessionId)
+    }
+
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(creationId, forKey: .creationId)

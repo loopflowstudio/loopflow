@@ -928,7 +928,7 @@ fn local_planning_migration_preserves_released_links() {
 #[test]
 fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
     use loopflow_storage::sqlite::creation::{
-        CreationIdentity, RecoveryDisposition, TaskAdmission, TaskCreationRecord,
+        CreationIdentity, RecoveryDisposition, TaskAdmission, TaskCreationRecord, WORK_CREATE_KIND,
     };
     let directory = tempfile::tempdir().unwrap();
     let store =
@@ -953,7 +953,7 @@ fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
         let record = TaskCreationRecord {
             identity: CreationIdentity {
                 request_id: request.into(),
-                kind: "task.create",
+                kind: WORK_CREATE_KIND,
                 fingerprint: "f".into(),
                 run: true,
             },

@@ -58,7 +58,6 @@ public enum TaskState: String, Codable, Sendable, Hashable {
     case abandoned
 
     public var label: String { rawValue.replacingOccurrences(of: "_", with: " ") }
-    public var isTerminal: Bool { self == .done || self == .abandoned }
 }
 
 public struct WorkReference: Codable, Sendable, Hashable {

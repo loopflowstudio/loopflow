@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
 
+pub const WORK_CREATE_KIND: &str = "work.create";
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreationReceipt {
     pub disposition: RecoveryDisposition,
@@ -14,10 +16,15 @@ pub struct CreationReceipt {
     pub creation_id: String,
     pub kind: String,
     pub milestone: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub task_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub session_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub artifact_key: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub result: Option<serde_json::Value>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub launch: Option<serde_json::Value>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -120,7 +127,7 @@ impl SqliteStore {
         }).optional()?;
         row.map(|(mut receipt, result, launch)| {
             receipt.result = result.map(|text| serde_json::from_str(&text)).transpose()?;
-            if receipt.kind == "task.create" {
+            if receipt.kind == WORK_CREATE_KIND {
                 if let Some(result) = &mut receipt.result {
                     for (stored, wire) in TASK_RECEIPT_FIELDS {
                         rename_task_field(result, stored, wire);
@@ -301,7 +308,7 @@ fn recovery_in(
                 _ => (Inspect, "Run admission needs inspection"),
             })
         }
-        "task.create" => {
+        WORK_CREATE_KIND => {
             let exists: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND planning_deleted_at IS NULL)",
                 [&receipt.task_id],

@@ -4589,6 +4589,46 @@ mod tests {
     }
 
     #[test]
+    fn work_create_receipt_kind_preserves_retry_identity_and_recovery() {
+        use crate::sqlite::creation::{CreationIdentity, RecoveryDisposition, WORK_CREATE_KIND};
+        let conn = open();
+        apply_before_migration(&observers(), &build(), &conn, "work_create_receipt_kind");
+        conn.execute_batch(
+            r#"INSERT INTO creation_receipts
+               (request_id,kind,fingerprint,run,task_id,milestone,result,created_at,updated_at)
+               VALUES ('retry','task.create','original',0,'removed','filed',
+                       '{"task":{"linear_id":"issue"}}',1,2),
+                      ('other','session.new','other',0,NULL,'stopping',NULL,1,2)"#,
+        )
+        .unwrap();
+        apply_draft(&conn, "work_create_receipt_kind");
+        let store =
+            crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let receipt = store.creation_receipt("retry").unwrap().unwrap();
+        assert_eq!(receipt.kind, "work.create");
+        assert_eq!(receipt.result.unwrap()["task"]["tracker_id"], "issue");
+        assert_eq!(receipt.disposition, RecoveryDisposition::Inspect);
+        assert_eq!(receipt.explanation, "The created Task was removed");
+        assert_eq!(
+            store.creation_receipt("other").unwrap().unwrap().kind,
+            "session.new"
+        );
+
+        let mut retry = CreationIdentity {
+            request_id: "retry".into(),
+            kind: WORK_CREATE_KIND,
+            fingerprint: "original".into(),
+            run: false,
+        };
+        store.check_creation(&retry).unwrap();
+        retry.fingerprint = "different".into();
+        assert!(matches!(
+            store.check_creation(&retry),
+            Err(crate::StoreError::Stale(_))
+        ));
+    }
+
+    #[test]
     fn conversation_admission_preserves_started_history_and_starts_only_on_input() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         apply_before_migration(&observers(), &build(), &conn, "session_admission");

@@ -10,8 +10,7 @@ public enum PendingCommand: Equatable, Sendable {
     case complete(task: String)
     case abandon(task: String)
     case reopen(task: String)
-    /// `owner` is who the Machine will name.
-    case claim(task: String, owner: TaskOwner?)
+    case claim(task: String)
     case pause(task: String)
     case auto(task: String, on: Bool)
     case attend(task: String, on: Bool)
@@ -24,7 +23,7 @@ public enum PendingCommand: Equatable, Sendable {
 
     public var task: String? {
         switch self {
-        case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task, _), .unassign(let task),
+        case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task), .unassign(let task),
              .pause(let task), .auto(let task, _), .attend(let task, _), .run(let task), .interrupt(let task): task
         case .memory: nil
         }

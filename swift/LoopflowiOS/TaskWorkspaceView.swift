@@ -390,7 +390,7 @@ struct TaskWorkspaceView: View {
                     }
                 } else {
                     Button("Claim Task") {
-                        feed.change(.claim(task: issue, owner: nil), issue: issue, verb: "claimed",
+                        feed.change(.claim(task: issue), issue: issue, verb: "claimed",
                                     write: .workClaim(work: work))
                     }
                 }

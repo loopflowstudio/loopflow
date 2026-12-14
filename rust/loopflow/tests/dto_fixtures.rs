@@ -305,6 +305,18 @@ fn session_history_lists_turns_beside_observations() {
     );
 }
 
+fn assert_required_keys<T: serde::Serialize + serde::de::DeserializeOwned>(
+    value: &T,
+    keys: &[&str],
+) {
+    let wire = serde_json::to_value(value).unwrap();
+    for &key in keys {
+        let mut missing = wire.clone();
+        missing.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(serde_json::from_value::<T>(missing).is_err(), "{key}");
+    }
+}
+
 #[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     #[derive(serde::Serialize, serde::Deserialize)]
@@ -322,7 +334,11 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     }
     let json = include_str!("../../../tests/fixtures/dto/task_files.json");
     let files: Files = serde_json::from_str(json).unwrap();
+    assert_eq!(files.changes.work_id, files.diff.work_id);
+    assert_eq!(files.changes.identifier, "TEST-1");
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
+    assert_required_keys(&files.diff, &["head_commit", "path"]);
+    assert_required_keys(&files.changes.files[0], &["old_path", "lines"]);
     assert_eq!(files.changes.commits[0].parent, files.changes.base_commit);
     assert_eq!(files.changes.files[0].old_path.as_deref(), Some("old.txt"));
     assert_eq!(files.changes.files[0].changes, 1);
@@ -1289,33 +1305,20 @@ fn wave_added_receipt_round_trips_with_its_leftover() {
 }
 
 #[test]
-fn task_create_answers_with_the_conversation_record_and_row() {
+fn task_create_answers_with_the_conversation_without_a_planning_row() {
     use loopflow::lf::commands::task_create::TaskCreated;
     let json = include_str!("../../../tests/fixtures/dto/task_create_receipt.json");
     let answers: Vec<TaskCreated> = serde_json::from_str(json).unwrap();
     let admitted = &answers[0];
-    assert_eq!(admitted.receipt.milestone, "admitted");
-    assert_eq!(admitted.receipt.graph.as_deref(), Some("code"));
-    let session = admitted.receipt.session.as_ref().unwrap();
-    assert_eq!(Some(&session.id), admitted.receipt.session_id.as_ref());
+    assert_eq!(admitted.milestone, "admitted");
+    assert_eq!(admitted.graph.as_deref(), Some("code"));
+    let session = admitted.session.as_ref().unwrap();
+    assert_eq!(Some(&session.id), admitted.session_id.as_ref());
     assert!(!session.open_argv.is_empty());
-    // The row a client selects before planning lists the Task.
-    assert_eq!(
-        answers[0].row.task.id,
-        admitted.receipt.task.task.id.as_str()
-    );
-    assert_eq!(
-        answers[0].row.section,
-        loopflow_execution::durable::TaskSection::Working
-    );
     // A headless `-b` run has no conversation.
-    assert_eq!(answers[1].receipt.session_id, None);
-    assert!(answers[1].receipt.session.is_none());
-    for key in ["session", "row", "parent"] {
-        let mut absent: serde_json::Value = serde_json::from_str(json).unwrap();
-        absent[1].as_object_mut().unwrap().remove(key);
-        assert!(serde_json::from_value::<Vec<TaskCreated>>(absent).is_err());
-    }
+    assert_eq!(answers[1].session_id, None);
+    assert!(answers[1].session.is_none());
+    assert_required_keys(&answers[1], &["session", "parent"]);
     assert_eq!(
         serde_json::to_value(&answers).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -1352,9 +1355,14 @@ fn wave_graph_reports_its_default_with_or_without_a_wave() {
 
 #[test]
 fn creation_recovery_dispositions_round_trip() {
+    use loopflow_execution::store::sqlite::creation::CreationReceipt;
     let json = include_str!("../../../tests/fixtures/dto/creation_lookup.json");
-    let receipts: Vec<loopflow_execution::store::sqlite::creation::CreationReceipt> =
-        serde_json::from_str(json).unwrap();
+    let receipts: Vec<CreationReceipt> = serde_json::from_str(json).unwrap();
+    assert_eq!(receipts[0].kind, "work.create");
+    assert_required_keys(
+        &receipts[0],
+        &["task_id", "session_id", "artifact_key", "result", "launch"],
+    );
     assert_eq!(
         serde_json::to_value(receipts).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

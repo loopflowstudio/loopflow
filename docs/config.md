@@ -339,7 +339,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 |---|---|---|
 | `My Work` & Org Area settings (`work_settings`, `lf set --global` for portable keys) | Personal global defaults and optional org areas above repositories | Syncs across your Machines (Personal channel) |
 | Work settings (`work_settings`, `lf set` / `--work`) | The repository root or selected Work and its descendants | Syncs across your Machines (Repository channel) |
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `portfolio`, `chrome`, `machine.jobs`, `machine.public`, `logs.*`, `approvers`, pools, rentals) and standing per-leaf fallback for portable global keys unset on `My Work` | Machine file (never synced) |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `portfolio`, `chrome`, `machine.jobs`, `machine.public`, `logs.*`, `approvers`, pools, rentals) and portable global keys that `My Work` has neither set nor cleared | Machine file (never synced) |
 | `.lf/config.local.yaml` (`--local`) | Machine-local repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
@@ -765,9 +765,9 @@ defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 repository defaults (`.lf/config.yaml`) and Machine-local settings
 (`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
 Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
-approvers). Existing portable keys in `~/.lf/config.yaml` stay active as a
-standing per-leaf fallback on that Machine without touching the file; setting or
-unsetting a key with `--global` moves that leaf to `My Work`. SQLite
+approvers). Existing portable keys in `~/.lf/config.yaml` stay active on that
+Machine until you set or clear them on `My Work`. Both edits leave the file
+intact. Clearing a key with `--global` suppresses its file value. SQLite
 (`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks, work
 memory, Sessions, turns, and usage rollups. Desktop pane layouts live locally on
 each Mac.

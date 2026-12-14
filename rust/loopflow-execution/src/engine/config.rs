@@ -437,7 +437,7 @@ pub fn destination_declaration(
 
 /// Write synced keys to My Work and keep host-local bootstrap settings in its file.
 fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
-    use crate::config::{catalog, settings};
+    use crate::config::{catalog, keys, settings};
     let preference = settings::preference_path(key)?.join(".");
     let address = Destination::PersonalGlobal {}.resolve()?;
     if catalog::definition(&preference)
@@ -456,16 +456,49 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         }
         return Ok(declaration);
     }
-    stored_declaration(
-        address,
-        key,
-        edit,
-        || {
-            let mut walk = WorkContextWalk::load(None, &[], &crate::store::lf_home_dir())?;
-            Ok(walk.stored.nodes.pop().map(|node| node.settings))
-        },
-        |_| Ok(WorkId::personal_root()),
-    )
+    let owner = |_: &loopflow_storage::sqlite::SqliteStore| Ok(WorkId::personal_root());
+    if edit.is_write() {
+        return stored_declaration(&address, key, edit, None, owner);
+    }
+
+    let walk = WorkContextWalk::load(None, &[], &crate::store::lf_home_dir())?;
+    let Some(work) = walk.settings_lineage().next() else {
+        return file_declaration(address, key, edit);
+    };
+    let stored = stored_declaration(&address, key, edit, Some(work), owner)?;
+    if !stored.value.is_null() && !stored.value.is_mapping() {
+        return Ok(stored);
+    }
+
+    // A clear covers the named leaf or subtree. Reading a containing map
+    // must also hide any cleared children from the file.
+    let path = keys::typed(&key.split('.').collect::<Vec<_>>());
+    let mut removed = Vec::new();
+    for cleared in &work.cleared {
+        let cleared = keys::typed(&cleared.split('.').collect::<Vec<_>>());
+        if path.starts_with(&cleared) {
+            return Ok(stored);
+        }
+        if cleared.starts_with(&path) {
+            removed.push(cleared);
+        }
+    }
+    let mut file = file_declaration(address, key, edit)?;
+    if key == "machine" && (!removed.is_empty() || stored.value.is_mapping()) {
+        crate::config::placement::expand_shorthand(&mut file.value)?;
+    }
+    for cleared in removed {
+        let parts = cleared[path.len()..]
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        crate::config::files::remove(&mut file.value, &parts);
+    }
+    if !stored.value.is_null() {
+        crate::config::files::overlay(&mut file.value, &stored.value);
+        file.path = stored.path;
+    }
+    Ok(file)
 }
 
 pub fn work_declaration(
@@ -486,7 +519,7 @@ pub fn work_declaration(
         return if local {
             file_declaration(destination, key, edit)
         } else {
-            stored_declaration(destination, key, edit, || Ok(Some(saved)), |_| Ok(id))
+            stored_declaration(&destination, key, edit, Some(&saved), |_| Ok(id))
         };
     }
     let home = crate::store::lf_home_dir();
@@ -497,31 +530,25 @@ pub fn work_declaration(
         return file_declaration(destination, key, edit);
     }
     let registered = saved.map(|work| work.id.clone());
-    stored_declaration(
-        destination,
-        key,
-        edit,
-        || Ok(saved.cloned()),
-        |store| {
-            if let Some(id) = registered {
-                return Ok(id);
-            }
-            let repository = match walk.repository_path.as_deref() {
-                Some(path) => path.display().to_string(),
-                None => crate::repository::discover(repo)?.to_string(),
-            };
-            Ok(WorkId::parse(
-                crate::repository::location::ensure_repository(store, &repository)?.as_str(),
-            )?)
-        },
-    )
+    stored_declaration(&destination, key, edit, saved, |store| {
+        if let Some(id) = registered {
+            return Ok(id);
+        }
+        let repository = match walk.repository_path.as_deref() {
+            Some(path) => path.display().to_string(),
+            None => crate::repository::discover(repo)?.to_string(),
+        };
+        Ok(WorkId::parse(
+            crate::repository::location::ensure_repository(store, &repository)?.as_str(),
+        )?)
+    })
 }
 
 fn stored_declaration(
-    destination: ResolvedDestination,
+    destination: &ResolvedDestination,
     key: &str,
     edit: SettingEdit<'_>,
-    read: impl FnOnce() -> Result<Option<loopflow_storage::sqlite::WorkSettings>>,
+    saved: Option<&WorkSettings>,
     owner: impl FnOnce(&loopflow_storage::sqlite::SqliteStore) -> Result<WorkId>,
 ) -> Result<Declaration> {
     use crate::config::{catalog, files, keys, settings};
@@ -586,23 +613,18 @@ fn stored_declaration(
         })?;
         (settings::work_locator(&id), document)
     } else {
-        let saved = read()?;
         let path = saved
-            .as_ref()
             .map(|work| settings::work_locator(&work.id))
-            .unwrap_or(destination.path);
+            .unwrap_or_else(|| destination.path.clone());
         (
             path,
-            serde_yaml_ng::to_value(saved.map(|work| work.values).unwrap_or_default())?,
+            serde_yaml_ng::to_value(saved.map(|work| &work.values))?,
         )
     };
     keys::fold(&mut document);
     let value = match tracker {
         Some(fields) => declaration_value(&keys::tracker_value(&document), fields),
-        None => {
-            crate::config::normalize_context(&mut document);
-            declaration_value(&document, &parts)
-        }
+        None => preference_value(&mut document, &parts)?,
     };
     Ok(Declaration {
         path,
@@ -610,6 +632,16 @@ fn stored_declaration(
         value,
         lifecycle,
     })
+}
+
+fn preference_value(document: &mut Value, parts: &[&str]) -> Result<Value> {
+    crate::config::normalize_context(document);
+    if let ["machine", _] = parts {
+        if let Some(machine) = document.get_mut("machine") {
+            crate::config::placement::expand_shorthand(machine)?;
+        }
+    }
+    Ok(declaration_value(document, parts))
 }
 
 fn declaration_value(document: &Value, parts: &[&str]) -> Value {
@@ -648,10 +680,7 @@ fn file_declaration(
     }
     let mut document = destination.read()?;
     let preference = crate::config::settings::preference_path(key)?;
-    if preference.len() > 1 && preference[0] == "context" {
-        crate::config::normalize_context(&mut document);
-    }
-    let value = declaration_value(&document, &parts);
+    let value = preference_value(&mut document, &parts)?;
     let canonical = match parts.as_slice() {
         ["planning", field] if *field != "provider" => document["planning"]["provider"]
             .as_str()
@@ -806,6 +835,168 @@ mod tests {
     use crate::config::files::Destination;
     use loopflow_test_support::TestRepo;
     use std::path::Path;
+
+    #[test]
+    fn global_get_reports_the_file_until_my_work_sets_or_clears_that_leaf() {
+        use crate::config::{remote, resolved, settings::work_locator};
+        use crate::work_context::WorkContextWalk;
+        use loopflow_model::id::WorkId;
+
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let _personal = EnvVarGuard::set("HOME", home.path().to_str().unwrap());
+        let file = home.path().join("config.yaml");
+        let text = "default_agent: codex:personal
+context: {docs: [README.md], diff: true}
+skills: {implement: {agent: claude, yolo: false}}
+chrome: false
+machine: {jobs: 2, public: desk}
+forward: {env: [EXAMPLE_NAME]}
+";
+        std::fs::write(&file, text).unwrap();
+        let global = Destination::PersonalGlobal {};
+        let key = "default_agent";
+        let from_file = get(&global, key).unwrap();
+        assert_eq!(from_file.value, "codex:personal");
+        assert_eq!(from_file.path, file);
+        let database = home.path().join("loopflow.db");
+        assert!(!database.exists());
+        drop(crate::store::opening::open_ephemeral(&database).unwrap());
+        let saved = || {
+            let mut walk = WorkContextWalk::load(None, &[], home.path()).unwrap();
+            walk.stored.nodes.pop().unwrap().settings
+        };
+        let resolved = || resolved(None, None).unwrap();
+        let initial = resolved();
+        assert_eq!(
+            initial.config.default_agent.as_deref(),
+            Some("codex:personal")
+        );
+        assert_eq!(initial.config.chrome, Some(false));
+        assert_eq!(initial.config.machine.jobs, Some(2));
+        assert_eq!(initial.config.machine.public.as_deref(), Some("desk"));
+        assert_eq!(initial.config.forward.env, ["EXAMPLE_NAME"]);
+        assert_eq!(
+            explain(&global, key).unwrap().value.unwrap(),
+            "codex:personal"
+        );
+        let profile = remote::outgoing(None, "desk").unwrap();
+        assert_eq!(profile.global["default_agent"], "codex:personal");
+        assert!(profile.global.get("chrome").is_none());
+        assert!(profile.global.get("machine").is_none());
+        assert!(profile.global.get("forward").is_none());
+        let work = Destination::Work {
+            work_id: WorkId::personal_root(),
+        };
+        for local in ["chrome", "machine.jobs", "machine.public", "forward.env"] {
+            assert!(set(&work, local, "true")
+                .unwrap_err()
+                .to_string()
+                .contains("Machine-local"));
+        }
+        assert!(saved().values.is_empty());
+        assert!(saved().cleared.is_empty());
+
+        let my_work = work_locator(&WorkId::personal_root());
+        set(&global, key, "pi").unwrap();
+        let edited = get(&global, key).unwrap();
+        assert_eq!(edited.path, my_work);
+        assert_eq!(edited.value, "pi");
+        assert_eq!(
+            serde_json::to_value(saved().values).unwrap(),
+            serde_json::json!({"default_agent": "pi"})
+        );
+        assert_eq!(explain(&global, key).unwrap().value.unwrap(), "pi");
+        unset(&global, key).unwrap();
+        let cleared = get(&global, key).unwrap();
+        assert_eq!(cleared.path, my_work);
+        assert!(cleared.value.is_null());
+        assert_eq!(saved().cleared, [key]);
+        assert_eq!(
+            explain(&global, key).unwrap().layers[1].value,
+            loopflow_model::contract::ConfigValue::Cleared
+        );
+        assert_ne!(
+            resolved().config.default_agent.as_deref(),
+            Some("codex:personal")
+        );
+
+        set(&global, "skill.implement.agent", "pi").unwrap();
+        unset(&global, "context.docs").unwrap();
+        assert_eq!(get(&global, "skill.implement.yolo").unwrap().value, false);
+        assert_eq!(get(&global, "context.diff").unwrap().path, file);
+        let context = get(&global, "context").unwrap().value;
+        assert!(context.get("docs").is_none());
+        assert_eq!(context["diff"], true);
+        assert!(resolved().config.context.docs.is_empty());
+        assert!(resolved().config.context.diff);
+        let profile = remote::outgoing(None, "desk").unwrap();
+        assert!(profile.global.get(key).is_none());
+        assert!(profile.global["context"].get("docs").is_none());
+        assert_eq!(profile.global["context"]["diff"], true);
+        assert_eq!(profile.global["skills"]["implement"]["agent"], "pi");
+        assert_eq!(profile.global["skills"]["implement"]["yolo"], false);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), text);
+    }
+
+    #[test]
+    fn global_alias_edits_keep_other_machines_from_the_personal_file() {
+        use loopflow_model::durable::MachineSetting;
+
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let file = home.path().join("config.yaml");
+        let text = "machines: {laptop: {id: m1}, mini: {id: m2}}\nmachine: laptop\n";
+        std::fs::write(&file, text).unwrap();
+        let global = Destination::PersonalGlobal {};
+        let store =
+            crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+        let read = || crate::config::placement::global_settings_at(home.path()).unwrap();
+        let owner = |setting| {
+            let scope = store.placement_scope(None, None).unwrap();
+            crate::store::placement::owning_machine(home.path(), &scope, setting)
+                .unwrap()
+                .0
+        };
+        assert_eq!(read().machines.len(), 2);
+        assert_eq!(owner(MachineSetting::Tasks).as_str(), "m1");
+        assert_eq!(get(&global, "machine.tasks").unwrap().value, "laptop");
+
+        set(&global, "machines.mini.id", "m3").unwrap();
+        let edited = read();
+        assert_eq!(edited.machines["laptop"].id.as_str(), "m1");
+        assert_eq!(edited.machines["mini"].id.as_str(), "m3");
+        set(&global, "machine.tasks", "mini").unwrap();
+        let machine = get(&global, "machine").unwrap().value;
+        assert_eq!(machine["tasks"], "mini");
+        assert_eq!(machine["session"], "laptop");
+        assert_eq!(owner(MachineSetting::Tasks).as_str(), "m3");
+        assert_eq!(owner(MachineSetting::Session).as_str(), "m1");
+        unset(&global, "machine.tasks").unwrap();
+        assert_eq!(
+            owner(MachineSetting::Tasks),
+            store.saved_local_machine().unwrap().id
+        );
+        let machine = get(&global, "machine").unwrap().value;
+        assert!(machine.get("tasks").is_none());
+        assert_eq!(machine["session"], "laptop");
+        assert!(explain(&global, "machine.tasks").unwrap().value.is_none());
+        assert_eq!(owner(MachineSetting::Session).as_str(), "m1");
+
+        set(&global, "machines.desk.id", "m4").unwrap();
+        unset(&global, "machines.mini.id").unwrap();
+        let cleared = read();
+        let aliases = get(&global, "machines").unwrap().value;
+        assert_eq!(aliases["desk"]["id"], "m4");
+        assert_eq!(aliases["laptop"]["id"], "m1");
+        assert!(aliases.get("mini").is_none());
+        assert_eq!(cleared.machines["desk"].id.as_str(), "m4");
+        assert_eq!(cleared.machines["laptop"].id.as_str(), "m1");
+        assert!(!cleared.machines.contains_key("mini"));
+        assert_eq!(std::fs::read_to_string(file).unwrap(), text);
+    }
 
     #[test]
     fn an_unregistered_checkout_inherits_my_work_without_editing_it() {

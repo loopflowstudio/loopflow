@@ -49,6 +49,7 @@ including its absolute store and artifact paths. Keep the whole bundle private.
 | Entry | `home:.local/bin/lf` | `symlink` or `file` | Shell entry point |
 | Refresh job | `home:Library/LaunchAgents/com.loopflow.refresh.plist` | `file` | Update command and cadence, if installed |
 | Cleanup job | `home:Library/LaunchAgents/com.loopflow.cleanup.plist` | `file` | Cleanup command for this build, if installed |
+| Verification hold | `lf_home:verification-hold` | `file` | Keeps the Machine held for verification, recorded `present: false` when absent |
 
 For the account home, snapshot and restore refuse to run while any
 `com.loopflow.*` job is loaded in the GUI domain, even if idle. A disposable
@@ -124,10 +125,11 @@ Complete these steps on **both** Machines before switching either build.
    python3 scripts/cutover_rollback.py verify "$bundle"
    ```
 
-   Require `OK: 8 members verified` on both Machines. An absent member still
-   has a manifest record. Check that the recorded presence of the app,
-   history and both plists matches each Machine. If a loaded cleanup job has
-   no saved plist or any check fails, stop before switching.
+   Require `Recorded 9 members` from snapshot and `OK: 9 members verified`
+   from verify on both Machines. An absent member still has a manifest
+   record. Check that the recorded presence of the app, history, both plists
+   and the verification hold matches each Machine. If a loaded cleanup job
+   has no saved plist or any check fails, stop before switching.
 
 ## Stop both Machines
 
@@ -181,6 +183,9 @@ continuing. Investigate any other failure separately.
 
 ## Rollback procedure
 
+**Do not run `lf server resume` before rolling back.** It clears the hold and
+starts recovery and external work immediately. Stop the held server directly.
+
 1. [Stop both Machines](#stop-both-machines) again. Use the original roots
    and each Machine's own saved `bundle` path. Verify both bundles before
    changing either Machine.
@@ -189,7 +194,9 @@ continuing. Investigate any other failure separately.
    python3 scripts/cutover_rollback.py verify "$bundle"
    ```
 
-2. Restore on both Machines. Use the full restore for a cutover.
+2. For a rollback, run the full restore on both Machines. To retry migration
+   with the new build still held, use [`--stores-only`](#retry-a-held-migration)
+   instead and skip the remaining rollback steps.
 
    ```bash
    python3 scripts/cutover_rollback.py restore "$bundle"
@@ -198,14 +205,21 @@ continuing. Investigate any other failure separately.
    The script verifies the bundle and stages the replacements. It moves the
    current databases with all `-wal`, `-shm` and `-journal` files, install
    trees, entry and both plists into a sibling
-   `.displaced-<timestamp>-<suffix>` directory.
+   `.displaced-<timestamp>-<suffix>` directory. It restores the hold last.
+   If the snapshot had no hold, this moves `<LF_HOME>/verification-hold`
+   from the failed promotion into that directory. If the snapshot had a
+   hold, the script puts the original file back. Restore never runs `lf`
+   or starts a server.
+
    Record the path printed after `Displaced current state to`. Each replacement
    is atomic individually. If interrupted, keep both Machines stopped, keep
    every displaced directory, fix the cause and rerun the same restore.
 
-   Wait for `Restored and verified 8 members, zero store sidecars` on both
+   Wait for `Restored and verified 9 members, zero store sidecars` on both
    Machines. The script checks member hashes, database integrity and foreign
    keys before returning. Opening the stores again can create fresh sidecars.
+   If either snapshot already had a hold, stop here and keep both Machines
+   stopped for verification.
 
 3. Confirm the saved build and matching known and applied migrations on each
    Machine before restarting services.
@@ -244,6 +258,20 @@ continuing. Investigate any other failure separately.
    state through any retry. Resume other previously loaded jobs such as
    disk cleanup from their own definitions when safe.
 
+### Retry a held migration
+
+After [rollback step 1](#rollback-procedure), confirm that
+`<LF_HOME>/verification-hold` exists on both Machines. Run this on each
+Machine to restore the old stores under the new binaries.
+
+```bash
+python3 scripts/cutover_rollback.py restore "$bundle" --stores-only
+```
+
+This restores only the database pair and leaves the installation and hold
+untouched. It cannot create a missing hold. Keep both servers stopped until
+you retry the held migration.
+
 ## Verification and retire
 
 Only retire after the target cutover passes on **both** Machines.
@@ -274,8 +302,9 @@ jobs against your saved list and confirm cleanup uses the selected build.
 
 ## Rehearsal scope and unrehearsed steps
 
-We restored two disposable macOS store pairs over copies that had already
-run a newer server. Both migrated pairs had nonempty WAL and SHM files.
+The paired rehearsal used six members per bundle. We restored two disposable
+macOS store pairs over copies that had already run a newer server. Both
+migrated pairs had nonempty WAL and SHM files.
 Replacing only the main files on throwaway copies broke the state database
 and failed the history checks. The scripted restores moved the migrated
 files and sidecars aside intact.
@@ -294,10 +323,10 @@ commands returned empty lists in the disposable checkout. We checked data
 by hashing each table before startup. Recovery wrote state rows on startup,
 so the running server is too late for an exact row comparison.
 
-The sandbox had no launchd. Focused tests separately covered loaded jobs
-with a stubbed `launchctl`, restored and absent plists, uncheckpointed WAL
-writes, absent history, rollback journals, busy stores, damaged bundles,
-repeat restores and retirement.
+Only focused tests covered the two LaunchAgent plists and the verification
+hold. The sandbox had no launchd. Focused tests also covered loaded jobs
+with a stubbed `launchctl`, uncheckpointed WAL writes, absent history,
+rollback journals, busy stores, damaged bundles, repeat restores and retirement.
 
 **Unrehearsed** steps include live app replacement, macOS service registration,
 Desktop relaunch, launchd changes (including bootstrap while disabled)
@@ -305,9 +334,6 @@ and peer exchange. Neither Machine was tested against a peer left on the
 newer build.
 
 ## Command reference
-
-`--stores-only` leaves all install members untouched. Use it only when
-deliberately restoring just the database pair.
 
 ```bash
 python3 scripts/cutover_rollback.py snapshot --label <label> [--home <dir>] [--lf-home <dir>] [--app <path>]

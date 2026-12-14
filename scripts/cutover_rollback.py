@@ -32,9 +32,11 @@ AGENTS = (
     Path("home/Library/LaunchAgents/com.loopflow.refresh.plist"),
     Path("home/Library/LaunchAgents/com.loopflow.cleanup.plist"),
 )
+HOLD = Path("lf_home/verification-hold")
 STORES = (STATE, HISTORY)
 TREES = (BIN, INSTALL, APP)
-MEMBERS = (*STORES, *TREES, ENTRY, *AGENTS)
+STORES_AND_INSTALL = (*STORES, *TREES, ENTRY, *AGENTS)
+MEMBERS = (*STORES_AND_INSTALL, HOLD)
 LABEL = r"[a-zA-Z0-9][a-zA-Z0-9_-]*"
 STAMP = "%Y%m%dT%H%M%SZ"
 
@@ -63,9 +65,7 @@ def _layout(args: argparse.Namespace) -> dict[Path, Path]:
         lf_home = Path(os.environ["LF_HOME"])
     lf_home = (lf_home or home / ".lf").resolve()
     paths = {
-        STATE: lf_home / STATE.name,
-        HISTORY: lf_home / HISTORY.name,
-        BIN: lf_home / BIN.name,
+        **{key: lf_home / key.name for key in (*STORES, BIN, HOLD)},
         **{key: home / key.relative_to("home") for key in (INSTALL, ENTRY, *AGENTS)},
     }
     app = args.app
@@ -268,7 +268,7 @@ def _describe(key: Path, path: Path | None, paths: dict[Path, Path]) -> dict:
     if key in STORES and any(_exists(p) for p in _sidecars(path)):
         raise ValueError(f"unexpected sidecar beside {key.name}")
     if not present:
-        if key not in (HISTORY, APP, *AGENTS):
+        if key not in (HISTORY, APP, *AGENTS, HOLD):
             raise ValueError(f"missing {key}")
         return facts
     mode = path.lstat().st_mode
@@ -431,21 +431,25 @@ def _restore(args: argparse.Namespace, bundle: Path) -> None:
         )
         (displaced / ".source").write_text(bundle.name)
         print(f"Displaced current state to {displaced}", flush=True)
-        for key in keys:
-            if key not in paths:
-                continue
-            path = paths[key]
-            _displace(path, displaced / key)
-            if key in STORES:
-                for item in _sidecars(path):
-                    _displace(item, (displaced / key).with_name(item.name))
-            if key in staged:
-                staged[key].replace(path)
-            if path.parent.exists():
-                _sync(path.parent)
-        for key in keys:
-            if _describe(key, paths.get(key), paths) != facts[key]:
-                raise ValueError(f"restore mismatch for {key}")
+        # Swap both stores before the slow integrity checks. Keep the hold until
+        # the stores and installation have all passed verification.
+        batches = (STORES,) if args.stores_only else (STORES_AND_INSTALL, (HOLD,))
+        for batch in batches:
+            for key in batch:
+                if key not in paths:
+                    continue
+                path = paths[key]
+                _displace(path, displaced / key)
+                if key in STORES:
+                    for item in _sidecars(path):
+                        _displace(item, (displaced / key).with_name(item.name))
+                if key in staged:
+                    staged[key].replace(path)
+                if path.parent.exists():
+                    _sync(path.parent)
+            for key in batch:
+                if _describe(key, paths.get(key), paths) != facts[key]:
+                    raise ValueError(f"restore mismatch for {key}")
     print(f"Restored and verified {len(keys)} members, zero store sidecars")
 
 
@@ -476,6 +480,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "snapshot":
         print(f"Created {_snapshot(args)}")
+        print(f"Recorded {len(MEMBERS)} members")
         return
     bundle = args.bundle.parent.resolve() / args.bundle.name
     if args.command == "verify":

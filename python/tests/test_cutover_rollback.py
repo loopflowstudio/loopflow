@@ -116,7 +116,9 @@ def _assert_stores(root: Path, row: str, version: int | None) -> None:
 
 def _snapshot(home: Path, *args) -> Path:
     output = _run("snapshot", "--home", home, "--label", "before", *args)
-    return Path(output.strip().removeprefix("Created "))
+    created, count = output.splitlines()
+    assert count == "Recorded 9 members"
+    return Path(created.removeprefix("Created "))
 
 
 @pytest.fixture
@@ -216,6 +218,66 @@ def test_stores_only_keeps_install_and_full_restore_removes_new_app(home: Path) 
     assert not (home / APP).exists()
 
 
+def test_failed_promotion_stays_held_until_full_restore(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = _snapshot(home)
+    store = home / ".lf"
+    _wal(home, "after")
+    marker = store / "verification-hold"
+    held = b'{"held_at":"2026-12-14T18:00:00Z"}\n'
+    marker.write_bytes(held)
+    invoked = home / "lf-invoked"
+    _write(home / "lf", '#!/bin/sh\ntouch "$INVOKED"\n').chmod(0o755)
+    monkeypatch.setenv("INVOKED", str(invoked))
+    monkeypatch.setenv("PATH", f"{home}:{os.environ['PATH']}")
+
+    restore = ("restore", bundle, "--home", home)
+    _run(*restore, "--stores-only")
+    _assert_stores(store, "before", 7)
+    assert marker.read_bytes() == held
+    pattern = f"{bundle.name}.displaced-*"
+    (retry,) = bundle.parent.glob(pattern)
+    assert not (retry / "lf_home/verification-hold").exists()
+
+    _run(*restore)
+    assert not marker.exists()
+    (rollback,) = set(bundle.parent.glob(pattern)) - {retry}
+    assert (rollback / "lf_home/verification-hold").read_bytes() == held
+    assert not invoked.exists()
+
+
+def test_full_restore_reinstates_a_preexisting_hold(home: Path) -> None:
+    marker = home / ".lf/verification-hold"
+    held = b'{"held_at":"2026-12-13T18:00:00Z"}\n'
+    marker.write_bytes(held)
+    bundle = _snapshot(home)
+    marker.unlink()
+    _run("restore", bundle, "--home", home)
+    assert marker.read_bytes() == held
+
+
+def test_failed_restore_verification_leaves_the_machine_held(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(home / CLEANUP, "lf task retire")
+    bundle = _snapshot(home)
+    marker = _write(home / ".lf/verification-hold", "held")
+    replace = Path.replace
+
+    def _replace_with_late_write(source: Path, target: Path) -> Path:
+        result = replace(source, target)
+        if target == home / CLEANUP:
+            (home / ".lf/loopflow.db-wal").touch()
+        return result
+
+    monkeypatch.setattr(Path, "replace", _replace_with_late_write)
+    args = argparse.Namespace(home=home, app=None, lf_home=None, stores_only=False)
+    with pytest.raises(ValueError, match="unexpected sidecar beside loopflow.db"):
+        cutover_rollback._restore(args, bundle)
+    assert marker.read_text() == "held"
+
+
 @pytest.mark.parametrize("scheduled", [True, False])
 def test_restore_reinstates_launch_agents_and_parks_replacements(
     home: Path, scheduled: bool
@@ -225,11 +287,11 @@ def test_restore_reinstates_launch_agents_and_parks_replacements(
         for path, contents in original.items():
             _write(home / path, contents)
     bundle = _snapshot(home)
-    assert "OK: 8 members verified" in _run("verify", bundle)
+    assert "OK: 9 members verified" in _run("verify", bundle)
     replacement = {CLEANUP: "lf machine cleanup", REFRESH: "hourly refresh"}
     for path, contents in replacement.items():
         _write(home / path, contents)
-    assert "Restored and verified 8 members" in _run("restore", bundle, "--home", home)
+    assert "Restored and verified 9 members" in _run("restore", bundle, "--home", home)
     (parked,) = bundle.parent.glob(f"{bundle.name}.displaced-*")
     for path, contents in replacement.items():
         assert (parked / "home" / path).read_text() == contents

@@ -207,9 +207,11 @@ uv run python scripts/benchmarks/desktop_latency.py \
   --report /tmp/desktop-measure.html
 ```
 
-Each run prints a versioned heading (UTC timestamp, git HEAD, `lf --version`,
-macOS and Swift versions, trial count, RTT, and command arguments) followed by
-four tables in stdout and appended to the HTML report:
+Each report identifies the checkout HEAD, `lf --version`, executable SHA-256,
+macOS and Swift versions, UTC timestamp, trial count and RTT. The notes
+include the server's wire revision and repeatable command. Store and output
+paths appear as `$DB`, `$PEER_DB` and `$REPORT` to keep private paths out
+of stdout and the HTML report. Both outputs include four tables.
 
 1. **UI echo** — synchronous optimistic state transitions (`open_echo_action`,
    `close_echo_action`, `steer_echo_action`, `checkpoint_echo_action`) against
@@ -223,8 +225,8 @@ four tables in stdout and appended to the HTML report:
    against `desktop_server` ceilings and the `server_idle` reference.
 4. **Synthetic fixtures & unavailable observations** — fixture provenance for
    every synthetic journey (six synthetic Session-row writers, synthetic Steer
-   and Checkpoint rows, local-PTY `/bin/zsh` streaming and toggle fixtures) and
-   every unavailable observation with its concrete reason.
+   and Checkpoint rows, streaming `/bin/zsh` panes and a local `/bin/cat` toggle
+   fixture) and every unavailable observation with its concrete reason.
 
 Illustrative excerpt of the report format:
 
@@ -291,17 +293,22 @@ phase fails the run while still writing the report.
 | `--native` | off | Build and run the sandboxed `WorkWindowView` native measurement (`DesktopLatencyMeasurement`) on a display host |
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
-The `server_idle`, `desktop_server` and `desktop_native` sections in
-`scripts/performance-budgets.json` supply `#2164` release ceilings for measured
-samples; original `fb32aa` targets appear in a separate report column and do
-not change the exit code. Report labels say Attend / Unattend while keeping the
+The `desktop_server` and `desktop_native` sections in
+`scripts/performance-budgets.json` supply `#2164` release ceilings. The original
+`fb32aa` targets and `server_idle` CPU references appear in a separate column
+and do not change the exit code. Report labels say Attend / Unattend while keeping the
 `open_echo_*` and `close_echo_*` keys unchanged in `performance-budgets.json`
 for ceiling continuity. `palette_query_draw`, `steer_echo_action`, and
 `checkpoint_echo_action` are reported against original targets without a
 `#2164` ceiling.
 
-On `WorkSessionDeckView`, switching to Chat releases the terminal viewer and
-returning to TUI mounts a fresh surface at the same frame geometry.
+The sidebar test switches between two attended Works with six local PTYs
+streaming in a second window. Each PTY must advance across the switch.
+The Session test presses Chat and TUI in the mounted pane header, once with
+a waiting transcript and once with 80 items. It measures a synthetic local
+Session independent of the server route. Switching to Chat releases the
+terminal viewer and returning to TUI mounts a fresh surface at the same
+frame geometry.
 `toggle_pty_resizes` counts redundant size calls beyond initial surface
 creation (`max(0, surfaceResizeCount - 1)`), so `toggle_pty_resizes` and
 `chat_to_tui_draw` are not comparable with wire 28, and whether a real attached
@@ -315,7 +322,7 @@ The structural guards run in CI on every change:
 | Sidebar jump / Work switch (6 streaming Sessions) | `desktop_native` ceiling | 1 `machines.state` subscription total |
 | Optimistic write echo (Attend / Unattend `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo (`open_echo_action` / `close_echo_action` ceilings; target column for all four) | Local and `--rtt-ms` server ack tracked separately |
 | All Work Outliner scroll, filter & `⌘K` palette query | `desktop_native` ceiling (`outliner_scroll_draw`, `outliner_filter_draw`; target column for `palette_query_draw`) | 0 `lf` spawns across core clicks |
-| Session `TUI ↔ Chat` toggle (`⇧⌘G`) | `desktop_native` ceiling | 0 redundant PTY resize calls at steady geometry; Chat holds no terminal viewer |
+| Session `TUI ↔ Chat` header toggle | `desktop_native` ceiling | 0 redundant PTY resize calls at steady geometry; Chat holds no terminal viewer |
 | Background `lf` server CPU & concurrent writers | `desktop_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 6 writers |
 
 Lock holds logged before the server is ready (a one-time migration of a

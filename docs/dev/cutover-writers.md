@@ -132,9 +132,9 @@ for key, expected in (("socket", socket), ("revision", int(revision)),
                       ("executable_sha256", digest), ("ready", True), ("error", None)):
     if status[key] != expected:
         sys.exit(f"Hold both Machines. Unexpected server {key}")
-' "$expected_socket" "$expected_revision" "$expected_sha256"
-lf doctor --json
-cutover_inventory
+' "$expected_socket" "$expected_revision" "$expected_sha256" &&
+  lf doctor --json &&
+  cutover_inventory
 ```
 
 - Require the target socket, `ready: true` and no error. Compare both `revision` and `executable_sha256` with the values recorded independently for this Machine’s candidate. A successful connection alone is insufficient.

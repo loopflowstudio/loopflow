@@ -5,53 +5,29 @@ schema-advancing cutover, keep it until verification passes, and restore or
 retire it explicitly with `scripts/cutover_rollback.py`. It uses Python 3.9+
 with the standard library and the macOS `cp` and `lsof` commands.
 
-```bash
-# 1. With both Machines quiet and scheduled updates off, snapshot and verify on each
-python3 scripts/cutover_rollback.py snapshot --label pre-cutover
-# Created ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover
+Use a terminal outside Loopflow on each Machine. Keep the same revision of
+the script available throughout the cutover. Complete the
+[pre-cutover checklist](#pre-cutover-checklist) on both Machines, then either
+[roll back](#rollback-procedure) or [verify and retire](#verification-and-retire).
 
-python3 scripts/cutover_rollback.py verify \
-  ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover
-# OK: 6 members verified
+## Why the automatic clone is insufficient
 
-# 2a. If cutover fails — stop both Machines again, then restore on both
-python3 scripts/cutover_rollback.py restore \
-  ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover
-# Displaced current state to ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover.displaced-20261214T184500Z-abcd1234
-# Restored and verified 6 members, zero store sidecars
+On a quiet Machine, `lf install` can delete `loopflow.db.backup-*` as soon as
+the switch settles and the process inventory shows no older build running.
+Hourly maintenance prunes even the last clone once the latest migration is
+seven days old. The clone covers only `loopflow.db`. The server can upgrade
+`history.db` separately, and the switch can replace the binaries and receipts.
 
-# 2b. Once cutover verification passes on both Machines — retire and re-enable updates
-python3 scripts/cutover_rollback.py retire \
-  ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover
-# Retired ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover
-```
-
-## Why `loopflow.db.backup-*` is not a rollback point
-
-`lf`'s automatic pre-migration clone (`<LF_HOME>/loopflow.db.backup-<version>-<16hex>`)
-is not a cutover rollback point:
-
-- **Deleted on settlement:** `lf install` deletes `loopflow.db.backup-*` when a
-  switch settles and no older `lf` process is running—which is always true on a
-  quiesced Machine.
-- **Pruned after 7 days:** Even when a live older process keeps a clone past
-  settlement, hourly server maintenance removes it 7 days after the latest
-  schema migration.
-- **Incomplete scope:** It copies `loopflow.db` only. It omits `history.db`
-  (which upgrades lazily outside the migration ledger), staged CLI artifacts
-  under `<LF_HOME>/bin/`, install selection state under
-  `~/.lf-machine/install/`, `/Applications/Loopflow.app`, and
-  `~/.local/bin/lf`.
-- **No safe restore path:** There is no restore command. Copying a raw `.db`
-  file back over active `-wal`/`-shm`/`-journal` sidecars replays migrated
-  frames or corrupts the schema.
+There is no automatic data restore. **Never copy a database over a migrated
+store in place.** SQLite can replay newer rows from a leftover WAL even when
+`integrity_check` passes. Other stale frames can make the schema unreadable.
 
 ## What a bundle captures
 
 Bundles live under `<HOME>/.lf-machine/cutover-rollback/<YYYYMMDDTHHMMSSZ>-<label>/`
-(`0700` directory; `0600` database copies and `manifest.json`), outside every
-automated pruner (`migration_runner`, `file_retention`, `lf install` artifact
-pruning, `scripts/disk_cleanup.py`, and OS temp/cache sweeps).
+outside the directories scanned by migration, install and disk cleanup jobs.
+The bundle directory has mode `0700`. Database copies and `manifest.json`
+have mode `0600`.
 
 The manifest uses paths relative to `--home`, `--lf-home`, and `--app`.
 Defaults are `$HOME`, `${LF_HOME:-$HOME/.lf}`, and `/Applications/Loopflow.app`.
@@ -65,189 +41,224 @@ including its absolute store and artifact paths. Keep the whole bundle private.
 
 | Member | Root-relative path | Kind | Role |
 | --- | --- | --- | --- |
-| State store | `lf_home:loopflow.db` | `sqlite` | Core store; required |
-| History store | `lf_home:history.db` | `sqlite` | Conversation/turn store; recorded `present: false` when absent |
+| State store | `lf_home:loopflow.db` | `sqlite` | Required core store |
+| History store | `lf_home:history.db` | `sqlite` | Conversation and turn store, recorded `present: false` when absent |
 | Staged CLI artifacts | `lf_home:bin/` | `tree` | Versioned `lf-<64hex>` binaries referenced by `active.json` |
 | Install selection | `home:.lf-machine/install/` | `tree` | `active.json`, `gates/`, `artifacts/`, and `receipts/` |
-| Installed app | `app:` | `tree` | `/Applications/Loopflow.app` on a Desktop Machine; recorded `present: false` when absent |
+| Installed app | `app:` | `tree` | `/Applications/Loopflow.app` on a Desktop Machine, recorded `present: false` when absent |
 | Entry | `home:.local/bin/lf` | `symlink` or `file` | Shell entry point |
 
-Key mechanics:
+The script checks for held `machine.lock` and `loopflow.db.migration.lock`,
+an accepting server socket and open database or sidecar handles. These are
+point-in-time checks. Keep both Machines quiet throughout snapshot or restore.
 
-- **Quiet home required:** Both `snapshot` and `restore` fail with no bypass
-  if `machine.lock` or `loopflow.db.migration.lock` is held, `machine.sock` is
-  accepting connections, or `lsof` finds any process with `loopflow.db`,
-  `history.db`, or a `-wal`/`-shm`/`-journal` sidecar open.
-- **WAL-safe SQLite capture:** Both databases are copied via SQLite's online
-  backup API (`mode=ro`), sealed to `PRAGMA journal_mode=DELETE` with zero
-  sidecars, and checked with `integrity_check` and `foreign_key_check`.
-- **Coverage check:** `snapshot` verifies that every path named under
-  `selection` and `published_fallback` in `active.json` resolves inside a
-  captured member, and fails otherwise.
-- **Displace, never delete:** `restore` verifies the bundle first, then moves
-  every displaced member—each database together with its `-wal`/`-shm`/`-journal`
-  sidecars as one set—into `<bundle-dir>.displaced-<YYYYMMDDTHHMMSSZ>/` before
-  placing archived members atomically and re-verifying. The bundle itself is
-  never modified, so `restore` is repeatable. Pass `--stores-only` to restore
-  only `loopflow.db` and `history.db`.
+Snapshot checks the selected store and artifact paths in `active.json`,
+including the published fallback. SQLite's online backup API includes
+committed WAL frames. The script seals each backup in DELETE journal mode,
+checks integrity and foreign keys, and records hashes and schema information
+in the manifest. The two backups are sequential, so a writer between them
+could break the pair.
 
-## Rules the script cannot enforce
-
-- **Stop both Machines before either snapshots, and roll back both or neither.**
-  Each store records its peer exchange frontier (`plan_carriers.seen_seq`).
-  Restoring one Machine without its peer leaves its sequence behind what the
-  peer already believes it sent.
-- **Keep scheduled updates off from before snapshot until `retire`.** The
-  `com.loopflow.refresh` LaunchAgent runs `lf install` unattended and would
-  start—or after a rollback, restart—the cutover.
-- **External effects and post-snapshot work are not undone.** Anything the new
-  build already pushed to trackers, GitHub, or a Hub stays there. Work or
-  Sessions created after the snapshot are absent from the restored store, but
-  remain readable in `<bundle-dir>.displaced-<timestamp>/`.
+**Roll back both Machines or neither.** A peer can skip changes with a
+sequence below the value it has already recorded in `plan_carriers.seen_seq`.
+Restoring a local snapshot cannot undo actions already sent to trackers,
+GitHub or a Hub. Work and Sessions created after the snapshot stay in the
+displaced databases and will be absent from the restored ones.
 
 ## Machine shapes covered
 
-This runbook covers the two macOS cutover shapes:
-
-- **macOS Machine with Desktop:** has `/Applications/Loopflow.app` (where
-  `~/.local/bin/lf` resolves to the bundled helper), `<LF_HOME>/bin/`, and
-  `~/.lf-machine/install/`.
-- **Secondary always-on macOS Machine:** same layout; `/Applications/Loopflow.app`
-  is optional (recorded `present: false` when absent).
-
-Linux is outside this cutover and is not covered here.
+Both macOS Machines need the CLI entry, staged binaries and install selection.
+On the Desktop Machine the entry can link into `/Applications/Loopflow.app`.
+The always-on secondary Machine can omit the app. A full restore also restores
+absence, so an app or history store added since the snapshot will be moved aside.
 
 ## Pre-cutover checklist
 
-Complete every step on **both** Machines before switching either build.
+Complete these steps on **both** Machines before switching either build.
 
-1. **Check free disk space** on the volume holding `<HOME>` and `<LF_HOME>`.
-   Reserve at least the combined size of `loopflow.db` and `history.db` plus
-   install trees (trees share blocks when cloned on one APFS volume):
-
-   ```bash
-   df -h ~ "${LF_HOME:-$HOME/.lf}"
-   ```
-
-2. **Disable scheduled updates** on both Machines:
+1. Record the pre-cutover version, install paths and whether scheduled
+   updates are enabled. Check the selected store and available disk space.
 
    ```bash
-   launchctl disable gui/$(id -u)/com.loopflow.refresh
-   launchctl bootout gui/$(id -u)/com.loopflow.refresh
+   command -v lf
+   lf --version
+   lf machine doctor --json
+   lf server status
+   store="${LF_HOME:-$HOME/.lf}"
+   df -h "$HOME" "$store"
+   domain="gui/$(id -u)"
+   launchctl print-disabled "$domain" | grep com.loopflow.refresh
+   launchctl print "$domain/com.loopflow.refresh" >/dev/null
    ```
 
-3. **Quiesce both Machines before either snapshots:**
-   - Quit Loopflow Desktop on the Desktop Machine.
-   - Stop the server LaunchAgent if loaded:
+   Check that `lf` uses the captured entry and the doctor reports the expected
+   database. Save the ready server's `executable_sha256` for comparison after
+   rollback. Reserve room for both stores and the install trees in the bundle
+   and a second copy staged at the original paths during restore. Allow for
+   displaced data if paths span volumes. APFS clones may share blocks.
+   Large stores can take minutes to verify.
 
-     ```bash
-     launchctl bootout gui/$(id -u)/com.loopflow.server 2>/dev/null || true
-     launchctl bootout gui/$(id -u)/com.loopflow.machine 2>/dev/null || true
-     ```
+2. Disable scheduled updates until retirement so an unattended install
+   cannot restart the cutover. The stop procedure unloads the refresh job.
 
-   - List remaining `lf` processes and open store handles:
+   ```bash
+   launchctl disable "$domain/com.loopflow.refresh"
+   ```
 
-     ```bash
-     ps -axo pid,etime,command | grep -E '[ /]lf( |$)'
-     lsof -- "${LF_HOME:-$HOME/.lf}/loopflow.db"* "${LF_HOME:-$HOME/.lf}/history.db"* 2>/dev/null || true
-     ```
+3. [Stop both Machines](#stop-both-machines) before taking either snapshot.
 
-   - Stop any remaining `lf server run`, `lf holder run`, `lf session serve`,
-     or CLI processes individually by PID (`kill <pid>`). Never use `pkill` or
-     `killall`.
-
-4. **Snapshot and verify** on each Machine:
+4. Snapshot on each Machine. Save the exact absolute path printed after
+   `Created` as `bundle` in that Machine's terminal and in a private record
+   for later use. Substitute the actual timestamp below.
 
    ```bash
    python3 scripts/cutover_rollback.py snapshot --label pre-cutover
-   python3 scripts/cutover_rollback.py verify \
-     ~/.lf-machine/cutover-rollback/<timestamp>-pre-cutover
+   bundle="$HOME/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover"
+   python3 scripts/cutover_rollback.py verify "$bundle"
    ```
 
-   Record the exact bundle path on each Machine before proceeding to cutover.
+   Require `OK: 6 members verified` on both Machines. An absent member still
+   has a manifest record. Check that the recorded presence of the app and
+   history matches each Machine. If any check fails, stop before switching.
+
+## Stop both Machines
+
+Quit Loopflow Desktop, finish or stop active Sessions and Runs, then boot
+out each loaded server job. Run these checks again before restore.
+
+```bash
+domain="gui/$(id -u)"
+store="${LF_HOME:-$HOME/.lf}"
+launchctl print-disabled "$domain" | grep com.loopflow.refresh
+for job in com.loopflow.refresh com.loopflow.server com.loopflow.machine
+do
+  if launchctl print "$domain/$job" >/dev/null 2>&1
+  then
+    launchctl bootout "$domain/$job"
+  fi
+done
+ps -axo pid,etime,comm | grep -E '[ /]lfd?(-[[:xdigit:]]+)?$'
+lsof -nP +d "$store"
+```
+
+Check that refresh is disabled and the jobs are unloaded. If a legacy
+custom-home job has a suffix on its label, boot out that exact job too.
+Resolve any launchctl or permission errors before proceeding. Inspect
+remaining processes locally, including versioned CLI binaries, `lf server run`, `lf holder run`
+and `lf session serve`. Identify each owner before stopping it by PID with
+`kill -TERM <pid>`. Never use `pkill` or `killall`. Repeat the process and
+handle checks until all Loopflow processes have exited and neither store nor
+its sidecars have open handles. Do not delete locks or sidecars yourself.
 
 ## Rollback procedure
 
-Run on **both** Machines or neither.
-
-1. **Confirm scheduled updates are still off** on each Machine:
-
-   ```bash
-   launchctl print gui/$(id -u)/com.loopflow.refresh 2>&1 | head -n 5
-   ```
-
-2. **Quiesce both Machines again** (quit Loopflow Desktop, boot out
-   `com.loopflow.server`, and stop every remaining `lf` process individually by
-   PID until `lsof` reports no open `loopflow.db*` or `history.db*` handles).
-
-3. **Restore the bundle** on each Machine:
+1. [Stop both Machines](#stop-both-machines) again. Use the original roots
+   and each Machine's own saved `bundle` path. Verify both bundles before
+   changing either Machine.
 
    ```bash
-   python3 scripts/cutover_rollback.py restore \
-     ~/.lf-machine/cutover-rollback/<timestamp>-pre-cutover
+   python3 scripts/cutover_rollback.py verify "$bundle"
    ```
 
-   Confirm the command reports zero sidecars beside the restored stores and
-   note the `.displaced-<timestamp>` path in case post-cutover rows or switch
-   receipts need inspection later.
+2. Restore on both Machines. Use the full restore for a cutover.
 
-4. **Check the restored build and stores** before starting services:
+   ```bash
+   python3 scripts/cutover_rollback.py restore "$bundle"
+   ```
+
+   The script verifies the bundle and stages the replacements. It moves the
+   current databases with all `-wal`, `-shm` and `-journal` files, install
+   trees and entry into a sibling `.displaced-<timestamp>-<suffix>` directory.
+   Record the path printed after `Displaced current state to`. Each replacement
+   is atomic individually. If interrupted, keep both Machines stopped, keep
+   every displaced directory, fix the cause and rerun the same restore.
+
+   Wait for `Restored and verified 6 members, zero store sidecars` on both
+   Machines. The script checks member hashes, database integrity and foreign
+   keys before returning. Opening the stores again can create fresh sidecars.
+
+3. Confirm the saved build and matching known and applied migrations on each
+   Machine before restarting services.
 
    ```bash
    lf --version
    lf machine doctor --json
    ```
 
-5. **Restart the pre-cutover server and app** *(unrehearsed in sandbox)*:
-   - Run `lf install server` on each Machine (and launch
-     `/Applications/Loopflow.app` on the Desktop Machine). If macOS reports
-     disabled background access after swapping the app bundle, re-enable
-     Loopflow in System Settings → Login Items and re-run `lf install server`.
-   - Verify health on both Machines:
+4. Restart the pre-cutover server on each Machine with `lf install server`.
+   Relaunch Loopflow Desktop where installed. If macOS reports disabled
+   background access, re-enable Loopflow in System Settings → Login Items
+   and rerun `lf install server`. Check health from an existing repository.
 
-     ```bash
-     lf server status --json
-     lf machine doctor --json
-     lf work ls --json
-     lf session ls --json
-     ```
+   ```bash
+   lf server status
+   lf machine doctor --json
+   lf work ls --json
+   lf session ls --json
+   ```
 
-Keep the bundle and its `.displaced-*` directory until you decide whether to
-retry the cutover or inspect displaced state. Leave `com.loopflow.refresh`
-disabled until ready to cut over again.
+   Require `"ready":true` and the saved `executable_sha256` in the status JSON.
+   Check expected Work and Sessions on both Machines. Server startup can
+   write recovery records.
+   Keep the bundles, displaced state and disabled schedule through any retry.
 
 ## Verification and retire
 
-Only retire the rollback bundles after cutover verification passes on **both**
-Machines:
+Only retire after the target cutover passes on **both** Machines.
 
-- [ ] Both Machines run the expected target build (`lf --version`, `lf server status --json`).
-- [ ] `lf machine doctor --json` passes on both Machines with no store, schema, or lock errors.
-- [ ] Existing Work and Sessions read cleanly (`lf work ls`, `lf session ls`) and live runs behave normally on both Machines.
-- [ ] Peer state between the two Machines is healthy and no rollback is needed.
+- [ ] `lf --version` and `lf server status` confirm the expected build and a ready server.
+- [ ] `lf machine doctor --json` passes with matching migrations and no store or lock errors.
+- [ ] Existing Work and Sessions read cleanly, and Runs behave normally.
+- [ ] Peer exchange is healthy and no rollback or displaced data is still needed.
 
-Then retire each Machine's bundle (removes the bundle and any `.displaced-*`
-directories after validating `manifest.json`) and re-enable scheduled updates:
+Retirement is the explicit verification decision. It deletes that bundle and
+all its marked displaced directories, including any post-snapshot rows there.
+Run it separately on each Machine.
 
 ```bash
-python3 scripts/cutover_rollback.py retire \
-  ~/.lf-machine/cutover-rollback/<timestamp>-pre-cutover
-launchctl enable gui/$(id -u)/com.loopflow.refresh && lf schedule
+python3 scripts/cutover_rollback.py retire "$bundle"
+```
+
+Once both bundles are retired, restore the prior refresh settings. For a
+previously enabled schedule, run the following on that Machine.
+
+```bash
+launchctl enable "gui/$(id -u)/com.loopflow.refresh" && lf install schedule
 ```
 
 ## Rehearsal scope and unrehearsed steps
 
-| Area | Rehearsal coverage |
-| --- | --- |
-| Paired WAL-safe snapshot and restore of `loopflow.db` + `history.db` (including v6 and v7, absent `history.db`, and post-server-start copies with multi-MB `-wal`/`-shm` sidecars) | Covered by hermetic tests and isolated Seatbelt-sandbox rehearsal on disposable copies of both Machines' stores |
-| Stale `-wal`/`-shm`/`-journal` displacement (and negative proof that raw copy over stale sidecars replays or corrupts) | Covered |
-| Quiet-home refusal (`machine.lock`, `loopflow.db.migration.lock`, live open-fd writers via `lsof`), manifest tamper rejection, and `retire` validation | Covered |
-| Member put-back across different `--home` roots (`bin/`, `.lf-machine/install/`, app tree, entry symlink, `active.json` path coverage, displaced-state readability) | Covered on disposable `--home` fixtures |
-| Reopening restored stores with the pre-cutover `0.16.1` binary (`machine doctor`, `work ls`, `session ls`, `server run`, `server status`, clean `SIGTERM` stop) | Covered in isolated Seatbelt sandbox |
-| Live `/Applications/Loopflow.app` in-place replacement, macOS `SMAppService` / `launchd` registration, and Desktop relaunch | **Unrehearsed** (sandboxed rehearsal cannot touch `/Applications` or user launchd) |
-| Rolling back only one Machine while its peer stays on the new build | **Unrehearsed** (follow the both-or-neither rule above) |
+We restored two disposable macOS store pairs over copies that had already
+run a newer server. Both migrated pairs had nonempty WAL and SHM files.
+Replacing only the main files on throwaway copies broke the state database
+and failed the history checks. The scripted restores moved the migrated
+files and sidecars aside intact.
+
+| Check | Desktop copy | Secondary copy |
+| --- | --- | --- |
+| History before cutover → after newer server → restored | v7 → v7 → v7 | v6 → v7 → v6 |
+| Schema and every table's rows before old server startup | Matched snapshot | Matched snapshot |
+| Old server ready with restored executable hash, clean SIGTERM by PID | Passed | Passed |
+| Integrity, foreign keys, migration ledger and history version after shutdown | Passed | Passed |
+
+The installed trees and entries were fixtures. We ran the restored
+`0.16.1` binary directly inside a Seatbelt sandbox. `lf machine doctor --json`
+confirmed the expected store and migrations. The Work and Session list
+commands returned empty lists in the disposable checkout. We checked data
+by hashing each table before startup. Recovery wrote state rows on startup,
+so the running server is too late for an exact row comparison.
+
+Focused tests separately covered uncheckpointed WAL writes, absent history,
+rollback journals, busy stores, damaged bundles, repeat restores and retirement.
+
+**Unrehearsed** steps include live app replacement, macOS service registration,
+Desktop relaunch, schedule changes and peer exchange. Neither Machine was
+tested against a peer left on the newer build.
 
 ## Command reference
+
+`--stores-only` leaves all install members untouched. Use it only when
+deliberately restoring just the database pair.
 
 ```bash
 python3 scripts/cutover_rollback.py snapshot --label <label> [--home <dir>] [--lf-home <dir>] [--app <path>]

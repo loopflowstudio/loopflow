@@ -103,10 +103,13 @@ owning Machine atomically with its `idempotency_key` receipt in
 `work_attend_receipts` and returns `WorkAttendance { machine_id, execution }`.
 `work.auto` (`{ work_id, auto: bool, reason, machine }`) toggles Auto on the
 owning Machine (admitting a Run when turned on, and returning `unavailable` if
-the owner is unreachable rather than no-oping locally). Forwarded writes return
-the owning Machine's `Response.revisions`, so clients fence optimistic state on
+the owner is unreachable rather than no-oping locally). Write answers carry only
+the `planning` domain in `revisions` (`{ "planning": N }` on success, or on
+refusal when `planning` advanced; `null` on refusal when `planning` did not
+move, regardless of concurrent writes to other domains). Forwarded writes return
+the owning Machine's `planning` revision, so clients fence optimistic state on
 `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at`
-covers it.
+(or `WorkList.revisions`) covers it.
 
 ```json
 {"type":"request","id":"ra-1","idempotency_key":null,"operation":{"kind":"run.admit","creation_id":"req-1","work_id":"00000000-0000-4000-8000-000000000004","machine":null,"flow":null,"from":null,"agent":null,"approve":false}}

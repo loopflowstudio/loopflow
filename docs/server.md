@@ -196,7 +196,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable planning detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`) with no local path, Workspace, or Run. |
-| `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` covers it. |
+| `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
 | `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
@@ -279,10 +279,23 @@ Every `request` frame carries three distinct identities with separate roles:
   same body recovers the outcome without an envelope `idempotency_key`.
 
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
-envelope `idempotency_key` and are not safe to retry automatically. When a write
-is forwarded to another Machine, the response envelope's `revisions` carries the
-owning Machine's revisions so clients can fence against that owner's next
-`MachineState.read_at`.
+envelope `idempotency_key` and are not safe to retry automatically.
+
+Write answers use the envelope's `revisions` field to fence optimistic state on
+the `planning` domain — the same domain carried by `MachineState.read_at` and
+`WorkList.revisions` — and never include concurrent advances in `sessions`,
+`history`, or other store domains:
+
+- **Succeeded write (`type: "response"`):** `revisions` is `{ "planning": N }`,
+  naming where `planning` stood after the write finished (even if the write did
+  not advance `planning`). Reads return `revisions: null`.
+- **Refused write (`type: "error"`):** `revisions` is `null` when `planning` did
+  not advance during the write, so clients roll back optimistic state at once.
+  If `planning` advanced before the refusal, `revisions` is `{ "planning": N }`
+  so clients wait for a reading at `planning >= N` before releasing.
+- **Forwarded write:** `revisions` carries the owning Machine's `planning`
+  revision so clients can fence against that owner's next live
+  `MachineState.read_at`.
 
 ```json
 {
@@ -335,6 +348,17 @@ owning Machine's revisions so clients can fence against that owner's next
     }
   },
   "revisions": { "planning": 13 }
+}
+```
+
+```json
+{
+  "type": "error",
+  "id": "wa-2",
+  "code": "not_found",
+  "message": "Work task_00000000000040008000000000000099 was not found.",
+  "data": null,
+  "revisions": null
 }
 ```
 

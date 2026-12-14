@@ -676,15 +676,18 @@ repo_019a4f2c110070008000000000000002
 laptop$ lf repo
 repo_0199a2f1000070008000000000000001
 
-# Take consistent SQLite backups (lf repo reconcile refuses the active ~/.lf/loopflow.db)
-mini$ sqlite3 ~/.lf/loopflow.db ".backup /tmp/mini-loopflow.db"
-laptop$ sqlite3 ~/.lf/loopflow.db ".backup /tmp/laptop-loopflow.db"
-# Copy /tmp/laptop-loopflow.db to mini as /tmp/laptop-loopflow.db
+# For a repair you will promote, stop writers on both Machines before taking copies.
+# Keep them stopped through replacement so later edits cannot be lost.
+mini$ repair=$(mktemp -d)
+mini$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/mini.db'"
+laptop$ repair=$(mktemp -d)
+laptop$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/laptop.db'"
+# Transfer laptop.db privately into mini's repair directory.
 
 # Preview proof and row counts without writing
 mini$ lf repo reconcile \
-  --db /tmp/mini-loopflow.db \
-  --peer-db /tmp/laptop-loopflow.db \
+  --db "$repair/mini.db" \
+  --peer-db "$repair/laptop.db" \
   --from repo_019a4f2c110070008000000000000002 \
   --to repo_0199a2f1000070008000000000000001 \
   --dry-run
@@ -695,11 +698,11 @@ dry-run: repo_019a4f2c110070008000000000000002 -> repo_0199a2f100007000800000000
 
 # Apply (writes a verified pre-reconcile snapshot to --backup before mutating)
 mini$ lf repo reconcile \
-  --db /tmp/mini-loopflow.db \
-  --peer-db /tmp/laptop-loopflow.db \
+  --db "$repair/mini.db" \
+  --peer-db "$repair/laptop.db" \
   --from repo_019a4f2c110070008000000000000002 \
   --to repo_0199a2f1000070008000000000000001 \
-  --backup /tmp/mini-loopflow.pre-reconcile.db
+  --backup "$repair/rollback.db"
 reconciled: repo_019a4f2c110070008000000000000002 -> repo_0199a2f1000070008000000000000001 (hub)
   proof: peer_shared_work (8 shared, 6 local-only)
   moved: 14 tasks, 5 work_links, 3 workspaces, 14 task_creation_intents
@@ -718,10 +721,12 @@ reconciled: repo_019a4f2c110070008000000000000002 -> repo_0199a2f100007000800000
   Machine server, SSH, or trackers, and prints plain text only (no `--json`;
   output contains only repository IDs, proof kind, counts, and table or
   constraint names). Applying creates a verified SQLite snapshot backup before
-  writing (at `--backup <path>` if passed, or beside `--db`), runs inside one
-  exclusive transaction, and rolls back automatically on any failure. Re-running
-  on an already-reconciled copy exits `0` without writing or creating another
-  backup.
+  writing and commits the repair in one exclusive transaction. A failed
+  repair rolls back automatically. The default backup name appends
+  `.pre-reconcile` to the resolved database filename. Use `--backup <path>`
+  to choose another location. The command refuses to overwrite an existing
+  backup or its SQLite sidecars. Running the same mapping again checks the
+  empty locator and exits `0` without a peer, a write, or a new backup.
 - **Preserves history and enforces strict boundaries.** Work IDs, edits,
   comments, memories, settings, ownership, workspaces, pull requests, Runs,
   Sessions, tracker links and actions, `history.db`, and canonical hub receipts
@@ -731,11 +736,17 @@ reconciled: repo_019a4f2c110070008000000000000002 -> repo_0199a2f100007000800000
   name collisions, tracker-link external-key collisions, live workspace
   collisions, in-flight hub receipts on `--from`, or state attached directly to
   the `--from` root — rejects cleanly without writing.
-- **Promoting the repaired copy.** Stop the Machine's local server, replace
-  `~/.lf/loopflow.db` with the reconciled copy (removing any stale `-wal` and
-  `-shm` sidecars from the replaced file), restart the server, run
-  `lf repo --bind <target>` in the checkout to refresh its Git locator without
-  resetting Work, and run `lf machine hub sync` on each spoke to converge.
+- **Promoting the repaired copy.** If either Machine has written since the
+  snapshots, stop writers and repeat the repair on fresh copies. Keep the
+  original store and its `-wal` and `-shm` files together in a private rollback
+  directory. With the servers still stopped, use SQLite `.backup` on the
+  repaired database to create a fresh `loopflow.db` in the original location.
+  Verify the replacement before restarting. To undo it before resuming writes,
+  restore the original store with its sidecars or restore the verified backup
+  to an empty destination. After restarting, run `lf repo --bind <target>`
+  in the repaired checkout to refresh its Git locator and `lf machine hub sync`
+  on each spoke. A lost reply can replay an earlier refusal once. The next
+  exchange retries the pending edit.
 
 ### Linear or Asana (two-way sync)
 

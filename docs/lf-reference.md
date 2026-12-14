@@ -238,6 +238,8 @@ lf repo reconcile --db <PATH> --from <ID> --to <ID> --peer-db <PATH> [--backup <
 
 `lf repo reconcile` repairs an offline copy of `loopflow.db` (it refuses the
 active `$LF_HOME/loopflow.db` and has no `--json` output) when one plan was
-stamped with two repository IDs across Machines; it proves identity through
-shared non-root Work IDs in `--peer-db` and refuses to merge two independently
-grown plans ([Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)).
+stamped with two repository IDs across Machines. A move requires shared
+non-root Work IDs in `--peer-db`. Independent plans cannot be merged.
+The backup defaults to the resolved database filename plus `.pre-reconcile`
+and must be a new file. See [Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)
+for the preview, verification and rollback procedure.

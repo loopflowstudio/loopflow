@@ -250,10 +250,10 @@ impl Mapping<'_> {
             "peer assigns Work to another repository or Personal",
             elsewhere,
         )?;
-        reject("tasks", "active sibling name on peer", siblings)?;
         if proof.shared == 0 {
             return Err(ReconcileError::InsufficientProof);
         }
+        reject("tasks", "active sibling name on peer", siblings)?;
         let mut links = db.prepare(
             "SELECT domain,provider,external_id,work_id,id FROM work_links
              WHERE repo_id=?1 AND unlinked_at IS NULL",

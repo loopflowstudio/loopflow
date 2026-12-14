@@ -184,9 +184,11 @@ Error: `chrome` is Machine-local and cannot be saved on Work; use `--global` (or
 ```
 
 Repository defaults in `.lf/config.yaml` are parsed strictly. Syntax errors and
-duplicate keys fail rather than falling back silently. `lf config set` and
-`lf config unset` never edit `.lf/config.yaml`, even with `--shared`. Change
-it in Git.
+duplicate keys fail rather than falling back silently. `.lf/config.yaml` is
+strictly read-only to `lf` across the CLI, local server, Desktop Settings, and
+tracker commands (including `--shared`): writes fail with
+`.lf/config.yaml is read-only to lf; edit the file in Git`. Edit and commit
+`.lf/config.yaml` in Git.
 
 ### Target one step inside a Flow
 
@@ -313,16 +315,19 @@ ID. The explanation layers still show the declared alias.
 shows the effective values, including those it inherits.
 
 `lf set` validates keys and types strictly. File edits preserve YAML comments.
-Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.
-**Project & Wave Config** has the **Applies to** and
-**Save in** selectors, a precedence ladder, and Undo. Simple controls reset
-immediately. YAML resets and moves show a preview.
+Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits personal file
+declarations (`.lf/config.local.yaml` and `~/.lf/config.yaml`) and shows
+`.lf/config.yaml` defaults read-only as inherited provenance. **Project & Wave
+Config** has the **Applies to** selector, a precedence ladder, and Undo. Simple
+controls reset immediately. YAML resets and personal Wave-to-repository moves
+show a preview.
 
 An unset control shows the value in effect and its source, such as
-**On (Default)**. Lists can name several contributing files. Use **Reset** below a
-picker to remove its saved choice and see the inherited value. A picker shows
-**Explicit null** when its file declares a nullable key such as `chrome` as
-`null`. Lower declarations supply its value. **Reset** removes the key.
+**On (Default)** or **Squash (from Shared repository settings)**. Lists can name
+several contributing files. Use **Reset** below a picker to remove its saved
+choice and see the inherited value. A picker shows **Explicit null** when its
+file declares a nullable key such as `chrome` as `null`. Lower declarations
+supply its value. **Reset** removes the key.
 
 ## Where settings live
 

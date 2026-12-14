@@ -3897,7 +3897,7 @@ fn session_open_starts_one_held_terminal() {
             .connect()
             .request_reporting(
                 held_session_open(session, "phone-open"),
-                None,
+                loopflow_execution::machine::client::PeerScope::Resident,
                 None,
                 loopflow_execution::engine::ErrorCode::OutcomeUnknown,
                 None,

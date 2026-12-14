@@ -345,7 +345,7 @@ pub(crate) fn open_session(
                 settings: crate::config::settings::invocation_yaml()?,
                 placement,
             },
-            None,
+            crate::machine::client::PeerScope::Resident,
             None,
             crate::engine::ErrorCode::OutcomeUnknown,
             None,

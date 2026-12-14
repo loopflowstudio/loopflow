@@ -743,6 +743,9 @@ fn answer_in(
     let saved = task_work::task_graph_row(tx, &task)?
         .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
         .ok_or_else(|| stale(&reply.run_step_id))?;
+    // A checkpoint reply continues the Run. Release the hold in the same
+    // transaction that records the answer and advances the cursor.
+    super::task_pause::clear_in(tx, &task)?;
     let advanced = match next {
         InitialRun::Carried {
             cursor,

@@ -17,7 +17,7 @@ use super::wire::{
     SessionAttached, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
 };
 use crate::engine::{Error, ErrorCode};
-use loopflow_model::durable::Machine;
+use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_model::id::LfSessionId;
 
 type ClientMessage = super::wire::ClientMessage;
@@ -213,6 +213,24 @@ impl Carrier {
     }
 }
 
+/// What accompanies a request across the SSH connection.
+#[derive(Debug, Clone)]
+pub enum PeerScope {
+    Resident,
+    Repository(RepositoryId),
+    Sender(Box<Sender>),
+}
+
+impl PeerScope {
+    pub fn read(repository: Option<RepositoryId>) -> Self {
+        repository.map_or(Self::Resident, Self::Repository)
+    }
+
+    pub fn write(sender: Option<Sender>) -> Self {
+        sender.map_or(Self::Resident, |sender| Self::Sender(Box::new(sender)))
+    }
+}
+
 /// One connection: hello and welcome once, then requests, subscriptions and
 /// cancels by id for its lifetime.
 #[derive(Debug)]
@@ -348,39 +366,52 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<String> {
-        self.send_as(operation, None, None, until)
-            .map_err(RequestError::into_error)
+        self.send_as(
+            operation,
+            PeerScope::write(self.sender.clone()),
+            None,
+            until,
+        )
+        .map_err(RequestError::into_error)
     }
 
     fn send_as(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
+        scope: PeerScope,
         idempotency_key: Option<String>,
         until: Option<Instant>,
     ) -> Result<String, RequestError> {
-        let sender = sender.or_else(|| self.sender.clone());
         let id = uuid::Uuid::new_v4().to_string();
-        let line = Socket::line(&ClientMessage::call(
-            id.clone(),
-            serde_json::to_value(operation).map_err(anyhow::Error::from)?,
-            sender.clone(),
-            idempotency_key,
-        ))?;
+        let operation = serde_json::to_value(operation).map_err(anyhow::Error::from)?;
+        let message = match scope {
+            PeerScope::Resident => ClientMessage::Request {
+                id: id.clone(),
+                operation,
+                idempotency_key,
+            },
+            PeerScope::Repository(repository) => ClientMessage::PeerRead {
+                id: id.clone(),
+                operation,
+                repository,
+            },
+            PeerScope::Sender(sender) => ClientMessage::PeerRequest {
+                id: id.clone(),
+                operation,
+                sender,
+                idempotency_key,
+            },
+        };
+        let line = Socket::line(&message)?;
         if line.len() <= MAX_MESSAGE {
             self.socket.write(&line, until)?;
         } else {
-            self.upload(line, sender, until)?;
+            self.upload(line, until)?;
         }
         Ok(id)
     }
 
-    fn upload(
-        &mut self,
-        line: String,
-        sender: Option<Sender>,
-        until: Option<Instant>,
-    ) -> Result<(), RequestError> {
+    fn upload(&mut self, line: String, until: Option<Instant>) -> Result<(), RequestError> {
         if line.len() > MAX_BULK {
             return Err(RequestError::Failed(anyhow::anyhow!(
                 "Server request exceeds {MAX_BULK} bytes"
@@ -389,7 +420,7 @@ impl Connection {
         let ticket = self
             .request_as(
                 ServerOperation::RequestUpload { bytes: line.len() },
-                sender,
+                PeerScope::Resident,
                 None,
                 ErrorCode::Unavailable,
                 until,
@@ -459,7 +490,7 @@ impl Connection {
     ) -> Result<Response> {
         self.request_as(
             operation,
-            None,
+            PeerScope::write(self.sender.clone()),
             Some(idempotency_key.into()),
             ErrorCode::OutcomeUnknown,
             None,
@@ -473,8 +504,14 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<Response> {
-        self.request_as(operation, None, None, ErrorCode::OutcomeUnknown, until)
-            .map_err(RequestError::into_error)
+        self.request_as(
+            operation,
+            PeerScope::write(self.sender.clone()),
+            None,
+            ErrorCode::OutcomeUnknown,
+            until,
+        )
+        .map_err(RequestError::into_error)
     }
 
     /// Rental bootstrap can take minutes. Wait for the hub's answer while SSH
@@ -485,7 +522,7 @@ impl Connection {
     ) -> Result<T> {
         let answer = match self.request_on(
             operation,
-            None,
+            PeerScope::Resident,
             None,
             ErrorCode::OutcomeUnknown,
             None,
@@ -511,25 +548,44 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<Response> {
-        self.request_as(operation, None, None, ErrorCode::Unavailable, until)
-            .map_err(RequestError::into_error)
+        self.query_in(self.repository(), operation, until)
     }
 
-    /// Send one operation with the named sender or the connection's sender.
+    fn repository(&self) -> Option<RepositoryId> {
+        self.sender.as_ref().map(|sender| sender.repository.clone())
+    }
+
+    /// A forwarded read needs only the repository selected by its route.
+    pub fn query_in(
+        &mut self,
+        repository: Option<RepositoryId>,
+        operation: impl serde::Serialize,
+        until: Option<Instant>,
+    ) -> Result<Response> {
+        self.request_as(
+            operation,
+            PeerScope::read(repository),
+            None,
+            ErrorCode::Unavailable,
+            until,
+        )
+        .map_err(RequestError::into_error)
+    }
+
     /// A request ID names a repeatable write. `disconnected` is the outcome if
     /// no reply arrives. Over SSH, `until` bounds this exchange, including bulk
     /// transfers, to at most [`ANSWER`].
     pub fn request_as(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
+        scope: PeerScope,
         idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<Response, RequestError> {
         self.request_reporting(
             operation,
-            sender,
+            scope,
             idempotency_key,
             disconnected,
             until,
@@ -541,7 +597,7 @@ impl Connection {
     pub fn request_reporting(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
+        scope: PeerScope,
         idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
@@ -554,7 +610,7 @@ impl Connection {
         };
         self.request_on(
             operation,
-            sender,
+            scope,
             idempotency_key,
             disconnected,
             until,
@@ -565,14 +621,14 @@ impl Connection {
     fn request_on(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
+        scope: PeerScope,
         idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response, RequestError> {
         let within = left(until);
-        let sent = self.send_as(operation, sender, idempotency_key, until);
+        let sent = self.send_as(operation, scope, idempotency_key, until);
         if matches!(self.carrier, Carrier::Ssh(_)) {
             self.set_read_timeout(until.map(|until| left(Some(until))))?;
         }
@@ -651,7 +707,7 @@ impl Connection {
         self.socket.send(&ClientMessage::watch(
             id.clone(),
             serde_json::to_value(operation)?,
-            self.sender.clone(),
+            self.repository(),
             None,
         ))?;
         match self

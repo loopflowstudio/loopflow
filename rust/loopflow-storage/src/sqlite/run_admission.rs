@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use loopflow_model::durable::{MachineId, TaskId};
-use loopflow_model::id::{LfProcessId, LfSessionId, RunId, WorkspaceId};
+use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, WorkspaceId};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
@@ -253,6 +253,29 @@ impl SqliteStore {
                 ),
             )?;
         }
+        // Reopening preserves the arrival payload. Capture the open step
+        // before the cursor moves and closes it.
+        let checkpoint = match primary {
+            PrimaryRun::Continue {
+                arrival: Some(arrival),
+                answer: Some(answer),
+                ..
+            } => {
+                let (step, generation) = tx
+                    .query_row(
+                        "SELECT id,stop_generation FROM run_steps
+                     WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1)
+                       AND stop_kind='checkpoint' AND ended_at IS NULL
+                       AND json_extract(stop_payload,'$.id')=?2",
+                        params![task.as_str(), arrival.as_str()],
+                        |row| Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?)),
+                    )
+                    .optional()?
+                    .ok_or_else(|| StoreError::Stale("The checkpoint no longer waits".into()))?;
+                Some((step, generation, answer))
+            }
+            _ => None,
+        };
         match initial {
             InitialRun::At(step) => {
                 if existing.is_some() {
@@ -287,27 +310,8 @@ impl SqliteStore {
                 }
             }
         }
-        if let PrimaryRun::Continue {
-            arrival: Some(arrival),
-            answer: Some(answer),
-            ..
-        } = primary
-        {
-            tx.execute(
-                "UPDATE run_steps SET answered_at=?3,answered_value=?4,answered_from=?5,
-                        answered_by_session=?6
-                 WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1)
-                   AND stop_kind='checkpoint' AND json_extract(stop_payload,'$.id')=?2
-                   AND answered_at IS NULL",
-                params![
-                    task.as_str(),
-                    arrival.as_str(),
-                    crate::rows::now_unix(),
-                    answer.value,
-                    answer.from.as_str(),
-                    answer.by.map(LfSessionId::as_str),
-                ],
-            )?;
+        if let Some((step, generation, answer)) = checkpoint {
+            super::runs::record_answer_in(&tx, &step, generation, answer)?;
         }
         if matches!(
             primary,
@@ -679,6 +683,68 @@ mod tests {
             super::super::runs::RunPosition::Replaced
         ));
         assert_eq!(answer.workspace.workspace.ended_at, Some(42));
+    }
+
+    #[test]
+    fn continuing_reopened_work_only_answers_the_restored_step() {
+        use crate::sqlite::runs::{admit_in, park_in, CheckpointReading};
+
+        let (_home, store, task) = fixture::store_with_task();
+        let arrival = LfProcessId::new();
+        {
+            let mut conn = store.conn.lock().unwrap();
+            let tx = conn.transaction().unwrap();
+            admit_in(&tx, &task, GRAPH, "review", false).unwrap();
+            park_in(&tx, &task, &serde_json::json!({"id": arrival}).to_string()).unwrap();
+            tx.commit().unwrap();
+        }
+        let waiting = || store.waiting_checkpoints().unwrap().pop().unwrap();
+        let closed = waiting();
+        store
+            .abandon(
+                &loopflow_model::durable::WorkRef::Task(task.clone()),
+                "done",
+            )
+            .unwrap();
+        store.reopen_task(&task, None).unwrap();
+        let restored = waiting();
+        let expected = store.task_graph_row(&task).unwrap().unwrap();
+        let ownership = fixture::ownership(&store, store.task_scope(&task).unwrap());
+        let from = MachineId::new();
+        let traced = statements(&store, || {
+            store
+                .admit_workspace_and_run(PreparedRunAdmission {
+                    task: &task,
+                    primary: PrimaryRun::Continue {
+                        expected: Some(&expected),
+                        replace: false,
+                        converted: false,
+                        arrival: Some(&arrival),
+                        answer: Some(ArrivalAnswer {
+                            value: "advance",
+                            from: &from,
+                            by: None,
+                        }),
+                    },
+                    ownership: &ownership,
+                    placement: None,
+                    graph: GRAPH,
+                    initial: &InitialRun::At("next".into()),
+                    expected_auto: None,
+                    auto: None,
+                })
+                .unwrap();
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
+        assert!(matches!(
+            store.checkpoint(&closed.run_step_id, Some(1), None),
+            Err(StoreError::Stale(_))
+        ));
+        assert!(
+            matches!(store.checkpoint(&restored.run_step_id, Some(2), None),
+            Ok(CheckpointReading::Answered(answer)) if answer.answered_value == "advance" && answer.answered_from == from)
+        );
     }
 
     #[test]

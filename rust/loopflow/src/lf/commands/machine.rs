@@ -20,6 +20,8 @@ use loopflow_model::contract::{
 };
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
+use loopflow_storage::sqlite::runs::{CheckpointLookup, CheckpointScope};
+use loopflow_storage::sqlite::SqliteStore;
 
 use super::read::Read;
 
@@ -86,17 +88,21 @@ fn execution(
         let answer = loopflow_execution::read_stream::selected_answer(&answer)?;
         println!("{}", serde_json::to_string(&answer)?);
     } else {
-        let local = loopflow_execution::store::read_existing_registry()?
+        let store = loopflow_execution::store::read_existing_registry()?;
+        let local = store
+            .as_ref()
             .map(|store| loopflow_execution::store::machines::local_machine(&store.sqlite))
             .transpose()?
             .map(|machine| machine.id);
         for machine in serde_json::from_value::<Vec<MachineReading<MachineState>>>(answer)? {
-            // An answer command for another Machine's Run names its Work.
-            let remote = local.as_ref() != Some(&machine.machine);
+            let here = store
+                .as_ref()
+                .filter(|_| local.as_ref() == Some(&machine.machine))
+                .map(|store| &store.sqlite);
             match machine.reading {
                 MachineReadingValue::Live { value } => {
                     println!("{}", machine.label);
-                    print_state(value, ready, remote)?;
+                    print_state(value, ready, here)?;
                 }
                 MachineReadingValue::Cached { at, value } => {
                     println!(
@@ -104,7 +110,7 @@ fn execution(
                         machine.label,
                         loopflow_execution::output::format_time(at.0)
                     );
-                    print_state(value, ready, remote)?;
+                    print_state(value, ready, here)?;
                 }
                 MachineReadingValue::Unreachable { reason, .. } => {
                     println!("{}: unreachable ({reason})", machine.label);
@@ -116,7 +122,7 @@ fn execution(
     Ok(())
 }
 
-fn print_state(state: MachineState, ready: bool, remote: bool) -> anyhow::Result<()> {
+fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> anyhow::Result<()> {
     for limit in state.provider_limits {
         println!("  {}", limit.sentence);
     }
@@ -153,17 +159,22 @@ fn print_state(state: MachineState, ready: bool, remote: bool) -> anyhow::Result
                 checkpoint.question
             );
             println!("    inspect: lf work show {}", shell_word(label));
-            for option in &checkpoint.options {
-                // A Run id routes to another Machine without a saved label here.
-                let stop = if remote {
-                    format!("{}@{}", checkpoint.run_id, checkpoint.generation)
-                } else {
-                    format!(
-                        "{} --generation {}",
-                        shell_word(label),
-                        checkpoint.generation
-                    )
+            let generation = checkpoint.generation;
+            let stop = if let Some(store) = here {
+                let target = match store
+                    .checkpoint_step(CheckpointScope::Work(&work.work_id), generation)?
+                {
+                    CheckpointLookup::Unique { step, .. } if step == checkpoint.run_step_id => {
+                        shell_word(label)
+                    }
+                    _ => checkpoint.run_step_id.to_string(),
                 };
+                format!("{target} --generation {generation}")
+            } else {
+                // A Run id routes to another Machine without a saved label here.
+                format!("{}@{generation}", checkpoint.run_id)
+            };
+            for option in &checkpoint.options {
                 let decision = if option.value == "continue" {
                     String::new()
                 } else {
@@ -313,6 +324,13 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                         "{:>3}. {} ({:?})",
                         step.execution_ordinal, step.name, step.state
                     );
+                    if let Some(loopflow_model::contract::Stop::Checkpoint(checkpoint)) = &step.stop
+                    {
+                        print!(" · {} · generation {}", step.id, checkpoint.generation);
+                        if let Some(answer) = &checkpoint.answer {
+                            print!(" · answered {}", answer.answered_value);
+                        }
+                    }
                     if let Some(session) = &step.session_id {
                         print!(" · Session {session}");
                     }

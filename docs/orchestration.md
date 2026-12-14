@@ -301,10 +301,9 @@ lf run <ID> --generation <n>                 # only the stop you reviewed, as `l
 lf run <run-id>@<n> --decision iterate       # a loop's next move: advance, iterate or blocked
 ```
 
-Per-Run monotonic `stop_generation` makes `(run_id, generation)` unique across
-multiple checkpoints in one Run. Without a fence, `lf run` continues the
-current stop and records the answer; scripts and buttons that must not act on
-a later stop pass `--generation <n>` or `<run-id>@<n>`. A second fenced reply
+Without a fence, `lf run` continues the current stop and records the answer.
+Scripts and buttons that must only act on the reviewed checkpoint pass
+`--generation <n>` or `<run-id>@<n>`. A second fenced reply
 reads the winning answer and advances nothing. A fenced `lf run` routes to the
 Machine running the Work. On a primary checkpoint, `--reason` goes with the
 unfenced form; a fenced one refuses it and names `lf steer <ID>`.
@@ -367,10 +366,11 @@ Stores upgraded from older builds keep historical duplicate generations
 untouched (preserving existing step IDs, generations, and answer receipts). If
 a fenced alias (`RUN_ID@N` within one Run, or `WORK --generation N` across a
 Work's primary Runs) matches more than one checkpoint, `lf run` fails without
-advancing, names `lf run show <run-id>`, and—when one of those checkpoints is
-still waiting—prints the exact step command (`lf run <step-id> --generation <n>`,
-plus `--work <work-id>` for a Run on another Machine). Answering by step ID
-requires `--generation <n>` (or `@<n>`).
+advancing. Inspect the Run with `lf run show <run-id>`. If one matching step
+still waits, the error includes `lf run <step-id> --generation <n>`. For a Run
+on another Machine, the inspection command includes `--machine <machine-id>`
+and the answer includes `--work <work-id>`. Answering by step ID requires
+`--generation <n>` (or `@<n>`).
 
 Before building `.lf/scratch/ship-review.html`, `ship-review` fixes small,
 clear improvements on the branch (such as a release-note typo or missed

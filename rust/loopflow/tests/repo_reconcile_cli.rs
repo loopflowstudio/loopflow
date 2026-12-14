@@ -194,3 +194,96 @@ fn repair_never_routes_to_a_machine_or_runs_as_a_preview_of_work_selection() {
     assert_eq!(channel(&dir.join("copy.db")), SOURCE);
     assert!(!dir.join(".lf/loopflow.db").exists());
 }
+
+#[test]
+fn spoke_recovery_requires_the_original_mapping_and_current_hub_and_can_be_undone() {
+    let dir = copies();
+    let dir = dir.path();
+    let hub = dir.join("copy.db");
+    let spoke = dir.join("peer.db");
+    let id = "task_019a4f2c110070008000000000000007";
+    let hub_id: String = Connection::open(&hub)
+        .unwrap()
+        .query_row("SELECT id FROM machines WHERE is_local=1", [], |r| r.get(0))
+        .unwrap();
+    for path in [&hub, &spoke] {
+        Connection::open(path)
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+             VALUES('{id}','{TARGET}','child',1);
+             INSERT INTO repository_plans(id,repo,selected)
+             VALUES('repo_019a4f2c110070008000000000000008','/other',1);
+             INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+             VALUES('unrelated','repo_019a4f2c110070008000000000000008','other',1);"
+            ))
+            .unwrap();
+    }
+    let edit = |sql: &str| {
+        Connection::open(&spoke)
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap()
+    };
+    edit(&format!(
+        "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
+         VALUES('/private-checkout','hub','wrong',0,1);
+         UPDATE tasks SET abandoned_at=51,abandon_reason='private-title' WHERE id IN ('{id}','unrelated');"
+    ));
+    reconcile(dir, "copy.db", PEER, true);
+    let args = [
+        "--peer-db",
+        "copy.db",
+        "--reoffer-spoke-fields",
+        "copy.db.pre-reconcile",
+    ];
+    let backup = dir.join("peer.db.pre-reconcile");
+    let run = |success| reconcile(dir, "peer.db", &args, success);
+    assert!(run(false).contains("canonical spoke"));
+    edit(&format!("UPDATE plan_carriers SET peer='{hub_id}'; UPDATE tasks SET parent_task_id='{WORK}' WHERE id='{id}'"));
+    assert!(run(false).contains("unconfirmed parent"));
+    edit(&format!(
+        "UPDATE tasks SET parent_task_id='{TARGET}' WHERE id='{id}'"
+    ));
+    let set_reason = |value: &str| {
+        Connection::open(&hub)
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET abandon_reason=nullif(?1,'') WHERE id=?2",
+                [value, id],
+            )
+            .unwrap()
+    };
+    set_reason("hub edit");
+    assert!(run(false).contains("conflicting end"));
+    set_reason("");
+    assert!(!backup.exists());
+    let before = fs::read(&spoke).unwrap();
+    let peers = [&hub, &dir.join("copy.db.pre-reconcile")];
+    let snapshot = || peers.map(|p| fs::read(p).unwrap());
+    let original = snapshot();
+    let mut preview = args.to_vec();
+    preview.push("--dry-run");
+    assert!(reconcile(dir, "peer.db", &preview, true)
+        .contains("would queue: 0 parent_id, 1 ended_at, 1 end_reason"));
+    assert_eq!(fs::read(&spoke).unwrap(), before);
+    assert!(!backup.exists());
+    assert!(run(true).contains("queued: 0 parent_id, 1 ended_at, 1 end_reason"));
+    let after = fs::read(&spoke).unwrap();
+    assert!(run(true).contains("queued: 0 parent_id, 0 ended_at, 0 end_reason"));
+    assert_eq!(fs::read(&spoke).unwrap(), after);
+    assert_eq!(snapshot(), original);
+    let count = || {
+        Connection::open(&spoke)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM plan_unsent WHERE owner_id=?1",
+                [id],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(count(), 2);
+    fs::copy(backup, &spoke).unwrap();
+    assert_eq!(count(), 0);
+}

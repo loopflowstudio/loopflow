@@ -3,7 +3,7 @@ use super::{
     PlanField, RepositoryId, Result, SqliteStore, SyncScope, TestHub, WorkId, BUDGET, REPO,
 };
 use loopflow_storage::reconcile_repository::{
-    reconcile_repository, ReconcileOptions, ReconcileStatus,
+    reconcile_repository, reoffer_spoke_fields, FieldReport, ReconcileOptions, ReconcileStatus,
 };
 use loopflow_storage::sqlite::plan_carriers::NotTaken;
 use loopflow_storage::test_fixture;
@@ -355,5 +355,95 @@ fn spoke_queues_moved_work_behind_a_frozen_canonical_page() -> Result<()> {
         pair.hub.work_by_id(&pair.canonical)?.unwrap().title,
         "Pending"
     );
+    Ok(())
+}
+
+#[test]
+fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pair = Pair::new(dir.path(), Diverged::Hub)?;
+    let hub = pair.hub.path().unwrap();
+    let spoke = pair.spoke.path().unwrap();
+    let child = pair.canonical.as_str();
+    let wave: String = Connection::open(&hub)?.query_row(
+        "SELECT parent_task_id FROM tasks WHERE id=?1",
+        [pair.shared.as_str()],
+        |r| r.get(0),
+    )?;
+    // Before unification the Project named the right Wave. The hub could
+    // only file this child under the root because the Wave had another ID.
+    Connection::open(&hub)?.execute_batch(&format!(
+        "INSERT INTO projects(id,wave_id,created_at) VALUES('proj_019a4f2c110070008000000000000005','{wave}',1);
+         UPDATE tasks SET project_id='proj_019a4f2c110070008000000000000005' WHERE id='{child}';"
+    ))?;
+    Connection::open(&spoke)?.execute(
+        "UPDATE tasks SET parent_task_id=?1,abandoned_at=42,abandon_reason='done' WHERE id=?2",
+        [&wave, child],
+    )?;
+    pair.spoke.save_work(
+        &pair.canonical,
+        &[PlanField::Title(Some("In flight".into()))],
+        None,
+    )?;
+    let frozen = pair.stage()?;
+    pair.spoke.save_work(
+        &pair.canonical,
+        &[PlanField::Title(Some("Later".into()))],
+        None,
+    )?;
+    let mut pair = pair.repair(ReconcileStatus::Reconciled)?;
+    let seen = pair.seen()?;
+    drop((pair.hub, pair.spoke));
+    let options = ReconcileOptions {
+        db: &spoke,
+        peer_db: Some(&hub),
+        from: &pair.source,
+        to: &pair.target,
+        backup: None,
+        dry_run: false,
+    };
+    let offer = || {
+        reoffer_spoke_fields(
+            &options,
+            &hub.with_file_name("loopflow.db.pre-reconcile"),
+            &dir.path().join("machine.db"),
+        )
+    };
+    assert_eq!(
+        offer()?,
+        FieldReport {
+            parents: 1,
+            ends: 1,
+            reasons: 1
+        }
+    );
+    assert_eq!(offer()?, FieldReport::default());
+    pair.hub = opening::open_ephemeral(&hub)?;
+    pair.spoke = opening::open_ephemeral(&spoke)?;
+    assert_eq!(pair.seen()?, seen);
+    assert_eq!(pair.stage()?, frozen);
+    assert_eq!(pair.round()?.0, 1);
+    assert_eq!(pair.round()?.0, 1);
+    pair.assert_idle()?;
+    pair.assert_converged()?;
+    drop((pair.hub, pair.spoke));
+    for path in [&hub, &spoke] {
+        assert!(Connection::open(path)?
+            .prepare(
+                "SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id=?2 AND issue_title='Later'
+             AND abandoned_at=42 AND abandon_reason='done'"
+            )?
+            .exists([pair.canonical.as_str(), wave.as_str()])?);
+    }
+    assert_eq!(offer()?, FieldReport::default());
+    // A later clear on the hub must never be undone by old evidence.
+    Connection::open(&hub)?.execute(
+        "UPDATE tasks SET parent_task_id=?1,abandoned_at=NULL,abandon_reason=NULL WHERE id=?2",
+        [pair.target.as_str(), pair.canonical.as_str()],
+    )?;
+    assert!(offer().is_err());
+    assert!(!Connection::open(&spoke)?
+        .prepare("SELECT 1 FROM plan_unsent")?
+        .exists([])?);
     Ok(())
 }

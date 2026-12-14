@@ -10,6 +10,8 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBeha
 use crate::{copy, migration_runner};
 
 mod checks;
+mod fields;
+pub use fields::{reoffer_spoke_fields, FieldReport};
 #[cfg(test)]
 mod tests;
 
@@ -66,6 +68,8 @@ pub enum ReconcileError {
     Backup,
     #[error("run lf repo on each Machine and supply --peer-db selecting --to with shared non-root Work IDs; independent plans require a decision")]
     InsufficientProof,
+    #[error("use the canonical spoke, its repaired hub as --peer-db and that hub's pre-repair backup before exchanging")]
+    SpokeProof,
     #[error("plan_carriers has 1 hub carrier on a spoke selecting --from; repair the hub copy first and review the spoke mapping")]
     SpokeSelectsSource,
     #[error("review {count} conflicting rows in {table} ({reason})")]
@@ -106,13 +110,19 @@ fn require_schema(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn backup(db: &Path, destination: Option<&Path>, machine_db: &Path, peer: &Path) -> Result<()> {
+fn backup(
+    db: &Path,
+    destination: Option<&Path>,
+    machine_db: &Path,
+    peer: &Path,
+    original: Option<&Path>,
+) -> Result<()> {
     let mut name = db.as_os_str().to_owned();
     name.push(".pre-reconcile");
     let destination = destination.unwrap_or_else(|| Path::new(&name));
     // An absent sidecar is still reserved by SQLite. Publishing the backup
     // there could destroy it on the first write to either store.
-    for store in [machine_db, db, peer] {
+    for store in [machine_db, db, peer].into_iter().chain(original) {
         for suffix in ["-wal", "-shm", "-journal"] {
             let mut sidecar = store.as_os_str().to_owned();
             sidecar.push(suffix);
@@ -207,7 +217,45 @@ pub fn reconcile_repository(
     options: &ReconcileOptions<'_>,
     machine_db: &Path,
 ) -> Result<ReconcileReport> {
-    for path in [Some(options.db), options.peer_db, options.backup]
+    offline(options, machine_db, None, |db| {
+        let mapping = Mapping::read(db, options.from.as_str(), options.to.as_str())?;
+        let mut report = mapping.prepare(db)?;
+        if report.tasks == 0 && !mapping.selected_source {
+            mapping.verify_locator(db)?;
+            report.status = ReconcileStatus::AlreadyReconciled;
+            return Ok((report, None));
+        }
+        let peer = evidence(options.peer_db.ok_or(ReconcileError::InsufficientProof)?)?;
+        report.proof = Some(mapping.prove(db, &peer)?);
+        if !options.dry_run {
+            report.status = ReconcileStatus::Reconciled;
+        }
+        Ok((
+            report,
+            Some(move |db: &Connection| mapping.move_and_verify(db)),
+        ))
+    })
+}
+
+fn evidence(path: &Path) -> Result<Connection> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.execute_batch("BEGIN")?;
+    require_schema(&db)?;
+    Ok(db)
+}
+
+// Preparation may populate TEMP tables. Only the returned operation can
+// modify the store, after a verified rollback copy of this generation.
+fn offline<T, Apply>(
+    options: &ReconcileOptions<'_>,
+    machine_db: &Path,
+    original: Option<&Path>,
+    prepare: impl FnOnce(&Connection) -> Result<(T, Option<Apply>)>,
+) -> Result<T>
+where
+    Apply: FnOnce(&Connection) -> Result<()>,
+{
+    for path in [Some(options.db), options.peer_db, options.backup, original]
         .into_iter()
         .flatten()
     {
@@ -236,22 +284,12 @@ pub fn reconcile_repository(
         TransactionBehavior::Immediate
     })?;
     require_schema(&tx)?;
-    let mapping = Mapping::read(&tx, options.from.as_str(), options.to.as_str())?;
-    let mut report = mapping.prepare(&tx)?;
-    if report.tasks == 0 && !mapping.selected_source {
-        mapping.verify_locator(&tx)?;
-        report.status = ReconcileStatus::AlreadyReconciled;
+    let (report, apply) = prepare(&tx)?;
+    let Some(apply) = apply.filter(|_| !options.dry_run) else {
         return Ok(report);
-    }
+    };
     let peer_path = options.peer_db.ok_or(ReconcileError::InsufficientProof)?;
-    let mut peer = Connection::open_with_flags(peer_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let peer = peer.transaction()?;
-    require_schema(&peer)?;
-    report.proof = Some(mapping.prove(&tx, &peer)?);
-    if options.dry_run {
-        return Ok(report);
-    }
-    backup(&path, options.backup, machine_db, peer_path)?;
+    backup(&path, options.backup, machine_db, peer_path, original)?;
     if !wal {
         let generation: i64 = tx.query_row("PRAGMA data_version", [], |r| r.get(0))?;
         tx.commit()?;
@@ -260,23 +298,27 @@ pub fn reconcile_repository(
             return Err(ReconcileError::Busy);
         }
     }
-    let before = checks::counts(&tx)?;
-    let seq = tx.query_row("SELECT coalesce(max(seq),0) FROM plan_changes", [], |r| {
-        r.get::<_, i64>(0)
-    })?;
-    mapping.apply(&tx)?;
-    mapping.verify_locator(&tx)?;
-    mapping.verify_move(&tx, seq)?;
-    if checks::counts(&tx)? != before {
-        return Err(ReconcileError::Verification("row counts"));
-    }
+    apply(&tx)?;
     require_schema(&tx)?;
     tx.commit()?;
-    report.status = ReconcileStatus::Reconciled;
     Ok(report)
 }
 
 impl Mapping<'_> {
+    fn move_and_verify(&self, db: &Connection) -> Result<()> {
+        let before = checks::counts(db)?;
+        let seq = db.query_row("SELECT coalesce(max(seq),0) FROM plan_changes", [], |r| {
+            r.get::<_, i64>(0)
+        })?;
+        self.apply(db)?;
+        self.verify_locator(db)?;
+        self.verify_move(db, seq)?;
+        if checks::counts(db)? != before {
+            return Err(ReconcileError::Verification("row counts"));
+        }
+        Ok(())
+    }
+
     fn prepare(&self, db: &Connection) -> Result<ReconcileReport> {
         self.validate(db)?;
         db.execute_batch(

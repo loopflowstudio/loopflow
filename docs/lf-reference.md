@@ -233,13 +233,17 @@ lf config show|get|set|unset|explain|catalog|user
 lf repo [--bind <ID> | --relocate <ID>]      # inspect or bind this checkout's repository identity
 lf repo path|tracker|ci                      # checkout path, hub/tracker status, and CI repair summary
 lf repo reconcile --db <PATH> --from <ID> --to <ID> --peer-db <PATH> [--backup <PATH>] [--dry-run]
-                                             # offline repair: fold a diverged repository ID into its canonical ID
+                                             # fold a diverged repository ID into its canonical ID offline
+lf repo reconcile --db <SPOKE> --peer-db <REPAIRED_HUB> --from <ID> --to <ID> --reoffer-spoke-fields <HUB_BACKUP> [--backup <PATH>] [--dry-run]
+                                             # queue corroborated parents and missing end fields before sync
 ```
 
 `lf repo reconcile` repairs an offline copy of `loopflow.db` (it refuses the
 active `$LF_HOME/loopflow.db` and has no `--json` output) when one plan was
 stamped with two repository IDs across Machines. A move requires shared
 non-root Work IDs in `--peer-db`. Independent plans cannot be merged.
-The backup defaults to the resolved database filename plus `.pre-reconcile`
-and must be a new file. See [Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)
+Before exchanging, preview the spoke repair and confirm that the spoke
+holds the intended parents and ends. The backup defaults to the resolved
+database filename plus `.pre-reconcile` and must be a new file.
+See [Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)
 for the preview, verification and rollback procedure.

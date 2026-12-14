@@ -157,7 +157,7 @@ impl Mapping<'_> {
         self.check_channels(db)
     }
 
-    fn check_channels(&self, db: &Connection) -> Result<()> {
+    pub(super) fn check_channels(&self, db: &Connection) -> Result<()> {
         reject(
             "tasks",
             "inconsistent sync channel",

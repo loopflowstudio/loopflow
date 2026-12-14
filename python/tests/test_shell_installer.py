@@ -653,8 +653,8 @@ def test_cutover_uses_the_staged_candidate_and_matching_server(
 
     runbook = (REPO_ROOT / "docs/dev/cutover-verification.md").read_text()
     step = runbook.split("## 2. Install under a hold")[1].split("```bash\n")[1].split("```")[0]
-    target = tmp_path / "dest/lf"
-    target.parent.mkdir()
+    target = Path(env["HOME"]) / ".local/bin/lf"
+    target.parent.mkdir(parents=True)
     target.write_text("#!/bin/sh\nexit 64\n")  # The old CLI must never choose the build.
     target.chmod(0o755)
     app = tmp_path / "Staged App/Loopflow.app"
@@ -694,7 +694,7 @@ esac
     )
     script = tmp_path / "cutover"
     script.write_text(step + '\nprintf "%s %s" "$revision" "$digest"\n')
-    result = _run(script, [], env)
+    result = subprocess.run(["bash", str(script)], capture_output=True, text=True, env=env)
     assert result.returncode == 0, result.stderr
     args = ["install", "promote", "--hold", "--cli-target", str(target), "--sync-skills"]
     if system == "Darwin":

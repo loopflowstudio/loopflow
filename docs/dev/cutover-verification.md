@@ -1,109 +1,91 @@
 # Cutover verification
 
-Verify a migrated Loopflow store on a **held** Machine before recovery,
-retention, tracker sends, Hub exchange, `history.db` upgrades, or peer SSH
-start.
+Use this procedure for C.2.2 on **both Machines**. Keep them held until
+both pass. `lf server resume` starts recovery and external work immediately.
 
-## Hold, verify and resume
+## Before switching either Machine
 
-Use the staged candidate in step 2 on each Machine. Confirm the hold with
-`lf machine doctor`, then match the server digest and protocol to that
-candidate before the read checks. Keep both Machines held until both pass.
-`lf server resume` starts recovery and external work immediately.
-
-## Scope and sibling Tasks
-
-This runbook covers holding a Machine across store migration, verifying the
-migrated store with zero external or recovery effects (C.2.2), and knowing what
-the first normal boot will change after `lf server resume`.
-
-Two adjacent cutover guarantees live in sibling Tasks and must be completed
-before running the install step below:
-
-- **Old-writer exclusion and compatibility gate (Task `ed2bc9`):** the released
-  `0.16.1+a9c2ac935` binary admits a store whose migration ledger extends its
-  own catalog. Follow the [process inventory and writer exclusion procedure](cutover-writers.md)
-  before migration. Older binaries do not honor the hold.
-- **Durable paired rollback snapshot and restore (Task `7dddca`):** take a
-  timestamped snapshot of both `~/.lf/loopflow.db` and `~/.lf/history.db`
-  together (outside `~/.lf` automatic backup naming, which `lf install` prunes
-  at settlement when no older build is recorded running). Restoring must
-  replace both `.db` files and delete both `-wal` and `-shm` sidecars while all
-  writers are stopped.
+1. Follow the [writer inventory and exclusion procedure](cutover-writers.md)
+   (C.2.1, Task `ed2bc9`). The released `0.16.1+a9c2ac935` can write a store
+   ahead of its catalog and ignores the hold. Keep old writers, Loopflow
+   Desktop, scheduled updates and cleanup stopped throughout verification.
+2. Follow the [paired rollback checklist](cutover-rollback.md) (Task `7dddca`).
+   Save both verified bundle paths. The automatic migration clone omits
+   `history.db` and can disappear at settlement. On failure, keep both
+   Machines stopped or held and use the paired restore procedure.
+3. Use an independent Bash shell on each Machine with the default account
+   home, `sqlite3`, `jq`, `shasum` and Python 3. Keep output private. Stop
+   on a failed check, missing evidence or an unexpected writer.
 
 ## How a verification hold works
 
 A Machine home is held whenever `<LF_HOME>/verification-hold` exists beside
-`loopflow.db`. Because the file lives inside `<LF_HOME>` rather than `/tmp`, it
-survives a reboot.
+`loopflow.db`. The hold survives a reboot.
 
-While the hold file exists, the candidate always starts held.
-This includes `launchd` or `systemd`, `lf install server`, Loopflow Desktop and a peer's
-`lf server connect`.
+Every candidate start honors the hold, including starts by `launchd`,
+`systemd`, `lf install server`, Loopflow Desktop or a peer's `lf server connect`.
+The server binds only the local Unix socket (mode `0600`). It opens the
+store read-only, attaches history read-only and skips the workers in step 4.
+It also skips terminal adoption, login-shell capture, transcript watching
+and outbound SSH.
 
-- **Enabled:** local Unix socket (`0o600`), local `Status`/`Hello`, and
-  read-only store queries (`open_read_only_validated`, `history.db` attached
-  `mode=ro`).
-- **Disabled:** recovery (`reap_agent_processes`, `restart_runs`,
-  `restart_waiting_runs`, `recover_conversations`, rental recovery, wakes, idle
-  shutdown), store/file retention and `PRAGMA optimize`, `machines.public_name`
-  overwrite, Linear/Asana tracker polling and `tracker_actions` drain, Hub SSH
-  sync and `usage_daily_rollups` / `history.db` 6→7 upgrade, held-terminal
-  registry and `held.sock`, loopback browser pages, Tailscale remote listener,
-  transcript watcher, login-shell environment snapshot, and peer SSH dialing.
+The server admits status, diagnostics and one-shot verification reads.
+Writes, subscriptions, peer requests, plan sync and harness discovery
+return `Unavailable` and name `lf server resume`. The hold does not block
+installers, older binaries or direct SQLite writers.
 
-The held server accepts one-shot Work lists, Machine state, Machine doctor,
-Workspace lists, unfinished Session lists, config show and catalog, status and diagnostics.
-Doctor checks the store and hold only. Other requests, including writes,
-subscriptions, peer requests, plan sync and harness discovery, return
-`Unavailable` and name `lf server resume`. The CLI also checks the hold before
-commands can record a Process or fall back to a local write.
-
-`lf install --hold` (and `LF_INSTALL_HOLD=1`) writes the hold file before the
-store advances, so a promotion that fails midway still leaves the Machine held.
-`lf server hold` replaces a running server and leaves a stopped one stopped.
-`lf server resume` removes the hold file and starts normal service in either case.
+On a build that supports it, `lf install --hold` places the hold before
+advancing the store. A failure after that point leaves it in place.
+`lf server hold` can hold an already installed build. It replaces a running
+server and leaves a stopped one stopped. `lf server resume` removes the
+hold and starts normal service in either case.
 
 ## 1. Pre-cutover checks and day-of counts
 
-Run these read-only checks on each Machine **before** installing.
+Run these checks on each stopped Machine before promoting the candidate.
 
 ### Preserve `machines.public_name`
 
 The first normal boot of the new build copies `machine.public` from
 `~/.lf/config.yaml` into `machines.public_name` — overwriting an existing SQLite
 value with `NULL` if `machine.public` is absent from config. Check both before
-cutover:
+cutover.
 
 ```bash
-sqlite3 -readonly "file:$HOME/.lf/loopflow.db?mode=ro" \
+sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" \
   "SELECT id, public_name FROM machines WHERE is_local = 1;"
-grep -n 'public' "$HOME/.lf/config.yaml" || echo "not set in config.yaml"
 ```
 
-If SQLite has a non-NULL `public_name` that is missing from `~/.lf/config.yaml`,
-add it under `machine:` (or run `lf config set machine.public <name> --global`)
-before `lf server resume`.
+Inspect the `machine.public` key in the file locally. Preserve the intended
+name there before resume. A held CLI refuses `lf config set`.
 
 ### Read day-of counts
 
 Record these counts on each Machine right after quiescing and before installing,
-so you know what the first normal boot will settle:
+then repeat on the held store. An unfinished Run, open Session or recorded
+PID alone proves neither liveness nor eligibility for restart. Compare with
+the process inventory. The populations overlap.
 
 ```bash
-sqlite3 -readonly "file:$HOME/.lf/loopflow.db?mode=ro" <<'SQL'
+sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" <<'SQL'
 .headers on
 .mode column
-SELECT 'live_primary_runs' AS metric, count(*) AS n
-  FROM runs WHERE is_primary = 1 AND replaced_at IS NULL AND ended_at IS NULL
+SELECT 'unfinished_primary_runs' AS metric, count(*) AS n
+  FROM primary_runs WHERE ended_at IS NULL
+UNION ALL
+SELECT 'runs_with_recorded_pid', count(*) FROM runs WHERE run_pid IS NOT NULL
 UNION ALL
 SELECT 'primary_runs_with_carrier_pid', count(*)
   FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
 UNION ALL
+SELECT 'open_run_attempts', count(*) FROM run_attempts WHERE ended_at IS NULL
+UNION ALL
+SELECT 'open_step_processes', count(*) FROM run_steps
+  WHERE ended_at IS NULL AND lf_process_id IS NOT NULL
+UNION ALL
 SELECT 'waiting_checkpoints', count(*)
-  FROM run_steps s JOIN runs r USING (run_id)
+  FROM run_steps s JOIN primary_runs r USING (run_id)
   WHERE s.stop_kind = 'checkpoint' AND s.ended_at IS NULL
-    AND r.is_primary = 1 AND r.replaced_at IS NULL
 UNION ALL
 SELECT 'open_sessions', count(*)
   FROM agent_sessions WHERE completed_at IS NULL
@@ -122,42 +104,35 @@ SELECT 'plan_unsent', count(*)
   FROM plan_unsent;
 SQL
 
-sqlite3 -readonly "file:$HOME/.lf/history.db?mode=ro" "PRAGMA user_version;"
+sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/history.db" "PRAGMA user_version;"
 ```
 
 ### Reference counts from the 2026-12-14 Step 5E rehearsal
 
-Online snapshots of the unquiesced Machines taken at 2026-12-14 11:40 (before
-quiescing) and replayed in a network- and signal-jailed server start observed:
+At 11:40 the Machines were still active. These observations came from
+copies booted **without a hold**, with network and signals restricted.
+A dash means no measurement was recorded.
 
 | Metric | Laptop (rehearsal) | `mini-heart` (rehearsal) |
 |---|---:|---:|
 | Ledger before → after | 158 → 165 | 158 → 165 |
 | Migration wall time (debug build, incl. backup clone) | 8.8 s | 0.45 s |
 | `history.db` `PRAGMA user_version` before boot | 7 | 6 (upgraded to 7 on first normal boot) |
-| Live primary Runs (snapshot) | 33 | 6 |
+| Unfinished primary Runs (snapshot) | 33 | 6 |
 | Runs naming a carrier PID (snapshot) | 70 | — |
 | Waiting checkpoints (snapshot) | 4 | 4 |
-| Sessions ended in first 95 s of normal boot | 9 (8 completed) | 8 (2 completed) |
+| Session agents ended in first 95 s (Sessions completed) | 9 (8 completed) | 8 (2 completed) |
 | Held terminals ended in first 95 s of normal boot | 49 | 6 |
 | Runs marked died in first 95 s of normal boot | 2 (restart attempts fired) | 2 |
 | Pending `tracker_actions` attempted in first 95 s | — | 722 |
 | `usage_daily_rollups` / `plan_changes` added | +1,943 / +1,943 | +100 / +100 |
 | `plan_unsent` before → after first 95 s | 1,687 → 4,148 | — |
 
-Expect lower live Run, Session, and held-terminal counts on a properly quiesced
-Machine on cutover day.
-
 ## 2. Install under a hold
 
-Perform this sequence on **both Machines** so both are held before either is
-resumed.
-
-Quit Loopflow Desktop and keep it quit. Complete writer exclusion and the
-paired backup. Start from a settled installation. A held promotion refuses
-an unfinished switch because recovery could run a different build. Use a
-terminal outside any running Session, with the default Machine home. Keep
-the verified candidate files available until verification finishes.
+Start from a settled installation. A held promotion refuses an unfinished
+switch because recovery could run a different build. Keep the verified
+candidate files available until both Machines pass verification.
 
 **Do not run the old `lf install` for this cutover.** At `a9c2ac935`, stable
 and preview choose a stream release and use the script embedded in the old
@@ -165,17 +140,20 @@ CLI. Dev selects a main build. Neither pins the reviewed candidate.
 `LF_INSTALL_HOLD=1` alone cannot select a build or make an old candidate
 honor the hold.
 
-Set `CANDIDATE` to the absolute path of the verified candidate CLI and
-`CLI_TARGET` to the existing installed CLI entry. On macOS set
-`CANDIDATE_APP` to the verified, staged Loopflow.app from the same build and
-`APP_TARGET` to the existing Loopflow.app destination. Check the staged files
-against the approved artifact digests before proceeding. Run in a fresh shell
-and stop on any error.
+Set `CANDIDATE` to the absolute path of the verified standalone CLI. On macOS
+set `CANDIDATE_APP` to the staged Loopflow.app from the same build and
+`APP_TARGET` to the existing Loopflow.app destination. Check the staged
+files against the approved artifact digests. Keep this shell open through
+verification.
 
 ```bash
 set -eu
-: "${CANDIDATE:?}" "${CLI_TARGET:?}"
+set -o pipefail
+: "${CANDIDATE:?}"
+CLI_TARGET="$HOME/.local/bin/lf"
 test -z "${LF_HOME:-}"
+test -z "${LF_BIN:-}"
+test "$(command -v lf)" = "$CLI_TARGET"
 test -x "$CANDIDATE"
 test -x "$CLI_TARGET"
 revision=$("$CANDIDATE" server describe --json | jq -er '."x-revision"')
@@ -195,63 +173,88 @@ lf machine doctor
 ```
 
 Expect `store` to report `ok` and `verification-hold` to report `warn` with
-the start time. If the Machine already runs the verified build, `lf server hold`
-can place the hold without a promotion. If promotion fails, keep older
-binaries stopped and follow the paired restore procedure. Do not resume a
-partially promoted installation.
+the start time. If promotion fails, keep older binaries stopped and follow
+the paired restore procedure. Never resume a partially promoted installation.
 
 ## 3. Held verification pass (C.2.2)
 
-Keep the held server running throughout the read checks. If it stops,
-`lf machine state` can still read the local store directly. It skips peer
-connections for as long as the hold exists.
+### Record the baseline and confirm the held server
 
-### Confirm the held server is listening
+Immediately after promotion, repeat the writer inventory and check the
+schedule freeze. Keep the rollback bundle and both databases intact.
+Record a baseline before requesting a start. Include nonempty WAL files
+because a committed change can leave the main file untouched. Shared
+memory (`-shm`) is transient.
 
 ```bash
+store_hashes() {
+  for db in "$HOME/.lf/loopflow.db" "$HOME/.lf/history.db"; do
+    shasum -a 256 "$db" || return 1
+    if [ -s "$db-wal" ]; then
+      shasum -a 256 "$db-wal" || return 1
+    fi
+  done
+}
+baseline=$(store_hashes)
 lf server status
 ```
 
-The held promotion stops the previous server. If `ready` is `false`, start
-the selected server under the hold:
+The promotion drains the old server. If the selected server is down, run
+`lf install server` under the hold. Check the socket against the recorded
+target and the digest and protocol against the **staged** candidate.
 
 ```bash
-lf install server
-lf server status
+instance=$(lf server status | jq -er --arg sha "$digest" --argjson rev "$revision" '
+  select(.ready and .error == null and .revision == $rev and .executable_sha256 == $sha)
+  | .instance')
+lf machine doctor --json | jq -e '
+  select(
+    any(.checks[]; .name == "verification-hold" and .status == "warn") and
+    any(.checks[]; .name == "store" and .status == "ok") and
+    (.store | .migration_error == null and .latest_known_migration != null and
+      .latest_applied_migration == .latest_known_migration))
+  | .store'
 ```
 
-Check the answering executable and protocol against the values captured
-before promotion. A matching protocol alone cannot identify the candidate.
-
-```bash
-lf server status | jq -e --arg sha "$digest" --argjson rev "$revision" \
-  '.ready and .revision == $rev and .executable_sha256 == $sha'
-```
+Match Doctor's `store.database_path` and `store.build_source_revision` to the
+approved home and revision. During the hold, use the manual inventory for
+strays and old binaries. Doctor runs those checks only after resume.
 
 ### Store integrity, ledger frontier, and current-table checks
 
-Run read-only SQLite checks against `loopflow.db` and `history.db`:
+Require `ok` from each integrity check, zero foreign key violations and zero
+bad rows below. Match the ledger count and last entry to the reviewed build
+(165 and `workspace_shell_ownership` in the rehearsal). Use Doctor's ledger
+order, including the row ID tie-breaker. History must retain its day-of version.
 
 ```bash
-sqlite3 -readonly "file:$HOME/.lf/loopflow.db?mode=ro" <<'SQL'
+sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" <<'SQL'
 PRAGMA integrity_check;
 PRAGMA foreign_key_check;
 
--- Ledger frontier (expect 165 / workspace_shell_ownership for this cutover).
 SELECT count(*) AS applied_count,
-       (SELECT version FROM schema_migrations ORDER BY rowid DESC LIMIT 1) AS frontier
+       (SELECT version FROM schema_migrations ORDER BY applied_at DESC, rowid DESC LIMIT 1) AS frontier
   FROM schema_migrations;
 
--- Work tree invariants: expect 0 orphans, 0 self-links, 0 Work with >1 standing primary Run.
-SELECT 'parent_orphans' AS check_name, count(*) AS bad
-  FROM tasks t WHERE t.parent_task_id IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = t.parent_task_id)
+-- Walk back from each root and final successor. A cycle or missing target
+-- leaves Work unreachable, including self-links.
+WITH RECURSIVE
+  rooted(id) AS (
+    SELECT id FROM tasks WHERE parent_task_id IS NULL
+    UNION ALL SELECT t.id FROM tasks t JOIN rooted r ON t.parent_task_id = r.id
+  ),
+  resolved(id) AS (
+    SELECT id FROM tasks WHERE superseded_by_id IS NULL
+    UNION ALL SELECT t.id FROM tasks t JOIN resolved r ON t.superseded_by_id = r.id
+  )
+SELECT 'broken_parent_paths' AS check_name,
+       (SELECT count(*) FROM tasks) - (SELECT count(*) FROM rooted) AS bad
 UNION ALL
-SELECT 'self_parent', count(*)
-  FROM tasks WHERE parent_task_id = id
+SELECT 'broken_successor_paths',
+       (SELECT count(*) FROM tasks) - (SELECT count(*) FROM resolved)
 UNION ALL
 SELECT 'duplicate_standing_primary_runs', count(*)
-  FROM (SELECT task_id FROM runs WHERE is_primary = 1 AND replaced_at IS NULL
+  FROM (SELECT task_id FROM primary_runs
         GROUP BY task_id HAVING count(*) > 1)
 UNION ALL
 -- work_create_receipt_kind migration rewrote task.create -> work.create (expect 0).
@@ -259,24 +262,28 @@ SELECT 'unmigrated_task_create_receipts', count(*)
   FROM creation_receipts WHERE kind = 'task.create';
 SQL
 
-sqlite3 -readonly "file:$HOME/.lf/history.db?mode=ro" <<'SQL'
+sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/history.db" <<'SQL'
 PRAGMA integrity_check;
 PRAGMA foreign_key_check;
 PRAGMA user_version;
 SQL
 ```
 
-Inspect pending outbound tracker/delivery rows across HEAD's five current
-tables (replacing the earlier draft name `connector_outbox`, which does not
-exist in the schema):
+### Compare deliveries and receipts to the snapshot
+
+Repeat the counts in step 1. `tracker_actions` is the active queue. The
+five older tables below record earlier deliveries. Compare any remaining
+rows to the snapshot. For creation intents, only unbound tasks needed the
+retirement timestamp.
 
 ```bash
-sqlite3 -readonly "file:$HOME/.lf/loopflow.db?mode=ro" <<'SQL'
+sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" <<'SQL'
 .headers on
 .mode column
 SELECT 'task_creation_intents' AS table_name, count(*) AS pending
-  FROM task_creation_intents
-  WHERE export_json IS NOT NULL AND export_observed_at IS NOT 9007199254740991
+  FROM task_creation_intents i JOIN tasks t ON t.id = i.task_id
+  WHERE t.external_issue_id IS NULL AND i.export_json IS NOT NULL
+    AND i.export_observed_at IS NOT 9007199254740991
 UNION ALL
 SELECT 'task_changes', count(*)
   FROM task_changes WHERE acknowledged = 0 AND conflict_json IS NULL
@@ -292,8 +299,40 @@ SELECT 'task_comment_deliveries', count(*)
 SQL
 ```
 
-Compare these counts (and any anti-join against your pre-migration snapshot)
-to verify no pending delivery rows were dropped or corrupted by the migration.
+Set `bundle` to this Machine's verified pre-cutover rollback bundle. Compare
+both directions so a dropped row cannot hide behind an insertion. This
+checks the receipt rewrite, Work edges, rebuilt shell table and delivery
+payloads without printing their contents.
+
+```bash
+python3 - "${bundle:?}/members/lf_home/loopflow.db" <<'COMPARE'
+import sqlite3, sys
+from pathlib import Path
+
+current = Path.home() / ".lf/loopflow.db"
+before = Path(sys.argv[1])
+db = sqlite3.connect(current.as_uri() + "?mode=ro", uri=True)
+db.execute("ATTACH DATABASE ? AS old", (before.as_uri() + "?mode=ro&immutable=1",))
+db.execute("PRAGMA query_only=ON")
+db.execute("BEGIN")
+for table in ("tracker_actions", "task_creation_intents", "task_changes",
+              "project_changes", "task_state_deliveries", "task_comment_deliveries",
+              "desktop_shells", "tasks", "creation_receipts"):
+    columns = "id,parent_task_id,superseded_by_id" if table == "tasks" else "*"
+    expected = columns
+    if table == "creation_receipts":
+        expected = '''request_id, CASE kind WHEN 'task.create' THEN 'work.create' ELSE kind END,
+                      fingerprint,run,task_id,session_id,artifact_key,milestone,
+                      result,launch,created_at,updated_at'''
+    old = f"SELECT {expected} FROM old.{table}"
+    new = f"SELECT {columns} FROM main.{table}"
+    for left, right in ((old, new), (new, old)):
+        if db.execute(f"{left} EXCEPT {right} LIMIT 1").fetchone() is not None:
+            sys.exit(f"Unexpected change in {table}")
+db.close()
+print("Snapshot comparison passed")
+COMPARE
+```
 
 ### Candidate protocol read checks
 
@@ -311,9 +350,9 @@ lf worktree ls --json > /dev/null
 lf config show --json > /dev/null
 ```
 
-Check `lf machine state --json`: every registered remote peer must be reported
-unreachable with reason `"held for store verification"` and zero SSH processes
-spawned.
+Expect `lf machine state --json` to report each registered remote peer
+unreachable with reason `"held for store verification"`. Check the process
+inventory for unexpected SSH activity.
 
 ### Confirm the hold without writing
 
@@ -344,91 +383,82 @@ with socket.socket(socket.AF_UNIX) as sock:
 PYTHON
 ```
 
-Record `shasum -a 256 "$HOME/.lf/loopflow.db" "$HOME/.lf/history.db"`.
-Use the [writer inventory](cutover-writers.md) to identify the held server,
-send it `SIGTERM` by PID and wait for exit. If the supervisor has not already
-restarted it, run `lf install server`. Check the new instance, digest, revision
-and hold again. Repeat the reads, stop it once more and compare checksums,
-WAL frames, table contents and the history schema version to the baseline.
-Expect no changes.
+### Repeat across a restart
+
+Use the [writer inventory](cutover-writers.md) to identify the held server.
+Send `SIGTERM` to the verified PID, wait for its exit and confirm the old
+socket is gone or a new held instance owns it. If the supervisor has not
+restarted it, run `lf install server`. Save `previous=$instance`, repeat
+the status and Doctor checks (without resetting `baseline`), and require
+`test "$instance" != "$previous"`. Repeat the subscription probe and reads,
+then stop that instance the same way. Compare the hashes with the baseline.
+
+```bash
+after=$(store_hashes)
+test "$baseline" = "$after"
+```
+
+Any discrepancy stops the cutover. Leave the hold in place.
 
 ## 4. What the first normal boot does after `lf server resume`
 
 > [!WARNING]
-> **Rollback boundary:** DB-file rollback (restoring the paired pre-migration
-> `loopflow.db` + `history.db` snapshot) is clean while the Machine stays held.
-> Once `lf server resume` removes `<LF_HOME>/verification-hold` and starts a
-> normal server, boot subsystems run immediately — before `Loopflow server ready`
-> is logged — mutating both databases and sending outbound tracker/Hub requests
-> that a local file restore cannot undo.
+> **The rollback window ends at the first resume.** While both Machines
+> are held and other writers excluded, follow the paired rollback procedure
+> to restore both. As soon as one resumes, workers can change both databases
+> and send tracker or Hub requests before the server reports readiness.
+> Restoring local files cannot undo remote effects.
 
-On the first normal boot (`server/service.rs`), the server runs these
-subsystems in order:
+The workers in [server startup](../../rust/loopflow/src/server/service.rs)
+run concurrently. Compare their effects to the recorded counts.
 
-1. **Maintenance & retention (`maintenance::start` → `retention::prune`, `file_retention::prune`, `PRAGMA optimize`):**
-   - Runs immediately at boot (then hourly for retention, daily for statistics).
-   - Ends every `run_attempts`, `run_steps`, `primary_runs` carrier (`run_pid = NULL`,
-     `run_died_at = now`), and `agent_sessions` agent whose recorded OS process
-     is gone.
-   - Moves remaining legacy observations from `loopflow.db` to `history.db`,
-     prunes unread history older than 90 days, and runs bounded `PRAGMA optimize`.
-2. **Public Machine name (`store::copy_public_name`):**
-   - Copies `machine.public` from `~/.lf/config.yaml` into `machines.public_name`
-     for the local Machine. If `machine.public` is unset in config, this writes
-     `NULL`.
-3. **Tracker watcher (`ops::tracker_events::watch_owned_work(None)`):**
-   - Starts with no initial delay. Polls Linear/Asana for locally owned Work,
-     drains pending `tracker_actions`, and stamps
-     `planning_scope_checks.attempted_at`.
-4. **Held-terminal registry (`Registry::open`):**
-   - Binds `held.sock`, adopts any live terminal holders, and settles ended or
-     missing `held_terminals` rows in `loopflow.db`.
-5. **Recovery (`recovery::start` → `ops::recovery::settle`, `recover_conversations`, `rental::recovery::check`):**
-   - **Dead agents (`reap_agent_processes`):** settles dead `AgentProcess`
-     records and stops orphaned headless providers whose launcher is dead.
-   - **Dead Run carriers (`restart_runs`):** restarts every primary Run on this
-     Machine whose carrier (`lf work run`) died, regardless of `auto` (passes
-     checkpoints when `auto` is on, parks at the next checkpoint otherwise;
-     first restart is immediate, subsequent restarts back off 1m → 30m).
-   - **Usage-limit waits (`restart_waiting_runs`):** restarts Runs whose
-     `agent_limit_recoveries.retry_at` has passed and that are claimed here.
-   - **Waiting checkpoints (`run_steps` with `stop_kind='checkpoint' AND ended_at IS NULL`):**
-     stay parked. Recovery does **not** answer them automatically. Answer parked
-     stops with `lf run <WORK|RUN> --decision … --generation …` (not `lf task reply`).
-   - **Task conversations (`recover_conversations`):** restarts down interactive
-     Task conversations claimed by this Machine unless idle-stopped, quit by a
-     person, or out of starts.
-6. **Hub sync & usage rollups (`plan_sync::start`):**
-   - Refreshes `usage_daily_rollups`, which opens `history.db` read-write and
-     upgrades `history.db` from `user_version` 6 → 7 in place (adding the
-     `turns_usage` index), writing new `usage_daily_rollups`, `plan_changes`,
-     and `plan_unsent` rows.
-   - Connects over SSH to the configured Hub to exchange plan pages (every 15 s)
-     and starts `watch_trackers` for hub-bound repositories.
-7. **Loopback & Tailscale remote (`Loopback::bind`, `remote::manage`):**
-   - Binds the loopback TCP port for browser review pages and, if mobile is
-     configured, starts the Tailscale HTTPS listener.
+- **Retention** checks recorded process identities. It ends dead Run attempts
+  and step processes, clears dead primary carrier PIDs and records
+  `run_died_at`. It ends dead Session agents and completes their unmoved
+  headless Sessions. An interactive Session can stay open after its agent
+  exits. Recovery also stops orphaned headless providers. The terminal
+  registry adopts live holders and settles missing or ended terminals.
+- **Run recovery** can restart a dead carrier even with auto off. The Run
+  must have no execution still open, an eligible unfinished Task claimed
+  here, a local checkout, and no outstanding limit wait. A cleanly stopped
+  carrier clears its PID without recording a death. A parked checkpoint
+  stays parked. Use the answer command from `lf ready`. Eligible limit
+  waits restart once due. Death recovery can try immediately, then backs
+  off from one minute to 30 minutes, up to five starts without progress.
+- **Conversation recovery** can restart a down interactive primary Session
+  for attended manual Work claimed and checked out here. Idle-stopped,
+  deliberately quit and exhausted Sessions stay down.
+- **Maintenance** moves legacy history, prunes old observations after 90
+  days, prunes files and runs bounded `PRAGMA optimize`. The first writable
+  history open can upgrade version 6 to 7 and add the `turns_usage` index.
+  The server copies `machine.public` to the local Machine row.
+- **External work** can start right away. Tracker polling and delivery can
+  change `tracker_actions` and `planning_scope_checks.attempted_at`. Hub
+  sync refreshes `usage_daily_rollups`, can add `plan_changes` and
+  `plan_unsent`, and exchanges pages over SSH. Browser pages and configured
+  mobile access can start listening.
 
 ## 5. Go-live
 
-Resume only after **both** Machines have passed step 3 while held.
+Wait for approval after **both** Machines have passed step 3 while held.
+Keep scheduled jobs frozen until the rollback checklist permits restoration.
 
-1. **Resume the Hub Machine first:**
+1. **Resume the Hub Machine first**
    ```bash
    lf server resume
    lf server status
    lf machine doctor
    ```
    Confirm `verification-hold` is gone, `instance` changed in `lf server status`,
-   and `lf machine doctor` exits 0. While the spoke Machine is still held, the
-   Hub's dials to it receive `Unavailable` ("held for store verification").
-2. **Resume the spoke Machine:**
+   and `lf machine doctor` exits 0. Check `lf-binaries` and `strays` now.
+   A still-held spoke refuses peer reads with `Unavailable`.
+2. **Resume the spoke Machine**
    ```bash
    lf server resume
    lf server status
    lf machine doctor
    ```
-3. **Verify convergence between Machines:**
+3. **Verify convergence between Machines**
    ```bash
    lf machine state --json
    lf ready

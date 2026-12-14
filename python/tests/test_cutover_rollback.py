@@ -206,24 +206,14 @@ def test_raw_copy_replays_newer_rows_despite_integrity_check(home: Path, tmp_pat
     _assert_stores(dest / ".lf", "after", 7)
 
 
-def test_stores_only_keeps_install_and_full_restore_removes_new_app(home: Path) -> None:
-    bundle = _snapshot(home)
-    _write(home / ENTRY, "new")
-    _write(home / APP / HELPER, "new")
-    _run("restore", bundle, "--home", home, "--app", home / APP, "--stores-only")
-    assert (home / ENTRY).read_text() == "new"
-    assert (home / APP).is_dir()
-    _run("restore", bundle, "--home", home, "--app", home / APP)
-    assert (home / ENTRY).read_text() == "old"
-    assert not (home / APP).exists()
-
-
-def test_failed_promotion_stays_held_until_full_restore(
+def test_stores_only_keeps_new_install_and_hold_until_full_restore(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bundle = _snapshot(home)
     store = home / ".lf"
     _wal(home, "after")
+    _write(home / ENTRY, "new")
+    _write(home / APP / HELPER, "new")
     marker = store / "verification-hold"
     held = b'{"held_at":"2026-12-14T18:00:00Z"}\n'
     marker.write_bytes(held)
@@ -232,15 +222,19 @@ def test_failed_promotion_stays_held_until_full_restore(
     monkeypatch.setenv("INVOKED", str(invoked))
     monkeypatch.setenv("PATH", f"{home}:{os.environ['PATH']}")
 
-    restore = ("restore", bundle, "--home", home)
+    restore = ("restore", bundle, "--home", home, "--app", home / APP)
     _run(*restore, "--stores-only")
     _assert_stores(store, "before", 7)
+    assert (home / ENTRY).read_text() == "new"
+    assert (home / APP / HELPER).read_text() == "new"
     assert marker.read_bytes() == held
     pattern = f"{bundle.name}.displaced-*"
     (retry,) = bundle.parent.glob(pattern)
     assert not (retry / "lf_home/verification-hold").exists()
 
     _run(*restore)
+    assert (home / ENTRY).read_text() == "old"
+    assert not (home / APP).exists()
     assert not marker.exists()
     (rollback,) = set(bundle.parent.glob(pattern)) - {retry}
     assert (rollback / "lf_home/verification-hold").read_bytes() == held
@@ -257,8 +251,9 @@ def test_full_restore_reinstates_a_preexisting_hold(home: Path) -> None:
     assert marker.read_bytes() == held
 
 
+@pytest.mark.parametrize("damage", ["sidecar", "row"])
 def test_failed_restore_verification_leaves_the_machine_held(
-    home: Path, monkeypatch: pytest.MonkeyPatch
+    home: Path, monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
     _write(home / CLEANUP, "lf task retire")
     bundle = _snapshot(home)
@@ -268,12 +263,18 @@ def test_failed_restore_verification_leaves_the_machine_held(
     def _replace_with_late_write(source: Path, target: Path) -> Path:
         result = replace(source, target)
         if target == home / CLEANUP:
-            (home / ".lf/loopflow.db-wal").touch()
+            if damage == "sidecar":
+                (home / ".lf/loopflow.db-wal").touch()
+            else:
+                with closing(sqlite3.connect(home / ".lf/loopflow.db")) as db:
+                    db.execute("INSERT INTO turns VALUES ('late')")
+                    db.commit()
         return result
 
     monkeypatch.setattr(Path, "replace", _replace_with_late_write)
     args = argparse.Namespace(home=home, app=None, lf_home=None, stores_only=False)
-    with pytest.raises(ValueError, match="unexpected sidecar beside loopflow.db"):
+    error = "unexpected sidecar" if damage == "sidecar" else "restore mismatch"
+    with pytest.raises(ValueError, match=error):
         cutover_rollback._restore(args, bundle)
     assert marker.read_text() == "held"
 
@@ -403,18 +404,8 @@ def test_lock_and_socket_probes(home: Path) -> None:
 @pytest.mark.parametrize("file", [*STORES, "history.db-wal"])
 def test_direct_store_holder_without_lock(home: Path, file: str) -> None:
     bundle = _snapshot(home)
-    with subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import sys; f=open(sys.argv[1]); print('open', flush=True); sys.stdin.read()",
-            home / ".lf" / file,
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    ) as child:
-        assert child.stdout.readline() == b"open\n"
-        _refuses_busy_home(home, bundle, str(child.pid))
+    with (home / ".lf" / file).open("rb"):
+        _refuses_busy_home(home, bundle, str(os.getpid()))
 
 
 def test_invalid_foreign_key_never_publishes_a_partial_bundle(home: Path) -> None:

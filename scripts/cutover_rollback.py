@@ -39,6 +39,7 @@ STORES_AND_INSTALL = (*STORES, *TREES, ENTRY, *AGENTS)
 MEMBERS = (*STORES_AND_INSTALL, HOLD)
 LABEL = r"[a-zA-Z0-9][a-zA-Z0-9_-]*"
 STAMP = "%Y%m%dT%H%M%SZ"
+Paths = dict[Path, Path]
 
 
 def _exists(path: Path) -> bool:
@@ -58,27 +59,29 @@ def _account_home() -> Path:
     return Path(pwd.getpwuid(os.geteuid()).pw_dir).resolve()
 
 
-def _layout(args: argparse.Namespace) -> dict[Path, Path]:
+def _layout(args: argparse.Namespace) -> Paths:
     home = (args.home or Path.home()).resolve()
     lf_home = args.lf_home
     if lf_home is None and args.home is None and os.environ.get("LF_HOME"):
         lf_home = Path(os.environ["LF_HOME"])
     lf_home = (lf_home or home / ".lf").resolve()
-    paths = {
-        **{key: lf_home / key.name for key in (*STORES, BIN, HOLD)},
-        **{key: home / key.relative_to("home") for key in (INSTALL, ENTRY, *AGENTS)},
-    }
+    roots = {"home": home, "lf_home": lf_home}
     app = args.app
     if app is None and home == _account_home():
         app = Path("/Applications/Loopflow.app")
     if app is not None:
         if app.suffix != ".app":
             raise ValueError("--app must name an app bundle")
-        paths[APP] = app.parent.resolve() / app.name
+        roots["app"] = app.parent.resolve() / app.name
+    paths = {}
+    for key in MEMBERS:
+        root, *parts = key.parts
+        if root in roots:
+            paths[key] = roots[root].joinpath(*parts)
     return paths
 
 
-def _check_paths(paths: dict[Path, Path], bundle: Path) -> None:
+def _check_paths(paths: Paths, bundle: Path) -> None:
     # A custom root must never turn a tree swap into a move of the backup itself.
     targets = [*paths.values(), bundle.parent]
     if bundle.parent.is_symlink():
@@ -86,11 +89,9 @@ def _check_paths(paths: dict[Path, Path], bundle: Path) -> None:
     for index, path in enumerate(targets):
         if path.parent.resolve() != path.parent:
             raise ValueError(f"symlink in parent of {path}")
-        if any(
-            other == path or path in other.parents or other in path.parents
-            for other in targets[:index]
-        ):
-            raise ValueError(f"overlapping rollback paths at {path}")
+        for other in targets[:index]:
+            if path.is_relative_to(other) or other.is_relative_to(path):
+                raise ValueError(f"overlapping rollback paths at {path}")
 
 
 def _check_launch_agents() -> None:
@@ -111,7 +112,7 @@ def _check_launch_agents() -> None:
             raise ValueError(f"launchd job loaded: {domain}/{label}")
 
 
-def _quiet(paths: dict[Path, Path]) -> None:
+def _quiet(paths: Paths) -> None:
     if sys.platform == "darwin" and paths[INSTALL].parents[1] == _account_home():
         _check_launch_agents()
     home = paths[STATE].parent
@@ -147,6 +148,12 @@ def _quiet(paths: dict[Path, Path]) -> None:
 
 
 def _backup(source: Path, target: Path) -> None:
+    if source.is_symlink():
+        raise ValueError(f"symlinked store: {source.name}")
+    if source.name == HISTORY.name and not _exists(source):
+        if any(_exists(p) for p in _sidecars(source)):
+            raise ValueError("orphan history.db sidecar")
+        return
     target.touch(mode=0o600, exist_ok=False)
     with (
         closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as live,
@@ -234,14 +241,14 @@ def _fingerprint(path: Path) -> dict:
     return {"file_count": count, "tree_sha256": digest.hexdigest()}
 
 
-def _inside_tree(target: Path, paths: dict[Path, Path]) -> Path:
+def _inside_tree(target: Path, paths: Paths) -> tuple[Path, Path]:
     for key in TREES:
         if key in paths and target.is_relative_to(paths[key]):
-            return key / target.relative_to(paths[key])
+            return key, target.relative_to(paths[key])
     raise ValueError(f"install path outside captured trees: {target}")
 
 
-def _check_selection(paths: dict[Path, Path]) -> None:
+def _check_selection(paths: Paths) -> None:
     if paths[ENTRY].is_symlink():
         _inside_tree(paths[ENTRY].resolve(strict=True), paths)
     active = json.loads((paths[INSTALL] / "active.json").read_text())
@@ -257,11 +264,12 @@ def _check_selection(paths: dict[Path, Path]) -> None:
                 raise ValueError(f"invalid install artifact: {file}")
 
 
-def _entry_target(path: Path, paths: dict[Path, Path]) -> Path:
+def _entry_target(path: Path, paths: Paths) -> tuple[Path, Path]:
     return _inside_tree(Path(os.path.abspath(path.parent / os.readlink(path))), paths)
 
 
-def _describe(key: Path, path: Path | None, paths: dict[Path, Path]) -> dict:
+def _describe(key: Path, paths: Paths) -> dict:
+    path = paths.get(key)
     kind = "sqlite" if key in STORES else "tree" if key in TREES else "file"
     present = path is not None and _exists(path)
     facts = dict(root=key.parts[0], relpath="/".join(key.parts[1:]), kind=kind, present=present)
@@ -271,45 +279,56 @@ def _describe(key: Path, path: Path | None, paths: dict[Path, Path]) -> dict:
         if key not in (HISTORY, APP, *AGENTS, HOLD):
             raise ValueError(f"missing {key}")
         return facts
-    mode = path.lstat().st_mode
+    info = path.lstat()
+    mode = info.st_mode
     if key == ENTRY and stat.S_ISLNK(mode):
-        facts.update(kind="symlink", target=str(_entry_target(path, paths)))
+        tree, relative = _entry_target(path, paths)
+        facts.update(kind="symlink", target=str(tree / relative))
     elif key in TREES and stat.S_ISDIR(mode):
         facts.update(_fingerprint(path))
     elif key not in TREES and stat.S_ISREG(mode):
         facts.update(sha256=_sha256(path), mode=stat.S_IMODE(mode))
         if key in STORES:
-            facts.update(size_bytes=path.stat().st_size, **_database(path))
+            facts.update(size_bytes=info.st_size)
     else:
         raise ValueError(f"wrong file type for {key}")
     return facts
 
 
-def _members(bundle: Path) -> dict[Path, Path]:
+def _members(bundle: Path) -> Paths:
     return {key: bundle / "members" / key for key in MEMBERS}
 
 
-def _manifest(bundle: Path, name: str) -> dict:
+def _manifest(name: str, paths: Paths) -> tuple[dict, dict[Path, dict]]:
     match = re.fullmatch(rf"(\d{{8}}T\d{{6}}Z)-({LABEL})", name)
     if not match:
         raise ValueError("expected a timestamped rollback directory")
-    paths = _members(bundle)
-    return dict(
+    # Validate SQLite once on the sealed pair. Staged and restored copies must
+    # match those exact bytes and have no sidecars.
+    inventory = {key: _describe(key, paths) for key in MEMBERS}
+    members = []
+    for key, facts in inventory.items():
+        if key in STORES and facts["present"]:
+            facts = {**facts, **_database(paths[key])}
+        members.append(facts)
+    manifest = dict(
         schema_version=1,
         created_at_utc=match[1],
         label=match[2],
         platform=sys.platform,
-        members=[_describe(key, paths[key], paths) for key in MEMBERS],
+        members=members,
     )
+    return manifest, inventory
 
 
-def _verify(bundle: Path) -> dict:
+def _verify(bundle: Path) -> dict[Path, dict]:
     if bundle.is_symlink() or bundle.parent.name != "cutover-rollback":
         raise ValueError("expected a bundle inside cutover-rollback")
     recorded = json.loads((bundle / "manifest.json").read_text())
-    if recorded != _manifest(bundle, bundle.name):
+    actual, inventory = _manifest(bundle.name, _members(bundle))
+    if recorded != actual:
         raise ValueError("manifest mismatch")
-    return dict(zip(MEMBERS, recorded["members"]))
+    return inventory
 
 
 def _copy(source: Path, target: Path) -> None:
@@ -324,12 +343,11 @@ def _copy(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
-def _transfer(key: Path, source: dict[Path, Path], target: Path, dest: dict[Path, Path]) -> None:
+def _transfer(key: Path, source: Paths, target: Path, dest: Paths) -> None:
     path = source[key]
     if key == ENTRY and path.is_symlink():
-        member = _entry_target(path, source)
-        tree = next(k for k in TREES if member.is_relative_to(k))
-        link = dest[tree] / member.relative_to(tree)
+        tree, relative = _entry_target(path, source)
+        link = dest[tree] / relative
         # Keep the archived link relative. A staged link moves out of its temporary
         # directory on restore, so point it directly at its final destination.
         target.symlink_to(os.path.relpath(link, target.parent) if target == dest[key] else link)
@@ -352,23 +370,16 @@ def _snapshot(args: argparse.Namespace) -> Path:
     with tempfile.TemporaryDirectory(dir=parent, prefix=bundle.name + ".tmp-") as tmp:
         stage = Path(tmp)
         archived = _members(stage)
-        for key in MEMBERS:
+        for key, source in paths.items():
             target = archived[key]
             target.parent.mkdir(parents=True, exist_ok=True)
             if key in STORES:
-                source = paths[key]
-                if source.is_symlink():
-                    raise ValueError(f"symlinked store: {key}")
-                if key == HISTORY and not _exists(source):
-                    if any(_exists(p) for p in _sidecars(source)):
-                        raise ValueError("orphan history.db sidecar")
-                    continue
                 _backup(source, target)
-            elif key in paths and _exists(paths[key]):
+            elif _exists(source):
                 _transfer(key, paths, target, archived)
-        manifest = _manifest(stage, bundle.name)
-        for key, facts in zip(MEMBERS, manifest["members"]):
-            if key not in STORES and facts != _describe(key, paths.get(key), paths):
+        manifest, inventory = _manifest(bundle.name, archived)
+        for key, facts in inventory.items():
+            if key not in STORES and facts != _describe(key, paths):
                 raise ValueError(f"copy mismatch for {key}")
         if not archived[ENTRY].is_file():
             raise ValueError("broken archived CLI entry")
@@ -400,19 +411,30 @@ def _displace(path: Path, parked: Path) -> None:
             path.unlink()
 
 
+def _put_back(key: Path, path: Path, parked: Path, staged: Path | None) -> None:
+    _displace(path, parked)
+    if key in STORES:
+        for item in _sidecars(path):
+            _displace(item, parked.with_name(item.name))
+    if staged is not None:
+        staged.replace(path)
+    if path.parent.exists():
+        _sync(path.parent)
+
+
 def _restore(args: argparse.Namespace, bundle: Path) -> None:
-    facts = _verify(bundle)
+    inventory = _verify(bundle)
     archived = _members(bundle)
     paths = _layout(args)
     keys = STORES if args.stores_only else MEMBERS
-    if APP in keys and facts[APP]["present"] and APP not in paths:
+    if APP in keys and inventory[APP]["present"] and APP not in paths:
         raise ValueError("specify --app for the destination app")
     _check_paths(paths, bundle)
     _quiet(paths)
     with ExitStack() as stack:
         staged = {}
         for key in keys:
-            if not facts[key]["present"]:
+            if not inventory[key]["present"]:
                 continue
             path = paths[key]
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -420,7 +442,7 @@ def _restore(args: argparse.Namespace, bundle: Path) -> None:
             target = Path(tmp) / path.name
             _transfer(key, archived, target, paths)
             _sync_tree(target)
-            if _describe(key, target, paths) != facts[key]:
+            if _describe(key, {**paths, key: target}) != inventory[key]:
                 raise ValueError(f"staging mismatch for {key}")
             staged[key] = target
 
@@ -431,24 +453,14 @@ def _restore(args: argparse.Namespace, bundle: Path) -> None:
         )
         (displaced / ".source").write_text(bundle.name)
         print(f"Displaced current state to {displaced}", flush=True)
-        # Swap both stores before the slow integrity checks. Keep the hold until
-        # the stores and installation have all passed verification.
+        # Keep the hold until both stores and the installation pass verification.
         batches = (STORES,) if args.stores_only else (STORES_AND_INSTALL, (HOLD,))
         for batch in batches:
             for key in batch:
-                if key not in paths:
-                    continue
-                path = paths[key]
-                _displace(path, displaced / key)
-                if key in STORES:
-                    for item in _sidecars(path):
-                        _displace(item, (displaced / key).with_name(item.name))
-                if key in staged:
-                    staged[key].replace(path)
-                if path.parent.exists():
-                    _sync(path.parent)
+                if key in paths:
+                    _put_back(key, paths[key], displaced / key, staged.get(key))
             for key in batch:
-                if _describe(key, paths.get(key), paths) != facts[key]:
+                if _describe(key, paths) != inventory[key]:
                     raise ValueError(f"restore mismatch for {key}")
     print(f"Restored and verified {len(keys)} members, zero store sidecars")
 

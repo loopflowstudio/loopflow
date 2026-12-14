@@ -9979,7 +9979,7 @@
           "$ref": "#/$defs/TaskSection"
         },
         "selection_states": {
-          "description": "The same lifecycle, section and conversation activity states as selections.",
+          "description": "Lifecycle, section and observed conversation activity for this Task.",
           "items": {
             "$ref": "#/$defs/SelectionState"
           },

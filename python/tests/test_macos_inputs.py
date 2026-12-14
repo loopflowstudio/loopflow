@@ -54,7 +54,7 @@ def test_native_build_changes_run_both_desktop_builds(path: str) -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        "python/tests/test_desktop_performance.py",
+        "scripts/desktop-headless.sb",
         "scripts/swift_test_limit.py",
         "scripts/check_desktop_launch.py",
     ],

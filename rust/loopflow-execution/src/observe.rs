@@ -1984,18 +1984,14 @@ mod tests {
 
     fn session_projection_fixture(
         pid: u32,
-    ) -> (
-        tempfile::TempDir,
-        loopflow_storage::sqlite::SqliteStore,
-        loopflow_model::durable::RepositoryId,
-    ) {
+    ) -> (tempfile::TempDir, loopflow_storage::sqlite::SqliteStore) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
         store
             .conn
             .lock()
             .unwrap()
-            .execute_batch(include_str!("../tests/fixtures/saved_selection_work.sql"))
+            .execute_batch(include_str!("../tests/fixtures/task_activity.sql"))
             .unwrap();
         store.test_session("session", &crate::session_record::new_artifact_key());
         store.conn.lock().unwrap().execute("UPDATE agent_sessions SET repo='/repo',task_id='task_22222222222222222222222222222222',wave_id='11111111-1111-1111-1111-111111111111' WHERE id='session'", []).unwrap();
@@ -2029,35 +2025,41 @@ mod tests {
                 },
             )
             .unwrap();
-        let repo =
-            loopflow_model::durable::RepositoryId::parse("repo_11111111111111111111111111111111")
-                .unwrap();
-        (home, store, repo)
+        (home, store)
+    }
+
+    fn task_available(store: &loopflow_storage::sqlite::SqliteStore) -> bool {
+        let task =
+            loopflow_model::durable::TaskId::from_raw("task_22222222222222222222222222222222");
+        crate::store::selections::task_activity(store, "/repo")
+            .unwrap()
+            .get(&task)
+            .is_some_and(|states| {
+                states.contains(&loopflow_storage::work::selection::SelectionState::Available)
+            })
     }
 
     #[test]
-    fn quiet_deadline_repages_sessions_and_task_selections_without_a_write() {
+    fn quiet_deadline_repages_sessions_and_task_activity_without_a_write() {
         use crate::session::SessionFilter;
-        use loopflow_storage::work::selection::Selection;
-        let (_home, store, repo) = session_projection_fixture(std::process::id());
+        let (_home, store) = session_projection_fixture(std::process::id());
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let filter = SessionFilter {
             available: true,
             limit: 1,
             ..Default::default()
         };
-        let selection = Selection::parse("state:available", None).unwrap();
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
         let read = || {
             (
                 crate::store::session_projection::session_summaries(&store, &filter, now).unwrap(),
-                crate::store::selections::resolve_selection(&store, &repo, &selection).unwrap(),
+                task_available(&store),
             )
         };
         let (before, dependencies) = cache.capture(read);
         assert!(before.0.is_empty());
-        assert!(before.1.members.is_empty());
+        assert!(!before.1);
         // Advance the observed deadline deterministically, without advancing SQL.
         let mut advanced = false;
         for (fact, slot) in cache.entries.lock().unwrap().iter() {
@@ -2072,17 +2074,13 @@ mod tests {
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
         assert_eq!(after.0[0].id.as_str(), "session");
-        assert_eq!(
-            after.1.members[0].work.id,
-            "task_22222222222222222222222222222222"
-        );
+        assert!(after.1);
         assert_eq!(store.revisions().unwrap(), revision);
     }
 
     #[test]
-    fn process_death_invalidates_session_pages_and_task_selections_without_a_write() {
+    fn process_death_invalidates_session_pages_and_task_activity_without_a_write() {
         use crate::session::SessionFilter;
-        use loopflow_storage::work::selection::Selection;
         struct Child(std::process::Child);
         impl Drop for Child {
             fn drop(&mut self) {
@@ -2096,7 +2094,7 @@ mod tests {
                 .spawn()
                 .unwrap(),
         );
-        let (_home, store, repo) = session_projection_fixture(child.0.id());
+        let (_home, store) = session_projection_fixture(child.0.id());
         store
             .conn
             .lock()
@@ -2108,26 +2106,24 @@ mod tests {
             limit: 1,
             ..Default::default()
         };
-        let selection = Selection::parse("state:available", None).unwrap();
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
         let read = || {
             (
                 crate::store::session_projection::session_summaries(&store, &filter, 500).unwrap(),
-                crate::store::selections::resolve_selection(&store, &repo, &selection).unwrap(),
+                task_available(&store),
             )
         };
         let (before, dependencies) = cache.capture(read);
         assert_eq!(before.0.len(), 1);
-        assert_eq!(before.1.members.len(), 1);
+        assert!(before.1);
         child.0.kill().unwrap();
         child.0.wait().unwrap();
         cache.refresh_all();
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
         assert!(after.0.is_empty());
-        assert!(after.1.members.is_empty());
-        assert!(after.1.unavailable.is_empty(), "proven death is known");
+        assert!(!after.1);
         assert_eq!(store.revisions().unwrap(), revision);
     }
 

@@ -239,10 +239,7 @@ pub struct GraphDetailInput<'a> {
 pub type GraphDetailReader<'a> = &'a mut dyn FnMut(GraphDetailInput<'_>) -> StoreResult<bool>;
 
 /// Read only the auto marks on the Tasks in this reading.
-pub(super) fn auto_states_in(
-    conn: &Connection,
-    ids: &str,
-) -> StoreResult<HashMap<TaskId, AutoState>> {
+fn auto_states_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, AutoState>> {
     let mut statement = conn.prepare(
         "SELECT task_id,state FROM task_auto WHERE task_id IN (SELECT value FROM json_each(?1))",
     )?;

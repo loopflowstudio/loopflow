@@ -1500,6 +1500,7 @@ fn seed_task_tracker_cursor(conn: &Connection, task: &Task) -> StoreResult<()> {
     Ok(())
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn validate_task_project(conn: &Connection, task: &Task) -> StoreResult<()> {
     let wave: Option<WaveId> = match &task.project_id {
         Some(project) => conn.query_row(
@@ -2303,7 +2304,7 @@ pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResu
     )
 }
 
-fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
+pub(super) fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
     match wave {
         Some(_) => {
             let subtree = crate::work::ancestry::wave_work_subtree(parameter);

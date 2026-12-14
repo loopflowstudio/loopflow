@@ -2,7 +2,7 @@
 use crate::durable::{OwningMachineSource, TaskExecutionRoute, TaskExecutionSource};
 use crate::store::{StoreError, StoreResult};
 use loopflow_model::durable::{
-    MachineId, MachineRef, MachineSetting, RepositoryId, TaskId, TaskOwner, TaskOwnershipEntry,
+    MachineId, MachineSetting, RepositoryId, TaskId, TaskOwnershipEntry,
 };
 use loopflow_storage::sqlite::scope_defaults::TaskScope;
 use loopflow_storage::sqlite::task_ownership::{label_owner, OwnershipFacts, Person, You};
@@ -37,26 +37,6 @@ fn claimant(repo: &Path, id: Option<String>) -> StoreResult<Person> {
         key: crate::config::participant_email(repo),
         id,
     })
-}
-
-/// Who a Claim in `repo` names as owner: you, on this Machine. `None` without
-/// a Git `user.email`, which claiming needs.
-pub fn viewer(
-    store: &SqliteStore,
-    repository: &RepositoryId,
-    repo: &Path,
-) -> StoreResult<Option<TaskOwner>> {
-    let scope = store.placement_scope(None, Some(repository))?;
-    let person = claimant(repo, scope.person_id)?;
-    Ok(person.key.map(|key| TaskOwner {
-        person: person.name,
-        person_key: Some(key),
-        person_id: person.id,
-        machine: MachineRef {
-            id: Some(scope.local_machine),
-            label: Some(local_label()),
-        },
-    }))
 }
 
 /// You in `repo`, whose Git `user.email` is your person key. Reading it

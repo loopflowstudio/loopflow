@@ -429,20 +429,6 @@ impl SqliteStore {
         .optional()?
         .transpose()
     }
-
-    /// Wave conversations (not Task Sessions) recorded for these Waves.
-    pub fn wave_session_count(&self, waves: &[WaveId]) -> StoreResult<usize> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut count = 0usize;
-        for wave in waves {
-            count += conn.query_row(
-                "SELECT COUNT(*) FROM agent_sessions WHERE wave_id=?1 AND task_id IS NULL",
-                [wave],
-                |row| row.get::<_, i64>(0),
-            )? as usize;
-        }
-        Ok(count)
-    }
 }
 
 #[cfg(test)]

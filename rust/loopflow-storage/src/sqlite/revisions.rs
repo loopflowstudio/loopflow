@@ -146,7 +146,7 @@ mod tests {
         "task_linear_ingested_comments",
         // A Task's last reading is compared by the next reader; its news is the steers.
         "task_update_readings",
-        // Wave retry receipts are read only by explicit lifecycle operations.
+        // Leaving (LOO-1279).
         "wave_lifecycle_operations",
         // Leaving (LOO-1187).
         "plan_refs",

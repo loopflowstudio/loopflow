@@ -306,9 +306,7 @@ def _configure_peer(machine: Machine, machine_id: str, endpoint: Path) -> Path:
 
 
 def _subscribe(peer: ServerPeer, operation: dict, name: str) -> dict:
-    peer.send(
-        dict(type="subscribe", id=name, operation=operation, select=None, resume=None, sender=None)
-    )
+    peer.send(dict(type="subscribe", id=name, operation=operation, resume=None))
     while True:
         message = peer.receive()
         if message.get("type") == "error":
@@ -527,7 +525,10 @@ def _request_samples(
                             operation,
                             idempotency_key=write_id,
                         )
-                        if "attended" in operation and result["execution"]["attended"] != operation["attended"]:
+                        if (
+                            "attended" in operation
+                            and result["execution"]["attended"] != operation["attended"]
+                        ):
                             raise RuntimeError("Work did not reach requested state")
                     except (OSError, RuntimeError, KeyError):
                         row.errors += 1
@@ -639,7 +640,8 @@ def _measure_native(
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 values = {}
                 failures.append(
-                    f"Native Desktop trial {trial + 1} incomplete ({route}, {type(error).__name__})."
+                    f"Native Desktop trial {trial + 1} incomplete "
+                    f"({route}, {type(error).__name__})."
                 )
             finally:
                 for staging in temporary_items.glob(f"{atomic_temp_prefix.name}*"):

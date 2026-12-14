@@ -1478,6 +1478,39 @@ fn rex_reply(bin: &Path, method: &str, reply: Value) {
     std::fs::write(bin.join(format!("{method}.reply")), reply.to_string()).unwrap();
 }
 
+#[test]
+fn workspace_receipt_links_the_task_opened_in_rex() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_lf_home(&[], home.path());
+    let registered = register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    rex_peer(bin.path());
+    let url = format!("loopflow://{}", folder(repo.path()));
+    let report = json(&lf(
+        home.path(),
+        repo.path(),
+        Some(bin.path()),
+        &[
+            "open",
+            "--workspace",
+            &url,
+            "--host",
+            "rex",
+            "--no-focus",
+            "--json",
+        ],
+    ));
+    let receipt = &report["receipts"][0];
+    assert_eq!(
+        receipt["label"],
+        format!("INF-123 · {}", registered.task.title)
+    );
+    assert_eq!(receipt["url"], format!("{url}/task/INF-123"));
+    assert_eq!(receipt["container"], "session:fixture");
+    assert_eq!(receipt["destination"], "window:fixture");
+}
+
 /// Another Machine opens its own Tasks of the overview; nothing falls back here.
 #[test]
 fn a_remote_machine_opens_its_part_of_an_overview() {

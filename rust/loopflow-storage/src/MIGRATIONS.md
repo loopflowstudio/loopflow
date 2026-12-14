@@ -21,7 +21,7 @@ uv run python scripts/schema_page.py            # regenerate SCHEMA.md
 
 ## Forward-compatibility guard (`reader_floor`)
 
-When an older `lf` opens or revalidates a store whose `schema_migrations` ledger extends past its catalog, it checks `reader_floor` on the unknown tail before running any query or write:
+When an older `lf` opens or revalidates a store whose `schema_migrations` ledger extends past its catalog, it checks `reader_floor` on the unknown tail before handing out a store connection. For example, this contract requires a build that knows `retire_step6_remnants`.
 
 ```sql
 -- In a staged contract migration (requires builds that know the expand step):
@@ -33,15 +33,19 @@ DROP TABLE dashboards;
 ```text
 $ lf work ls
 Error: this Loopflow database requires a build that knows migration `retire_step6_remnants`
-(imposed by `drop_step6_remnants`, store head `drop_step6_remnants`, last migrated by lf 0.17.0 (a1b2c3d4e));
-this build is lf 0.16.2 (latest known `previous_migration`). Keep loopflow.db and run `lf install`.
+(imposed by `drop_step6_remnants`, store head `drop_step6_remnants`, last migrated by lf 0.17.0 (a1b2c3d4e)).
+lf 0.16.2 knows through `previous_migration`. Keep loopflow.db and run `lf install`.
 ```
 
-- **Additive migrations** (no `-- expand:` or `-- breaks:`) record `reader_floor = NULL`. Older builds stay admitted across additive upgrades, including live readers and writers.
-- **Staged contract drops (`-- expand: <slug>`)** record `reader_floor = <slug>`. Every build that knows `<slug>` (and therefore reads none of the members marked `-- leaving:` there) keeps working; only builds older than `<slug>` fail closed at the store gate.
-- **Unstaged breaking rewrites (`-- breaks: <reason>`)** record `reader_floor = <own version>`, refusing every build that lacks that migration. If a migration carries both `-- expand:` and `-- breaks:`, the stricter floor (`<own version>`) wins.
-- **No carry-forward, tail-only scan:** each row records only the floor it imposes (`NULL` when additive). Builds never scan rows already in their own catalog, where long-lived stores hold legacy release-version floors (`0.14.10`–`0.15.0`). An additive migration applied after a contract or `-- breaks:` row records `NULL`; the earlier row still sits in the unknown tail and still refuses older builds.
-- **Every open path enforces the gate:** read-write opens, promotion preflight, read-only and unmigrated opens, pooled checkouts after a schema change, and `lf doctor` (which reports the refusal in `migration_error` without touching the store). Refusal messages always tell callers to keep `loopflow.db` and run `lf install`.
+| Migration marker | Recorded `reader_floor` | Which builds can keep using the store? |
+|---|---|---|
+| No marker or only `-- leaving:` | `NULL` | All otherwise compatible builds |
+| `-- expand: <slug>` | `<slug>` | Builds that know the step that retired the dropped members |
+| `-- breaks: <reason>`, with or without `-- expand:` | This migration's version | Builds that know the rewrite itself |
+
+Each row records only its own requirement. An additive migration after a contract leaves the contract's requirement in force. Builds ignore floors on known rows because older stores may carry release numbers there.
+
+The check runs on read-write, read-only and unmigrated opens, explicit revalidation, and pooled checkout after a schema or ledger change. Promotion preflight also refuses to install a build behind the store, even for an additive upgrade. `lf doctor --json` reports a refusal in `store.migration_error` without migrating the store.
 
 ### Limits
 

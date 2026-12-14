@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
+use crate::pool::{is_stamp_fresh, stamp_for, Validation};
 use crate::provider::Provider;
 use crate::rows::{map_wave_row, now_unix};
 use crate::token_crypto;
@@ -159,7 +160,7 @@ pub struct SqliteStore {
     pub(crate) history: Arc<crate::history::HistoryFile>,
     /// Pool return handle; declared after `conn` so `self.conn` drops before
     /// `PoolLease::drop` calls `Arc::try_unwrap`.
-    lease: Option<Arc<crate::pool::PoolLease>>,
+    _lease: Option<Arc<crate::pool::PoolLease>>,
 }
 
 fn wave_rows_in(
@@ -278,7 +279,7 @@ impl SqliteStore {
             conn: Arc::new(Mutex::new(conn)),
             token_key,
             history: crate::history::HistoryFile::beside(path),
-            lease: None,
+            _lease: None,
         }
     }
 
@@ -302,7 +303,7 @@ impl SqliteStore {
             conn,
             token_key,
             history,
-            lease,
+            _lease: lease,
         }
     }
 
@@ -339,7 +340,7 @@ impl SqliteStore {
     }
 }
 
-fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
+fn read_connection(path: &Path) -> StoreResult<Connection> {
     let conn = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -350,7 +351,6 @@ fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
     crate::instrumentation::record_connection_open();
     crate::instrumentation::observe_sqlite(&conn);
     conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
-    crate::history::attach(&conn, path);
     Ok(conn)
 }
 
@@ -449,16 +449,8 @@ fn copy_test_store(path: &Path) -> StoreResult<()> {
 
 /// Open a registry read-only without migrating it.
 fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    )?;
-    conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
-    crate::instrumentation::record_connection_open();
-    crate::instrumentation::observe_sqlite(&conn);
-    conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+    let conn = read_connection(path)?;
+    super::migration_runner::check_reader_floor(&conn)?;
     Ok(conn)
 }
 
@@ -701,11 +693,9 @@ impl SqliteStore {
         build: &super::migration_runner::MigrationBuild,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        super::migration_runner::validate_sqlite_schema(build, &conn)?;
-        if let Some(lease) = &self.lease {
-            lease.set_validated(crate::pool::stamp_for(&conn, false, false));
-        }
-        Ok(())
+        // This checks compatibility only. Leave the checkout stamp alone so a
+        // changed ledger still gets the full frontier check on the next open.
+        super::migration_runner::validate_sqlite_schema(build, &conn)
     }
 
     /// Open a hermetic, fully-migrated store at `path`: this build's whole
@@ -763,7 +753,7 @@ impl SqliteStore {
             crate::instrumentation::rearm_sqlite(&pooled.conn);
             pooled.conn.busy_timeout(busy)?;
             if let Some(stamp) = &mut pooled.validated {
-                if crate::pool::is_stamp_fresh(&pooled.conn, stamp, require_shared) {
+                if is_stamp_fresh(&pooled.conn, stamp, Validation::Current) {
                     if may_apply_migrations && !stamp.tokens_migrated {
                         migrate_plaintext_provider_tokens(&mut pooled.conn, token_key)?;
                         stamp.tokens_migrated = true;
@@ -793,26 +783,28 @@ impl SqliteStore {
             crate::instrumentation::record_connection_open();
             crate::instrumentation::observe_sqlite(&conn);
             configure_write_connection(&mut conn, busy)?;
-            // Migrating opens set WAL under the migration lock. Even reading
-            // journal_mode here can race another opener switching to WAL.
-            if require_shared {
-                ensure_wal(&conn, path)?;
-            }
             let history = crate::history::HistoryFile::beside(Some(path));
             let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::Write);
             (conn, history, key, true)
         };
 
-        if require_shared {
-            validate_shared_read_only(path, build, &conn)?;
-        } else {
+        if !require_shared {
             // Serialize initial migration too: concurrent first opens otherwise
             // contend on BEGIN EXCLUSIVE and can outrun SQLite's busy timeout.
             super::migration_runner::apply_sqlite_with_backup(build, &conn, path, observers)?;
             conn.busy_timeout(busy)?;
-            if existing_database && !shared_database {
-                validate_private_home(path, build, &conn)?;
+        }
+        let stamp = stamp_for(&conn, Validation::Current, may_apply_migrations);
+        if require_shared {
+            validate_shared_read_only(path, build, &conn)?;
+            if fresh_conn {
+                ensure_wal(&conn, path)?;
             }
+        } else if existing_database && !shared_database {
+            validate_private_home(path, build, &conn)?;
+        } else {
+            // A different upgrader may have committed since the migration lock was released.
+            super::migration_runner::check_reader_floor(&conn)?;
         }
         if may_apply_migrations {
             migrate_plaintext_provider_tokens(&mut conn, token_key)?;
@@ -820,7 +812,6 @@ impl SqliteStore {
         if fresh_conn {
             crate::history::attach(&conn, path);
         }
-        let stamp = crate::pool::stamp_for(&conn, true, may_apply_migrations);
         Ok(Self::with_pooled(conn, token_key, history, key, stamp))
     }
 
@@ -830,22 +821,40 @@ impl SqliteStore {
         path: &Path,
         token_key: token_crypto::TokenKeySource,
     ) -> StoreResult<Self> {
+        Self::open_reader(
+            path,
+            token_key,
+            Validation::ReaderFloor,
+            super::migration_runner::check_reader_floor,
+        )
+    }
+
+    fn open_reader(
+        path: &Path,
+        token_key: token_crypto::TokenKeySource,
+        required: Validation,
+        validate: impl FnOnce(&Connection) -> StoreResult<()>,
+    ) -> StoreResult<Self> {
         let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly);
-        if let Some(pooled) = key.as_ref().and_then(crate::pool::take) {
-            crate::instrumentation::rearm_sqlite(&pooled.conn);
-            return Ok(Self::with_pooled(
-                pooled.conn,
-                token_key,
-                pooled.history,
-                key,
-                pooled.validated,
-            ));
+        let (conn, history, mut validated) = match key.as_ref().and_then(crate::pool::take) {
+            Some(pooled) => {
+                crate::instrumentation::rearm_sqlite(&pooled.conn);
+                (pooled.conn, Some(pooled.history), pooled.validated)
+            }
+            None => (read_connection(path)?, None, None),
+        };
+        if !validated
+            .as_mut()
+            .is_some_and(|stamp| is_stamp_fresh(&conn, stamp, required))
+        {
+            validated = stamp_for(&conn, required, false);
+            validate(&conn)?;
         }
-        let conn = open_fresh_read_only(path)?;
-        let history = crate::history::HistoryFile::beside(Some(path));
-        let key =
-            key.or_else(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly));
-        Ok(Self::with_pooled(conn, token_key, history, key, None))
+        let history = history.unwrap_or_else(|| {
+            crate::history::attach(&conn, path);
+            crate::history::HistoryFile::beside(Some(path))
+        });
+        Ok(Self::with_pooled(conn, token_key, history, key, validated))
     }
 
     /// Open for reading only with the same schema and frontier checks as
@@ -859,9 +868,8 @@ impl SqliteStore {
         observers: &super::migration_runner::MigrationObservers<'_>,
         token_key: token_crypto::TokenKeySource,
     ) -> StoreResult<Self> {
-        let existing_database = require_existing_database(path, may_apply_migrations)?;
-        if !existing_database {
-            drop(Self::open_prepared(
+        let migrate = || {
+            Self::open_prepared(
                 path,
                 shared_database,
                 may_apply_migrations,
@@ -869,54 +877,24 @@ impl SqliteStore {
                 build,
                 observers,
                 token_key,
-            )?);
-        }
-
-        let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly);
-        let (conn, history, mut validated) = match key.as_ref().and_then(crate::pool::take) {
-            Some(pooled) => {
-                crate::instrumentation::rearm_sqlite(&pooled.conn);
-                (pooled.conn, pooled.history, pooled.validated)
-            }
-            None => (
-                open_fresh_read_only(path)?,
-                crate::history::HistoryFile::beside(Some(path)),
-                None,
-            ),
+            )
+            .map(drop)
         };
-
-        let require_shared = shared_database && !may_apply_migrations;
-        if let Some(stamp) = &mut validated {
-            if crate::pool::is_stamp_fresh(&conn, stamp, require_shared) {
-                return Ok(Self::with_pooled(conn, token_key, history, key, validated));
+        if !require_existing_database(path, may_apply_migrations)? {
+            migrate()?;
+        }
+        Self::open_reader(path, token_key, Validation::Current, |conn| {
+            if (!shared_database || may_apply_migrations)
+                && super::migration_runner::requires_migration_sqlite(build, conn)?
+            {
+                migrate()?;
             }
-        }
-
-        if require_shared {
-            validate_shared_read_only(path, build, &conn)?;
-        } else if super::migration_runner::requires_migration_sqlite(build, &conn)? {
-            drop(conn);
-            drop(Self::open_prepared(
-                path,
-                shared_database,
-                may_apply_migrations,
-                SQLITE_WRITE_BUSY_TIMEOUT,
-                build,
-                observers,
-                token_key,
-            )?);
-            let conn = open_fresh_read_only(path)?;
-            let stamp = crate::pool::stamp_for(&conn, true, false);
-            let key = key
-                .or_else(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly));
-            return Ok(Self::with_pooled(conn, token_key, history, key, stamp));
-        } else if !shared_database {
-            validate_private_home(path, build, &conn)?;
-        } else {
-            super::migration_runner::validate_sqlite_schema(build, &conn)?;
-        }
-        let stamp = crate::pool::stamp_for(&conn, true, false);
-        Ok(Self::with_pooled(conn, token_key, history, key, stamp))
+            if shared_database {
+                validate_shared_read_only(path, build, conn)
+            } else {
+                validate_private_home(path, build, conn)
+            }
+        })
     }
 
     pub fn work_identities(&self) -> StoreResult<Vec<WorkIdentity>> {

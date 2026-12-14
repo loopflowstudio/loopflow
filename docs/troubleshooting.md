@@ -94,9 +94,9 @@ can read. The `disk` check still runs when the store cannot open and warns
 without failing the command.
 
 If an older `lf` refuses to open `~/.lf/loopflow.db` because a newer build
-applied a contract drop or breaking migration, it stops before running any
-query or write, names the required migration and migrating build, and
-`lf doctor` records that refusal under `store`. Keep `loopflow.db` and run
+applied a contract drop or breaking migration, the error names the required
+migration and the last migrating build when recorded. `lf doctor` reports
+the refusal under `store`. Keep `loopflow.db` and run
 `lf install` to move onto a compatible build (additive upgrades stay readable
 and writable by older builds).
 

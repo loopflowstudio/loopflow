@@ -100,6 +100,14 @@ fn is_accessible(path: &Path, mode: PoolMode) -> bool {
     unsafe { libc::access(c_path.as_ptr(), flags) == 0 }
 }
 
+/// Plain readers share connections with validated readers. A floor check alone
+/// cannot establish schema integrity or that every shared migration was applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Validation {
+    ReaderFloor,
+    Current,
+}
+
 /// What a pooled connection last validated against this binary's schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ValidatedStamp {
@@ -107,8 +115,7 @@ pub(crate) struct ValidatedStamp {
     pub(crate) schema_version: i64,
     pub(crate) migration_count: i64,
     pub(crate) migration_max_rowid: i64,
-    /// Shared-store pending-migration check succeeded for this frontier.
-    pub(crate) shared_checked: bool,
+    validation: Validation,
     /// Plaintext provider tokens were already checked/migrated on this DB.
     pub(crate) tokens_migrated: bool,
 }
@@ -126,7 +133,7 @@ pub(crate) struct PoolLease {
     key: PoolKey,
     conn: Option<Arc<Mutex<Connection>>>,
     history: Option<Arc<HistoryFile>>,
-    validated: Mutex<Option<ValidatedStamp>>,
+    validated: Option<ValidatedStamp>,
 }
 
 impl PoolLease {
@@ -140,13 +147,7 @@ impl PoolLease {
             key,
             conn: Some(conn),
             history: Some(history),
-            validated: Mutex::new(validated),
-        }
-    }
-
-    pub(crate) fn set_validated(&self, stamp: Option<ValidatedStamp>) {
-        if let Ok(mut guard) = self.validated.lock() {
-            *guard = stamp;
+            validated,
         }
     }
 }
@@ -173,13 +174,12 @@ impl Drop for PoolLease {
         if PoolKey::for_path(&self.key.path, self.key.mode).as_ref() != Some(&self.key) {
             return;
         }
-        let validated = self.validated.lock().ok().and_then(|v| v.clone());
         put(
             self.key.clone(),
             PooledConn {
                 conn,
                 history,
-                validated,
+                validated: self.validated.take(),
             },
         );
     }
@@ -292,9 +292,9 @@ fn idle_count(path: &Path, mode: PoolMode) -> usize {
 pub(crate) fn is_stamp_fresh(
     conn: &Connection,
     stamp: &mut ValidatedStamp,
-    require_shared_check: bool,
+    required: Validation,
 ) -> bool {
-    if require_shared_check && !stamp.shared_checked {
+    if stamp.validation < required {
         return false;
     }
     let Ok(data_version) = read_data_version(conn) else {
@@ -316,9 +316,11 @@ pub(crate) fn is_stamp_fresh(
     false
 }
 
+/// Capture before validating so a concurrent upgrade cannot stamp a newer
+/// ledger with an older snapshot's successful validation.
 pub(crate) fn stamp_for(
     conn: &Connection,
-    shared_checked: bool,
+    validation: Validation,
     tokens_migrated: bool,
 ) -> Option<ValidatedStamp> {
     let data_version = read_data_version(conn).ok()?;
@@ -329,7 +331,7 @@ pub(crate) fn stamp_for(
         schema_version,
         migration_count,
         migration_max_rowid,
-        shared_checked,
+        validation,
         tokens_migrated,
     })
 }
@@ -340,8 +342,11 @@ fn read_data_version(conn: &Connection) -> StoreResult<i64> {
 
 fn read_schema_fingerprint(conn: &Connection) -> StoreResult<(i64, i64, i64)> {
     let schema_version: i64 = conn.pragma_query_value(None, "schema_version", |row| row.get(0))?;
+    // Separate aggregates let SQLite use its count shortcut and a last-row
+    // lookup instead of walking the entire ledger after each ordinary commit.
     let (count, max_rowid): (i64, i64) = conn.query_row(
-        "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM schema_migrations",
+        "SELECT (SELECT COUNT(*) FROM schema_migrations),
+                COALESCE((SELECT MAX(rowid) FROM schema_migrations), 0)",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
@@ -610,6 +615,81 @@ mod tests {
         .unwrap();
         assert_eq!(conn_handle(&after_ddl), handle);
         after_ddl.health_check().unwrap();
+    }
+
+    #[test]
+    fn pooled_and_fresh_connections_refuse_a_data_only_break() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        let build = test_fixture::build();
+        let observers = test_fixture::observers();
+        let write = |advance| {
+            SqliteStore::open_prepared(
+                &path,
+                true,
+                advance,
+                SQLITE_WRITE_BUSY_TIMEOUT,
+                &build,
+                &observers,
+                fixed_key,
+            )
+        };
+        let read = || SqliteStore::open_read_only(&path, fixed_key);
+        let validated = || {
+            SqliteStore::open_read_only_validated(&path, true, false, &build, &observers, fixed_key)
+        };
+        drop(write(true).unwrap());
+        drop(read().unwrap());
+        assert_eq!(idle_count(&path, PoolMode::Write), 1);
+        assert_eq!(idle_count(&path, PoolMode::ReadOnly), 1);
+
+        let external = Connection::open(&path).unwrap();
+        let newer = crate::migration_runner::apply_newer_migration(
+            &observers,
+            &build,
+            &external,
+            test_fixture::BREAKING_REWRITE,
+        )
+        .unwrap();
+        for err in [
+            write(false).unwrap_err(),
+            read().unwrap_err(),
+            write(true).unwrap_err(),
+            read().unwrap_err(),
+            validated().unwrap_err(),
+            crate::sqlite::read_task_branches(&path).unwrap_err(),
+        ] {
+            let message = err.to_string();
+            assert!(
+                message.contains(&newer) && message.contains("lf install"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plain_reader_cannot_certify_an_outdated_frontier() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        let build = test_fixture::build();
+        let observers = test_fixture::observers();
+        let conn = Connection::open(&path).unwrap();
+        crate::migration_runner::apply_all_but_head(&observers, &build, &conn).unwrap();
+        drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
+
+        let validated = |shared| {
+            SqliteStore::open_read_only_validated(
+                &path, shared, !shared, &build, &observers, fixed_key,
+            )
+        };
+        let head = crate::migration_runner::latest_known_version();
+        assert!(validated(true).unwrap_err().to_string().contains(&head));
+        drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
+        validated(false).unwrap();
+        assert_eq!(
+            crate::migration_runner::latest_version_sqlite(&build, &conn).unwrap(),
+            head
+        );
     }
 
     #[test]

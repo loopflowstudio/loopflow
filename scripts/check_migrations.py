@@ -16,7 +16,9 @@ forward migration.
   against origin/main's schema, or it is a contract that drops only what an
   expand migration merged at least `STAGING_DAYS` ago left behind and exports
   the data it drops. A rebuild that keeps every column and a trigger or index
-  change are additive. This is a CI measurement; nothing at runtime refuses.
+  change are additive. At runtime a contract requires readers to know its
+  expand step. Mark incompatible rewrites with `-- breaks: <reason>` so
+  readers must know the rewrite itself.
 - A member the product stopped using carries `-- leaving: <table>[.<column>]
   <Task ID>` in the migration that stopped using it. The mark names a current
   member, and a contract whose expand step carries marks drops only marked

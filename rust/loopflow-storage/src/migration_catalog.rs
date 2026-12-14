@@ -88,3 +88,56 @@ impl Migration {
         self.version.to_string()
     }
 }
+
+/// Match the first expand marker accepted by check_migrations.py. A semantic
+/// break anywhere in the file requires the migration itself, even in a contract.
+pub fn reader_floor<'a>(version: &'a str, sql: &'a str) -> Option<&'a str> {
+    let mut expand = None;
+    for line in sql.lines() {
+        let Some(comment) = line.strip_prefix("--") else {
+            continue;
+        };
+        let comment = comment.trim_start_matches([' ', '\t']);
+        if comment
+            .strip_prefix("breaks:")
+            .is_some_and(|reason| !reason.trim().is_empty())
+        {
+            return Some(version);
+        }
+        if expand.is_none() {
+            expand = comment
+                .strip_prefix("expand:")
+                .map(|name| name.trim_matches([' ', '\t']))
+                .filter(|name| is_slug(name));
+        }
+    }
+    expand
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reader_floor;
+
+    #[test]
+    fn only_contracts_and_explicit_breaks_set_a_reader_floor() {
+        for sql in [
+            "-- leaving: waves.colour LOO-123",
+            "-- breaks:  ",
+            "-- expand: two words",
+            "-- see -- breaks: reason",
+        ] {
+            assert_eq!(reader_floor("next", sql), None);
+        }
+        assert_eq!(
+            reader_floor("next", "--\texpand:old_step2  "),
+            Some("old_step2")
+        );
+        for sql in [
+            "-- breaks: rewrite",
+            "-- expand: old_step\n--breaks: rewrite",
+            "-- breaks: rewrite\n-- expand: old_step",
+        ] {
+            assert_eq!(reader_floor("next", sql), Some("next"));
+        }
+    }
+}

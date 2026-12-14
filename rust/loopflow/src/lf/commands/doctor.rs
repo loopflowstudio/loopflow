@@ -648,28 +648,36 @@ mod tests {
         assert_eq!(pty_check(usage(511)).status, Status::Warn);
     }
 
-    #[test]
-    fn store_report_admits_a_newer_migration_tail() {
+    fn report_after_upgrade(sql: &'static str) -> (super::StoreReport, String) {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("loopflow.db");
+        loopflow_storage::test_database::copy(&path).unwrap();
         let connection = rusqlite::Connection::open(&path).unwrap();
-        loopflow_execution::store::migrations::apply_sqlite(&connection).unwrap();
-        connection
-            .execute(
-                "INSERT INTO schema_migrations (version, applied_at)
-                 VALUES ('9.0.001_newer', unixepoch() + 1)",
-                [],
-            )
-            .unwrap();
-        drop(connection);
+        let newer =
+            loopflow_execution::store::migrations::apply_newer_migration(&connection, sql).unwrap();
+        (inspect_store(&path), newer)
+    }
 
-        let report = inspect_store(&path);
-
-        assert_eq!(
-            report.latest_applied_migration.as_deref(),
-            Some("9.0.001_newer")
-        );
+    #[test]
+    fn store_report_admits_a_newer_migration_tail() {
+        let (report, newer) = report_after_upgrade("ALTER TABLE waves ADD COLUMN colour TEXT;");
+        assert_eq!(report.latest_applied_migration, Some(newer));
         assert_eq!(report.migration_error, None);
+    }
+
+    #[test]
+    fn store_report_refuses_a_newer_migration_requiring_a_newer_reader() {
+        let (report, newer) =
+            report_after_upgrade(loopflow_storage::test_fixture::BREAKING_REWRITE);
+        let error = report
+            .migration_error
+            .expect("doctor must flag the reader floor");
+        assert!(
+            error.contains(&format!("requires a build that knows migration `{newer}`")),
+            "{error}"
+        );
+        assert!(error.contains("lf install"), "{error}");
+        assert_eq!(report.latest_applied_migration, Some(newer));
     }
 
     #[test]

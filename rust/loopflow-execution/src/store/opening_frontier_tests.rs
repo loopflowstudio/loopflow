@@ -7,6 +7,7 @@ use loopflow_storage::migration_runner::{
     prior_known_version,
 };
 use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::{test_database, test_fixture};
 use std::path::{Path, PathBuf};
 
 /// The machine home whose `.lf/loopflow.db` `may_apply_migrations` treats as
@@ -51,12 +52,7 @@ fn seed_shared_store_at_prior_head(path: &Path) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let conn = rusqlite::Connection::open(path).unwrap();
     conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
-    apply_all_but_head(
-        &loopflow_storage::test_fixture::observers(),
-        &loopflow_storage::test_fixture::build(),
-        &conn,
-    )
-    .unwrap();
+    apply_all_but_head(&test_fixture::observers(), &test_fixture::build(), &conn).unwrap();
 }
 
 fn seed_current_wave(path: &Path) {
@@ -91,23 +87,29 @@ fn any_build_uses_compatible_shared_work_without_migrating() {
     open(&path, &shared.home, Forbidden).unwrap();
 }
 
+const ADDITIVE: &str = "ALTER TABLE waves ADD COLUMN colour TEXT;
+    CREATE TABLE wave_badges (wave_id TEXT NOT NULL, badge TEXT);";
+
+fn upgrade(path: &Path, sql: &'static str) -> String {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    apply_newer_migration(
+        &test_fixture::observers(),
+        &test_fixture::build(),
+        &conn,
+        sql,
+    )
+    .unwrap()
+}
+
 /// A newer build leaves this lf reading and writing the shared store.
 /// Promotion selecting this build applies nothing to history it does not know.
 #[test]
 fn an_older_lf_keeps_working_on_a_store_a_newer_build_extended() {
     let shared = SharedMachine::new();
     let path = shared.shared_db();
-    open(&path, &shared.home, Authorized).unwrap();
+    test_database::copy(&path).unwrap();
     seed_current_wave(&path);
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    apply_newer_migration(
-        &loopflow_storage::test_fixture::observers(),
-        &loopflow_storage::test_fixture::build(),
-        &conn,
-        "ALTER TABLE waves ADD COLUMN colour TEXT;
-         CREATE TABLE wave_badges (wave_id TEXT NOT NULL, badge TEXT);",
-    )
-    .unwrap();
+    upgrade(&path, ADDITIVE);
     let newer = frontier(&path);
 
     let store =
@@ -127,59 +129,62 @@ fn an_older_lf_keeps_working_on_a_store_a_newer_build_extended() {
     assert_eq!(frontier(&path), newer);
 }
 
-/// A contract migration past its staging window still opens: the one
-/// statement that reads what it dropped fails, naming the column.
 #[test]
-fn a_dropped_column_fails_the_statement_that_reads_it_and_nothing_else() {
+fn a_breaking_rewrite_refuses_opens_and_running_graph_revalidation() {
     let shared = SharedMachine::new();
     let path = shared.shared_db();
-    open(&path, &shared.home, Authorized).unwrap();
+    test_database::copy(&path).unwrap();
     let running = open(&path, &shared.home, Forbidden).unwrap();
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    apply_newer_migration(
-        &loopflow_storage::test_fixture::observers(),
-        &loopflow_storage::test_fixture::build(),
-        &conn,
-        "ALTER TABLE waves DROP COLUMN promoted_at;",
-    )
-    .unwrap();
+    let build = test_fixture::build();
+    let newer = upgrade(&path, test_fixture::BREAKING_REWRITE);
 
-    running
-        .validate_current_schema(&loopflow_storage::test_fixture::build())
-        .expect("the running reader keeps its store");
-    let store = open(&path, &shared.home, Forbidden).expect("a fresh open keeps working");
-
-    let error = store.get_wave(&WaveId::new()).unwrap_err().to_string();
-
-    assert!(error.contains("promoted_at"), "{error}");
-    assert!(!error.contains("lf install"), "{error}");
-    store.health_check().expect("the rest of the store answers");
+    for error in [
+        running.validate_current_schema(&build).unwrap_err(),
+        open(&path, &shared.home, Forbidden).unwrap_err(),
+        open(&path, &shared.home, Authorized).unwrap_err(),
+        SqliteStore::open_read_only_validated(
+            &path,
+            true,
+            false,
+            &build,
+            &test_fixture::observers(),
+            test_fixture::key,
+        )
+        .unwrap_err(),
+        SqliteStore::open_read_only(&path, test_fixture::key).unwrap_err(),
+    ] {
+        let message = error.to_string();
+        assert!(
+            message.contains(&newer) && message.contains("lf install"),
+            "{message}"
+        );
+    }
+    assert_eq!(frontier(&path), Some(newer));
 }
 
-/// A Graph holds its store across steps and revalidates it after each one
-/// (`validate_current_schema`). A newer build that adds a slug migration
-/// meanwhile leaves that running reader working.
 #[test]
 fn a_running_older_reader_survives_an_upgrade_under_it() {
+    assert_running_reader_survives(ADDITIVE);
+}
+
+#[test]
+fn a_reader_that_retired_the_step6_tables_survives_their_removal() {
+    assert_running_reader_survives(test_fixture::STEP6_CONTRACT);
+}
+
+/// A Graph holds its store across steps and revalidates it after each one.
+fn assert_running_reader_survives(sql: &'static str) {
     let shared = SharedMachine::new();
     let path = shared.shared_db();
-    open(&path, &shared.home, Authorized).unwrap();
+    test_database::copy(&path).unwrap();
     let running = open(&path, &shared.home, Forbidden).unwrap();
     let before = Wave::new(WaveId::new(), "Before upgrade".into(), "/repo".into());
     crate::work::wave::bootstrap::upsert_wave(&running, &before).unwrap();
 
-    let newer = rusqlite::Connection::open(&path).unwrap();
-    apply_newer_migration(
-        &loopflow_storage::test_fixture::observers(),
-        &loopflow_storage::test_fixture::build(),
-        &newer,
-        "ALTER TABLE waves ADD COLUMN colour TEXT;
-         CREATE TABLE wave_badges (wave_id TEXT NOT NULL, badge TEXT);",
-    )
-    .unwrap();
+    upgrade(&path, sql);
 
     running
-        .validate_current_schema(&loopflow_storage::test_fixture::build())
+        .validate_current_schema(&test_fixture::build())
         .expect("a newer migration keeps the running reader valid");
     let after = Wave::new(WaveId::new(), "After upgrade".into(), "/repo".into());
     crate::work::wave::bootstrap::upsert_wave(&running, &after).unwrap();
@@ -374,11 +379,8 @@ fn an_ordinary_open_of_the_shared_store_does_not_scan_stored_rows() {
 
     open(&path, &shared.home, Forbidden)
         .expect("an ordinary open validates ledger and schema only");
-    loopflow_storage::migration_runner::validate_sqlite(
-        &loopflow_storage::test_fixture::build(),
-        &conn,
-    )
-    .expect_err("full diagnosis still reports the dangling reference");
+    loopflow_storage::migration_runner::validate_sqlite(&test_fixture::build(), &conn)
+        .expect_err("full diagnosis still reports the dangling reference");
 }
 
 /// A private path (not ~/.lf/loopflow.db) initializes and migrates itself.

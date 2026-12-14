@@ -776,14 +776,14 @@ fn managed_plan(
 // Only an implicit launch may choose another name. Lookup failures remain errors.
 enum Slot {
     Free(Option<WorkspaceRecord>),
-    Taken(String),
+    Blocked(String),
 }
 
 impl Slot {
     fn require_free(self) -> OpsResult<Option<WorkspaceRecord>> {
         match self {
             Self::Free(saved) => Ok(saved),
-            Self::Taken(reason) => Err(task_error(reason)),
+            Self::Blocked(reason) => Err(task_error(reason)),
         }
     }
 }
@@ -804,7 +804,7 @@ fn check_reservation(
                 .as_ref()
                 .is_some_and(|owner| Some(owner) != task)
         {
-            return Ok(Slot::Taken(format!(
+            return Ok(Slot::Blocked(format!(
                 "Workspace path {} is already reserved for branch {}",
                 path.display(),
                 saved.branch
@@ -816,7 +816,7 @@ fn check_reservation(
         .map_err(task_error)?
     {
         if saved.path != *path && saved.work_id.is_some() {
-            return Ok(Slot::Taken(format!(
+            return Ok(Slot::Blocked(format!(
                 "Workspace branch {} is already reserved at {}",
                 plan.branch,
                 saved.path.display()
@@ -980,28 +980,25 @@ pub fn move_default_agent_to_worktree(repo: &Path) -> OpsResult<Option<Worktree>
     let base = agent_base_ref(&main)?;
     let carries_state =
         !crate::git::is_clean(&main)? || crate::git::has_commits_beyond(&main, &default, &base)?;
-    let head = rev_parse(&main, "HEAD")?;
-    let home = store.home_dir().map_err(task_error)?;
+    let head = carries_state
+        .then(|| rev_parse(&main, "HEAD"))
+        .transpose()?;
     let source = PlacementSource::Default {
         reset_to: &base,
-        carry_head: carries_state.then_some(head.as_str()),
+        carry_head: head.as_deref(),
     };
-    let mut segment = WorktreeSegment::parse("agent").map_err(task_error)?;
-    let stable = managed_plan(&home, &main, Some(&id), segment.clone(), None)?;
-    if matches!(slot(&store, &id, &main, &stable, source)?, Slot::Taken(_)) {
-        segment = unique_agent_segment(&store, &home, &main, &id, source)?;
-    }
+    let segment = WorktreeSegment::parse("agent").map_err(task_error)?;
     let plan = place_unowned(&store, &main, &id, segment, source, &super::NullProgress)?;
     Ok(Some(plan.into()))
 }
 
-fn unique_agent_segment(
+fn unique_agent_plan(
     store: &SqliteStore,
     home: &Path,
     main: &Path,
     id: &RepositoryId,
     source: PlacementSource<'_>,
-) -> OpsResult<WorktreeSegment> {
+) -> OpsResult<(WorktreeSegment, PlacementPlan)> {
     for _ in 0..100 {
         let nonce = uuid::Uuid::new_v4();
         let segment =
@@ -1011,7 +1008,7 @@ fn unique_agent_segment(
         if plan.strategy == PlacementStrategy::Create
             && matches!(slot(store, id, main, &plan, source)?, Slot::Free(_))
         {
-            return Ok(segment);
+            return Ok((segment, plan));
         }
     }
     Err(task_error(
@@ -1056,7 +1053,7 @@ fn slot(
     source: PlacementSource<'_>,
 ) -> OpsResult<Slot> {
     let reservation = check_reservation(store, id, plan, None)?;
-    if matches!(reservation, Slot::Taken(_)) {
+    if matches!(reservation, Slot::Blocked(_)) {
         return Ok(reservation);
     }
     let path = &plan.worktree_path;
@@ -1066,13 +1063,13 @@ fn slot(
             || crate::git::worktrees::main_repo_root(path)?.canonicalize()? != main
             || crate::git::current_branch(path)?.as_deref() != Some(&plan.branch)
         {
-            return Ok(Slot::Taken(format!(
+            return Ok(Slot::Blocked(format!(
                 "Git still registers branch {} at {}; restore the checkout or run `git worktree prune`",
                 plan.branch, path.display()
             )));
         }
     } else if checkout_path_exists(path)? {
-        return Ok(Slot::Taken(format!(
+        return Ok(Slot::Blocked(format!(
             "worktree path already exists: {}",
             path.display()
         )));
@@ -1086,7 +1083,7 @@ fn slot(
         }
     ) && plan.strategy != PlacementStrategy::Create
     {
-        return Ok(Slot::Taken(
+        return Ok(Slot::Blocked(
             "default conversation checkout changed before it could take local work; retry".into(),
         ));
     }
@@ -1097,7 +1094,7 @@ fn place_unowned(
     store: &SqliteStore,
     main: &Path,
     id: &RepositoryId,
-    segment: WorktreeSegment,
+    mut segment: WorktreeSegment,
     source: PlacementSource<'_>,
     progress: &impl super::Progress,
 ) -> OpsResult<PlacementPlan> {
@@ -1106,32 +1103,31 @@ fn place_unowned(
         schedule_upstream_sync,
     };
     let home = store.home_dir().map_err(task_error)?;
-    let branch = match source {
-        PlacementSource::Moved { branch, .. } => Some(branch),
-        _ => None,
-    };
-    let plan_for = || managed_plan(&home, main, Some(id), segment.clone(), branch);
-    let persistent = matches!(
-        source,
+    let (branch, persistent, stacked_on) = match source {
         PlacementSource::Worktree {
-            persistent: true,
-            ..
-        }
-    );
-    let stacked_on = match source {
-        PlacementSource::Worktree { stacked_on, .. } => stacked_on,
-        _ => None,
+            persistent,
+            stacked_on,
+        } => (None, persistent, stacked_on),
+        PlacementSource::Moved { branch, .. } => (Some(branch), false, None),
+        PlacementSource::Default { .. } => (None, false, None),
     };
+    let plan_for =
+        |segment: &WorktreeSegment| managed_plan(&home, main, Some(id), segment.clone(), branch);
 
     let (_lease, mut plan) = loop {
-        let initial = plan_for()?;
+        let mut initial = plan_for(&segment)?;
+        if matches!(source, PlacementSource::Default { .. })
+            && matches!(slot(store, id, main, &initial, source)?, Slot::Blocked(_))
+        {
+            (segment, initial) = unique_agent_plan(store, &home, main, id, source)?;
+        }
         let lease = crate::git::acquire_worktree_lease_wait(
             main,
             &initial.worktree_path,
             "Workspace placement",
             CHECKOUT_LEASE_WAIT,
         )?;
-        let plan = plan_for()?;
+        let plan = plan_for(&segment)?;
         if plan.worktree_path != initial.worktree_path {
             return Err(task_error(
                 "Workspace placement changed while acquiring its lease; retry",
@@ -1170,7 +1166,7 @@ fn place_unowned(
         {
             if !persistent || stacked_on.is_some() {
                 super::checkout::refresh_main(main, progress)?;
-                plan = plan_for()?;
+                plan = plan_for(&segment)?;
                 if plan.worktree_path != path {
                     return Err(task_error(
                         "Workspace placement changed during refresh; retry",

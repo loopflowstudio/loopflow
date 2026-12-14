@@ -3,8 +3,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
+use loopflow_execution::git::current_branch;
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
+
+fn install_script(path: &Path, script: &str) {
+    fs::write(path, script).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
 
 #[test]
 fn bare_lf_launches_a_conversational_prompt_with_an_agent_option() {
@@ -12,9 +18,8 @@ fn bare_lf_launches_a_conversational_prompt_with_an_agent_option() {
         let temp = tempfile::tempdir().unwrap();
         let bin = temp.path().join("bin");
         fs::create_dir(&bin).unwrap();
-        let claude = bin.join("claude");
-        fs::write(
-            &claude,
+        install_script(
+            &bin.join("claude"),
             r#"#!/usr/bin/python3
 import json, os, sys
 if '--version' in sys.argv:
@@ -36,13 +41,10 @@ else:
     open(os.environ['TEST_CONTEXT'], 'w').write(context)
     print('hello')
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+        );
 
-        let git = bin.join("git");
-        fs::write(
-            &git,
+        install_script(
+            &bin.join("git"),
             r#"#!/usr/bin/python3
 import os, sqlite3, sys
 from pathlib import Path
@@ -56,9 +58,7 @@ if 'worktree' in args and args[args.index('worktree') + 1] == 'add':
         sys.exit('fixture refused worktree add')
 os.execv('/usr/bin/git', ['/usr/bin/git', *args])
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(git, fs::Permissions::from_mode(0o755)).unwrap();
+        );
 
         let repo = TestRepo::new();
         let upstream = repo.head_sha();
@@ -186,9 +186,8 @@ fn bare_launch_skips_a_task_owned_agent_workspace_across_harnesses() {
     fs::create_dir(&bin).unwrap();
     crate::support::install_native_codex(&home.join("native"));
     for harness in HarnessKind::ALL {
-        let exe = bin.join(harness.as_str());
-        fs::write(
-            &exe,
+        install_script(
+            &bin.join(harness.as_str()),
             r#"#!/bin/sh
 if [ "${0##*/}" = codex ]; then
     case " $* " in *" --remote "*) printf 'started codex in %s\n' "$(pwd -P)" ;; esac
@@ -197,9 +196,7 @@ fi
 if [ "$1" = --version ]; then echo 1.5.13; exit; fi
 printf 'started %s in %s\n' "${0##*/}" "$(pwd -P)"
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(exe, fs::Permissions::from_mode(0o755)).unwrap();
+        );
     }
     let command = |cwd: &Path, args: &[&str]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lf"));
@@ -226,9 +223,7 @@ printf 'started %s in %s\n' "${0##*/}" "$(pwd -P)"
     assert!(agent.starts_with(home.join("workspaces")));
     assert_eq!(agent.file_name().unwrap(), "agent");
     assert_eq!(launch(main, "agy", &[]), agent);
-    let branch = loopflow_execution::git::current_branch(&agent)
-        .unwrap()
-        .unwrap();
+    let branch = current_branch(&agent).unwrap().unwrap();
     let owner = crate::support::register_task_without_pr(&home, &agent, &branch, &repo.head_sha());
     let store = &owner.store.sqlite;
     let original = store.workspace_at(&agent).unwrap().unwrap();
@@ -246,10 +241,7 @@ printf 'started %s in %s\n' "${0##*/}" "$(pwd -P)"
         let saved = store.workspace_at(&cwd).unwrap().unwrap();
         assert!(saved.work_id.is_none());
         assert_eq!(saved.branch, format!("{branch}-{suffix}"));
-        assert_eq!(
-            loopflow_execution::git::current_branch(&cwd).unwrap(),
-            Some(saved.branch)
-        );
+        assert_eq!(current_branch(&cwd).unwrap(), Some(saved.branch));
         assert!(seen.insert(cwd));
     };
     for harness in HarnessKind::ALL {
@@ -285,10 +277,7 @@ printf 'started %s in %s\n' "${0##*/}" "$(pwd -P)"
     assert_eq!(after.id, original.id);
     assert_eq!(after.work_id, original.work_id);
     assert_eq!(after.branch, branch);
-    assert_eq!(
-        loopflow_execution::git::current_branch(&agent).unwrap(),
-        Some(branch)
-    );
+    assert_eq!(current_branch(&agent).unwrap(), Some(branch));
     assert_eq!(fs::read(agent.join("README.md")).unwrap(), b"tracked\0edit");
     assert_eq!(fs::read(agent.join("local.txt")).unwrap(), b"untracked\n");
 }

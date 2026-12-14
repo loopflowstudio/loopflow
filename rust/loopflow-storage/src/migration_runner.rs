@@ -104,7 +104,7 @@ pub(crate) fn migration_sqls() -> impl Iterator<Item = &'static str> {
 /// `-- draft: <name>` section carries it.
 #[doc(hidden)]
 pub fn migration_sql_for_test(name: &str) -> String {
-    migration_named(name)
+    migration_named(MIGRATIONS, name)
         .expect("migration is in the catalog")
         .sql
         .to_string()
@@ -121,7 +121,7 @@ pub fn unmerged_migrations() -> Vec<&'static str> {
 
 /// Whether the store includes this change, including a draft folded into a release.
 pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> StoreResult<bool> {
-    let Some(migration) = migration_named(name) else {
+    let Some(migration) = migration_named(MIGRATIONS, name) else {
         return Ok(false);
     };
     Ok(conn.query_row(
@@ -131,14 +131,12 @@ pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> S
     )?)
 }
 
-fn migration_named(name: &str) -> Option<&'static Migration> {
-    MIGRATIONS
-        .iter()
+fn migration_named<'a>(set: &'a [Migration], name: &str) -> Option<&'a Migration> {
+    set.iter()
         .find(|migration| migration.version == name)
         .or_else(|| {
             let marker = format!("-- draft: {name}");
-            MIGRATIONS
-                .iter()
+            set.iter()
                 .find(|migration| migration.sql.lines().any(|line| line == marker))
         })
 }
@@ -306,13 +304,12 @@ pub fn old_reader_recognizes(conn: &rusqlite::Connection) -> bool {
     applied_versions(conn).is_ok_and(|applied| applied.into_iter().eq(prior))
 }
 
-/// Validate the schema this binary already understands without advancing it.
-/// Every ordinary open of the Machine's shared store runs this: any build may
-/// reuse a store it can read, but only the install switch advances it.
+/// Validate the applied schema and report the first pending migration in the
+/// same snapshot. Only the install switch may advance the shared store.
 pub fn validate_sqlite_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
-) -> StoreResult<()> {
+) -> StoreResult<Option<&'static str>> {
     _read_snapshot(conn, |conn| {
         validate_set(MIGRATIONS).map_err(StoreError::InvalidData)?;
         if !has_ledger(conn)? {
@@ -322,17 +319,22 @@ pub fn validate_sqlite_schema(
             ));
         }
         let applied = applied_versions(conn)?;
-        pending_migrations(build, conn, &applied, MIGRATIONS)?;
+        let pending = pending_migrations(build, conn, &applied, MIGRATIONS)?;
         validate_applied_checksums(conn, MIGRATIONS)?;
-        validate_applied_schema(build, conn, MIGRATIONS, &applied)
+        validate_applied_schema(build, conn, MIGRATIONS, &applied)?;
+        Ok(pending.first().map(|migration| migration.version))
     })
 }
 
 /// Diagnose the release database in full: its schema and every stored foreign key.
-pub fn validate_sqlite(build: &MigrationBuild, conn: &rusqlite::Connection) -> StoreResult<()> {
+pub fn validate_sqlite(
+    build: &MigrationBuild,
+    conn: &rusqlite::Connection,
+) -> StoreResult<Option<&'static str>> {
     _read_snapshot(conn, |conn| {
-        validate_sqlite_schema(build, conn)?;
-        validate_foreign_keys(conn)
+        let pending = validate_sqlite_schema(build, conn)?;
+        validate_foreign_keys(conn)?;
+        Ok(pending)
     })
 }
 
@@ -512,25 +514,14 @@ pub fn apply_sqlite_with_backup(
     let lock = migration_lock(path)?;
     let pending = requires_migration_sqlite(build, conn)?;
     conn.execute_batch("PRAGMA journal_mode = WAL;")?;
-    let result = if pending {
-        let migrated =
-            apply_sqlite_transaction(build, conn, MigrationPurpose::Upgrade, observers, |conn| {
-                backup_before_migration(build, conn, path).map(|_| ())
-            });
-        if migrated.is_ok() {
-            prune_migration_backups(path, 1);
-        }
-        migrated
-    } else {
-        Ok(())
-    };
-    let unlock = lock
-        .unlock()
-        .map_err(|error| StoreError::InvalidData(format!("release migration lock: {error}")));
-    match result {
-        Err(error) => Err(error),
-        Ok(()) => unlock,
+    if pending {
+        apply_sqlite_transaction(build, conn, MigrationPurpose::Upgrade, observers, |conn| {
+            backup_before_migration(build, conn, path).map(|_| ())
+        })?;
+        prune_migration_backups(path, 1);
     }
+    lock.unlock()
+        .map_err(|error| StoreError::InvalidData(format!("release migration lock: {error}")))
 }
 
 fn backup_before_migration(
@@ -1082,16 +1073,14 @@ fn refuse_unmet_reader_floor(
         "SELECT version, reader_floor FROM schema_migrations WHERE reader_floor IS NOT NULL",
     )?;
     let mut rows = stmt.query([])?;
-    let knows = |version: &str| set.iter().any(|m| m.version == version);
     while let Some(row) = rows.next()? {
         let version: String = row.get(0)?;
-        if knows(&version) {
+        if set.iter().any(|m| m.version == version) {
             continue;
         }
         let floor: String = row.get(1)?;
         // CI also accepts an expand step folded into a released batch.
-        if floor != version && (knows(&floor) || set.iter().any(|m| migration_contains(m, &floor)))
-        {
+        if floor != version && migration_named(set, &floor).is_some() {
             continue;
         }
         let head: String = conn.query_row(
@@ -1347,32 +1336,34 @@ fn pending_migrations<'a>(
     applied: &[String],
     set: &'a [Migration],
 ) -> StoreResult<&'a [Migration]> {
-    let known: Vec<String> = set.iter().map(Migration::version).collect();
-    if applied.starts_with(&known) {
-        if applied.len() > known.len() {
+    if applied
+        .iter()
+        .zip(set)
+        .all(|(version, migration)| version == migration.version)
+    {
+        if applied.len() > set.len() {
             refuse_unmet_reader_floor(Some(build), conn, set)?;
+            return Ok(&[]);
         }
-        return Ok(&[]);
+        return Ok(&set[applied.len()..]);
     }
-    if let Some(version) = applied.iter().find(|version| !known.contains(version)) {
+    if let Some(version) = applied
+        .iter()
+        .find(|version| !set.iter().any(|m| m.version == *version))
+    {
         return if MigrationId::parse_version(version).is_some()
             || super::migration_catalog::is_slug(version)
         {
             Err(StoreError::InvalidData(format!(
                 "database migration {version} is unknown to lf {} (latest known {}); a newer lf migrated this store; run `lf install`",
                 build.version,
-                set.last()
-                    .map(Migration::version)
-                    .unwrap_or_else(|| "none".to_string())
+                set.last().map_or("none", |m| m.version)
             )))
         } else {
             Err(incompatible(build, conn))
         };
     }
-    if !known.starts_with(applied) {
-        return Err(incompatible(build, conn));
-    }
-    Ok(&set[applied.len()..])
+    Err(incompatible(build, conn))
 }
 
 /// Migrations an installed candidate would apply. Ordinary readers can use a
@@ -1536,24 +1527,6 @@ pub fn latest_known_version() -> String {
         .last()
         .map(Migration::version)
         .unwrap_or_else(|| "none".to_string())
-}
-
-/// The next migration this binary knows that the store has not applied, or
-/// `None` when the store has reached this binary's frontier.
-///
-/// Call only after [`validate_sqlite_schema`] has confirmed the applied history is a
-/// clean recognized prefix; then `pending_migrations` cannot error and this is a
-/// pure "is the store behind me?" question. An ordinary open of the shared store
-/// refuses when this is `Some`: the running binary's code may query columns that
-/// pending migration adds, so reusing the older schema would only fail later.
-pub fn pending_shared_migration(
-    build: &MigrationBuild,
-    conn: &rusqlite::Connection,
-) -> StoreResult<Option<String>> {
-    let applied = applied_versions(conn)?;
-    Ok(pending_migrations(build, conn, &applied, MIGRATIONS)?
-        .first()
-        .map(Migration::version))
 }
 
 pub fn latest_applied_version_sqlite(conn: &rusqlite::Connection) -> StoreResult<Option<String>> {
@@ -4927,13 +4900,13 @@ mod tests {
         (dir, rusqlite::Connection::open(path).unwrap())
     }
 
-    fn reader_floors(conn: &rusqlite::Connection) -> Vec<Option<String>> {
-        conn.prepare("SELECT reader_floor FROM schema_migrations ORDER BY applied_at, rowid")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
+    fn recorded_floor(conn: &rusqlite::Connection, version: &str) -> Option<String> {
+        conn.query_row(
+            "SELECT reader_floor FROM schema_migrations WHERE version = ?1",
+            [version],
+            |row| row.get(0),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -4952,7 +4925,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(reader_floors(&conn).last(), Some(&None));
+        assert_eq!(recorded_floor(&conn, &newer), None);
         assert_eq!(latest_version_sqlite(&build(), &conn).unwrap(), newer);
         assert!(!requires_migration_sqlite(&build(), &conn).unwrap());
         validate_sqlite(&build(), &conn).unwrap();
@@ -4973,24 +4946,17 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(
-            reader_floors(&conn).last().unwrap().as_deref(),
-            Some(expand)
-        );
-        let applied = applied_versions(&conn).unwrap();
-        for err in [
-            pending_migrations(&build, &conn, &applied, older).unwrap_err(),
-            apply_set(&observers(), &build, &conn, older, &mut Vec::new()).unwrap_err(),
+        assert_eq!(recorded_floor(&conn, &contract).as_deref(), Some(expand));
+        let message = apply_set(&observers(), &build, &conn, older, &mut Vec::new())
+            .unwrap_err()
+            .to_string();
+        for expected in [
+            expand,
+            &contract,
+            "lf install",
+            older.last().unwrap().version,
         ] {
-            let message = err.to_string();
-            for expected in [
-                expand,
-                &contract,
-                "lf install",
-                older.last().unwrap().version,
-            ] {
-                assert!(message.contains(expected), "{message}");
-            }
+            assert!(message.contains(expected), "{message}");
         }
         validate_sqlite(&build, &conn).unwrap();
         super::check_reader_floor(&conn).unwrap();
@@ -5018,15 +4984,15 @@ mod tests {
             .collect();
         apply_set(&observers(), &build, &conn, &set, &mut Vec::new()).unwrap();
         assert_eq!(
-            reader_floors(&conn)[MIGRATIONS.len()..],
-            [Some(rewrite.version()), None]
+            recorded_floor(&conn, rewrite.version),
+            Some(rewrite.version())
         );
+        assert_eq!(recorded_floor(&conn, additive.version), None);
         for err in [
             validate_sqlite_schema(&build, &conn).unwrap_err(),
             validate_sqlite(&build, &conn).unwrap_err(),
             latest_version_sqlite(&build, &conn).unwrap_err(),
             requires_migration_sqlite(&build, &conn).unwrap_err(),
-            super::pending_shared_migration(&build, &conn).unwrap_err(),
             super::pending_install_migrations(&build, &conn).unwrap_err(),
             apply_sqlite(&conn).unwrap_err(),
         ] {
@@ -6268,11 +6234,8 @@ mod tests {
         // full (candidate) set the ordinary runtime trusts and must leave the
         // frontier untouched — no unpublished migration becomes durable — while
         // reporting the exact pending head the store open refuses on.
-        validate_sqlite(&build(), &conn).unwrap();
         assert_eq!(
-            super::pending_shared_migration(&build(), &conn)
-                .unwrap()
-                .as_deref(),
+            validate_sqlite(&build(), &conn).unwrap(),
             Some(latest_known_version().as_str()),
             "the pending head the ordinary shared open refuses on"
         );

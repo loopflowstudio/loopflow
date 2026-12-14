@@ -93,22 +93,19 @@ impl Migration {
 /// break anywhere in the file requires the migration itself, even in a contract.
 pub fn reader_floor<'a>(version: &'a str, sql: &'a str) -> Option<&'a str> {
     let mut expand = None;
-    for line in sql.lines() {
-        let Some(comment) = line.strip_prefix("--") else {
+    for comment in sql.lines().filter_map(|line| line.strip_prefix("--")) {
+        let Some((marker, value)) = comment.trim_start_matches([' ', '\t']).split_once(':') else {
             continue;
         };
-        let comment = comment.trim_start_matches([' ', '\t']);
-        if comment
-            .strip_prefix("breaks:")
-            .is_some_and(|reason| !reason.trim().is_empty())
-        {
-            return Some(version);
-        }
-        if expand.is_none() {
-            expand = comment
-                .strip_prefix("expand:")
-                .map(|name| name.trim_matches([' ', '\t']))
-                .filter(|name| is_slug(name));
+        match marker {
+            "breaks" if !value.trim().is_empty() => return Some(version),
+            "expand" if expand.is_none() => {
+                let name = value.trim_matches([' ', '\t']);
+                if is_slug(name) {
+                    expand = Some(name);
+                }
+            }
+            _ => {}
         }
     }
     expand

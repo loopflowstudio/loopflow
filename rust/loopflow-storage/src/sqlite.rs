@@ -359,14 +359,8 @@ fn validate_shared_read_only(
     build: &super::migration_runner::MigrationBuild,
     conn: &Connection,
 ) -> StoreResult<()> {
-    // Validate the applied history first (preserving divergent/incompatible
-    // and store-ahead errors), then refuse if this binary knows a migration
-    // the store has not applied. An ordinary open must not hand back a store
-    // whose schema is older than this binary's code, which may query the
-    // columns that pending migration adds.
-    super::migration_runner::validate_sqlite_schema(build, conn)?;
-    if let Some(pending) = super::migration_runner::pending_shared_migration(build, conn)? {
-        return Err(StoreError::InvalidData(unapplied_message(path, &pending)));
+    if let Some(pending) = super::migration_runner::validate_sqlite_schema(build, conn)? {
+        return Err(StoreError::InvalidData(unapplied_message(path, pending)));
     }
     Ok(())
 }
@@ -384,7 +378,8 @@ fn validate_private_home(
              lf will not repair it.",
             path.display()
         ))
-    })
+    })?;
+    Ok(())
 }
 
 fn require_existing_database(path: &Path, may_apply_migrations: bool) -> StoreResult<bool> {
@@ -695,7 +690,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         // This checks compatibility only. Leave the checkout stamp alone so a
         // changed ledger still gets the full frontier check on the next open.
-        super::migration_runner::validate_sqlite_schema(build, &conn)
+        super::migration_runner::validate_sqlite_schema(build, &conn)?;
+        Ok(())
     }
 
     /// Open a hermetic, fully-migrated store at `path`: this build's whole

@@ -9,6 +9,7 @@ use loopflow_execution::output::Colors;
 use loopflow_execution::process::diagnosis::{Check, Status};
 use loopflow_execution::process::OsProcess;
 use loopflow_execution::store::contention::read_contention;
+use loopflow_execution::store::{custom_home_selected, migrations, StoreError};
 
 /// Exits non-zero when any check fails, so a caller can gate on it.
 /// What `lf doctor --json` prints.
@@ -418,48 +419,38 @@ fn freshness_repo() -> Option<std::path::PathBuf> {
 
 fn inspect_store(path: &Path) -> StoreReport {
     let mut latest_applied_migration = None;
-    let mut migration_error = None;
-    if path.exists() {
-        match rusqlite::Connection::open_with_flags(
+    let migration_error = if path.exists() {
+        let validation = rusqlite::Connection::open_with_flags(
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        ) {
-            Ok(connection) => {
-                match loopflow_execution::store::migrations::latest_applied_version_sqlite(
-                    &connection,
-                ) {
-                    Ok(version) => latest_applied_migration = version,
-                    Err(error) => migration_error = Some(error.to_string()),
-                }
-                // A private home migrates itself on its next open.
-                let custom = loopflow_execution::store::custom_home_selected();
-                let validation = loopflow_execution::store::migrations::validate_sqlite(&connection).and_then(|()| {
-                    match loopflow_execution::store::migrations::pending_shared_migration(&connection)? {
-                        Some(pending) if !custom => Err(loopflow_execution::store::StoreError::InvalidData(format!(
-                            "selected database is missing {pending}; run `lf install` to finish installing this build"
-                        ))),
-                        _ => Ok(()),
-                    }
-                });
-                if let Err(error) = validation {
-                    migration_error.get_or_insert_with(|| error.to_string());
-                }
+        )
+        .map_err(anyhow::Error::from)
+        .and_then(|connection| {
+            latest_applied_migration = migrations::latest_applied_version_sqlite(&connection)?;
+            // A private home migrates itself on its next open.
+            match migrations::validate_sqlite(&connection)? {
+                Some(pending) if !custom_home_selected() => Err(StoreError::InvalidData(format!(
+                    "selected database is missing {pending}; run `lf install` to finish installing this build"
+                )).into()),
+                _ => Ok(()),
             }
-            Err(error) => migration_error = Some(error.to_string()),
-        }
-    }
-    if !path.exists() {
-        migration_error = Some(format!("selected database {} does not exist; run `lf self install` to initialize an installation", path.display()));
-    }
+        });
+        validation.err().map(|error| error.to_string())
+    } else {
+        Some(format!(
+            "selected database {} does not exist; run `lf self install` to initialize an installation",
+            path.display()
+        ))
+    };
     StoreReport {
         build_provenance: crate::build_info::provenance(),
         build_label: crate::build_info::label().map(str::to_string),
-        unmerged_migrations: loopflow_execution::store::migrations::unmerged_migrations(),
+        unmerged_migrations: migrations::unmerged_migrations(),
         build_source_identity: crate::build_info::source_identity(),
         build_source_root: crate::build_info::source_root().map(|root| root.display().to_string()),
         build_source_revision: crate::build_info::source_revision().to_string(),
         database_path: path.display().to_string(),
-        latest_known_migration: loopflow_execution::store::migrations::latest_known_version(),
+        latest_known_migration: migrations::latest_known_version(),
         latest_applied_migration,
         migration_error,
     }
@@ -520,7 +511,7 @@ fn check_installation(database_path: &Path) -> Vec<Check> {
                     "install-store",
                     format!("running store matches {}", database_path.display()),
                 )
-            } else if loopflow_execution::store::custom_home_selected() {
+            } else if custom_home_selected() {
                 Check::ok(
                     "install-store",
                     "explicit disposable Machine; no upgrade or recovery contract",
@@ -653,8 +644,7 @@ mod tests {
         let path = directory.path().join("loopflow.db");
         loopflow_storage::test_database::copy(&path).unwrap();
         let connection = rusqlite::Connection::open(&path).unwrap();
-        let newer =
-            loopflow_execution::store::migrations::apply_newer_migration(&connection, sql).unwrap();
+        let newer = super::migrations::apply_newer_migration(&connection, sql).unwrap();
         (inspect_store(&path), newer)
     }
 

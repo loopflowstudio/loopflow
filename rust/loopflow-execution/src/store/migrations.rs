@@ -67,17 +67,13 @@ pub fn latest_version_sqlite(conn: &rusqlite::Connection) -> StoreResult<String>
     super::migration_runner::latest_version_sqlite(&build(), conn)
 }
 
-pub fn pending_shared_migration(conn: &rusqlite::Connection) -> StoreResult<Option<String>> {
-    super::migration_runner::pending_shared_migration(&build(), conn)
-}
-
 pub fn pending_install_migrations(
     conn: &rusqlite::Connection,
 ) -> StoreResult<&'static [Migration]> {
     super::migration_runner::pending_install_migrations(&build(), conn)
 }
 
-pub fn validate_sqlite(conn: &rusqlite::Connection) -> StoreResult<()> {
+pub fn validate_sqlite(conn: &rusqlite::Connection) -> StoreResult<Option<&'static str>> {
     super::migration_runner::validate_sqlite(&build(), conn)
 }
 

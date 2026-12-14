@@ -111,10 +111,8 @@ pub(crate) enum Validation {
 /// What a pooled connection last validated against this binary's schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ValidatedStamp {
-    pub(crate) data_version: i64,
-    pub(crate) schema_version: i64,
-    pub(crate) migration_count: i64,
-    pub(crate) migration_max_rowid: i64,
+    data_version: i64,
+    schema: (i64, i64, i64),
     validation: Validation,
     /// Plaintext provider tokens were already checked/migrated on this DB.
     pub(crate) tokens_migrated: bool,
@@ -303,17 +301,11 @@ pub(crate) fn is_stamp_fresh(
     if data_version == stamp.data_version {
         return true;
     }
-    let Ok((schema_version, count, max_rowid)) = read_schema_fingerprint(conn) else {
+    if read_schema_fingerprint(conn).ok() != Some(stamp.schema) {
         return false;
-    };
-    if schema_version == stamp.schema_version
-        && count == stamp.migration_count
-        && max_rowid == stamp.migration_max_rowid
-    {
-        stamp.data_version = data_version;
-        return true;
     }
-    false
+    stamp.data_version = data_version;
+    true
 }
 
 /// Capture before validating so a concurrent upgrade cannot stamp a newer
@@ -323,14 +315,9 @@ pub(crate) fn stamp_for(
     validation: Validation,
     tokens_migrated: bool,
 ) -> Option<ValidatedStamp> {
-    let data_version = read_data_version(conn).ok()?;
-    let (schema_version, migration_count, migration_max_rowid) =
-        read_schema_fingerprint(conn).ok()?;
     Some(ValidatedStamp {
-        data_version,
-        schema_version,
-        migration_count,
-        migration_max_rowid,
+        data_version: read_data_version(conn).ok()?,
+        schema: read_schema_fingerprint(conn).ok()?,
         validation,
         tokens_migrated,
     })

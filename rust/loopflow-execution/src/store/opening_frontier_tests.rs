@@ -142,16 +142,6 @@ fn a_breaking_rewrite_refuses_opens_and_running_graph_revalidation() {
         running.validate_current_schema(&build).unwrap_err(),
         open(&path, &shared.home, Forbidden).unwrap_err(),
         open(&path, &shared.home, Authorized).unwrap_err(),
-        SqliteStore::open_read_only_validated(
-            &path,
-            true,
-            false,
-            &build,
-            &test_fixture::observers(),
-            test_fixture::key,
-        )
-        .unwrap_err(),
-        SqliteStore::open_read_only(&path, test_fixture::key).unwrap_err(),
     ] {
         let message = error.to_string();
         assert!(

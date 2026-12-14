@@ -28,9 +28,13 @@ BIN = Path("lf_home/bin")
 INSTALL = Path("home/.lf-machine/install")
 APP = Path("app")
 ENTRY = Path("home/.local/bin/lf")
+AGENTS = (
+    Path("home/Library/LaunchAgents/com.loopflow.refresh.plist"),
+    Path("home/Library/LaunchAgents/com.loopflow.cleanup.plist"),
+)
 STORES = (STATE, HISTORY)
 TREES = (BIN, INSTALL, APP)
-MEMBERS = (*STORES, *TREES, ENTRY)
+MEMBERS = (*STORES, *TREES, ENTRY, *AGENTS)
 LABEL = r"[a-zA-Z0-9][a-zA-Z0-9_-]*"
 STAMP = "%Y%m%dT%H%M%SZ"
 
@@ -48,6 +52,10 @@ def _sidecars(path: Path):
         yield path.with_name(path.name + suffix)
 
 
+def _account_home() -> Path:
+    return Path(pwd.getpwuid(os.geteuid()).pw_dir).resolve()
+
+
 def _layout(args: argparse.Namespace) -> dict[Path, Path]:
     home = (args.home or Path.home()).resolve()
     lf_home = args.lf_home
@@ -58,11 +66,10 @@ def _layout(args: argparse.Namespace) -> dict[Path, Path]:
         STATE: lf_home / STATE.name,
         HISTORY: lf_home / HISTORY.name,
         BIN: lf_home / BIN.name,
-        INSTALL: home / ".lf-machine/install",
-        ENTRY: home / ".local/bin/lf",
+        **{key: home / key.relative_to("home") for key in (INSTALL, ENTRY, *AGENTS)},
     }
     app = args.app
-    if app is None and home == Path(pwd.getpwuid(os.geteuid()).pw_dir).resolve():
+    if app is None and home == _account_home():
         app = Path("/Applications/Loopflow.app")
     if app is not None:
         if app.suffix != ".app":
@@ -86,7 +93,27 @@ def _check_paths(paths: dict[Path, Path], bundle: Path) -> None:
             raise ValueError(f"overlapping rollback paths at {path}")
 
 
+def _check_launch_agents() -> None:
+    domain = f"gui/{os.geteuid()}"
+    result = subprocess.run(
+        ["launchctl", "print", domain], capture_output=True, text=True, timeout=30, check=True
+    )
+    # Only the services table lists loaded jobs. Disabled overrides can outlive a job.
+    services = re.search(r"^\s*services = \{\n(.*?)^\s*\}$", result.stdout, re.M | re.S)
+    if not services:
+        raise ValueError(f"cannot identify loaded services in {domain}")
+    for row in services[1].splitlines():
+        fields = row.split(maxsplit=2)
+        if len(fields) != 3:
+            raise ValueError(f"cannot identify loaded service in {domain}")
+        label = fields[2]
+        if label.startswith("com.loopflow."):
+            raise ValueError(f"launchd job loaded: {domain}/{label}")
+
+
 def _quiet(paths: dict[Path, Path]) -> None:
+    if sys.platform == "darwin" and paths[INSTALL].parents[1] == _account_home():
+        _check_launch_agents()
     home = paths[STATE].parent
     digest = hashlib.sha256(os.fsencode(home)).hexdigest()[:16]
     transport = Path("/tmp").resolve() / f"lf-{os.geteuid()}-{digest}"
@@ -241,7 +268,7 @@ def _describe(key: Path, path: Path | None, paths: dict[Path, Path]) -> dict:
     if key in STORES and any(_exists(p) for p in _sidecars(path)):
         raise ValueError(f"unexpected sidecar beside {key.name}")
     if not present:
-        if key not in (HISTORY, APP):
+        if key not in (HISTORY, APP, *AGENTS):
             raise ValueError(f"missing {key}")
         return facts
     mode = path.lstat().st_mode

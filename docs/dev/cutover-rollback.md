@@ -3,7 +3,7 @@
 Take an independent, WAL-safe rollback bundle on each macOS Machine before a
 schema-advancing cutover, keep it until verification passes, and restore or
 retire it explicitly with `scripts/cutover_rollback.py`. It uses Python 3.9+
-with the standard library and the macOS `cp` and `lsof` commands.
+with the standard library and the macOS `cp`, `launchctl` and `lsof` commands.
 
 Use a terminal outside Loopflow on each Machine. Keep the same revision of
 the script available throughout the cutover. Complete the
@@ -47,10 +47,14 @@ including its absolute store and artifact paths. Keep the whole bundle private.
 | Install selection | `home:.lf-machine/install/` | `tree` | `active.json`, `gates/`, `artifacts/`, and `receipts/` |
 | Installed app | `app:` | `tree` | `/Applications/Loopflow.app` on a Desktop Machine, recorded `present: false` when absent |
 | Entry | `home:.local/bin/lf` | `symlink` or `file` | Shell entry point |
+| Refresh job | `home:Library/LaunchAgents/com.loopflow.refresh.plist` | `file` | Update command and cadence, if installed |
+| Cleanup job | `home:Library/LaunchAgents/com.loopflow.cleanup.plist` | `file` | Cleanup command for this build, if installed |
 
-The script checks for held `machine.lock` and `loopflow.db.migration.lock`,
-an accepting server socket and open database or sidecar handles. These are
-point-in-time checks. Keep both Machines quiet throughout snapshot or restore.
+For the account home, snapshot and restore refuse to run while any
+`com.loopflow.*` job is loaded in the GUI domain, even if idle. A disposable
+`--home` skips this probe. The script always checks for held `machine.lock`
+and `loopflow.db.migration.lock`, an accepting server socket and open database
+or sidecar handles. Keep both Machines quiet between checks.
 
 Snapshot checks the selected store and artifact paths in `active.json`,
 including the published fallback. SQLite's online backup API includes
@@ -70,7 +74,9 @@ displaced databases and will be absent from the restored ones.
 Both macOS Machines need the CLI entry, staged binaries and install selection.
 On the Desktop Machine the entry can link into `/Applications/Loopflow.app`.
 The always-on secondary Machine can omit the app. A full restore also restores
-absence, so an app or history store added since the snapshot will be moved aside.
+absence, so an app, history store or job plist added since the snapshot will
+be moved aside. The bundle records the files only. You restore loaded jobs
+and refresh settings separately.
 
 ## Pre-cutover checklist
 
@@ -87,10 +93,11 @@ Complete these steps on **both** Machines before switching either build.
    store="${LF_HOME:-$HOME/.lf}"
    df -h "$HOME" "$store"
    domain="gui/$(id -u)"
-   launchctl print-disabled "$domain" | grep com.loopflow.refresh
-   launchctl print "$domain/com.loopflow.refresh" >/dev/null
+   launchctl print-disabled "$domain" | grep -F '"com.loopflow.refresh"'
+   launchctl print "$domain" | awk '$3 ~ /^com[.]loopflow[.]/ {print $3}'
    ```
 
+   Save the list of loaded jobs, including whether cleanup was loaded.
    Check that `lf` uses the captured entry and the doctor reports the expected
    database. Save the ready server's `executable_sha256` for comparison after
    rollback. Reserve room for both stores and the install trees in the bundle
@@ -117,38 +124,60 @@ Complete these steps on **both** Machines before switching either build.
    python3 scripts/cutover_rollback.py verify "$bundle"
    ```
 
-   Require `OK: 6 members verified` on both Machines. An absent member still
-   has a manifest record. Check that the recorded presence of the app and
-   history matches each Machine. If any check fails, stop before switching.
+   Require `OK: 8 members verified` on both Machines. An absent member still
+   has a manifest record. Check that the recorded presence of the app,
+   history and both plists matches each Machine. If a loaded cleanup job has
+   no saved plist or any check fails, stop before switching.
 
 ## Stop both Machines
 
-Quit Loopflow Desktop, finish or stop active Sessions and Runs, then boot
-out each loaded server job. Run these checks again before restore.
+Quit Loopflow Desktop, finish or stop active Sessions and Runs, then unload
+every `com.loopflow.*` job, including custom labels. Cleanup runs `lf` at
+load and every 60 seconds, so checking for a running process can miss it.
+Repeat before restore. Avoid logging out or rebooting during the stop.
 
 ```bash
 domain="gui/$(id -u)"
 store="${LF_HOME:-$HOME/.lf}"
-launchctl print-disabled "$domain" | grep com.loopflow.refresh
-for job in com.loopflow.refresh com.loopflow.server com.loopflow.machine
+launchctl print-disabled "$domain" | grep -F '"com.loopflow.refresh"'
+loopflow_jobs() {
+  launchctl print "$domain" | awk '$3 ~ /^com[.]loopflow[.]/ {print $3}'
+}
+loopflow_jobs | while IFS= read -r job
 do
-  if launchctl print "$domain/$job" >/dev/null 2>&1
-  then
-    launchctl bootout "$domain/$job"
-  fi
+  launchctl bootout "$domain/$job" || break
 done
+loopflow_jobs
 ps -axo pid,etime,comm | grep -E '[ /]lfd?(-[[:xdigit:]]+)?$'
 lsof -nP +d "$store"
 ```
 
-Check that refresh is disabled and the jobs are unloaded. If a legacy
-custom-home job has a suffix on its label, boot out that exact job too.
-Resolve any launchctl or permission errors before proceeding. Inspect
-remaining processes locally, including versioned CLI binaries, `lf server run`, `lf holder run`
-and `lf session serve`. Identify each owner before stopping it by PID with
+Require `"com.loopflow.refresh" => disabled` and no output from the final
+`loopflow_jobs`. A disabled job can still be loaded. Resolve any launchctl
+or permission errors before proceeding.
+
+Inspect remaining processes locally, including versioned CLI binaries,
+`lf server run`, `lf holder run` and `lf session serve`. Identify each
+owner before stopping it by PID with
 `kill -TERM <pid>`. Never use `pkill` or `killall`. Repeat the process and
 handle checks until all Loopflow processes have exited and neither store nor
 its sidecars have open handles. Do not delete locks or sidecars yourself.
+
+## During the switch
+
+Keep refresh disabled and unloaded until both bundles are retired.
+`lf install` attempts to load refresh **after** switching builds and
+**before** scheduling cleanup. If launchd rejects the disabled job, expect
+`could not load the com.loopflow.refresh schedule` and a possible nonzero
+exit. The switch has already happened at that point. Cleanup may still have
+the old definition. Leave it unloaded.
+
+Ignore the suggestion to rerun `lf install schedule` until retirement.
+Loading refresh immediately runs `lf install`. After each switch, check
+`lf --version`, `lf server status` and `lf machine doctor --json`. Repeat
+the refresh and loaded-job checks above. If refresh is enabled or loaded,
+disable it and boot it out, then check for an unintended install before
+continuing. Investigate any other failure separately.
 
 ## Rollback procedure
 
@@ -168,12 +197,13 @@ its sidecars have open handles. Do not delete locks or sidecars yourself.
 
    The script verifies the bundle and stages the replacements. It moves the
    current databases with all `-wal`, `-shm` and `-journal` files, install
-   trees and entry into a sibling `.displaced-<timestamp>-<suffix>` directory.
+   trees, entry and both plists into a sibling
+   `.displaced-<timestamp>-<suffix>` directory.
    Record the path printed after `Displaced current state to`. Each replacement
    is atomic individually. If interrupted, keep both Machines stopped, keep
    every displaced directory, fix the cause and rerun the same restore.
 
-   Wait for `Restored and verified 6 members, zero store sidecars` on both
+   Wait for `Restored and verified 8 members, zero store sidecars` on both
    Machines. The script checks member hashes, database integrity and foreign
    keys before returning. Opening the stores again can create fresh sidecars.
 
@@ -200,7 +230,19 @@ its sidecars have open handles. Do not delete locks or sidecars yourself.
    Require `"ready":true` and the saved `executable_sha256` in the status JSON.
    Check expected Work and Sessions on both Machines. Server startup can
    write recovery records.
-   Keep the bundles, displaced state and disabled schedule through any retry.
+
+5. Only where cleanup was previously loaded, start it from the restored
+   plist. The old build uses `lf task retire` and the new one uses
+   `lf machine cleanup`.
+
+   ```bash
+   launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.loopflow.cleanup.plist"
+   launchctl print "gui/$(id -u)/com.loopflow.cleanup" >/dev/null
+   ```
+
+   Leave refresh disabled and unloaded. Keep the bundles and displaced
+   state through any retry. Resume other previously loaded jobs such as
+   disk cleanup from their own definitions when safe.
 
 ## Verification and retire
 
@@ -220,11 +262,15 @@ python3 scripts/cutover_rollback.py retire "$bundle"
 ```
 
 Once both bundles are retired, restore the prior refresh settings. For a
-previously enabled schedule, run the following on that Machine.
+previously enabled schedule, the following command installs both jobs for
+the selected build and can trigger an immediate update.
 
 ```bash
 launchctl enable "gui/$(id -u)/com.loopflow.refresh" && lf install schedule
 ```
+
+Resume any other jobs you stopped, such as disk cleanup. Check the loaded
+jobs against your saved list and confirm cleanup uses the selected build.
 
 ## Rehearsal scope and unrehearsed steps
 
@@ -248,12 +294,15 @@ commands returned empty lists in the disposable checkout. We checked data
 by hashing each table before startup. Recovery wrote state rows on startup,
 so the running server is too late for an exact row comparison.
 
-Focused tests separately covered uncheckpointed WAL writes, absent history,
-rollback journals, busy stores, damaged bundles, repeat restores and retirement.
+The sandbox had no launchd. Focused tests separately covered loaded jobs
+with a stubbed `launchctl`, restored and absent plists, uncheckpointed WAL
+writes, absent history, rollback journals, busy stores, damaged bundles,
+repeat restores and retirement.
 
 **Unrehearsed** steps include live app replacement, macOS service registration,
-Desktop relaunch, schedule changes and peer exchange. Neither Machine was
-tested against a peer left on the newer build.
+Desktop relaunch, launchd changes (including bootstrap while disabled)
+and peer exchange. Neither Machine was tested against a peer left on the
+newer build.
 
 ## Command reference
 

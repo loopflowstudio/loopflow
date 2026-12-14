@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import argparse
 import fcntl
 import hashlib
 import json
 import os
+import pwd
 import shutil
 import socket
 import sqlite3
@@ -12,8 +14,11 @@ import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+from scripts import cutover_rollback
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/cutover_rollback.py"
 STORES = ("loopflow.db", "history.db")
@@ -22,6 +27,8 @@ APP = "Applications/Loopflow.app"
 HELPER = "Contents/Helpers/lf"
 ENTRY = ".local/bin/lf"
 INSTALL = ".lf-machine/install"
+CLEANUP = "Library/LaunchAgents/com.loopflow.cleanup.plist"
+REFRESH = "Library/LaunchAgents/com.loopflow.refresh.plist"
 CLI = "lf-" + "a" * 64
 
 
@@ -209,7 +216,69 @@ def test_stores_only_keeps_install_and_full_restore_removes_new_app(home: Path) 
     assert not (home / APP).exists()
 
 
-@pytest.mark.parametrize("damage", ["manifest", "tree", "history", "sidecar"])
+@pytest.mark.parametrize("scheduled", [True, False])
+def test_restore_reinstates_launch_agents_and_parks_replacements(
+    home: Path, scheduled: bool
+) -> None:
+    original = {CLEANUP: "lf task retire", REFRESH: "daily refresh"}
+    if scheduled:
+        for path, contents in original.items():
+            _write(home / path, contents)
+    bundle = _snapshot(home)
+    assert "OK: 8 members verified" in _run("verify", bundle)
+    replacement = {CLEANUP: "lf machine cleanup", REFRESH: "hourly refresh"}
+    for path, contents in replacement.items():
+        _write(home / path, contents)
+    assert "Restored and verified 8 members" in _run("restore", bundle, "--home", home)
+    (parked,) = bundle.parent.glob(f"{bundle.name}.displaced-*")
+    for path, contents in replacement.items():
+        assert (parked / "home" / path).read_text() == contents
+        if scheduled:
+            assert (home / path).read_text() == original[path]
+        else:
+            assert not (home / path).exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS launchd")
+def test_loaded_launch_agents_block_only_the_account_home(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launchctl = _write(
+        home / "launchctl",
+        """#!/bin/sh
+[ "$*" = "print gui/$(id -u)" ] || exit 1
+echo 'services = {'
+echo '  123  -  org.example.other'
+echo "    0  0  $JOB"
+echo '}'
+echo 'disabled services = {'
+echo '  "com.loopflow.refresh" => disabled'
+echo '}'
+""",
+    )
+    launchctl.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{home}:{os.environ['PATH']}")
+    monkeypatch.setenv("JOB", "com.loopflow.cleanup")
+    bundle = _snapshot(home)
+    _run("restore", bundle, "--home", home)
+
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(home)))
+    args = argparse.Namespace(
+        home=home, app=home / APP, lf_home=None, label="busy", stores_only=False
+    )
+    with pytest.raises(ValueError, match="com.loopflow.cleanup"):
+        cutover_rollback._snapshot(args)
+    monkeypatch.setenv("JOB", "com.loopflow.server.custom")
+    with pytest.raises(ValueError, match="com.loopflow.server.custom"):
+        cutover_rollback._restore(args, bundle)
+    monkeypatch.setenv("JOB", "")
+    with pytest.raises(ValueError, match="cannot identify loaded service"):
+        cutover_rollback._snapshot(args)
+    monkeypatch.setenv("JOB", "org.example.idle")
+    cutover_rollback._restore(args, bundle)
+
+
+@pytest.mark.parametrize("damage", ["manifest", "tree", "history", "sidecar", "agent"])
 def test_tamper_refused_before_any_swap(home: Path, damage: str) -> None:
     bundle = _snapshot(home)
     if damage == "manifest":
@@ -222,6 +291,8 @@ def test_tamper_refused_before_any_swap(home: Path, damage: str) -> None:
     elif damage == "history":
         with closing(sqlite3.connect(bundle / "members/lf_home/history.db")) as db:
             db.execute("PRAGMA user_version=99")
+    elif damage == "agent":
+        _write(bundle / "members/home" / CLEANUP, "unexpected job")
     else:
         (bundle / "members/lf_home/history.db-wal").touch()
     for cmd in (("restore", "--home", home), ("retire",), ("verify",)):

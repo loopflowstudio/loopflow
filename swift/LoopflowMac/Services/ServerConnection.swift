@@ -166,7 +166,7 @@ final class ServerConnection {
 
     // Resource cleanup may run on the thread releasing the last surface.
     private final class Channel {
-        let socketURL = ServerConnection.statusSocket(in: FileManager.default.temporaryDirectory)
+        let socketURL = ServerConnection.statusSocket(in: terminalTemporaryDirectory())
         var directory: URL { socketURL.deletingLastPathComponent() }
         var listener: DispatchSourceRead?
         var reader: DispatchSourceRead?

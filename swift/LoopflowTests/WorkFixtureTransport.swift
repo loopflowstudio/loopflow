@@ -739,7 +739,7 @@ extension WorkFixtureTransport {
         if !attachmentFailures.isEmpty { throw attachmentFailures.removeFirst() }
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard sessions[machine]?[session] != nil else { return nil }
-        return WorkTerminalAttachment(workingDirectory: FileManager.default.temporaryDirectory.path,
+        return WorkTerminalAttachment(workingDirectory: terminalTemporaryDirectory().path,
             executable: "/bin/sh", arguments: ["-c", "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"])
     }
 

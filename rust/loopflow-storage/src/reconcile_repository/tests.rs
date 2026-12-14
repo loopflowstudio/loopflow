@@ -1,4 +1,7 @@
+use std::path::PathBuf;
+
 use super::*;
+use crate::migration_runner;
 use tempfile::TempDir;
 
 const SOURCE: &str = "repo_019a4f2c110070008000000000000002";
@@ -130,34 +133,25 @@ fn hub_republishes_every_moved_owner_and_keeps_a_reusable_rollback_file() {
         &pair.machine,
     )
     .unwrap();
-    assert_eq!(preview.status, ReconcileStatus::DryRun);
     assert!(!pair.backup.exists());
     assert!(exists(
         &db,
         &format!("SELECT 1 FROM repository_plans WHERE id='{SOURCE}' AND selected=1")
     ));
     let result = pair.run().unwrap();
+    assert_eq!(preview, result);
+    assert!(!result.spoke);
     assert_eq!(
-        result,
-        ReconcileReport {
-            status: ReconcileStatus::Reconciled,
-            spoke: false,
-            proof: Some(ProofSummary {
+        result.movement.unwrap(),
+        Movement {
+            proof: ProofSummary {
                 shared: 1,
                 local_only: 1
-            }),
-            tasks: 2,
+            },
             work_links: 1,
             workspaces: 3,
             task_creation_intents: 1,
             published: 7,
-        }
-    );
-    assert_eq!(
-        preview,
-        ReconcileReport {
-            status: ReconcileStatus::DryRun,
-            ..result
         }
     );
     assert_eq!(
@@ -196,7 +190,7 @@ fn hub_republishes_every_moved_owner_and_keeps_a_reusable_rollback_file() {
         &pair.machine,
     )
     .unwrap();
-    assert_eq!(again.status, ReconcileStatus::AlreadyReconciled);
+    assert!(again.movement.is_none());
     let restored = Connection::open(&pair.backup).unwrap();
     assert!(exists(
         &restored,
@@ -228,7 +222,7 @@ fn spoke_queues_whole_records_without_disturbing_an_inflight_page_or_newer_edits
     ));
     let report = pair.run().unwrap();
     assert!(report.spoke);
-    assert_eq!(report.published, 6);
+    assert_eq!(report.movement.unwrap().published, 6);
     let db = Connection::open(&pair.db).unwrap();
     assert!(exists(&db,"SELECT 1 FROM plan_carriers WHERE seen_seq=800 AND bootstrapped=1 AND replay_before_upload=0"));
     assert!(exists(&db,&format!("SELECT 1 FROM plan_outgoing WHERE repository_id='{TARGET}' AND seq=3 AND page='pending'")));
@@ -244,10 +238,7 @@ fn spoke_queues_whole_records_without_disturbing_an_inflight_page_or_newer_edits
         &db,
         &format!("SELECT 1 FROM plan_unsent WHERE owner_id='{TARGET}' AND field='description'")
     ));
-    assert_eq!(
-        pair.run().unwrap().status,
-        ReconcileStatus::AlreadyReconciled
-    );
+    assert!(pair.run().unwrap().movement.is_none());
 }
 
 #[test]
@@ -266,7 +257,7 @@ fn retained_source_moves_without_switching_a_hub_or_overwriting_a_backup() {
         &pair.machine,
     )
     .unwrap();
-    assert_eq!(report.status, ReconcileStatus::Reconciled);
+    assert!(report.movement.is_some());
     assert!(pair.db.with_file_name("copy.db.pre-reconcile").exists());
     pair.local(&format!(
         "INSERT INTO plan_unsent VALUES('/checkout','tasks','{SOURCE}','description')"

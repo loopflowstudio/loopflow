@@ -489,13 +489,11 @@ repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on
 the laptop if the clone fails or the checkout already has a different ID.
 If the checkouts have different IDs, run `lf repo` in the checkout
 holding the Tasks and `lf repo --bind <id>` in the empty checkout.
-When both checkouts already hold Work for the **same plan** under two IDs,
-repair the store offline with
-[`lf repo reconcile`](#reconcile-diverged-repository-ids) before binding.
-Two plans that grew independently share no Work IDs and are not merged — decide
-which repository ID to keep before binding. Earlier Tasks
-in a rebound checkout keep their old ID and disappear from `lf work ls`
-and Desktop. Rebinding a checkout to another repository ID starts
+If the same Work IDs appear under different repository IDs, first
+[repair the copies offline](#reconcile-diverged-repository-ids).
+Independent plans share no Work IDs. Decide which plan to keep before
+binding. Earlier Tasks in a rebound checkout keep their old ID and disappear
+from `lf work ls` and Desktop. Rebinding a checkout to another repository ID starts
 its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf repo` on the
 laptop and run `lf repo --bind <id>` in the hub's checkout.
@@ -663,123 +661,83 @@ A `tracker: { git: … }` key from earlier versions is read as no tracker.
 
 #### Reconcile diverged repository IDs
 
-When one repository plan ends up stamped with two `RepositoryId`s across
-Machines (for example, a hub checkout selected a second ID while still sharing
-Work IDs with a spoke), `lf repo reconcile` moves `--from <source>` into
-`--to <target>` inside an offline copy of the SQLite store and leaves `<source>`
-as an empty unselected locator.
+Use `lf repo reconcile` when two Machines hold the same plan under different
+IDs. Run `lf repo` in each checkout. In this example the hub (mini) selected
+a second ID (`--from`) and the spoke (laptop) still selects the canonical
+ID (`--to`). The hub must know both IDs at the same checkout. At least one
+non-root Work ID from the source must appear under the target on the spoke.
+No source Work ID may appear under another repository or Personal there.
+A matching path or remote alone cannot establish identity.
+
+**Make private copies.** Stop writers on both Machines and keep them stopped
+through replacement. Use the current schema and plan protocol on both copies.
+The command refuses the current Machine's store and runs without the Machine
+server, SSH or trackers. Substitute your store paths if you set `LF_HOME`.
 
 ```console
-# Read each checkout's repository ID (diverged source on mini, canonical target on laptop)
-mini$ lf repo
-repo_019a4f2c110070008000000000000002
-laptop$ lf repo
-repo_0199a2f1000070008000000000000001
-
-# For a repair you will promote, stop writers on both Machines before taking copies.
-# Keep them stopped through replacement so later edits cannot be lost.
 mini$ repair=$(mktemp -d)
 mini$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/mini.db'"
 laptop$ repair=$(mktemp -d)
 laptop$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/laptop.db'"
-# Transfer laptop.db privately into mini's repair directory.
-
-# Preview proof and row counts without writing
-mini$ lf repo reconcile \
-  --db "$repair/mini.db" \
-  --peer-db "$repair/laptop.db" \
-  --from repo_019a4f2c110070008000000000000002 \
-  --to repo_0199a2f1000070008000000000000001 \
-  --dry-run
-dry-run: repo_019a4f2c110070008000000000000002 -> repo_0199a2f1000070008000000000000001 (hub)
-  proof: peer_shared_work (8 shared, 6 local-only)
-  would move: 14 tasks, 5 work_links, 3 workspaces, 14 task_creation_intents
-  would publish: 27 plan_changes
-
-# Apply (writes a verified pre-reconcile snapshot to --backup before mutating)
-mini$ lf repo reconcile \
-  --db "$repair/mini.db" \
-  --peer-db "$repair/laptop.db" \
-  --from repo_019a4f2c110070008000000000000002 \
-  --to repo_0199a2f1000070008000000000000001 \
-  --backup "$repair/rollback.db"
-reconciled: repo_019a4f2c110070008000000000000002 -> repo_0199a2f1000070008000000000000001 (hub)
-  proof: peer_shared_work (8 shared, 6 local-only)
-  moved: 14 tasks, 5 work_links, 3 workspaces, 14 task_creation_intents
-  published: 27 plan_changes
-  verified: 0 remaining under source, foreign keys ok, triggers restored
 ```
 
-**Check the spoke before the first exchange.** A tree migration could file
-children under the hub root when their Wave had the other repository ID.
-The children already belong to the canonical repository. Moving the Wave
-alone can leave them stranded or overwrite the spoke's correct parents on
-the next pull. An idle exchange cannot detect this.
+**Repair the hub.** Transfer `laptop.db` privately into mini's repair directory.
+On mini, set the two IDs from `lf repo` and preview the move.
 
-For a spoke already syncing the target with this hub, preview the additional
-repair in the same private directory. Keep the same ID direction, switch
-`--db` to the spoke, and supply both the repaired hub and its original backup.
+```sh
+source_id=repo_019a4f2c110070008000000000000002
+target_id=repo_0199a2f1000070008000000000000001
+lf repo reconcile --from "$source_id" --to "$target_id" \
+  --db "$repair/mini.db" --peer-db "$repair/laptop.db" --dry-run
+```
 
-```console
-mini$ lf repo reconcile \
+Check the shared and local-only counts. Resolve any conflicts before continuing.
+The move stops if a spoke still selects the source, the source has receipts
+or a pending upload, or its root holds authored state. Active sibling names,
+external link keys and live Workspaces must also be free of conflicts.
+
+Repeat without `--dry-run` to apply. Each repair saves a verified backup before
+writing, then commits in one exclusive transaction or rolls back. The default
+backup appends `.pre-reconcile` to the resolved filename. Use `--backup` to
+choose another unused path. Existing files and SQLite sidecars are protected.
+
+The move keeps Work IDs, history, checkout and tracker bindings, and canonical
+receipts. It republishes moved records and verifies the empty source locator,
+foreign keys and restored triggers. Repeating the move checks the locator
+without needing a peer or writing another backup.
+
+**Check the spoke before the first exchange.** Migration may have filed
+children under the hub root while their Wave had the other ID. The first pull
+can overwrite correct spoke parents even if sync later reports zero unsent.
+Keep the ID direction and switch `--db` to the spoke. Supply the repaired
+hub and its backup, substituting your `--backup` path if you chose one.
+
+```sh
+lf repo reconcile --from "$source_id" --to "$target_id" \
   --db "$repair/laptop.db" --peer-db "$repair/mini.db" \
-  --from repo_019a4f2c110070008000000000000002 \
-  --to repo_0199a2f1000070008000000000000001 \
-  --reoffer-spoke-fields "$repair/rollback.db" \
-  --backup "$repair/laptop-rollback.db" --dry-run
+  --reoffer-spoke-fields "$repair/mini.db.pre-reconcile" --dry-run
 ```
 
-Applying without `--dry-run` chooses the spoke's Wave parents and missing
-end times and reasons. **Only apply if those spoke values are authoritative.**
-A missing end on the hub could be an intentional clear. If unsure, keep both
-originals and resolve the differences before replacing either store.
+Repeat without `--dry-run` **only if the spoke's parents and end fields should
+win**. A missing end on the hub could be an intentional clear. If unsure, keep
+both originals and resolve differences first. Each parent must match the
+original hub Project's Wave. Missing end times and reasons require compatible
+evidence and matching states. Pending status transitions stay with normal sync.
+The spoke queues only missing fields, preserving its frozen upload, pending
+edits and cursor. A repeat queues zero. Both hub copies stay read-only.
 
-The command only queues fields on Work already under the target on both
-Machines. Each parent must match the original hub Project's Wave under the
-source. End fields require matching states and compatible end evidence.
-A pending status transition stays with normal sync. Conflicts stop the
-operation. The hub copies stay read-only. The spoke keeps its frozen upload,
-pending edits and cursor. A repeat queues zero fields and needs no new backup.
-Use fresh copies if either Machine has exchanged since the snapshots.
+**Replace or roll back the pair.** If either Machine has written or exchanged
+since the snapshots, start again with fresh copies. Return the repaired spoke
+privately to its Machine. With both servers stopped, move each original store
+and its `-wal` and `-shm` files together into a private rollback directory.
+Use SQLite `.backup` on each repaired copy to create a fresh `loopflow.db` in
+its original location. Verify both replacements before restarting. To undo
+before resuming writes, restore both originals with their sidecars or restore
+each verified backup to an empty destination.
 
-- **One plan only.** Identity is never guessed
-  from checkout path, basename, or Git remote. For the ID move, `--peer-db`
-  (opened read-only) must select `--to`, share at least one non-root Work ID
-  with `--from`, and hold zero `--from` Work IDs under another repository or in
-  Personal. Two independently grown plans share no Work IDs. The command
-  exits non-zero, writes nothing, and explains what proof is missing.
-- **Offline and transactional.** `--db` is required and cannot be the current
-  environment's store (`$LF_HOME/loopflow.db`). The command never contacts the
-  Machine server, SSH, or trackers. Plain text output contains only repository
-  IDs, proof kind, counts, and table or constraint names. Applying creates
-  a verified SQLite snapshot before writing and commits the repair in one
-  exclusive transaction. A failed repair rolls back automatically. The default backup name appends
-  `.pre-reconcile` to the resolved database filename. Use `--backup <path>`
-  to choose another location. The command refuses to overwrite an existing
-  backup or its SQLite sidecars. Repeating the ID move checks the empty
-  locator and exits `0` without a peer, a write, or a new backup.
-- **Preserves history and enforces strict boundaries.** Work IDs, edits,
-  comments, memories, settings, ownership, workspaces, pull requests, Runs,
-  Sessions, tracker links and actions, `history.db`, and canonical hub receipts
-  stay intact. The command republishes moved records for the next incremental
-  exchange and restores the cross-repository triggers before commit.
-  Any ambiguity — a spoke that still selects `--from`, active sibling
-  name collisions, tracker-link external-key collisions, live workspace
-  collisions, in-flight hub receipts on `--from`, or state attached directly to
-  the `--from` root — rejects cleanly without writing.
-- **Promoting the repaired pair.** Verify the spoke check before promotion.
-  If either Machine has written since the snapshots, stop writers and repeat
-  on fresh copies. Return the repaired spoke privately to its own Machine.
-  On each Machine keep the original store and its `-wal` and `-shm` files
-  together in a private rollback directory. With both servers stopped, use
-  SQLite `.backup` on each repaired database to create a fresh `loopflow.db`
-  in its original location. Verify both replacements before restarting.
-  To undo the repair before resuming writes, restore both original stores with
-  their sidecars or restore each verified backup to an empty destination.
-  After restarting, run `lf repo --bind <target>`
-  in the repaired checkout to refresh its Git locator and `lf machine hub sync`
-  on each spoke. A lost reply can replay an earlier refusal once. The next
-  exchange retries the pending edit.
+After restarting, run `lf repo --bind <target>` in the repaired checkout to
+refresh its Git locator and `lf machine hub sync` on each spoke. A lost reply
+can replay a refusal once. The next exchange retries the pending edit.
 
 ### Linear or Asana (two-way sync)
 

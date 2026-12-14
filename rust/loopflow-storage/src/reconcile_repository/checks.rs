@@ -68,7 +68,7 @@ pub(super) fn counts(db: &Connection) -> Result<Vec<usize>> {
     .collect()
 }
 
-fn reject(table: &'static str, reason: &'static str, count: usize) -> Result<()> {
+pub(super) fn reject(table: &'static str, reason: &'static str, count: usize) -> Result<()> {
     if count > 0 {
         return Err(ReconcileError::Conflict {
             table,
@@ -286,7 +286,6 @@ impl Mapping<'_> {
     }
 
     pub(super) fn verify_locator(&self, db: &Connection) -> Result<()> {
-        self.check_channels(db)?;
         if !db.prepare(
             "SELECT 1 FROM repository_plans s JOIN repository_plans t USING(repo)
              WHERE s.id=?1 AND t.id=?2 AND s.selected=0 AND t.selected=1

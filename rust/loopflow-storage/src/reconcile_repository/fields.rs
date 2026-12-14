@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use super::{evidence, offline, Mapping, ReconcileError, ReconcileOptions, Result};
+use super::{change_sequence, checks, offline, Mapping, ReconcileError, ReconcileOptions, Result};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FieldReport {
@@ -21,18 +21,17 @@ pub fn reoffer_spoke_fields(
     original: &Path,
     machine_db: &Path,
 ) -> Result<FieldReport> {
-    offline(options, machine_db, Some(original), |spoke| {
-        let old = evidence(original)?;
-        let hub = evidence(options.peer_db.ok_or(ReconcileError::SpokeProof)?)?;
-        let from = options.from.as_str();
-        let to = options.to.as_str();
-        let prior = Mapping::read(&old, from, to)?;
-        let repaired = Mapping::read(&hub, from, to)?;
+    offline::repair(options, machine_db, Some(original), |spoke| {
+        let old = offline::evidence(original)?;
+        let hub = offline::evidence(options.peer_db.ok_or(ReconcileError::SpokeProof)?)?;
+        let prior = Mapping::read(&old, options)?;
+        let repaired = Mapping::read(&hub, options)?;
         if prior.spoke || repaired.spoke || prior.repo != repaired.repo {
             return Err(ReconcileError::SpokeProof);
         }
         prior.validate(&old)?;
         prior.prove(&old, spoke)?;
+        repaired.check_channels(&hub)?;
         repaired.verify_locator(&hub)?;
         if prior.prove(&old, &hub)?.local_only != 0 {
             return Err(ReconcileError::SpokeProof);
@@ -45,6 +44,7 @@ pub fn reoffer_spoke_fields(
         if machine(&old)? != peer || sender == peer {
             return Err(ReconcileError::SpokeProof);
         }
+        let to = prior.to;
         let (repo, seen): (String, i64) = spoke
             .query_row(
                 "SELECT r.repo,c.seen_seq FROM repository_plans r JOIN plan_carriers c USING(repo)
@@ -57,7 +57,7 @@ pub fn reoffer_spoke_fields(
             .optional()?
             .ok_or(ReconcileError::SpokeProof)?;
         prior.check_channels(spoke)?;
-        let (report, offers) = missing_fields(&old, &hub, spoke, &repo, from, to)?;
+        let (report, offers) = missing_fields(&old, &hub, spoke, &repo, &prior)?;
         if offers.is_empty() {
             return Ok((report, None));
         }
@@ -71,11 +71,7 @@ pub fn reoffer_spoke_fields(
             )
             .optional()
         };
-        let last: i64 =
-            old.query_row("SELECT coalesce(max(seq),0) FROM plan_changes", [], |r| {
-                r.get(0)
-            })?;
-        if seen > last || receipt(&old)? != receipt(&hub)? {
+        if seen > change_sequence(&old)? || receipt(&old)? != receipt(&hub)? {
             return Err(ReconcileError::SpokeProof);
         }
         Ok((
@@ -122,9 +118,9 @@ fn missing_fields(
     hub: &Connection,
     spoke: &Connection,
     repo: &str,
-    from: &str,
-    to: &str,
+    prior: &Mapping<'_>,
 ) -> Result<(FieldReport, Offers)> {
+    let to = prior.to;
     // Match work_records::read's wire seconds. Never treat an unparseable
     // completion date as evidence of a missing end.
     let columns = "t.parent_task_id,t.planning_state,coalesce(t.abandoned_at,unixepoch(t.planning_completed_at)),t.abandon_reason";
@@ -140,7 +136,7 @@ fn missing_fields(
     let mut local = spoke.prepare(&format!(
         "SELECT {columns},p.short_name IS NOT NULL AND p.sync_channel=?2
          FROM tasks t LEFT JOIN tasks p ON p.id=t.parent_task_id
-         WHERE t.id=?1 AND t.sync_channel=?2 AND t.repository_id=?2"
+         WHERE t.id=?1 AND t.sync_channel=?2"
     ))?;
     let mut pending = spoke.prepare(
         "SELECT 1 FROM plan_unsent WHERE repo=?1 AND owner_table='tasks' AND owner_id=?2 AND field=?3"
@@ -148,7 +144,7 @@ fn missing_fields(
     let mut offers = Vec::new();
     let mut report = FieldReport::default();
     let mut conflicts = 0;
-    let mut rows = original.query([to, from])?;
+    let mut rows = original.query([to, prior.from])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(4)?;
         let key = [id.as_str(), to];
@@ -207,12 +203,10 @@ fn missing_fields(
             offer("end_reason", &mut report.reasons)?;
         }
     }
-    if conflicts != 0 {
-        return Err(ReconcileError::Conflict {
-            table: "tasks",
-            reason: "unconfirmed parent or conflicting end evidence",
-            count: conflicts,
-        });
-    }
+    checks::reject(
+        "tasks",
+        "unconfirmed parent or conflicting end evidence",
+        conflicts,
+    )?;
     Ok((report, offers))
 }

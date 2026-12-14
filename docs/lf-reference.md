@@ -238,12 +238,8 @@ lf repo reconcile --db <SPOKE> --peer-db <REPAIRED_HUB> --from <ID> --to <ID> --
                                              # queue corroborated parents and missing end fields before sync
 ```
 
-`lf repo reconcile` repairs an offline copy of `loopflow.db` (it refuses the
-active `$LF_HOME/loopflow.db` and has no `--json` output) when one plan was
-stamped with two repository IDs across Machines. A move requires shared
-non-root Work IDs in `--peer-db`. Independent plans cannot be merged.
-Before exchanging, preview the spoke repair and confirm that the spoke
-holds the intended parents and ends. The backup defaults to the resolved
-database filename plus `.pre-reconcile` and must be a new file.
+`lf repo reconcile` requires offline copies with shared non-root Work IDs.
+It refuses the current Machine's store and prints plain text only.
+Check the spoke before the first exchange.
 See [Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)
 for the preview, verification and rollback procedure.

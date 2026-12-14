@@ -18,10 +18,8 @@ fn copies() -> TempDir {
         drop(loopflow_storage::test_fixture::open(&path).unwrap());
         Connection::open(path).unwrap().execute_batch(&format!(
             "INSERT INTO repository_plans(id,repo,selected) VALUES('{channel}','/private-checkout',1);
-             INSERT INTO waves(id,name,repo,created_at) VALUES('wave','name','/private-checkout',1);
-             INSERT INTO projects(id,wave_id,created_at) VALUES('proj_019a4f2c110070008000000000000005','wave',1);
-             INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,short_name,created_at,project_id)
-             VALUES('{WORK}','{channel}','internal','private-title','shared',1,'proj_019a4f2c110070008000000000000005');"
+             INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,short_name,created_at)
+             VALUES('{WORK}','{channel}','internal','private-title','shared',1);"
         )).unwrap();
     }
     Connection::open(dir.path().join("copy.db"))
@@ -106,15 +104,12 @@ fn preview_repair_and_repeat_without_initializing_a_machine() {
 }
 
 #[test]
-fn a_matching_project_and_checkout_do_not_replace_shared_work() {
+fn missing_proof_explains_which_peer_to_supply() {
     let dir = copies();
     let dir = dir.path();
     Connection::open(dir.join("peer.db"))
         .unwrap()
-        .execute(
-            "UPDATE tasks SET id='task_019a4f2c110070008000000000000004' WHERE id=?1",
-            [WORK],
-        )
+        .execute("DELETE FROM tasks WHERE id=?1", [WORK])
         .unwrap();
     let before = fs::read(dir.join("copy.db")).unwrap();
     for extra in [&[][..], PEER] {

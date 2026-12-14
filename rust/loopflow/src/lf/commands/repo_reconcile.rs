@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use loopflow_execution::store::default_db_path;
 use loopflow_model::durable::RepositoryId;
 use loopflow_storage::reconcile_repository::{
-    reconcile_repository, reoffer_spoke_fields, ReconcileOptions, ReconcileStatus,
+    reconcile_repository, reoffer_spoke_fields, ReconcileOptions,
 };
 
 #[derive(Debug, clap::Args)]
@@ -60,27 +60,30 @@ impl Reconcile {
         }
         let report = reconcile_repository(&options, &default_db_path())?;
         let role = if report.spoke { "spoke" } else { "hub" };
-        let (status, movement, publication) = match report.status {
-            ReconcileStatus::DryRun => ("dry-run", "would move", "would publish"),
-            ReconcileStatus::Reconciled => ("reconciled", "moved", "published"),
-            ReconcileStatus::AlreadyReconciled => {
-                println!("already reconciled: {} -> {} ({role})", self.from, self.to);
-                return Ok(());
-            }
+        let Some(movement) = report.movement else {
+            println!("already reconciled: {} -> {} ({role})", self.from, self.to);
+            return Ok(());
         };
+        let (status, action, publication) = if self.dry_run {
+            ("dry-run", "would move", "would publish")
+        } else {
+            ("reconciled", "moved", "published")
+        };
+        let proof = movement.proof;
         println!("{status}: {} -> {} ({role})", self.from, self.to);
-        if let Some(proof) = report.proof {
-            println!(
-                "  proof: peer_shared_work ({} shared, {} local-only)",
-                proof.shared, proof.local_only
-            );
-        }
         println!(
-            "  {movement}: {} tasks, {} work_links, {} workspaces, {} task_creation_intents",
-            report.tasks, report.work_links, report.workspaces, report.task_creation_intents
+            "  proof: peer_shared_work ({} shared, {} local-only)",
+            proof.shared, proof.local_only
         );
-        println!("  {publication}: {} plan_changes", report.published);
-        if report.status == ReconcileStatus::Reconciled {
+        println!(
+            "  {action}: {} tasks, {} work_links, {} workspaces, {} task_creation_intents",
+            proof.shared + proof.local_only,
+            movement.work_links,
+            movement.workspaces,
+            movement.task_creation_intents
+        );
+        println!("  {publication}: {} plan_changes", movement.published);
+        if !self.dry_run {
             println!("  verified: 0 remaining under source, foreign keys ok, triggers restored");
         }
         Ok(())

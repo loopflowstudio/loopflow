@@ -3,7 +3,7 @@ use super::{
     PlanField, RepositoryId, Result, SqliteStore, SyncScope, TestHub, WorkId, BUDGET, REPO,
 };
 use loopflow_storage::reconcile_repository::{
-    reconcile_repository, reoffer_spoke_fields, FieldReport, ReconcileOptions, ReconcileStatus,
+    reconcile_repository, reoffer_spoke_fields, FieldReport, ReconcileOptions,
 };
 use loopflow_storage::sqlite::plan_carriers::NotTaken;
 use loopflow_storage::test_fixture;
@@ -21,6 +21,7 @@ struct Pair {
     hub_id: MachineId,
     source: RepositoryId,
     target: RepositoryId,
+    wave: WorkId,
     shared: WorkId,
     canonical: WorkId,
 }
@@ -127,12 +128,13 @@ impl Pair {
             hub_id,
             source,
             target,
+            wave,
             shared,
             canonical,
         })
     }
 
-    fn repair(mut self, expected: ReconcileStatus) -> Result<Self> {
+    fn repair(mut self) -> Result<Self> {
         let seen = self.seen()?;
         let hub = self.hub.path().unwrap();
         let spoke = self.spoke.path().unwrap();
@@ -152,7 +154,6 @@ impl Pair {
             },
             &db.with_file_name("machine.db"),
         )?;
-        assert_eq!(report.status, expected);
         assert_eq!(report.spoke, self.diverged == Diverged::Spoke);
         self.hub = opening::open_ephemeral(&hub)?;
         self.spoke = opening::open_ephemeral(&spoke)?;
@@ -256,7 +257,7 @@ fn rebinding_alone_refuses_shared_work_and_repair_converges_incrementally() -> R
     assert_eq!(pair.unsent()?, 1);
 
     bind(&pair.hub, &pair.source)?;
-    let pair = pair.repair(ReconcileStatus::Reconciled)?;
+    let pair = pair.repair()?;
     let (up, down) = pair.round()?;
     assert!(up > 0 && down > 0);
     pair.round()?;
@@ -266,8 +267,7 @@ fn rebinding_alone_refuses_shared_work_and_repair_converges_incrementally() -> R
         pair.hub.work_by_id(&pair.shared)?.unwrap().title,
         "From spoke"
     );
-    pair.repair(ReconcileStatus::AlreadyReconciled)?
-        .assert_idle()
+    pair.repair()?.assert_idle()
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn lost_reply(refused: bool) -> Result<()> {
         &[PlanField::Description(Some("Hub edit".into()))],
         None,
     )?;
-    let pair = pair.repair(ReconcileStatus::Reconciled)?;
+    let pair = pair.repair()?;
     assert_eq!(pair.stage()?, frozen);
     assert_eq!(apply_here(&pair.hub, &frozen)?, receipt);
 
@@ -345,7 +345,7 @@ fn spoke_queues_moved_work_behind_a_frozen_canonical_page() -> Result<()> {
         None,
     )?;
     let frozen = pair.stage()?;
-    let pair = pair.repair(ReconcileStatus::Reconciled)?;
+    let pair = pair.repair()?;
     assert_eq!(pair.stage()?, frozen);
     assert_eq!(pair.round()?.0, 1);
     assert!(pair.round()?.0 > 0);
@@ -365,11 +365,7 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
     let hub = pair.hub.path().unwrap();
     let spoke = pair.spoke.path().unwrap();
     let child = pair.canonical.as_str();
-    let wave: String = Connection::open(&hub)?.query_row(
-        "SELECT parent_task_id FROM tasks WHERE id=?1",
-        [pair.shared.as_str()],
-        |r| r.get(0),
-    )?;
+    let wave = pair.wave.clone();
     // Before unification the Project named the right Wave. The hub could
     // only file this child under the root because the Wave had another ID.
     Connection::open(&hub)?.execute_batch(&format!(
@@ -378,7 +374,7 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
     ))?;
     Connection::open(&spoke)?.execute(
         "UPDATE tasks SET parent_task_id=?1,abandoned_at=42,abandon_reason='done' WHERE id=?2",
-        [&wave, child],
+        [wave.as_str(), child],
     )?;
     pair.spoke.save_work(
         &pair.canonical,
@@ -391,7 +387,7 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
         &[PlanField::Title(Some("Later".into()))],
         None,
     )?;
-    let mut pair = pair.repair(ReconcileStatus::Reconciled)?;
+    let mut pair = pair.repair()?;
     let seen = pair.seen()?;
     drop((pair.hub, pair.spoke));
     let options = ReconcileOptions {

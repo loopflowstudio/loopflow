@@ -23,6 +23,7 @@ import time
 import traceback
 import uuid
 from builtins import ExceptionGroup
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, asynccontextmanager, closing, contextmanager, suppress
 from dataclasses import dataclass
@@ -64,30 +65,39 @@ class Metric:
     kind: Literal["echo", "draw", "ack", "count", "server"]
     detail: str
     target: float | None = None
-    fixture: str | None = None
-    unit: str = "ms"
+    source: str = "copied store"
+    unit: Literal["ms", "%", "calls"] = "ms"
+
+    def limit(self, value: float | None) -> str:
+        if value is None:
+            return "—"
+        op = {"ms": "<", "%": "≤", "calls": ""}[self.unit]
+        return f"{op}{value:g} {self.unit}"
+
+    def exceeds(self, value: float, limit: float) -> bool:
+        return value >= limit if self.unit == "ms" else value > limit
 
 
 STEER = "synthetic Session on the copied Machine"
 CHECKPOINT = "synthetic single-checkpoint Flow"
-STREAMS = f"{PTY_STREAMS} sandboxed local PTYs"
-TOGGLE = "local PTY and in-memory transcript, fresh surface on return"
-WRITER_LOAD = f"{WRITERS} Session-row writers at {WRITE_HZ} Hz each"
+STREAMS = f"synthetic output on {PTY_STREAMS} local PTYs"
+TOGGLE = "synthetic Session with local PTY and in-memory transcript"
+WRITER_LOAD = f"{WRITERS} synthetic Session-row writers at {WRITE_HZ} Hz each"
 NATIVE_METRICS = {
     "cached_tree_draw": Metric("draw", "cache decode through first tree draw", 100),
     "work_page_switch_draw": Metric("draw", "All Work to Work Page without PTY load", 16),
     "outliner_return_draw": Metric("draw", "Work Page to All Work without an attendance write", 16),
     "streaming_work_switch_draw": Metric("draw", "sidebar switch under output", 16, STREAMS),
     "open_echo_draw": Metric("draw", "Attend through optimistic draw", 16),
-    "open_echo_action": Metric("echo", "Attend and check optimistic navigation", 16),
+    "open_echo_action": Metric("echo", "Attend via store.attend, check navigation", 16),
     "close_echo_draw": Metric("draw", "Unattend through optimistic draw", 16),
-    "close_echo_action": Metric("echo", "Unattend and check optimistic navigation", 16),
+    "close_echo_action": Metric("echo", "Unattend via ⌘W, check navigation", 16),
     "steer_echo_action": Metric("echo", "Steer to Sending", 16, STEER),
     "steer_echo_draw": Metric("draw", "Steer through Sending draw", 16, STEER),
-    "steer_ack": Metric("ack", "Steer through saved receipt", fixture=STEER),
+    "steer_ack": Metric("ack", "Steer through saved receipt", source=STEER),
     "checkpoint_echo_action": Metric("echo", "Checkpoint answer to Sending", 16, CHECKPOINT),
     "checkpoint_echo_draw": Metric("draw", "Checkpoint through Sending draw", 16, CHECKPOINT),
-    "checkpoint_ack": Metric("ack", "Checkpoint through accepted receipt", fixture=CHECKPOINT),
+    "checkpoint_ack": Metric("ack", "Checkpoint through accepted receipt", source=CHECKPOINT),
     "outliner_scroll_draw": Metric("draw", "one viewport scroll", 16.7),
     "outliner_filter_draw": Metric("draw", "focused Outliner filter edit", 16.7),
     "palette_query_draw": Metric("draw", "⌘K palette query", 16.7),
@@ -144,57 +154,45 @@ class Samples:
         ordered = sorted(self.values)
         return ordered[math.ceil(len(ordered) * 0.95) - 1] if ordered else None
 
+    def exceeds_ceiling(self, p95: float) -> bool:
+        return self.ceiling is not None and self.metric.exceeds(p95, self.ceiling)
+
+    def redundant_resizes(self) -> bool:
+        return self.metric.kind == "count" and any(self.values)
+
+    def verdict(self, p95: float | None) -> str:
+        if p95 is None:
+            return "unavailable"
+        if self.exceeds_ceiling(p95):
+            return "exceeds ceiling"
+        if self.errors:
+            return "unavailable"
+        if self.metric.target is None:
+            return "—"
+        if self.metric.kind == "count":
+            return "misses target" if self.redundant_resizes() else "meets target"
+        if not self.metric.exceeds(p95, self.metric.target):
+            return "meets target"
+        return "within ceiling, misses target" if self.ceiling is not None else "misses target"
+
     def columns(self) -> list[str]:
-        metric = self.metric
         p95 = self.p95()
-        inclusive = metric.unit == "%"
-
-        def limit(value: float | None) -> str:
-            if value is None:
-                return "—"
-            op = "≤" if inclusive else "<"
-            return f"{op}{value:g} {metric.unit}"
-
         latency = ["unavailable"] * 3
-        verdict = "unavailable"
         if p95 is not None:
             latency = [
-                f"{value:.2f} {metric.unit}"
+                f"{value:.2f} {self.metric.unit}"
                 for value in (statistics.median(self.values), p95, max(self.values))
             ]
-            if self.exceeds_ceiling():
-                verdict = "exceeds ceiling"
-            elif self.errors:
-                verdict = "unavailable"
-            elif metric.target is None:
-                verdict = "—"
-            elif metric.kind == "count":
-                verdict = "misses target" if any(self.values) else "meets target"
-            elif p95 < metric.target or (inclusive and p95 == metric.target):
-                verdict = "meets target"
-            else:
-                verdict = (
-                    "within ceiling, misses target" if self.ceiling is not None else "misses target"
-                )
-        target = "0 calls" if metric.kind == "count" else limit(metric.target)
-        detail = metric.detail
-        if metric.fixture:
-            detail += f" (synthetic: {metric.fixture})"
         return [
             *latency,
-            limit(self.ceiling),
-            target,
+            self.metric.limit(self.ceiling),
+            self.metric.limit(self.metric.target),
             str(len(self.values)),
             str(self.errors),
-            verdict,
-            detail,
+            self.verdict(p95),
+            self.metric.source,
+            self.metric.detail,
         ]
-
-    def exceeds_ceiling(self) -> bool:
-        p95 = self.p95()
-        if self.ceiling is None or p95 is None:
-            return False
-        return p95 > self.ceiling if self.metric.unit == "%" else p95 >= self.ceiling
 
 
 def _copy(source: Path, home: Path, owned: ExitStack) -> Machine:
@@ -542,7 +540,7 @@ def _writers(machine: Machine, work: str, facts: dict[str, int]):
                 stop.wait(max(0, 1 / WRITE_HZ - (time.monotonic() - t0)))
         return wait_ms, busy, errors
 
-    result = Samples(Metric("server", "BEGIN IMMEDIATE", fixture=WRITER_LOAD), [])
+    result = Samples(Metric("server", "BEGIN IMMEDIATE", source=WRITER_LOAD), [])
     facts["sqlite_lock_timeouts"] = 0
     with ThreadPoolExecutor(max_workers=WRITERS) as executor:
         futures = [executor.submit(write, session) for session in sessions]
@@ -564,6 +562,13 @@ def _writers(machine: Machine, work: str, facts: dict[str, int]):
                 )
 
 
+def _trials(endpoints: dict[str, Path], runs: int) -> Iterator[tuple[int, str]]:
+    for run in range(runs):
+        routes = endpoints if run % 2 == 0 else reversed(endpoints)
+        for route in routes:
+            yield run, route
+
+
 def _request_samples(
     endpoints: dict[str, Path],
     revision: int,
@@ -583,34 +588,31 @@ def _request_samples(
             label: owned.enter_context(_connect(path, revision))[0]
             for label, path in endpoints.items()
         }
-        for run in range(runs):
-            routes = list(peers) if run % 2 == 0 else list(reversed(peers))
-            for label in routes:
-                for name, operation in requests:
-                    detail = {"open_ack": "Attend", "close_ack": "Unattend"}.get(
-                        name, operation["kind"]
+        for name, operation in requests:
+            detail = {"open_ack": "Attend", "close_ack": "Unattend"}.get(name, operation["kind"])
+            metric = Metric("server", detail, source=WRITER_LOAD)
+            for label in peers:
+                samples[f"{name}_{label}"] = Samples(metric, [])
+        for run, label in _trials(endpoints, runs):
+            for name, operation in requests:
+                row = samples[f"{name}_{label}"]
+                since = time.monotonic()
+                try:
+                    write_id = str(uuid.uuid4()) if "attended" in operation else None
+                    result = peers[label].request(
+                        f"{run}-{name}",
+                        operation,
+                        idempotency_key=write_id,
                     )
-                    row = samples.setdefault(
-                        f"{name}_{label}",
-                        Samples(Metric("server", detail, fixture=WRITER_LOAD), []),
-                    )
-                    since = time.monotonic()
-                    try:
-                        write_id = str(uuid.uuid4()) if "attended" in operation else None
-                        result = peers[label].request(
-                            f"{run}-{name}",
-                            operation,
-                            idempotency_key=write_id,
-                        )
-                        if (
-                            "attended" in operation
-                            and result["execution"]["attended"] != operation["attended"]
-                        ):
-                            raise RuntimeError("Work did not reach requested state")
-                    except (OSError, RuntimeError, KeyError):
-                        row.errors += 1
-                    else:
-                        row.values.append((time.monotonic() - since) * 1000)
+                    if (
+                        "attended" in operation
+                        and result["execution"]["attended"] != operation["attended"]
+                    ):
+                        raise RuntimeError("Work did not reach requested state")
+                except (OSError, RuntimeError, KeyError):
+                    row.errors += 1
+                else:
+                    row.values.append((time.monotonic() - since) * 1000)
 
 
 def _foundation_temporary_items() -> Path:
@@ -634,7 +636,6 @@ def _measure_native(
 ) -> list[str]:
     temporary_items = _foundation_temporary_items()
     session, checkpoints = _prepare_native_inputs(machine, runs * len(endpoints))
-    checkpoint_for = iter(checkpoints)
     snapshot = json.dumps(
         {
             "work": tree,
@@ -648,106 +649,96 @@ def _measure_native(
         separators=(",", ":"),
     )
     limits = json.loads(BUDGETS_PATH.read_text())["desktop_native"]
-    rows = {
-        route: {
-            name: Samples(metric, [], ceiling=limits.get(name))
-            for name, metric in NATIVE_METRICS.items()
-        }
+    native = {
+        f"{name}_{route}": Samples(metric, [], ceiling=limits.get(name))
         for route in endpoints
+        for name, metric in NATIVE_METRICS.items()
     }
-    for route, metrics in rows.items():
-        samples.update({f"{name}_{route}": row for name, row in metrics.items()})
+    samples.update(native)
 
     failures = [
         f"No native measurement for {key}." for key in limits.keys() - NATIVE_METRICS.keys()
     ]
-    display = True
-    for trial in range(runs):
-        routes = list(endpoints) if trial % 2 == 0 else list(reversed(endpoints))
-        if not display:
-            break
-        for route in routes:
-            endpoint = endpoints[route]
-            directory = root / "native" / route / str(trial)
-            directory.mkdir(parents=True)
-            process_name = f"lf-desktop-{uuid.uuid4().hex}"
-            atomic_temp_prefix = temporary_items / f"NSIRD_{process_name}_"
-            (directory / "desktop-snapshot.json").write_text(snapshot)
-            (directory / "trial.json").write_text(
-                json.dumps(
-                    {
-                        "socket": str(endpoint),
-                        "machine": machine_id,
-                        "work": work,
-                        "session": session,
-                        "checkpointWork": next(checkpoint_for),
-                        "terminalCount": PTY_STREAMS,
-                        "cachedWorks": len(tree["works"]),
-                        "processName": process_name,
-                    }
-                )
+    for (trial, route), checkpoint in zip(_trials(endpoints, runs), checkpoints, strict=True):
+        endpoint = endpoints[route]
+        directory = root / "native" / route / str(trial)
+        directory.mkdir(parents=True)
+        process_name = f"lf-desktop-{uuid.uuid4().hex}"
+        atomic_temp_prefix = temporary_items / f"NSIRD_{process_name}_"
+        (directory / "desktop-snapshot.json").write_text(snapshot)
+        (directory / "trial.json").write_text(
+            json.dumps(
+                {
+                    "socket": str(endpoint),
+                    "machine": machine_id,
+                    "work": work,
+                    "session": session,
+                    "checkpointWork": checkpoint,
+                    "terminalCount": PTY_STREAMS,
+                    "cachedWorks": len(tree["works"]),
+                    "processName": process_name,
+                }
             )
-            env = {
-                "PATH": "/usr/bin:/bin",
-                "LF_HOME": str(directory / "app-home"),
-                "LF_BIN": "/bin/false",
-                "LF_DESKTOP_MEASUREMENT": str(directory),
-                "LOOPFLOW_NATIVE_TESTS": "1",
-            }
-            try:
-                command = _native_command(
-                    "DesktopLatencyMeasurement",
-                    env,
-                    directory,
-                    optimized=True,
-                    transport=endpoint.parent,
-                    atomic_temp_prefix=atomic_temp_prefix,
-                )
-                process = subprocess.run(
-                    command,
-                    env=env,
-                    cwd=REPO,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=75,
-                )
-                output = json.loads((directory / "result.json").read_text())
-                if output["display"] is False:
-                    display = False
-                    failures.append("Native Desktop measurements unavailable on this display host.")
-                    break
-                values = output["measurements"]
-                if output["display"] is not True or not isinstance(values, dict):
-                    raise ValueError("invalid native result")
-                if process.returncode:
-                    failures.append(f"Native Desktop trial {trial + 1} failed ({route}).")
-            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-                values = {}
-                failures.append(
-                    f"Native Desktop trial {trial + 1} incomplete "
-                    f"({route}, {type(error).__name__})."
-                )
-            finally:
-                for staging in temporary_items.glob(f"{atomic_temp_prefix.name}*"):
-                    shutil.rmtree(staging)
-            # Keep only known metrics and numeric receipts from the helper.
-            for name, row in rows[route].items():
-                value = values.get(name)
-                if type(value) in (int, float) and math.isfinite(value) and value >= 0:
-                    row.values.append(value)
+        )
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "LF_HOME": str(directory / "app-home"),
+            "LF_BIN": "/bin/false",
+            "LF_DESKTOP_MEASUREMENT": str(directory),
+            "LOOPFLOW_NATIVE_TESTS": "1",
+        }
+        try:
+            command = _native_command(
+                "DesktopLatencyMeasurement",
+                env,
+                directory,
+                optimized=True,
+                transport=endpoint.parent,
+                atomic_temp_prefix=atomic_temp_prefix,
+            )
+            process = subprocess.run(
+                command,
+                env=env,
+                cwd=REPO,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=75,
+            )
+            output = json.loads((directory / "result.json").read_text())
+            if output["display"] is False:
+                failures.append("Native Desktop measurements unavailable on this display host.")
+                break
+            values = output["measurements"]
+            if output["display"] is not True or not isinstance(values, dict):
+                raise ValueError("invalid native result")
+            if process.returncode:
+                failures.append(f"Native Desktop trial {trial + 1} failed ({route}).")
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            values = {}
+            failures.append(
+                f"Native Desktop trial {trial + 1} incomplete ({route}, {type(error).__name__})."
+            )
+        finally:
+            for staging in temporary_items.glob(f"{atomic_temp_prefix.name}*"):
+                shutil.rmtree(staging)
+        # Keep only known metrics and numeric receipts from the helper.
+        for name in NATIVE_METRICS:
+            value = values.get(name)
+            if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                native[f"{name}_{route}"].values.append(value)
 
-    for route, metrics in rows.items():
-        for name, row in metrics.items():
-            row.errors = runs - len(row.values)
-            if row.errors:
-                failures.append(f"{name}_{route} has {len(row.values)} of {runs} samples.")
-            if row.exceeds_ceiling():
-                failures.append(
-                    f"{name}_{route} p95 {row.p95():.2f} ms exceeds <{row.ceiling:g} ms."
-                )
-            if row.metric.kind == "count" and any(row.values):
-                failures.append(f"{name}_{route} observed redundant size calls.")
+    for name, row in native.items():
+        row.errors = runs - len(row.values)
+        if row.errors:
+            failures.append(f"{name} has {len(row.values)} of {runs} samples.")
+        p95 = row.p95()
+        if p95 is not None and row.exceeds_ceiling(p95):
+            failures.append(
+                f"{name} p95 {p95:.2f} {row.metric.unit} exceeds {row.metric.limit(row.ceiling)}."
+            )
+        if row.redundant_resizes():
+            failures.append(f"{name} observed redundant size calls.")
     return failures
 
 
@@ -836,21 +827,19 @@ def _measure(
         budgets = json.loads(BUDGETS_PATH.read_text())
         for phase, limits in budgets["desktop_server"].items():
             reading = phases.get(phase)
-            detail = (
-                ""
-                if reading is None
-                else (
+            detail = ""
+            if reading is not None:
+                detail = (
                     f"{reading['elapsed_s']:.1f}s, {reading['threads']} threads, "
                     f"{reading['spawns']} spawns, {reading['store_opens']} opens, "
                     f"{reading['frames']} subscription frames"
                 )
-            )
             metric = Metric(
                 "server",
                 detail,
                 budgets["server_idle"][phase]["max_cpu_percent"],
-                WRITER_LOAD if phase == "db_writes" else None,
-                "%",
+                source=WRITER_LOAD if phase == "db_writes" else "copied store",
+                unit="%",
             )
             samples[f"server_cpu_{phase}"] = Samples(
                 metric,
@@ -940,33 +929,29 @@ def _report(path: Path, context: str, samples: dict[str, Samples], notes: list[s
         "ok",
         "err",
         "verdict",
+        "source",
         "detail",
     ]
-    tables = {
-        "UI echo": [],
-        "Drawn frames": [],
-        "Server & SQLite phases": [],
-        "Synthetic fixtures & unavailable observations": [],
-    }
-    echo, draws, server, other = tables.values()
-    fixtures = {}
-    for name, row in samples.items():
-        section = {"echo": echo, "draw": draws, "server": server}.get(row.metric.kind, other)
-        section.append([name, *row.columns()])
-        if row.metric.fixture and section is not other:
-            fixtures.setdefault(row.metric.fixture, []).append(name)
-    for fixture, names in fixtures.items():
-        other.append([fixture, "—", "—", "—", "—", "—", "—", "—", "synthetic", ", ".join(names)])
-    for name, reason in UNAVAILABLE.items():
-        other.append([name, "—", "—", "—", "—", "—", "—", "—", "unavailable", reason])
+    tables = []
+    for title, kinds in [
+        ("UI echo", {"echo"}),
+        ("Drawn frames", {"draw"}),
+        ("Server & SQLite phases", {"server"}),
+        ("Receipts & counts", {"ack", "count"}),
+    ]:
+        rows = [[name, *row.columns()] for name, row in samples.items() if row.metric.kind in kinds]
+        if rows:
+            tables.append((title, headings, rows))
+    unavailable = [[name, reason] for name, reason in UNAVAILABLE.items()]
+    tables.append(("Unavailable observations", ["metric", "reason"], unavailable))
 
     print(context)
-    fmt = "{:<36} {:>12} {:>12} {:>12} {:>14} {:>14} {:>4} {:>4}  {:<29} {}"
-    for title, rows in tables.items():
+    for title, columns, rows in tables:
         print(f"\n{title}")
-        print(fmt.format(*headings))
-        for row in rows:
-            print(fmt.format(*row))
+        widths = [max(map(len, column)) for column in zip(columns, *rows, strict=True)]
+        for row in [columns, *rows]:
+            cells = (cell.ljust(width) for cell, width in zip(row, widths, strict=True))
+            print("  ".join(cells).rstrip())
     for note in notes:
         print(note)
 
@@ -985,9 +970,9 @@ def _report(path: Path, context: str, samples: dict[str, Samples], notes: list[s
         elif first != header:
             raise ValueError("report path already contains a different file")
         report.write(f"<section><h2>{html.escape(context)}</h2>\n")
-        for title, rows in tables.items():
+        for title, columns, rows in tables:
             report.write(f"<h3>{html.escape(title)}</h3><table>\n")
-            report.write(table_row(headings, "th") + "\n")
+            report.write(table_row(columns, "th") + "\n")
             for row in rows:
                 report.write(table_row(row, "td") + "\n")
             report.write("</table>\n")

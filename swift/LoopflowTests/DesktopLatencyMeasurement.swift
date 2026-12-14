@@ -9,7 +9,7 @@ import Testing
 /// Invoked by desktop_latency.py with a private cache, socket and owned Work.
 @Suite(.requiresDisplay, .serialized)
 @MainActor
-struct DesktopLatencyMeasurement {
+final class DesktopLatencyMeasurement {
     private struct Trial: Decodable {
         let socket: String
         let machine: String
@@ -26,24 +26,25 @@ struct DesktopLatencyMeasurement {
         var measurements: [String: Double] = [:]
     }
 
+    private var result = Result()
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LF_DESKTOP_MEASUREMENT"] != nil))
     func mountedWork() async throws {
         let path = try #require(ProcessInfo.processInfo.environment["LF_DESKTOP_MEASUREMENT"])
         let directory = URL(fileURLWithPath: path, isDirectory: true)
         let trial = try JSONDecoder().decode(Trial.self, from: Data(contentsOf: directory.appending(path: "trial.json")))
         ProcessInfo.processInfo.processName = trial.processName
-        var result = Result()
-        do {
-            _ = NSApplication.shared
-            result.display = !NSScreen.screens.isEmpty
-            if result.display {
-                try await measure(trial, in: directory, result: &result)
+        _ = NSApplication.shared
+        result.display = !NSScreen.screens.isEmpty
+        // Keep completed journeys even when a later assertion stops the trial.
+        defer {
+            #expect(throws: Never.self) {
+                try JSONEncoder().encode(result).write(to: directory.appending(path: "result.json"))
             }
-        } catch {
-            try save(result, in: directory)
-            throw error
         }
-        try save(result, in: directory)
+        if result.display {
+            try await measure(trial, in: directory)
+        }
     }
 
     private func makeWindow() -> NSWindow {
@@ -66,7 +67,7 @@ struct DesktopLatencyMeasurement {
         return WorkSessionDeckStore(query: query, transcripts: SessionTranscriptRegistry(directory: directory))
     }
 
-    private func measure(_ trial: Trial, in directory: URL, result: inout Result) async throws {
+    private func measure(_ trial: Trial, in directory: URL) async throws {
         let connections = OSAllocatedUnfairLock(initialState: 0)
         let location = ServerLocation(startsServer: false) { _ in
             connections.withLock { $0 += 1 }
@@ -104,21 +105,20 @@ struct DesktopLatencyMeasurement {
                 && store.projection.work(trial.work) != nil
         }
         window.makeKey()
-        try await attendance(trial.work, store: store, window: window, directory: directory, result: &result)
+        try await attendance(trial.work, store: store, window: window, directory: directory)
         try await wait(for: "updated Desktop cache") {
             cacheModified(at: cacheURL).map { $0 > seeded } == true
         }
-        try await outliner(trial.work, store: store, window: window, result: &result)
-        try await replies(trial, store: store, window: window, result: &result)
+        try await outliner(trial.work, store: store, window: window)
+        try await replies(trial, store: store, window: window)
 
         #if canImport(GhosttyKit)
-        try await measureStreamingSwitch(trial, in: directory, store: store, window: window, result: &result)
-        try await measureToggle(in: directory.appending(path: "toggle"), result: &result)
+        try await measureStreamingSwitch(trial, in: directory, store: store, window: window)
+        try await measureToggle(in: directory.appending(path: "toggle"))
         #endif
     }
 
-    private func attendance(_ work: WorkId, store: WorkStore, window: NSWindow,
-                            directory: URL, result: inout Result) async throws {
+    private func attendance(_ work: WorkId, store: WorkStore, window: NSWindow, directory: URL) async throws {
         let monitor = WorkKeyMonitor.Coordinator(store: store)
         let close = try terminalKeyEvent("w", 13, .command, windowNumber: window.windowNumber)
         for attend in [true, false] {
@@ -153,7 +153,7 @@ struct DesktopLatencyMeasurement {
         }
     }
 
-    private func outliner(_ work: WorkId, store: WorkStore, window: NSWindow, result: inout Result) async throws {
+    private func outliner(_ work: WorkId, store: WorkStore, window: NSWindow) async throws {
         _ = window.measureFrame { store.navigate(to: .init(place: .allWork)) }
         let content = try #require(window.contentView)
         let scroll = try #require(content.tallestScrollView)
@@ -203,7 +203,7 @@ struct DesktopLatencyMeasurement {
         try #require(store.switcher.mode == nil)
     }
 
-    private func replies(_ trial: Trial, store: WorkStore, window: NSWindow, result: inout Result) async throws {
+    private func replies(_ trial: Trial, store: WorkStore, window: NSWindow) async throws {
         let selection = ViewAddress.Place.work(trial.work)
         let composer = store.composer(for: selection)
         try #require(store.projection.chatSessions(for: selection).isEmpty)
@@ -212,7 +212,7 @@ struct DesktopLatencyMeasurement {
             composer.edit("Desktop benchmark steer", to: .init(.session(sessionId: trial.session),
                 title: "Desktop benchmark Session", machine: trial.machine))
         }
-        try await measureReply("steer", window: window, result: &result) {
+        try await measureReply("steer", window: window) {
             await composer.submit(to: store)
         } sending: {
             composer.busy
@@ -227,7 +227,7 @@ struct DesktopLatencyMeasurement {
         _ = window.measureFrame { store.focusCheckpoint(stop) }
         try #require(store.checkpointTarget(for: stop.work)?.id == stop.id)
         try #require(window.contentView?.axElement(stop.checkpoint.question) != nil)
-        try await measureReply("checkpoint", window: window, result: &result) {
+        try await measureReply("checkpoint", window: window) {
             await store.answerCheckpoint("continue", at: stop)
         } sending: {
             store.checkpointReply(for: stop)?.state == .sending("continue")
@@ -237,7 +237,7 @@ struct DesktopLatencyMeasurement {
         }
     }
 
-    private func measureReply(_ name: String, window: NSWindow, result: inout Result,
+    private func measureReply(_ name: String, window: NSWindow,
                               submit: @escaping @MainActor () async -> Void,
                               sending: () -> Bool, accepted: () -> Bool) async throws {
         // Run the synchronous prefix through the first suspension, so neither
@@ -271,7 +271,7 @@ struct DesktopLatencyMeasurement {
     }
 
     private func measureStreamingSwitch(_ trial: Trial, in directory: URL, store: WorkStore,
-                                        window: NSWindow, result: inout Result) async throws {
+                                        window: NSWindow) async throws {
         try #require(trial.terminalCount == 6)
         let manager = GhosttyManager.shared
         manager.initialize()
@@ -329,7 +329,7 @@ struct DesktopLatencyMeasurement {
         }
     }
 
-    private func measureToggle(in directory: URL, result: inout Result) async throws {
+    private func measureToggle(in directory: URL) async throws {
         // The fixture supplies an interactive Session and an owned shell running
         // cat. No viewer attaches to a Session from the source Machine.
         let fixture = try WorkFixtureTransport()
@@ -416,14 +416,10 @@ struct DesktopLatencyMeasurement {
 
     private func wait(for endpoint: String, until ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(12)
-        while !ready() && ContinuousClock.now < deadline {
+        while !ready() {
+            try #require(ContinuousClock.now < deadline, "Did not reach \(endpoint)")
             try await Task.sleep(for: .milliseconds(10))
         }
-        try #require(ready(), "Did not reach \(endpoint)")
-    }
-
-    private func save(_ result: Result, in directory: URL) throws {
-        try JSONEncoder().encode(result).write(to: directory.appending(path: "result.json"))
     }
 }
 

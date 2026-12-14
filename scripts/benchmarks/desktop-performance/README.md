@@ -12,9 +12,8 @@ uv run python scripts/benchmarks/desktop-performance/record_live.py record --sec
 uv run python scripts/benchmarks/desktop-performance/record_live.py record --seconds 60 --process "Loopflow Dev"
 uv run python scripts/benchmarks/desktop-performance/record_live.py summarize /tmp/loopflow-live-recording
 
-# Benchmark Desktop against a read-only copy of a real store (local + 50 ms RTT;
-# omit --native for a headless server-only run).
-uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50 --native
+# Measure a snapshot locally and at 50 ms RTT. Omit --native on a headless host.
+uv run python scripts/benchmarks/desktop_latency.py --db /tmp/task-snapshot/loopflow.db --runs 5 --rtt-ms 50 --native
 ```
 
 Keep recordings, snapshots and reports outside the checkout. Snapshots contain
@@ -181,107 +180,49 @@ not its children.
 
 ## Desktop real-DB latency benchmark
 
-`desktop_latency.py` benchmarks a branch-built `lf` server and, with `--native`
-on a macOS display host, the mounted `WorkWindowView` against disposable
-read-only copies of real stores. Only a `--native` run supports a Desktop
-responsiveness claim; omitting `--native` runs the headless server baseline
-alone and marks native responsiveness as not measured in the report.
+On macOS, pass `--native` on a display host to measure the mounted
+`WorkWindowView`. Omit it for a headless server baseline. The report then
+marks native responsiveness as unmeasured.
 
 ```sh
-# Copy ~/.lf/loopflow.db (read-only) into a temp LF_HOME and run 5 native and
-# server trials locally plus over a simulated 50 ms Unix-socket RTT relay.
-LOOPFLOW_TEST_LF=$PWD/target/release/lf \
-uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50 --native
-
-# Point at an explicit store copy, include a peer store (for example a copied
-# mini-heart DB), pad small stores to 1,000 active Works, or write the HTML
-# report outside the checkout.
 LOOPFLOW_TEST_LF=$PWD/target/release/lf \
 uv run python scripts/benchmarks/desktop_latency.py \
-  --db /path/to/loopflow.db \
-  --peer-db /path/to/mini-heart/loopflow.db \
-  --min-works 1000 \
-  --rtt-ms 50 \
-  --runs 5 \
-  --native \
+  --db /tmp/task-snapshot/loopflow.db --runs 5 --rtt-ms 50 --native \
   --report /tmp/desktop-measure.html
 ```
 
-Each report identifies the checkout HEAD, `lf --version`, executable SHA-256,
-macOS and Swift versions, UTC timestamp, trial count and RTT. The notes
-include the server's wire revision and repeatable command. Store and output
-paths appear as `$DB`, `$PEER_DB` and `$REPORT` to keep private paths out
-of stdout and the HTML report. Both outputs include four tables.
+SQLite's online backup API reads the source store and sibling `history.db`
+when present. The selected `lf` (`LOOPFLOW_TEST_LF`, then `target/release/lf`
+or `target/debug/lf`) migrates and serves only the disposable copy. A sandbox
+restricts writes and socket connections. With `--native`, the driver checks
+wire compatibility against `tests/fixtures/dto/server_schema.json`, builds
+the release Swift tests and runs `DesktopLatencyMeasurement` under
+`scripts/desktop-performance.sb`. The helper never captures the screen.
 
-1. **UI echo** — synchronous optimistic state transitions (`open_echo_action`,
-   `close_echo_action`, `steer_echo_action`, `checkpoint_echo_action`) against
-   both `#2164` ceilings and original `fb32aa` targets.
-2. **Drawn frames** — AppKit layout/draw timings across `WorkWindowView`
-   journeys (cached tree, Attend/Unattend, All Work ↔ Work Page, Outliner
-   scroll and filter, `⌘K` palette query, Steer and Checkpoint dock draws,
-   sidebar switch across six streaming PTY panes, and `TUI ↔ Chat` toggles).
-3. **Server & SQLite phases** — first-reading SQL receipts, local and RTT
-   request acks, SQLite write-lock wait, and quiet / active-writer server CPU
-   against `desktop_server` ceilings and the `server_idle` reference.
-4. **Synthetic fixtures & unavailable observations** — fixture provenance for
-   every synthetic journey (six synthetic Session-row writers, synthetic Steer
-   and Checkpoint rows, streaming `/bin/zsh` panes and a local `/bin/cat` toggle
-   fixture) and every unavailable observation with its concrete reason.
+The report omits titles, prompts, credentials and raw database rows.
+Stdout and HTML identify the checkout HEAD, `lf --version`, binary SHA-256,
+wire revision, macOS and Swift versions, UTC time, trial count and RTT.
+The command uses `$DB`, `$PEER_DB` and `$REPORT` in place of private paths.
+Each measured row names its source, either the copied store or a synthetic
+fixture. The driver adds a disposable Work for navigation and attendance.
 
-Illustrative excerpt of the report format:
+- **UI echo** measures synchronous optimistic state changes for Attend,
+  Unattend, Steer and Checkpoint answers.
+- **Drawn frames** measures through AppKit layout and drawing. Cached tree
+  timing starts at cache decode in a running process.
+- **Server & SQLite phases** shows first readings, request times, write-lock
+  waits and one CPU sample per phase. The quiet phase covers a fallback
+  read period. During writes, six connections update Session rows at 4 Hz
+  each. Lock wait ends when `BEGIN IMMEDIATE` succeeds.
+- **Receipts & counts** separates Steer and Checkpoint replies from UI
+  echo and reports redundant PTY resizes.
+- **Unavailable observations** gives a reason for each missing observation,
+  including frame presentation and dropped frames.
 
-```text
-Desktop latency · 2026-12-14T20:00:00+00:00 · head <sha> · lf <ver> · macOS <ver> · Swift <ver> · 5 trials · 50 ms RTT · Swift release
-
-UI echo
-metric                         p50        p95        max   ceiling   target   ok  err  verdict                       detail
-open_echo_action_local      0.42 ms    0.61 ms    0.61 ms   <16 ms   <16 ms    5    0  meets target                  Attend synchronous optimistic state check
-
-Drawn frames
-metric                         p50        p95        max   ceiling   target   ok  err  verdict                       detail
-outliner_filter_draw_local 48.10 ms   62.30 ms   62.30 ms  <550 ms  <16.7 ms   5    0  within ceiling, misses target focused Outliner filter edit and AppKit draw
-palette_query_draw_local   31.40 ms   44.20 ms   44.20 ms        —  <16.7 ms   5    0  misses target                 ⌘K palette query and AppKit draw
-
-Server & SQLite phases
-metric                         p50        p95        max   ceiling   target   ok  err  verdict                       detail
-server_cpu_quiet             4.20 %     4.20 %     4.20 %   <=12 %    <=1 %    1    0  within ceiling, misses target 35.0s, 19 threads, 12 spawns, 1 opens
-
-Synthetic fixtures & unavailable observations
-metric                     verdict       reason
-first_compositor_capture   unavailable   screen capture disabled to avoid capturing private store content
-outliner_dropped_frames    unavailable   frame cadence is not measured by the sandboxed draw harness
-```
-
-`desktop_latency.py` uses the Desktop snapshot code and SQLite's online backup
-API to copy `--db` (default `~/.lf/loopflow.db`) and sibling `history.db` when
-present. The selected `lf` binary (`LOOPFLOW_TEST_LF`, else `target/release/lf`
-or `target/debug/lf`) serves and migrates the disposable copy. A sandbox
-restricts its writes and socket connections to the benchmark.
-
-The server report includes SQL-work receipts where the feed supplies them and
-one CPU sample per phase. The quiet phase covers a fallback read period. The
-active phase holds the same feeds open while six connections update Session
-rows at four writes per second each. SQLite wait covers acquisition of
-`BEGIN IMMEDIATE`; request latency includes the wire and server response.
-Compare matching builds, source populations, and RTT settings.
-
-With `--native`, `desktop_latency.py` checks wire-protocol compatibility
-against `tests/fixtures/dto/server_schema.json`, builds the release Swift test
-binary, and runs `DesktopLatencyMeasurement` inside
-`scripts/desktop-performance.sb` against both the local socket and the
-`--rtt-ms` relay. The native harness mounts an isolated `WorkWindowView` with
-no `lf` subprocess spawns and never calls screen capture
-(`first_compositor_capture` and `outliner_compositor_capture` remain
-unavailable with that reason).
-
-Every thresholded row carries one verdict: `meets target`, `within ceiling,
-misses target`, `misses target` (target-only rows without a `#2164` ceiling),
-`exceeds ceiling`, or `unavailable`; observed rows without a ceiling or target
-show `—`. The exit code gates on `#2164` ceilings, completeness, zero redundant
-toggle resizes, and zero steady-state `slow_write_warnings` (never silently
-passing empty samples): any required native metric with fewer than `--runs`
-samples on a route fails by name, and any missing budgeted `desktop_server`
-phase fails the run while still writing the report.
+Compare runs with matching builds, store populations and RTT settings.
+A missing budgeted server phase or fewer than `--runs` samples for any
+required native metric on a route fails the run by name. The report still
+records the available samples and error counts.
 
 | Flag | Default | Purpose |
 |---|---|---|
@@ -293,14 +234,13 @@ phase fails the run while still writing the report.
 | `--native` | off | Build and run the sandboxed `WorkWindowView` native measurement (`DesktopLatencyMeasurement`) on a display host |
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
-The `desktop_server` and `desktop_native` sections in
-`scripts/performance-budgets.json` supply `#2164` release ceilings. The original
-`fb32aa` targets and `server_idle` CPU references appear in a separate column
-and do not change the exit code. Report labels say Attend / Unattend while keeping the
-`open_echo_*` and `close_echo_*` keys unchanged in `performance-budgets.json`
-for ceiling continuity. `palette_query_draw`, `steer_echo_action`, and
-`checkpoint_echo_action` are reported against original targets without a
-`#2164` ceiling.
+The `desktop_server` and `desktop_native` sections of
+`scripts/performance-budgets.json` set the `#2164` release ceilings.
+Timing verdicts compare p95 with those ceilings and the original `fb32aa`
+targets, using `server_idle` for CPU targets. A target miss alone leaves
+the exit code unchanged. Ceiling violations, errors, redundant resizes
+and steady-state lock warnings fail the run. Attend and Unattend retain
+the `open_echo_*` and `close_echo_*` budget keys.
 
 The sidebar test switches between two attended Works with six local PTYs
 streaming in a second window. Each PTY must advance across the switch.
@@ -315,12 +255,10 @@ Wire 28 retained the surface, so its `toggle_pty_resizes` and
 `chat_to_tui_draw` results are not comparable. The report marks resize
 delivery to a real attached Session as unavailable.
 
-The structural guards run in CI on every change:
-
 | Workload | Release budget | Structural guard |
 |---|---|---|
-| Cold launch → first painted tree | `desktop_native` ceiling | 0 transport calls before first paint |
-| Sidebar jump / Work switch (6 streaming Sessions) | `desktop_native` ceiling | 1 `machines.state` subscription total |
+| Cached tree decode → first draw | `desktop_native` ceiling | 0 transport calls before first paint |
+| Sidebar jump / Work switch (6 streaming PTYs) | `desktop_native` ceiling | 1 `machines.state` subscription total |
 | Optimistic write echo (Attend / Unattend `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo (`open_echo_action` / `close_echo_action` ceilings; target column for all four) | Local and `--rtt-ms` server ack tracked separately |
 | All Work Outliner scroll, filter & `⌘K` palette query | `desktop_native` ceiling (`outliner_scroll_draw`, `outliner_filter_draw`; target column for `palette_query_draw`) | 0 `lf` spawns across core clicks |
 | Session `TUI ↔ Chat` header toggle | `desktop_native` ceiling | 0 redundant PTY resize calls at steady geometry; Chat holds no terminal viewer |
@@ -329,10 +267,6 @@ The structural guards run in CI on every change:
 Lock holds logged before the server is ready (a one-time migration of a
 pre-migration copy) are reported as `startup_slow_write_warnings` and do not
 fail the run.
-
-Stdout and the HTML report record timings, row counts, error counts, versions,
-and profiled function or query names only—never task titles, briefs, prompts,
-credentials or raw database rows.
 
 ### Structural CI invariants
 

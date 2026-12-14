@@ -222,6 +222,9 @@ def test_report_compares_the_same_samples_to_distinct_limits(tmp_path, capsys):
         "steer_echo_action_local": sample(metrics["steer_echo_action"], [0.3]),
         "open_echo_draw_local": sample(metrics["open_echo_draw"], [20], ceiling=700),
         "palette_query_draw_local": sample(metrics["palette_query_draw"], [16.7]),
+        "server_cpu_quiet": sample(
+            desktop_latency.Metric("server", "quiet", target=1, unit="%"), [1], ceiling=12
+        ),
         "checkpoint_ack_local": sample(metrics["checkpoint_ack"], [65]),
         "toggle_pty_resizes_local": sample(metrics["toggle_pty_resizes"], [0]),
     }
@@ -231,15 +234,19 @@ def test_report_compares_the_same_samples_to_distinct_limits(tmp_path, capsys):
         assert "#2164 ceiling" in text and "fb32aa target" in text
         echo, rest = text.split("Drawn frames")
         draws, rest = rest.split("Server & SQLite phases")
-        _, other = rest.split("Synthetic fixtures & unavailable observations")
+        server, rest = rest.split("Receipts & counts")
+        receipts, unavailable = rest.split("Unavailable observations")
         assert "UI echo" in echo and "open_echo_action_local" in echo and "exceeds ceiling" in echo
         assert "steer_echo_action_local" in echo and "meets target" in echo
         assert "open_echo_draw_local" in draws and "within ceiling, misses target" in draws
         assert "palette_query_draw_local" in draws and draws.count("misses target") == 2
-        assert "checkpoint_ack_local" in other and "synthetic single-checkpoint Flow" in other
-        assert "toggle_pty_resizes_local" in other and "meets target" in other
-        assert all(name in other for name in desktop_latency.UNAVAILABLE)
-        assert "screen capture disabled" in other
+        assert "source" in echo and "copied store" in echo and "synthetic Session" in echo
+        assert "≤1 %" in server and "meets target" in server
+        assert "checkpoint_ack_local" in receipts and "synthetic single-checkpoint Flow" in receipts
+        assert "toggle_pty_resizes_local" in receipts and "meets target" in receipts
+        assert all(name in unavailable for name in desktop_latency.UNAVAILABLE)
+        assert "screen capture disabled" in unavailable
+        assert all(text.count(name) == 1 for name in rows)
 
 
 def test_server_only_report_disclaims_native_responsiveness(tmp_path, monkeypatch, capsys):
@@ -276,14 +283,13 @@ def test_startup_lock_holds_do_not_count_as_steady_state(tmp_path: Path) -> None
     assert desktop_latency._slow_write_counts(log, len(startup + steady)) == (2, 0)
 
 
-def test_server_log_prefers_the_journal_and_writers_is_a_context_manager(tmp_path: Path) -> None:
+def test_server_log_prefers_the_journal(tmp_path: Path) -> None:
     machine = desktop_latency.Machine(tmp_path, tmp_path / "t", tmp_path / "server.log")
     assert desktop_latency._server_log(machine) == machine.log
     journal = tmp_path / ".lf" / "logs" / "lf.log"
     journal.parent.mkdir(parents=True)
     journal.write_bytes(b"")
     assert desktop_latency._server_log(machine) == journal
-    assert hasattr(desktop_latency._writers(machine, "w", {}), "__enter__")
 
 
 def test_writer_load_leaves_no_chat_pane_on_the_native_composer_work(tmp_path):

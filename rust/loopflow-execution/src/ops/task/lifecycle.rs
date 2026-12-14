@@ -198,44 +198,6 @@ pub(super) async fn finish_abandon(store: &SharedStore, task: &Task, force: bool
     close.and(cleanup.map(drop))
 }
 
-/// Remove planning immediately, retaining execution and pending tracker
-/// delivery. Returns the identifier and whether the tracker still has
-/// something to hear about this Task.
-pub fn task_delete(repo: &Path, issue: &str) -> OpsResult<(String, bool)> {
-    let repo = task_repository(repo, Some(issue))?;
-    block_on_task(async {
-        let store = task_store().await?;
-        let task = match resolve_task(&store, Some(&repo.to_string_lossy()), issue).await? {
-            Some(task) => task,
-            None => {
-                crate::ops::task::resolve_saved_task(&repo, None, issue)
-                    .await?
-                    .1
-            }
-        };
-        store.sqlite.delete_task(&task.id).map_err(task_error)?;
-        crate::ops::planning_sync::sync_after_save(
-            &store,
-            &repository_for_task(&store, &task)?.to_string_lossy(),
-            Some(&ActionOwner::Task(task.id.clone())),
-        )
-        .await;
-        let pending = store
-            .sqlite
-            .tracker_actions_for(&ActionOwner::Task(task.id.clone()))
-            .map_err(task_error)?
-            .iter()
-            .any(|action| {
-                matches!(
-                    action.phase,
-                    loopflow_storage::sqlite::tracker_actions::ActionPhase::Queued
-                        | loopflow_storage::sqlite::tracker_actions::ActionPhase::Sent
-                )
-            });
-        Ok((task.identifier, pending))
-    })
-}
-
 async fn abandon_delivery(
     repo: &Path,
     store: &SharedStore,

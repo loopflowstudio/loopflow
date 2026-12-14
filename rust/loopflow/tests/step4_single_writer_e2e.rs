@@ -219,6 +219,9 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     // `review` closes no loop, so only the step's own proposal answers it.
     assert_eq!(refused("advance", Some(generation)), ErrorCode::Invalid);
 
+    // Continuing the paused Run must release its hold before starting the next step.
+    let paused = read(path, &home, &["run", "pause", &run_id], None);
+    assert!(paused.contains("paused"), "{paused}");
     let barrier = std::sync::Barrier::new(2);
     // A reply that names no generation races one that does.
     let race = |connection: &mut Connection, generation| -> CheckpointReplyResult {
@@ -1264,6 +1267,17 @@ exec {lf} server connect
         mini_id.as_str()
     );
     assert!(one(&mut direct, machine_state()).get("machine").is_none());
+    // A forwarded preview must resolve its Work inside the named repository.
+    refusal(
+        direct
+            .query_in(
+                Some(loopflow_model::durable::RepositoryId::new()),
+                preview(),
+                None,
+            )
+            .unwrap_err(),
+        ErrorCode::NotFound,
+    );
     for read in [machines_ready(), machines_state()] {
         for failure in [
             direct.query(&read).unwrap_err(),

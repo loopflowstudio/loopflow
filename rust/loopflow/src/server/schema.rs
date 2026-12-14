@@ -898,22 +898,33 @@ mod tests {
     /// routes has the field to route by.
     #[test]
     fn runs_matches_the_address_each_kind_takes() {
-        // These name where something goes, which routing never reads.
-        const DESTINATION: [&str; 2] = ["work.move", "rental.route"];
+        use super::catalog::{self, Runs};
         let schema = super::describe();
         for (kind, arm) in operations(&schema) {
-            let runs = arm["x-runs"].as_str().unwrap();
+            let runs = catalog::spec(&kind).unwrap().runs;
             let takes = |key: &str| arm["properties"].get(key).is_some();
-            let by_machine = matches!(
-                runs,
-                "on_machine" | "on_session" | "on_work" | "on_pinned_work"
-            );
-            // `run.admit` is its request type, flattened behind a reference.
-            if kind != "run.admit" && !DESTINATION.contains(&kind.as_str()) {
-                assert_eq!(takes("machine"), by_machine, "{kind} runs {runs}");
-                if matches!(runs, "on_work" | "on_pinned_work" | "on_hub") {
-                    assert!(takes("work_id"), "{kind} runs {runs}");
+            // A Work or Session ID may also be the subject of a local command.
+            // work.move and rental.route name destinations, checkpoint.get
+            // checks the Work without following it.
+            let (machine, work) = match runs {
+                Runs::Here => (matches!(kind.as_str(), "work.move" | "rental.route"), None),
+                Runs::AllMachines => (false, Some(false)),
+                Runs::OnMachine => (true, Some(kind == "checkpoint.get")),
+                Runs::OnHub => (false, Some(true)),
+                Runs::OnSession | Runs::OnMachineOrWork | Runs::OnPinnedWork | Runs::OnWork => {
+                    (true, Some(true))
                 }
+                Runs::OnSteerTarget => (true, Some(kind == "steer.send")),
+            };
+            assert_eq!(takes("machine"), machine, "{kind} runs {runs:?}");
+            if let Some(work) = work {
+                assert_eq!(takes("work_id"), work, "{kind} runs {runs:?}");
+            }
+            if runs != Runs::Here {
+                assert_eq!(takes("target"), runs == Runs::OnSteerTarget, "{kind}");
+            }
+            if runs == Runs::OnSession {
+                assert!(takes("session_id"), "{kind} runs {runs:?}");
             }
         }
     }
@@ -927,7 +938,7 @@ mod tests {
                 let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
                 assert_eq!(arm["additionalProperties"], false, "{kind} accepts extras");
                 // Only a shared read decodes in a `subscribe` frame.
-                assert_eq!(arm["x-subscribable"], group == "Read", "{kind}");
+                assert!(group == "Read" || arm["x-subscribable"] == false, "{kind}");
                 arms.push(kind.to_owned());
             }
         }

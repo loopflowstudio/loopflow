@@ -1003,6 +1003,24 @@ mod tests {
                 receive(&mut client).await,
                 Some(ServerMessage::Welcome(_))
             ));
+            for raw in [
+                include_str!(
+                    "../../../loopflow-execution/tests/fixtures/dto/server/peer_read.json"
+                ),
+                include_str!(
+                    "../../../loopflow-execution/tests/fixtures/dto/server/peer_subscribe.json"
+                ),
+            ] {
+                let frame: ClientMessage = serde_json::from_str(raw).unwrap();
+                client.send(text(&frame)).await.unwrap();
+                let answer = receive(&mut client).await.unwrap();
+                assert!(
+                    matches!(&answer, ServerMessage::Error {
+                    code: ErrorCode::Invalid, message, ..
+                } if message.contains("over SSH")),
+                    "{answer:?}"
+                );
+            }
             let operation = Operation::Write(crate::lf::commands::write::Write::RunAnswer {
                 work_id: Some(loopflow_model::id::WorkId::new()),
                 machine: None,
@@ -1022,7 +1040,7 @@ mod tests {
                 let request = ClientMessage::PeerRequest {
                     id: id.into(),
                     operation,
-                    sender: Sender {
+                    sender: Box::new(Sender {
                         repository: RepositoryId::new(),
                         selection: Selection {
                             profile: Profile {
@@ -1044,7 +1062,7 @@ mod tests {
                             serde_json::json!({"LD_PRELOAD": "/tmp/planted"}),
                         )
                         .unwrap(),
-                    },
+                    }),
                     idempotency_key: None,
                 };
                 client.send(text(&request)).await.unwrap();

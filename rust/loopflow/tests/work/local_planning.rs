@@ -1742,16 +1742,15 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
     use loopflow_execution::durable::TaskId;
     use loopflow_execution::work::task::NewTask;
 
-    for (connected, mapped) in [(false, false), (false, true), (true, false), (true, true)] {
+    for mapped in [false, true] {
         let repo = TestRepo::new();
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("loopflow.db");
         let store = loopflow_execution::store::open_sqlite(&path).unwrap();
         let canonical = loopflow_execution::repository::discover(repo.path()).unwrap();
         let db = rusqlite::Connection::open(&path).unwrap();
-        let mut projects = Vec::new();
         let mut observations = Vec::new();
-        for name in ["source", "destination", "competing"] {
+        let [source, destination, competing] = ["source", "destination", "competing"].map(|name| {
             let wave = loopflow_execution::work::wave::Wave::new(
                 loopflow_model::id::WaveId::new(),
                 name.into(),
@@ -1784,15 +1783,8 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .unwrap();
                 observations.push(observed);
             }
-            projects.push(project);
-        }
-        // Linear arrives after the Waves: an unmapped one's Project is not in Linear.
-        if connected {
-            repo.create_file(
-                ".lf/config.yaml",
-                "planning:\n  provider: linear\n  team: fixture-team\n",
-            );
-        }
+            project
+        });
         let task = store
             .create_task(&NewTask {
                 parent_task_id: None,
@@ -1803,7 +1795,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .unwrap(),
                 due_date: None,
                 id: TaskId::from_issue("provider-issue"),
-                project_id: Some(projects[0].id.clone()),
+                project_id: Some(source.id.clone()),
                 title: "Refile me".into(),
                 description: "Original".into(),
             })
@@ -1819,14 +1811,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .unwrap();
         }
         let task = store.task(&task.id).unwrap().unwrap();
-        let _home = crate::test_support::EnvGuard::with_lf_home(&[], home.path());
-        let move_to = |wave: &str| {
-            loopflow_execution::ops::task::task_move_membership(
-                repo.path(),
-                task.id.as_str(),
-                Some(wave),
-            )
-        };
+        let refile = || store.move_task(&task.id, Some(&source.id), Some(&destination.wave_id));
         let revision = || {
             db.query_row(
                 "SELECT revision FROM store_revisions WHERE domain='planning'",
@@ -1837,19 +1822,18 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         };
         let before = revision();
         db.execute_batch("CREATE TRIGGER fail_refile BEFORE INSERT ON plan_changes BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END;").unwrap();
-        assert!(move_to("destination").is_err());
+        assert!(refile().is_err());
         db.execute_batch("DROP TRIGGER fail_refile").unwrap();
         assert_eq!(
             store.task(&task.id).unwrap().unwrap().project_id,
-            Some(projects[0].id.clone())
+            Some(source.id.clone())
         );
         assert!(store.pending_task_fields(&task.id).unwrap().is_empty());
         assert_eq!(revision(), before);
-        let reply = move_to("destination").unwrap();
-        assert_eq!(serde_json::to_value(reply).unwrap()["id"], task.id.as_str());
+        refile().unwrap();
         let moved = store.task(&task.id).unwrap().unwrap();
-        assert_eq!(moved.project_id, Some(projects[1].id.clone()));
-        assert_eq!(moved.wave_id, Some(projects[1].wave_id.clone()));
+        assert_eq!(moved.project_id, Some(destination.id.clone()));
+        assert_eq!(moved.wave_id, Some(destination.wave_id.clone()));
         assert_eq!(moved.revision, task.revision + 1);
         assert!(moved.worktree.is_none());
         // An unmapped Task has no tracker object to edit: its creation carries
@@ -1861,63 +1845,60 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         }
         assert_eq!(
             changes[0].value,
-            serde_json::json!(WorkValue::TaskProject(Some(projects[1].id.to_string())))
+            serde_json::json!(WorkValue::TaskProject(Some(destination.id.to_string())))
         );
-        // A repeated command may refresh exchange status, but cannot edit the Task
-        // or enqueue another membership effect.
+        // Repeating the move cannot enqueue another tracker action.
         let before = store.task(&task.id).unwrap().unwrap();
-        move_to("destination").unwrap();
+        refile().unwrap();
         assert_eq!(store.task(&task.id).unwrap().unwrap(), before);
         assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
-        if mapped {
-            let mut incoming = original.clone();
-            incoming.item.description = "Incoming after refiling".into();
-            incoming.item.revision = Some("2026-10-08T14:00:00Z".into());
-            incoming.observed_at += 1;
-            store
-                .seed_issue(&canonical.to_string(), "linear", &incoming)
-                .unwrap();
-            let retained = store.task(&task.id).unwrap().unwrap();
-            assert_eq!(retained.project_id, Some(projects[1].id.clone()));
-            assert_eq!(retained.description, "Incoming after refiling");
-            assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
-            let mut other = incoming.project.clone().unwrap();
-            // Preserve the duplicate slug: exact provider IDs must beat names.
-            other.id = "competing".into();
-            other.revision = Some("2026-10-08T14:01:00Z".into());
-            incoming.project = Some(other);
-            incoming.item.project_id = Some("competing".into());
-            incoming.observed_at += 1;
-            incoming.item.revision = Some("2026-10-08T14:01:00Z".into());
-            store
-                .seed_issue(&canonical.to_string(), "linear", &incoming)
-                .unwrap();
-            // The unsent refiling is sent after Linear's move and wins, rebased
-            // onto the move it replaces.
-            let rebased = store.pending_task_fields(&task.id).unwrap();
-            assert_eq!(rebased.len(), 1);
-            assert_eq!(
-                (&rebased[0].id, &rebased[0].value),
-                (&changes[0].id, &changes[0].value)
-            );
-            assert_eq!(
-                store.task(&task.id).unwrap().unwrap().project_id,
-                Some(projects[1].id.clone())
-            );
-            assert_eq!(
-                store.task_tracker_state(&task.id).unwrap().state,
-                loopflow_execution::store::PlanningState::Available
-            );
-        }
+        let mut incoming = original;
+        incoming.item.description = "Incoming after refiling".into();
+        incoming.item.revision = Some("2026-10-08T14:00:00Z".into());
+        incoming.observed_at += 1;
+        store
+            .seed_issue(&canonical.to_string(), "linear", &incoming)
+            .unwrap();
+        let retained = store.task(&task.id).unwrap().unwrap();
+        assert_eq!(retained.project_id, Some(destination.id.clone()));
+        assert_eq!(retained.description, "Incoming after refiling");
+        assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
+        let mut other = incoming.project.clone().unwrap();
+        // Preserve the duplicate slug: exact provider IDs must beat names.
+        other.id = "competing".into();
+        other.revision = Some("2026-10-08T14:01:00Z".into());
+        incoming.project = Some(other);
+        incoming.item.project_id = Some("competing".into());
+        incoming.observed_at += 1;
+        incoming.item.revision = Some("2026-10-08T14:01:00Z".into());
+        store
+            .seed_issue(&canonical.to_string(), "linear", &incoming)
+            .unwrap();
+        // The unsent refiling is sent after Linear's move and wins, rebased
+        // onto the move it replaces.
+        let rebased = store.pending_task_fields(&task.id).unwrap();
+        assert_eq!(rebased.len(), 1);
+        assert_eq!(
+            (&rebased[0].id, &rebased[0].value),
+            (&changes[0].id, &changes[0].value)
+        );
+        assert_eq!(
+            store.task(&task.id).unwrap().unwrap().project_id,
+            Some(destination.id.clone())
+        );
+        assert_eq!(
+            store.task_tracker_state(&task.id).unwrap().state,
+            loopflow_execution::store::PlanningState::Available
+        );
         db.execute(
             "UPDATE projects SET created_at=created_at+10 WHERE id=?1",
-            [projects[2].id.as_str()],
+            [competing.id.as_str()],
         )
         .unwrap();
         let reopened = loopflow_execution::store::open_sqlite(&path).unwrap();
         assert_eq!(
             reopened.task(&task.id).unwrap().unwrap().project_id,
-            Some(projects[1].id.clone())
+            Some(destination.id.clone())
         );
         assert_eq!(
             reopened.pending_task_fields(&task.id).unwrap(),
@@ -1930,10 +1911,12 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             [task.id.as_str()],
         )
         .unwrap();
-        move_to("source").unwrap();
+        store
+            .move_task(&task.id, Some(&destination.id), Some(&source.wave_id))
+            .unwrap();
         assert_eq!(
             store.task(&task.id).unwrap().unwrap().project_id,
-            Some(projects[0].id.clone())
+            Some(source.id.clone())
         );
         assert_eq!(
             db.query_row(

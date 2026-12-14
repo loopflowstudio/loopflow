@@ -77,7 +77,7 @@ impl TaskPeer {
 
 /// Resolve an execution owner using the local registry first, then the hub
 /// for rentals. The returned rental route lives only in OpenSSH's config.
-pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
+pub(crate) fn owner_machine(id: &MachineId) -> Result<Machine> {
     if let Some(store) = read_registry()? {
         if let Some(machine) = loopflow_execution::store::machines::machine_by_id(&store, id)?
             .filter(|machine| !machine.route.is_empty())
@@ -450,7 +450,6 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             &cli.command,
             Some(
                 Commands::Open(_)
-                    | Commands::Desktop { .. }
                     | Commands::Steer { .. }
                     | Commands::Ws { .. }
                     | Commands::Worktree { .. }
@@ -531,10 +530,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
     if !execution
         && work.short_name.is_some()
         && (connects
-            || (matches!(
-                &cli.command,
-                Some(Commands::Open(_) | Commands::Desktop { .. })
-            ) && !overview)
+            || (matches!(&cli.command, Some(Commands::Open(_))) && !overview)
             || loopflow_model::id::WaveId::parse(&id).is_ok())
         && (overview
             || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()
@@ -556,11 +552,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
 
 fn launch_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
-        Some(
-            Commands::Desktop { .. }
-            | Commands::Open(_)
-            | Commands::Page { .. },
-        )
+        Some(Commands::Open(_) | Commands::Page { .. })
         | Some(Commands::Task {
             cmd: TaskCommand::Show { .. } | TaskCommand::Location { .. },
         })
@@ -1251,14 +1243,9 @@ mod tests {
     }
 
     #[test]
-    fn presentation_commands_do_not_route_to_the_execution_machine() {
-        for argv in [
-            ["desktop", "shell", "t", "--id", "s"].as_slice(),
-            ["open"].as_slice(),
-        ] {
-            let cli = Cli::try_parse_from(["lf", "--work", "LOO-427"].iter().chain(argv)).unwrap();
-            assert_eq!(launch_task(&cli), None);
-        }
+    fn open_does_not_route_to_the_execution_machine() {
+        let cli = Cli::try_parse_from(["lf", "--work", "LOO-427", "open"]).unwrap();
+        assert_eq!(launch_task(&cli), None);
     }
 
     #[test]

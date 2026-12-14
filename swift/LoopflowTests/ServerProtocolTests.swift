@@ -418,7 +418,7 @@ struct ServerProtocolTests {
         #expect(machine["label"] == .string("studio"))
     }
 
-    @Test(arguments: ["status", "welcome"], [32])
+    @Test(arguments: ["status", "welcome"], [ServerProtocol.minRevision - 1])
     func rejectsEarlierGreetings(_ name: String, revision: Int) throws {
         var greeting = try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any])
         greeting["revision"] = revision
@@ -569,6 +569,8 @@ struct ServerProtocolTests {
                                                            machine: nil, shellID: "one", rows: 1, cols: 1)),
             ("workspace_shell_attach", .workspaceShellAttach(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
                                                              machine: nil, shellID: "one")),
+            ("workspace_shell_close", .workspaceShellClose(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
+                                                            machine: nil, shellID: "one")),
             ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false, work: nil, machine: nil))),
             ("session_rename", .command(.sessionRename(id: session, name: "name", work: nil, machine: nil))),
         ]

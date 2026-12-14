@@ -7232,12 +7232,13 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(found["status"]["id"], session.as_str());
     let details = laptop.subscribe(&detail).unwrap();
     assert_eq!(reading(&mut laptop, &details), found);
-    rusqlite::Connection::open(plan.remote.path().unwrap())
-        .unwrap()
-        .execute(
-            "UPDATE agent_sessions SET title='Renamed on the holder' WHERE id=?1",
-            [session.as_str()],
-        )
+    laptop
+        .request(Write::SessionRename {
+            session_id: session.clone(),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            machine: None,
+            name: "Renamed on the holder".into(),
+        })
         .unwrap();
     assert_eq!(
         reading(&mut laptop, &details)["status"]["title"],
@@ -7531,11 +7532,15 @@ fn protocol_v2_gateway_runs_work_by_id() {
     }));
     let stop = &run["steps"][0]["stop"];
 
-    // Runs list by Work ID from its Machine, and pausing names the current one.
+    // The gateway can list by Work, by Machine alone, or by both.
     let run_id = RunId::from_raw(admitted["run_id"].as_str().unwrap());
-    for machine in [None, Some(mini_id.clone())] {
+    for (work_id, machine) in [
+        (Some(work.clone()), None),
+        (Some(work.clone()), Some(mini_id.clone())),
+        (None, Some(mini_id.clone())),
+    ] {
         let runs = phone.request(Operation::Read(Read::RunList {
-            work_id: Some(work.clone()),
+            work_id,
             machine,
             current: true,
             after: None,
@@ -7927,10 +7932,17 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let resent = steer_there(message, request_id);
     assert_eq!(resent["type"], "response", "{resent}");
     assert_eq!(resent["result"], json!(receipt));
-    assert_eq!(
-        plan.remote.session_steers(id, 0, 32).unwrap().items.len(),
-        1
-    );
+    let steers = phone.request(Operation::Server(
+        loopflow::server::wire::ServerOperation::SessionSteers {
+            session_id: id.into(),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            machine: None,
+            after: 0,
+            limit: 32,
+        },
+    ));
+    assert_eq!(steers["items"].as_array().unwrap().len(), 1);
+    assert_eq!(steers["items"][0]["steer"]["id"], receipt.steer_id.as_str());
     let delivered = phone.request(Operation::Read(delivery_there()));
     assert_eq!(
         deliveries.reading(&delivery_id).unwrap().unwrap()["body"],

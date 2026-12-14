@@ -1,5 +1,5 @@
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and Machine servers together
-to protocol revision 34. Older clients receive `incompatible`. Rebuild existing
+to protocol revision 35. Older clients receive `incompatible`. Rebuild existing
 review pages with `lf page build` to update their embedded revision.
 
 - **Checkout diffs.** For `lf work diff <ID> --json` and its `--files` variant,
@@ -14,4 +14,4 @@ review pages with `lf page build` to update their embedded revision.
   `machine.state`.
 
 Loopflow Mobile can recover unconfirmed Work creations saved on revisions 32
-and 33. Earlier phone drafts used checkout paths and cannot be replayed.
+through 34. Earlier phone drafts used checkout paths and cannot be replayed.

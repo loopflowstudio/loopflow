@@ -848,7 +848,7 @@ struct ServerClientTests {
         await server.stop()
     }
 
-    @Test(arguments: [30, 31, 32, 33, ServerProtocol.revision + 1])
+    @Test(arguments: 30...(ServerProtocol.revision + 1))
     func creationRecoveryUsesTheSavedRevision(_ version: Int) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

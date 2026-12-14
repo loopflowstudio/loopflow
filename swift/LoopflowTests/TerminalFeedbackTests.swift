@@ -19,9 +19,10 @@ struct TerminalFeedbackTests {
         pool.lastMountedSize = CGSize(width: 320, height: 360)
         let passage = "A distinctive reading passage long enough to wrap across several terminal rows"
         let below = "The newest terminal output"
+        let rows = (1...65).map { "Output row \($0)" }.joined(separator: "\n")
         let script = """
             printf '%s\\n' '\(passage)'
-            for n in $(seq 1 65); do printf 'Output row %s\\n' "$n"; done
+            printf '%s\\n' '\(rows)'
             printf '%s\\n' '\(below)'
             exec /bin/cat
             """

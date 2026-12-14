@@ -1,4 +1,4 @@
-//! Desktop Wave lifecycle, saved Work identity, and legacy area import.
+//! Named Work identity and legacy area import.
 
 use std::path::Path;
 
@@ -85,13 +85,6 @@ impl Lab {
         serde_json::to_value(added).unwrap()
     }
 
-    fn remove_wave(&self, wave: &str, preview: bool) -> Value {
-        let _env = crate::support::EnvGuard::with_lf_home(&[], self.home.path());
-        let removal =
-            loopflow_execution::ops::wave_lifecycle::remove(self.path(), wave, preview).unwrap();
-        serde_json::to_value(removal).unwrap()
-    }
-
     fn task(&self, wave: &str, title: &str) -> String {
         self.lf(&[
             "work", "create", "--parent", wave, "--title", title, "--json",
@@ -124,122 +117,6 @@ impl Lab {
 
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).to_string()
-}
-
-#[test]
-fn removing_an_empty_wave_keeps_its_legacy_files_and_history() {
-    let lab = Lab::new();
-    let goal = ".lf/wave/research/GOAL.md";
-    lab.repo
-        .create_file(goal, "## Objective\n\nResearch notes\n");
-    lab.repo.stage_all();
-    lab.repo.commit("Legacy goal");
-    let added = lab.create_wave("research");
-    let head = git(&lab, &["rev-parse", "HEAD"]);
-    let preview = lab.remove_wave("research", true);
-    assert_eq!(preview["summary"][0], "research has no Tasks or Sessions.");
-    assert_eq!(preview["summary"][1], "Work memory follows the repository.");
-
-    let removed = lab.remove_wave("research", false);
-    assert_eq!(removed["id"], added["id"]);
-    assert_eq!(removed["files"]["state"], "unchanged");
-    assert!(lab.path().join(goal).is_file());
-    assert_eq!(git(&lab, &["rev-parse", "HEAD"]), head);
-    assert!(git(&lab, &["status", "--porcelain"]).is_empty());
-    assert!(lab.live_waves().is_empty());
-    let history = lab.lf(&["work", "status", "research", "--json"]);
-    assert_eq!(history["task"]["id"], added["id"]);
-    assert_eq!(history["task"]["status"], "canceled");
-    assert!(history["task"]["ended_at"].is_number());
-
-    let again = lab.remove_wave("research", false);
-    assert_eq!(again["already_removed"], true);
-    assert_eq!(again["summary"][0], "research was already removed.");
-
-    let fresh = lab.create_wave("research");
-    assert_eq!(fresh["created"], true);
-    assert_ne!(fresh["id"], added["id"], "re-adding mints a fresh Wave");
-
-    // Desktop retries by id; the old id never reaches the new Wave at its address.
-    let by_old_id = lab.remove_wave(added["id"].as_str().unwrap(), false);
-    assert_eq!(by_old_id["already_removed"], true);
-    assert_eq!(lab.live_waves(), ["research"]);
-    assert!(lab.path().join(".lf/wave/research").exists());
-}
-
-#[test]
-fn removing_a_wave_with_work_moves_open_tasks_and_keeps_history() {
-    let lab = Lab::new();
-    let desktop = lab.create_wave("desktop");
-    let unstarted = lab.task("desktop", "Backlog idea");
-    let started = lab.task("desktop", "Started work");
-    let placed = lab.lf(&["checkout", &started, "--json"]);
-    let closed = lab.task("desktop", "Closed work");
-    lab.lf(&["task", "abandon", &closed, "--json"]);
-
-    let preview = lab.remove_wave("desktop", true);
-    assert_eq!(preview["moved"].as_array().unwrap().len(), 2);
-    assert_eq!(preview["completed_tasks"], 1);
-    let summary = preview["summary"].to_string();
-    assert!(
-        summary.contains("2 open Tasks move to the repository (1 started keeps its worktree"),
-        "{summary}"
-    );
-    assert!(
-        summary.contains("1 completed Task stays readable"),
-        "{summary}"
-    );
-
-    // An interrupted removal: one Task already moved by hand.
-    lab.lf(&["work", "update", &unstarted, "--parent", "none"]);
-    let removed = lab.remove_wave("desktop", false);
-    assert_eq!(removed["moved"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        lab.wave_of(&closed),
-        desktop["id"],
-        "closed work keeps its history"
-    );
-    for task in [&unstarted, &started] {
-        assert!(lab.wave_of(task).is_null(), "{task} left the Wave");
-    }
-    let after = lab.lf(&["work", "pane", &started, "--json"]);
-    assert_eq!(after["execution"]["worktree"], placed["worktree"]);
-    assert!(lab.live_waves().is_empty());
-
-    let show = lab.lf(&["work", "status", removed["id"].as_str().unwrap(), "--json"]);
-    assert_eq!(show["task"]["id"], removed["id"]);
-}
-
-#[test]
-fn removing_a_child_wave_moves_tasks_and_memory_to_its_parent() {
-    let lab = Lab::new();
-    let product = lab.create_wave("product");
-    lab.create_wave("product/desktop");
-    lab.create_wave("product/cli");
-    let saved = lab.lf(&[
-        "memory",
-        "add",
-        "--wave",
-        "product/desktop",
-        "Keep sidebars narrow.",
-        "--json",
-    ]);
-    let task = lab.task("product/desktop", "Sidebar");
-
-    let preview = lab.remove_wave("product/desktop", true);
-    assert_eq!(preview["destination"], "product");
-    assert!(preview["summary"]
-        .as_array()
-        .unwrap()
-        .contains(&serde_json::json!("Work memory follows product.")));
-    let removed = lab.remove_wave("product/desktop", false);
-    assert_eq!(removed["destination"], "product");
-    assert_eq!(lab.wave_of(&task), product["id"]);
-    let memory = lab.lf(&["memory", "list", "--wave", "product", "--local", "--json"]);
-    assert_eq!(memory["entries"][0]["id"], saved["id"]);
-    assert_eq!(memory["entries"][0]["body"], "Keep sidebars narrow.");
-    assert_eq!(lab.live_waves(), ["product", "product/cli"]);
-    assert!(!lab.path().join(".lf/wave").exists());
 }
 
 #[test]
@@ -305,7 +182,15 @@ fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_remov
         .unwrap();
     assert!(cloned.status.success());
     // The clone still has .lf/wave/archive; the store retires that id.
-    lab.remove_wave("archive", false);
+    {
+        let _env = crate::support::EnvGuard::with_lf_home(&[], lab.home.path());
+        let store = loopflow_execution::runtime::block_on(
+            loopflow_execution::ops::planning_sync::planning_store(),
+        )
+        .unwrap();
+        let archive = loopflow_model::id::WaveId::parse(archive_id).unwrap();
+        store.sqlite.retire_waves(&[archive], "Archived").unwrap();
+    }
     let research = clone.join(".lf/wave/research");
     std::fs::create_dir_all(&research).unwrap();
     std::fs::write(research.join("GOAL.md"), "## Objective\n\nResearch\n").unwrap();

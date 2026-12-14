@@ -1,22 +1,18 @@
 //! Set up each area of work once: a Wave's imported or stored settings and your
 //! own `lf set` values choose how its work runs, with no flags.
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use loopflow::lf::commands::read::Read;
 use loopflow_execution::engine::config::ScopeTarget;
 use loopflow_execution::machine::client::Connection;
+use loopflow_model::id::WorkId;
+use loopflow_model::revisions::Revisions;
 use loopflow_test_support::{MachineServer, TestRepo};
+use serde::Deserialize;
 use serde_json::Value;
 
 fn lf(repo: &Path, home: &Path, args: &[&str]) -> std::process::Output {
-    command(repo, home, args)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
-}
-
-fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
     // A routed launch signs the shared provider home in, which is the Keychain
     // for Claude on macOS; keep it out of the real one.
     let bin = home.join("bin");
@@ -27,8 +23,7 @@ fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
     )
     .unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-    command
+    Command::new(env!("CARGO_BIN_EXE_lf"))
         .env_clear()
         .env("HOME", home)
         .env("LF_HOME", home)
@@ -37,8 +32,9 @@ fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
         .env("USER", "fixture")
         .env("NO_COLOR", "1")
         .current_dir(repo)
-        .args(args);
-    command
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 #[test]
@@ -51,18 +47,18 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
         &["work", "create", "--name", "frontend"][..],
         &["work", "create", "--name", "design", "--parent", "frontend"],
     ] {
-        let created = command(repo.path(), home.path(), args).output().unwrap();
+        let created = lf(repo.path(), home.path(), args);
         assert!(created.status.success(), "{created:?}");
     }
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
     let socket = loopflow_execution::machine::socket_path_at(home.path()).unwrap();
     let mut connection = Connection::open_at(&socket).unwrap();
-    let work: Value = json(lf(
+    let work = json(lf(
         repo.path(),
         home.path(),
         &["work", "show", "frontend/design", "--json"],
     ));
-    let work_id = serde_json::from_value(work["work"]["id"].clone()).unwrap();
+    let work_id = WorkId::deserialize(&work["work"]["id"]).unwrap();
     let watch = connection
         .subscribe(Read::ConfigScope {
             target: ScopeTarget::General,
@@ -73,49 +69,39 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
     let mut agent = |value: &str, source: &str| {
         let frame = connection.reading(&watch).unwrap().expect("watch ended");
         assert!(frame["unavailable"].is_null(), "{frame}");
-        assert_eq!(
-            frame["body"]["settings"]["agent"]["value"], value,
-            "{frame}"
-        );
-        let candidates = frame["body"]["settings"]["agent"]["candidates"]
+        let setting = &frame["body"]["settings"]["agent"];
+        assert_eq!(setting["value"], value, "{frame}");
+        let selected = setting["candidates"]
             .as_array()
-            .unwrap();
-        let selected = candidates
+            .unwrap()
             .iter()
             .find(|candidate| candidate["reason"] == "selected")
             .unwrap();
         assert_eq!(selected["source"], source);
+        Revisions::deserialize(&frame["read_at"]).unwrap()
     };
-    agent("claude", "repository");
-    let connection = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    let revision = || {
-        connection
-            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
-            .unwrap()
-    };
-    let before = revision();
+    // Startup maintenance can update SQLite statistics without changing any watched data.
+    let before = agent("claude", "repository");
     repo.create_file(".lf/config.local.yaml", "agent: codex\n");
-    agent("codex", "personal");
+    assert_eq!(agent("codex", "personal"), before);
     repo.create_file(".lf/config.local.yaml", "agent: pi\n");
-    agent("pi", "personal");
+    assert_eq!(agent("pi", "personal"), before);
     std::fs::remove_file(repo.path().join(".lf/config.local.yaml")).unwrap();
-    agent("claude", "repository");
+    assert_eq!(agent("claude", "repository"), before);
     std::fs::write(home.path().join("config.yaml"), "agent: opencode\n").unwrap();
-    agent("claude", "repository");
-    assert_eq!(revision(), before);
-    let written = command(
+    assert_eq!(agent("claude", "repository"), before);
+    let written = lf(
         repo.path(),
         home.path(),
         &["--work", "frontend", "config", "set", "agent", "codex"],
-    )
-    .output()
-    .unwrap();
+    );
     assert!(
         written.status.success(),
         "{}",
         String::from_utf8_lossy(&written.stderr)
     );
-    agent("codex", "personal");
+    let after = agent("codex", "personal");
+    assert!(after.0["planning"] > before.0["planning"]);
 }
 
 fn json(output: std::process::Output) -> Value {

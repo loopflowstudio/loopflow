@@ -71,7 +71,7 @@ pub(super) fn read(
             .iter()
             .map(|machine| {
                 scope.spawn(move || {
-                    pool.query_resident(machine, source, MACHINE_READ_TIME)
+                    pool.query(machine, None, source, MACHINE_READ_TIME)
                         .and_then(|response| Ok(serde_json::from_value(response.result)?))
                 })
             })

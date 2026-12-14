@@ -345,7 +345,7 @@ pub(crate) fn open_session(
                 settings: crate::config::settings::invocation_yaml()?,
                 placement,
             },
-            None,
+            crate::machine::client::PeerScope::Resident,
             None,
             crate::engine::ErrorCode::OutcomeUnknown,
             None,
@@ -1298,18 +1298,6 @@ pub fn relay_args(args: &[String]) -> Option<Relay> {
         session,
         json_session,
     })
-}
-
-/// Paint an ended Desktop shell's retained screen without starting execution.
-pub fn shell_history(terminal: &TerminalId) -> Result<()> {
-    if let Some(screen) = snapshot::last_screen(terminal.as_str()) {
-        if std::env::var_os(STREAM_ENV).is_some() {
-            io::stdout().write_all(&wire::frame(Tag::Snapshot, &screen))?;
-        } else {
-            io::stdout().write_all(&screen)?;
-        }
-    }
-    Ok(())
 }
 
 pub const OPEN_RECEIPT_ENV: &str = "LF_OPEN_RECEIPT";

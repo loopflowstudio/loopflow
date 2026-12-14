@@ -21,7 +21,6 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 - `legacy_wave_imports`: repo_id, path, work_id
 - `local_work_settings`: work_id, key, value_json
-- `wave_lifecycle_operations`: id, repo, wave_id, kind, operation_json
 - `waves`: id, name, repo, created_at, parent_wave_id, promoted_at, retired_at, superseded_by_wave_id, retirement_reason, work_state, work_terminal_at, ~~current_project_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_lf_process_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_pid~~ (leaving → LOO-995, remove_chapters), ~~project_activation_os_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_ended_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_exit_code~~ (leaving → LOO-995, remove_chapters), ~~project_activation_error~~ (leaving → LOO-995, remove_chapters)
 - `work_local`: work_id, open_at, paused_at, paused_by, stopping_sessions, completion_request, completion_error
 - `work_pins` — **leaving → LOO-1274, single_writer_run_session_steer_move**: work_id, pinned_at
@@ -162,6 +161,8 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## Leaving the store
 
 - `blob_tokens` — **leaving → LOO-1228, remove_blob_tokens**: sha, lines, bytes, tokens
+- `dashboard_arrangements` — **leaving → LOO-1279, retire_step6_remnants**: repository_id, dashboard_id, expression_key, selection_json, arrangement_json
+- `dashboards` — **leaving → LOO-1279, retire_step6_remnants**: repository_id, id, revision, expression_key, name, pinned, slots_json
 - `git_tracker_changes` — **leaving → LOO-938, plan_hub**: id, record_table, mutation, object_id, field, clock
 - `git_tracker_conflicts` — **leaving → LOO-938, plan_hub**: repo, kind, object_id, reason, active
 - `git_tracker_destinations` — **leaving → LOO-938, plan_hub**: repo, id, endpoint, reference, fetched_revision, fetch_error, publication_revision, publication_state, publication_digest, publication_error
@@ -188,10 +189,12 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_checkouts` — **leaving → LOO-1273, workspace_delivery**: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug, workspace_id
 - `task_deletions` — **leaving → LOO-954, unused_store_members**: wave_id, issue_id, identifier, confirmed_at
 - `task_issue_identities` — **leaving → LOO-954, unused_store_members**: wave_id, issue_id, identifier
+- `task_orders` — **leaving → LOO-1279, retire_step6_remnants**: repository_id, task_ids_json
 - `task_pr_repair_incidents` — **leaving → LOO-954, unused_store_members**: task_pr_id, kind, occurred_at
 - `task_prs` — **leaving → LOO-1273, workspace_delivery**: id, task_id, sequence, slug, branch, base_commit, publication_requested_at, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), github_number, github_url, merge_commit, abandoned_at, created_at, updated_at, github_head_sha, ci_observation, parent_pr_id, github_observation, linear_attachment_id, linear_comment_id, linear_link_error, merge_mode, merge_requested_at, merge_head_sha, merged_at, merge_tracking_complete, ~~repair_tracking_complete~~ (leaving → LOO-954, unused_store_members), pr_title, pr_body, pr_copy_head_sha, historical
 - `tool_responses` — **leaving → LOO-954, unused_store_members**: id, work_kind, work_id, request_id, choice, responded_at
 - `tracker_wave_projects` — **leaving → LOO-995, remove_chapters**: wave_id, project_id, position
+- `wave_lifecycle_operations` — **leaving → LOO-1279, retire_step6_remnants**: id, repo, wave_id, kind, operation_json
 - `work_pane_layouts` — **leaving → LOO-954, unused_store_members**: repository_id, kind, work_id, layout_json
 
 ## Store change revision
@@ -202,12 +205,6 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 - `people`: id, name
 - `task_ownership`: id, task_id, kind, person, machine_id, at, ordered_at, ~~written_here~~ (leaving → LOO-954, unused_store_members), person_key, machine_label, writer_machine_id, person_id, seen
-
-## Retired Dashboards
-
-- `dashboard_arrangements`: repository_id, dashboard_id, expression_key, selection_json, arrangement_json
-- `dashboards`: repository_id, id, revision, expression_key, name, pinned, slots_json
-- `task_orders`: repository_id, task_ids_json
 
 ## Desktop shell
 

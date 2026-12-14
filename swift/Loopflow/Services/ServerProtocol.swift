@@ -5,8 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     /// Uses Work identities in checkout changes, diffs and creation receipts.
-    public static let revision = 34
-    public static let minRevision = 34
+    public static let revision = 35
+    public static let minRevision = 35
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -249,6 +249,7 @@ public enum ServerOperation: Encodable, Sendable {
     /// A ticket for a Workspace shell's running terminal, like `sessionAttach`;
     /// an ended or unknown shell is `not_found`.
     case workspaceShellAttach(WorkspaceId, machine: String?, shellID: String)
+    case workspaceShellClose(WorkspaceId, machine: String?, shellID: String)
 
     private enum Keys: String, CodingKey {
         case kind, bytes, request, rows, cols, machine, settings, terminalID = "terminal_id"
@@ -333,6 +334,12 @@ public enum ServerOperation: Encodable, Sendable {
         case .workspaceShellAttach(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("workspace.shell.attach", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
+            try box.encode(shellID, forKey: .shellID)
+        case .workspaceShellClose(let workspace, let machine, let shellID):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("workspace.shell.close", forKey: .kind)
             try box.encode(workspace, forKey: .workspaceID)
             try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)

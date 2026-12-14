@@ -1,10 +1,9 @@
 //! Released Desktop roadmap, Task status and peer reads.
 
-use loopflow_execution::store::selections;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -17,12 +16,13 @@ use crate::lf::commands::task_row::{
 use loopflow_execution::durable::{TaskSection, TaskState};
 use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
+use loopflow_execution::store::selections::{task_activity, TaskActivity};
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
-use loopflow_storage::sqlite::selections::{task_selection_states, TaskSelectionReading};
+use loopflow_storage::sqlite::selections::{task_selection_states, task_sort_key};
 use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use loopflow_storage::sqlite::TaskPlanLinks;
 use loopflow_storage::work::task::{
@@ -449,7 +449,7 @@ pub struct RoadmapTask {
     pub reference: TaskReferenceSnapshot,
     /// Effective lifecycle, including planning withdrawal of never-started work.
     pub lifecycle: TaskState,
-    /// The same lifecycle, section and conversation activity states as selections.
+    /// Lifecycle, section and observed conversation activity for this Task.
     pub selection_states: BTreeSet<loopflow_storage::work::selection::SelectionState>,
     pub runtime: Option<TaskRuntimeSnapshot>,
     pub next_move: NextMove,
@@ -1499,8 +1499,6 @@ struct SharedTaskReads {
     local_machine: loopflow_model::durable::MachineId,
     /// The released roadmap presents these areas as Waves, without their Task details.
     represented_areas: HashSet<String>,
-    /// One bulk activity and order reading per repository, shared across Waves.
-    selections: Mutex<HashMap<loopflow_model::durable::RepositoryId, Arc<TaskSelectionReading>>>,
 }
 
 impl SharedTaskReads {
@@ -1510,25 +1508,7 @@ impl SharedTaskReads {
             machines: store.machines().await?,
             local_machine,
             represented_areas: HashSet::new(),
-            selections: Default::default(),
         })
-    }
-
-    fn selections(
-        &self,
-        store: &SharedStore,
-        repository: &loopflow_model::durable::RepositoryId,
-    ) -> Result<Arc<TaskSelectionReading>> {
-        let mut selections = self.selections.lock().expect("selection memo poisoned");
-        match selections.entry(repository.clone()) {
-            std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.get().clone()),
-            std::collections::hash_map::Entry::Vacant(entry) => Ok(entry
-                .insert(Arc::new(selections::task_selection_reading(
-                    &store.sqlite,
-                    repository,
-                )?))
-                .clone()),
-        }
     }
 }
 
@@ -1685,15 +1665,6 @@ fn snapshot_tasks(
     shared: &SharedTaskReads,
 ) -> Result<Vec<RoadmapTask>> {
     let mut details = snapshot_task_details(store, tasks.iter().collect(), probe_pr_empty, shared)?;
-    let mut orders = HashMap::new();
-    for repository in details
-        .iter()
-        .map(|task| task.task.repository_id.clone())
-        .collect::<HashSet<_>>()
-    {
-        let id = loopflow_model::durable::RepositoryId::from_raw(repository.as_str());
-        orders.insert(repository, shared.selections(store, &id)?);
-    }
     let starts = store.sqlite.task_start_times(
         details
             .iter()
@@ -1701,7 +1672,7 @@ fn snapshot_tasks(
             .map(|task| task.task.id.as_str()),
     )?;
     details.sort_by_cached_key(|task| {
-        orders[task.task.repository_id.as_str()].order.key(
+        task_sort_key(
             task.task.id.as_str(),
             task.task.rank,
             starts.get(task.task.id.as_str()).copied(),
@@ -1774,11 +1745,16 @@ fn gather_task_details(
     details.into_iter().map(|(_, detail)| detail).collect()
 }
 
+struct RepositoryReads {
+    path: String,
+    you: loopflow_storage::sqlite::task_ownership::You,
+    activity: TaskActivity,
+}
+
 /// Everything the Task details of one reading share: the reading's own
 /// reads, the durable facts of exactly these Tasks, and each Task's Workflow.
 struct DetailReads<'a> {
     shared: &'a SharedTaskReads,
-    selection_readings: HashMap<loopflow_model::durable::RepositoryId, Arc<TaskSelectionReading>>,
     facts: loopflow_storage::sqlite::TaskDetailFacts,
     planning_connections: HashMap<String, bool>,
     /// Each Task's own Workflow, else its Wave's, repository's or the builtin
@@ -1787,17 +1763,9 @@ struct DetailReads<'a> {
         loopflow_model::durable::TaskId,
         (String, Option<loopflow_execution::config::ConfigSource>),
     >,
-    /// Each Task Wave's name, which selects its agent; read once per Wave.
-    /// Each repository's checkout, where a Task without a worktree resolves
-    /// its agent; read once per repository.
-    repositories: HashMap<loopflow_model::durable::RepositoryId, std::path::PathBuf>,
+    repositories: HashMap<loopflow_model::durable::RepositoryId, RepositoryReads>,
     work_settings:
         HashMap<loopflow_model::durable::TaskId, Vec<loopflow_storage::sqlite::WorkSettings>>,
-    /// You in each Task's repository, which recognizes your claims; read once per repository.
-    you: HashMap<
-        loopflow_model::durable::RepositoryId,
-        loopflow_storage::sqlite::task_ownership::You,
-    >,
     /// Each Task's latest Graph and what its execution reads, asked once.
     graphs:
         HashMap<loopflow_model::durable::TaskId, loopflow_storage::graph_process::GraphExecution>,
@@ -1840,14 +1808,6 @@ impl<'a> DetailReads<'a> {
                 TaskSection::of(state, owned, remote, held) != TaskSection::Backlog
             })
         });
-        let mut selection_readings = HashMap::new();
-        for repository in tasks
-            .iter()
-            .map(|task| &task.repository_id)
-            .collect::<HashSet<_>>()
-        {
-            selection_readings.insert(repository.clone(), shared.selections(store, repository)?);
-        }
         let mut planning_connections = HashMap::new();
         for open in facts.tracker_actions.values() {
             planning_connections
@@ -1860,26 +1820,28 @@ impl<'a> DetailReads<'a> {
         let execution = store.sqlite.graph_execution_facts(graphs.values(), &ids)?;
         let mut selections = HashMap::new();
         let mut repositories = HashMap::new();
-        let mut you = HashMap::new();
         for task in tasks {
             if let std::collections::hash_map::Entry::Vacant(entry) =
                 repositories.entry(task.repository_id.clone())
             {
-                let repo = loopflow_execution::ops::task::repository_for_task(store, task)?;
-                you.insert(
-                    task.repository_id.clone(),
-                    loopflow_execution::store::ownership::you(
+                let path = facts
+                    .repository_paths
+                    .get(&task.repository_id)
+                    .ok_or_else(|| anyhow!("Task {} repository is unavailable", task.id))?;
+                entry.insert(RepositoryReads {
+                    activity: task_activity(&store.sqlite, path)?,
+                    you: loopflow_execution::store::ownership::you(
                         &store.sqlite,
                         &task.repository_id,
-                        &repo,
+                        Path::new(path),
                     )?,
-                );
-                entry.insert(repo);
+                    path: path.clone(),
+                });
             }
             let selection = match facts.graph_names.get(&task.id) {
                 Some(name) => (name.clone(), None),
                 None => {
-                    let repo = &repositories[&task.repository_id];
+                    let repo = Path::new(&repositories[&task.repository_id].path);
                     let resolved = loopflow_execution::config::resolved_with_work_settings(
                         Some(repo),
                         Some(repo),
@@ -1899,13 +1861,11 @@ impl<'a> DetailReads<'a> {
         }
         Ok(Self {
             shared,
-            selection_readings,
             facts,
             planning_connections,
             selections,
             repositories,
             work_settings,
-            you,
             graphs,
             execution,
         })
@@ -1957,10 +1917,11 @@ async fn snapshot_task_detail(
         }
         None => task,
     };
-    let repo = reads
+    let repository = reads
         .repositories
         .get(&task.repository_id)
         .ok_or_else(|| anyhow!("Task {} has no repository reading", task.id))?;
+    let repo = Path::new(&repository.path);
     let agent = loopflow_execution::config::resolved_with_work_settings(
         Some(task.worktree.as_deref().unwrap_or(repo)),
         Some(repo),
@@ -2206,12 +2167,10 @@ async fn snapshot_task_detail(
         TaskSection::Backlog if work.short_name.is_some() => TaskSection::Area,
         section => section,
     };
-    let owned_by_you = runtime.owner.as_ref().is_some_and(|holder| {
-        reads
-            .you
-            .get(&task.repository_id)
-            .is_some_and(|you| you.holds(holder))
-    });
+    let owned_by_you = runtime
+        .owner
+        .as_ref()
+        .is_some_and(|holder| repository.you.holds(holder));
     Ok(RoadmapTask {
         task: task_summary(
             task,
@@ -2223,11 +2182,7 @@ async fn snapshot_task_detail(
                 .map(|open| open.clone().status(reads.planning_connections[&open.repo]))
                 .ok_or_else(|| anyhow!("Task {} has no tracker actions read", task.id))?,
             tracker_state,
-            facts
-                .repository_paths
-                .get(&task.repository_id)
-                .cloned()
-                .ok_or_else(|| anyhow!("Task {} repository is unavailable", task.id))?,
+            repository.path.clone(),
         ),
         reference,
         lifecycle,
@@ -2244,9 +2199,7 @@ async fn snapshot_task_detail(
             runtime.owner.is_some() || pr.as_ref().is_some_and(|pr| pr.publication.is_some()),
             facts.auto.get(&task.id).copied(),
             breakpoint.is_some(),
-            reads.selection_readings[&task.repository_id]
-                .activity
-                .get(&task.id),
+            repository.activity.get(&task.id),
         ),
         runtime: Some(runtime),
         next_move,
@@ -2761,10 +2714,8 @@ mod tests {
 
     #[tokio::test]
     async fn task_concepts_share_lifecycle_activity_membership_and_order() {
-        use loopflow_execution::store::selections;
-        use loopflow_model::durable::RepositoryId;
         use loopflow_model::program_status::{Records, Report, State};
-        use loopflow_storage::work::selection::{Selection, SelectionState};
+        use loopflow_storage::work::selection::SelectionState;
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("registry.db");
         let store = Arc::new(
@@ -2776,10 +2727,9 @@ mod tests {
         );
         let db = rusqlite::Connection::open(&database).unwrap();
         db.execute_batch(include_str!(
-            "../../../../loopflow-execution/tests/fixtures/saved_selection_work.sql"
+            "../../../../loopflow-execution/tests/fixtures/task_activity.sql"
         ))
         .unwrap();
-        let repo = RepositoryId::parse("repo_11111111111111111111111111111111").unwrap();
         let active = "task_22222222222222222222222222222222";
         let other = "task_11111111111111111111111111111111";
         let graph =
@@ -2919,7 +2869,7 @@ mod tests {
                 )
                 .unwrap();
         };
-        let check_order = |frame: &serde_json::Value, expected: [&str; 2]| {
+        let check_order = |frame: &serde_json::Value| {
             let working: Vec<_> = frame["tasks"]
                 .as_array()
                 .unwrap()
@@ -2927,63 +2877,15 @@ mod tests {
                 .filter(|task| task["section"] == "working")
                 .map(|task| task["task"]["id"].as_str().unwrap())
                 .collect();
-            assert_eq!(working, expected, "roadmap {}", frame["name"]);
-            let plans = selections::selection_plans(
-                &store.sqlite,
-                &repo,
-                crate::lf::navigation::command_merges,
-            )
-            .unwrap();
-            for id in [
-                "repository-default",
-                "wave-default:11111111-1111-1111-1111-111111111111",
-            ] {
-                let plan = plans.iter().find(|p| p.selection.id.0 == id).unwrap();
-                assert_eq!(plan.resolution.task_ids(), expected, "{id}");
-            }
-            let phone = selections::all_view_plans(
-                &store.sqlite,
-                Some("kind:task state:working"),
-                &["/repo".into()],
-                crate::lf::navigation::command_merges,
-            )
-            .unwrap();
-            assert_eq!(phone.len(), 1);
-            assert_eq!(phone[0].resolution.task_ids(), expected);
-        };
-        let check_filters = |available: &[&str], busy: &[&str]| {
-            for (query, expected) in [("state:available", available), ("state:busy", busy)] {
-                let plan = selections::view_plan(
-                    &store.sqlite,
-                    &repo,
-                    Some(query),
-                    crate::lf::navigation::command_merges,
-                )
-                .unwrap();
-                assert_eq!(plan.resolution.task_ids(), expected, "{query}");
-            }
+            assert_eq!(working, [other, active], "roadmap {}", frame["name"]);
         };
 
         report_states(1, &[State::Idle]);
         let owned_available = read(&store, "owned_available").await;
-        check_order(&owned_available, [other, active]);
-        check_filters(&[active], &[]);
-
+        check_order(&owned_available);
         report_states(2, &[State::Done, State::Working]);
         let owned_working = read(&store, "owned_working").await;
-        check_order(&owned_working, [other, active]);
-        check_filters(&[], &[active]);
-
-        report_states(3, &[State::Idle]);
-        check_order(&read(&store, "hand_back").await, [other, active]);
-        check_filters(&[active], &[]);
-
-        store
-            .sqlite
-            .reorder_working_task(&repo, active, other, None)
-            .unwrap();
-        check_order(&read(&store, "after_drag").await, [active, other]);
-        report_states(4, &[State::Done, State::Working]);
+        check_order(&owned_working);
         db.execute_batch(include_str!(
             "../../../tests/fixtures/task_concepts_unassigned.sql"
         ))
@@ -3004,56 +2906,16 @@ mod tests {
             .unwrap()
             .iter()
             .any(|s| s == "busy"));
-        assert_eq!(
-            loopflow_execution::store::selections::resolve_selection(
-                &store.sqlite,
-                &repo,
-                &Selection::parse("state:busy", None).unwrap()
-            )
-            .unwrap()
-            .task_ids(),
-            [active]
-        );
         db.execute("INSERT INTO task_ownership(id,task_id,kind,person,machine_id,at,ordered_at,writer_machine_id,written_here)
             VALUES('own_55555555555555555555555555555555',?1,'recorded',NULL,NULL,3,3000,(SELECT id FROM machines WHERE is_local=1),1)", [active]).unwrap();
-        report_states(5, &[State::Blocked, State::Working]);
+        report_states(3, &[State::Blocked, State::Working]);
         let available = read(&store, "reclaimed_available_and_busy").await;
         let states: std::collections::BTreeSet<SelectionState> =
-            serde_json::from_value(available["tasks"][0]["selection_states"].clone()).unwrap();
+            serde_json::from_value(available["tasks"][1]["selection_states"].clone()).unwrap();
         assert!(states.contains(&SelectionState::Available));
         assert!(states.contains(&SelectionState::Busy));
-        for query in ["state:busy", "state:available", "state:blocked"] {
-            assert_eq!(
-                loopflow_execution::store::selections::resolve_selection(
-                    &store.sqlite,
-                    &repo,
-                    &Selection::parse(query, None).unwrap()
-                )
-                .unwrap()
-                .task_ids(),
-                [active]
-            );
-        }
-        report_states(6, &[State::Working]);
-        check_order(&read(&store, "busy_after_drag").await, [active, other]);
-        report_states(7, &[State::Done]);
-        check_filters(&[active], &[]);
-        report_states(8, &[State::Working, State::Idle]);
-        check_filters(&[active], &[active]);
-        report_states(9, &[State::Working, State::Error]);
-        check_filters(&[], &[active]);
-        let errors = selections::view_plan(
-            &store.sqlite,
-            &repo,
-            Some("state:error"),
-            crate::lf::navigation::command_merges,
-        )
-        .unwrap();
-        assert_eq!(errors.resolution.task_ids(), [active]);
-        assert!(errors
-            .resolution
-            .attention
-            .contains(&errors.resolution.members[0].work));
+        assert!(states.contains(&SelectionState::Blocked));
+        check_order(&available);
         for id in [active, other] {
             db.execute(
                 "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',1,json_object('kind','person','name','Ada'))",
@@ -3062,14 +2924,7 @@ mod tests {
         }
         db.execute("INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [other]).unwrap();
         let grouped = read(&store, "shipping_and_paused").await;
-        check_order(&grouped, [active, other]);
-        let plan = selections::view_plan(
-            &store.sqlite,
-            &repo,
-            Some("kind:task state:working"),
-            crate::lf::navigation::command_merges,
-        )
-        .unwrap();
+        check_order(&grouped);
         for (id, group) in [(active, "shipping"), (other, "active")] {
             let row = grouped["tasks"]
                 .as_array()
@@ -3078,17 +2933,7 @@ mod tests {
                 .find(|row| row["task"]["id"] == id)
                 .unwrap();
             assert_eq!(row["working_group"], group);
-            let tile = plan
-                .contents
-                .iter()
-                .find(|tile| tile.work.id == id)
-                .unwrap();
-            assert_eq!(
-                serde_json::to_value(tile.working_group).unwrap(),
-                row["working_group"]
-            );
         }
-        report_states(10, &[State::Blocked, State::Working]);
         let fixture =
             serde_json::json!([initial, owned_available, owned_working, working, available]);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4208,7 +4053,7 @@ mod tests {
     }
 
     #[test]
-    fn blocked_auto_breakpoint_agrees_between_waves_and_selections() {
+    fn blocked_auto_breakpoint_remains_visible_on_the_roadmap() {
         let _ledger = loopflow_execution::journal::TestLedgerGuard::new();
         let repo = loopflow_test_support::TestRepo::new();
         let checkout = repo.path().canonicalize().unwrap();
@@ -4356,22 +4201,5 @@ mod tests {
             row.actions.reason,
             "At breakpoint after-ship-review. Blocked: Two incompatible schema migrations"
         );
-
-        // Verify sqlite::selections also reports SelectionState::Breakpoint for the same Task.
-        let plan = loopflow_execution::store::selections::plan_selection(
-            &store.sqlite,
-            &repo_id,
-            loopflow_execution::store::sqlite::selections::repository_default(),
-            |_| false,
-        )
-        .unwrap();
-        let tile = plan
-            .contents
-            .iter()
-            .find(|c| c.work.id == task.id.as_str())
-            .unwrap();
-        assert!(tile
-            .states
-            .contains(&loopflow_execution::work::selection::SelectionState::Breakpoint));
     }
 }

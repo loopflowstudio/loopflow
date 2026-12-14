@@ -29,7 +29,7 @@ mod lifecycle;
 mod lifecycle_tests;
 pub mod retirement;
 pub use lifecycle::{notice_retained_task, record_abandoned_pr};
-pub use lifecycle::{task_abandon, task_delete, task_repository};
+pub use lifecycle::{task_abandon, task_repository};
 pub(super) mod delivery;
 use delivery::{
     authority_store, missing_task_registry, reconcile_task_pr_observation, resolve_managed_task,
@@ -3296,48 +3296,6 @@ pub fn task_edit(
         Ok(TaskEdit {
             id: edited.id.to_string(),
             sync: store.task_tracker_sync(&edited.id).map_err(task_error)?,
-        })
-    })
-}
-
-pub fn task_move_membership(repo: &Path, issue: &str, wave: Option<&str>) -> OpsResult<TaskEdit> {
-    block_on_task(async {
-        let (store, task) = resolve_saved_task(repo, None, issue).await?;
-        let destination = match wave {
-            Some(name) => Some(
-                crate::work::wave::context::resolve_managed_wave(
-                    Some(&store),
-                    Some(repo),
-                    Some(name),
-                    None,
-                )
-                .await
-                .map_err(task_error)?,
-            ),
-            None => None,
-        };
-        let destination = destination.as_ref().map(Wave::id);
-        let mut waves: Vec<_> = task.wave_id.iter().chain(destination).collect();
-        waves.sort_unstable_by_key(|wave| wave.as_str());
-        waves.dedup();
-        let mut guards = Vec::new();
-        for wave in waves {
-            guards.push(super::planning_sync::lock_wave_planning(wave).await?);
-        }
-        store
-            .sqlite
-            .move_task(&task.id, task.project_id.as_ref(), destination)
-            .map_err(task_error)?;
-        drop(guards);
-        super::planning_sync::sync_after_save(
-            &store,
-            &repository_for_task(&store, &task)?.to_string_lossy(),
-            Some(&ActionOwner::Task(task.id.clone())),
-        )
-        .await;
-        Ok(TaskEdit {
-            id: task.id.to_string(),
-            sync: store.task_tracker_sync(&task.id).map_err(task_error)?,
         })
     })
 }

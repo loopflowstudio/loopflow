@@ -32,7 +32,7 @@ Give `repo` a bare `origin` and push `main`, plus `.lf/graphs/qa.yaml` (`- cmd: 
 (cat requests.jsonl; perl -e 'select(undef,undef,undef,8)') | lf server connect > answers.jsonl
 ```
 
-Generate the hello from the same binary that runs the private server:
+Generate the hello with the same binary that runs the private server.
 
 ```bash
 lf server describe --json | jq -c '{

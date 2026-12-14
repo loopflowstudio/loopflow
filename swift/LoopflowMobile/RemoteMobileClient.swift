@@ -260,7 +260,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         guard let lookup = try await journal.reconcile(record) else {
             throw RegistryQueryError("This request is already being sent")
         }
-        guard lookup.kind == "task.create", lookup.run, let taskID = lookup.taskId else {
+        guard lookup.kind == "work.create", lookup.run, let taskID = lookup.taskId else {
             throw RegistryQueryError("The Machine returned a different creation receipt")
         }
         let receipt = try lookup.result.map { try JSONDecoder().decode(TaskCreateReceipt.self, from: JSONEncoder().encode($0)) }

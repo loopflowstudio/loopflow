@@ -316,12 +316,12 @@ enum CompanionFixture {
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workChanges where stage == .kickoff:
                 return ReadOutput("""
-                    {"issue_identifier":"LOO-12","task_id":"work_review","base_commit":"abc","head_commit":"abc",
+                    {"identifier":"LOO-12","work_id":"work_review","base_commit":"abc","head_commit":"abc",
                     "commits":[],"scratch":[],"scratch_truncated":false,"files":[]}
                     """)
             case .workChanges:
                 return ReadOutput("""
-                    {"issue_identifier":"Review","task_id":"work_review","base_commit":"abc","head_commit":"def",
+                    {"identifier":"Review","work_id":"work_review","base_commit":"abc","head_commit":"def",
                     "commits":[],"scratch":[],"scratch_truncated":false,"files":[
                     {"path":"Sources/Transport.swift","old_path":null,"committed":false,"staged":false,
                     "unstaged":true,"untracked":false,"changes":1,"lines":{"added":2,"removed":1}},
@@ -343,8 +343,8 @@ enum CompanionFixture {
                      }
                     """
                 let diff: [String: Any] = [
-                    "path": path ?? "", "issue_identifier": "Review", "task_id": work.rawValue,
-                    "base_commit": base, "head_commit": head as Any, "patch": patch, "binary": false, "truncated": false
+                    "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
+                    "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch, "binary": false, "truncated": false
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: diff), as: UTF8.self))
             default:

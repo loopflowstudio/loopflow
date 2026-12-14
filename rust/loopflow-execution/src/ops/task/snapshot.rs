@@ -340,13 +340,9 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
     } else {
         (Vec::new(), false)
     };
-    let recovery = file_save::recovery_directory(workspace.checkout)?;
     Ok(TaskChangesSnapshot {
-        recovery_directory: recovery
-            .exists()
-            .then(|| recovery.to_string_lossy().into_owned()),
-        issue_identifier: workspace.checkout.issue_identifier.to_string(),
-        task_id: workspace.checkout.task_id.to_string(),
+        identifier: workspace.checkout.issue_identifier.to_string(),
+        work_id: workspace.work_id()?,
         base_commit: workspace.base_commit.to_string(),
         head_commit,
         commits,
@@ -638,7 +634,7 @@ pub(super) fn diff_snapshot(
         }
         patch.extend_from_slice(&output.stdout);
     }
-    Ok(patch_snapshot(workspace, relative, &patch))
+    patch_snapshot(workspace, relative, &patch)
 }
 
 pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
@@ -1005,23 +1001,23 @@ fn patch_snapshot(
     workspace: TaskComparison<'_>,
     path: Option<String>,
     bytes: &[u8],
-) -> TaskDiffSnapshot {
+) -> OpsResult<TaskDiffSnapshot> {
     let truncated = bytes.len() > MAX_FILE_BYTES;
     let patch = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_FILE_BYTES)]).into_owned();
     // Git's binary markers start a line; patch content is always prefixed.
     let binary = patch
         .lines()
         .any(|line| line.starts_with("Binary files ") || line == "GIT binary patch");
-    TaskDiffSnapshot {
-        issue_identifier: workspace.checkout.issue_identifier.to_string(),
-        task_id: workspace.checkout.task_id.to_string(),
+    Ok(TaskDiffSnapshot {
+        identifier: workspace.checkout.issue_identifier.to_string(),
+        work_id: workspace.work_id()?,
         base_commit: workspace.base_commit.to_string(),
         head_commit: workspace.head_commit.map(str::to_owned),
         path,
         patch,
         binary,
         truncated,
-    }
+    })
 }
 
 pub(super) fn draft_snapshot(
@@ -1075,7 +1071,7 @@ pub(super) fn draft_snapshot(
     if !output.status.success() && output.status.code() != Some(1) {
         return Err(task_error(String::from_utf8_lossy(&output.stderr)));
     }
-    Ok(patch_snapshot(workspace, Some(path), &output.stdout))
+    patch_snapshot(workspace, Some(path), &output.stdout)
 }
 
 pub(super) fn validate_task_relative_path(path: &str) -> OpsResult<String> {

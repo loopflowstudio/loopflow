@@ -626,24 +626,19 @@ public struct TaskCreateReceipt: Codable, Sendable, Hashable {
     }
 }
 
-/// The creation receipt and the primary conversation's record. The server
-/// also returns the planning row for immediate presentation in Desktop.
+/// The creation receipt and the primary conversation's record.
 public struct TaskCreated: Decodable, Sendable {
     public let receipt: TaskCreateReceipt
     public let session: SessionRecord?
-    /// The Task's row in the Work projection's shape, so a window selects the
-    /// Task before its planning subscription lists it.
-    public let row: RoadmapTask?
 
     enum CodingKeys: String, CodingKey {
-        case session, row
+        case session
     }
 
     public init(from decoder: Decoder) throws {
         receipt = try TaskCreateReceipt(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         session = try values.decode(SessionRecord?.self, forKey: .session)
-        row = try values.decodeIfPresent(RoadmapTask.self, forKey: .row)
     }
 }
 

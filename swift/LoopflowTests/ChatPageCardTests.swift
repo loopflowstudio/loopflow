@@ -22,7 +22,7 @@ struct ChatPageCardTests {
             "type": "sync", "build_id": "build-1",
             "state": ["choices": ["design": ["value": "draft-A", "label": "Design"]],
                       "notes": [["text": "Keep this margin"]],
-                      "receipts": [["kind": "task.create", "summary": "LOO-1"]]],
+                      "receipts": [["kind": "work.create", "summary": "LOO-1"]]],
             "items": ["`\(path)` § Intro Keep this margin", "`\(path)` § Design: draft-A"],
         ])
         let state = try #require(comments.savedPageState(path: path))
@@ -41,7 +41,7 @@ struct ChatPageCardTests {
         #expect(message.hasPrefix("Use this direction.\n\n"))
         #expect(message.contains("Keep this margin"))
         #expect(message.contains("Design: draft B"))
-        #expect(message.contains("already ran: task.create → LOO-1"))
+        #expect(message.contains("already ran: work.create → LOO-1"))
         #expect(comments.items.isEmpty)
         #expect(comments.savedPageState(path: path)?["choices"] == .null)
         #expect(comments.savedPageState(path: path)?["receipts"] != .null)

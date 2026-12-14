@@ -10,7 +10,9 @@ use sha2::{Digest, Sha256};
 
 use super::{Error, ErrorCode};
 use crate::store::{open_store, storage_config_from_env};
-use loopflow_storage::sqlite::creation::{CreationIdentity, CreationReceipt, RecoveryDisposition};
+use loopflow_storage::sqlite::creation::{
+    CreationIdentity, CreationReceipt, RecoveryDisposition, WORK_CREATE_KIND,
+};
 
 pub use loopflow_storage::sqlite::creation::TaskCreateReceipt;
 
@@ -100,8 +102,7 @@ pub fn step<T>(name: &'static str, run: impl FnOnce() -> T) -> T {
 
 /// A created Task's receipt and, for a conversation-admitting `run`, its
 /// primary conversation's record read when answering, and the planning
-/// exchange its caller runs after answering. The application adds the Task's
-/// row to make `task.create`'s answer.
+/// exchange its caller runs after answering.
 #[derive(Debug)]
 pub struct Created {
     pub receipt: TaskCreateReceipt,
@@ -153,7 +154,7 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
     input.directory = step("resolve_repository", || {
         crate::repo::require_repo_root(&input.directory, "task create")
     })?;
-    let identity = identity("task.create", id, &input, input.run)?;
+    let identity = identity(WORK_CREATE_KIND, id, &input, input.run)?;
     let _lock = step("creation_lock", || lock(id))?;
     let store = step("open_store", || -> Result<_> {
         Ok(Arc::new(crate::runtime::block_on(open_store(

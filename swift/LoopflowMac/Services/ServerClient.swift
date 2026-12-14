@@ -45,11 +45,6 @@ enum ServerClient {
         return try await link.write(change, requestID: requestID)
     }
 
-    static func submittedCreation(_ payload: Data) async throws -> String {
-        let value = try JSONDecoder().decode(JSONValue.self, from: payload)
-        return String(decoding: try await request(.submittedCreation(value), location: .shared).bytes, as: UTF8.self)
-    }
-
     static func configuration(_ operation: ConfigOperation, location: ServerLocation = .shared) async throws -> RawJSON {
         try await request(.config(operation), location: location)
     }

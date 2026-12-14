@@ -157,7 +157,7 @@ struct PendingChangesTests {
 
     @Test func aCommandThatChangedNothingDropsAtOnce() async {
         let changes = changes()
-        changes.make(.claim(task: "LOO-1", owner: nil), subject: "LOO-1", verb: "claimed",
+        changes.make(.claim(task: "LOO-1"), subject: "LOO-1", verb: "claimed",
                      write: .workClaim(work: work), notices: notices, show: nil)
         changes.read("tasks", reading(4))
         await machine.answer(Revisions([:]))

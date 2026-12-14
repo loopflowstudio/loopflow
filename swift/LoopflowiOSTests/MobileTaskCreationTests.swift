@@ -90,6 +90,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertEqual(opening.task.id, created.receipt.task.id)
         XCTAssertEqual(opening.task.primarySession, try XCTUnwrap(created.receipt.sessionId))
         XCTAssertEqual(opening.task.title, created.receipt.task.title)
+        XCTAssertNil(opening.task.workspace)
         XCTAssertEqual(model.draft.outcome?.state, .started)
         opening.presented()
         XCTAssertNil(try store.load().submission)

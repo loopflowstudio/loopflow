@@ -83,3 +83,17 @@ uv run python scripts/loopflow-dev.py run       # replaces and launches ~/Applic
 - When the Dev app can't be launched safely, drive the wire Desktop speaks instead (`.lf/qa/served-launches.md`, "Speaking the served protocol directly").
 - Never launch the bare app executable under `nohup`; use `open -n` so macOS activates the window properly.
 - Stop only PIDs started for the QA session before removing the runtime root.
+
+For a private capture, assemble the debug executable and SwiftPM resources in a
+temporary app with `scripts/app_bundle.py`'s `install_app_executable`. Give its
+Info.plist a separate bundle identifier and ad-hoc sign it. The app's live
+capture mode renders its window from the private server without Screen Recording
+permission and exits after writing the PNG:
+
+```bash
+open -n -g -a "$QA_APP" -u "$QA_WORK_URL" \
+  --env "LF_HOME=$QA_HOME" --env "LF_BIN=$QA_BIN" \
+  --env LOOPFLOW_UI_TEST_MODE=live \
+  --env "LOOPFLOW_UI_TEST_SNAPSHOT_PATH=$QA_PNG" \
+  --env LOOPFLOW_UI_TEST_DELAY=4
+```

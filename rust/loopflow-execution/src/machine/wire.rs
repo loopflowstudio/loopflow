@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 34 separates repository-scoped peer reads from write senders.
-pub const REVISION: u32 = 34;
-pub const MIN_REVISION: u32 = 34;
+/// Revision 35 uses Work identities in checkout changes, diffs and creation receipts.
+pub const REVISION: u32 = 35;
+pub const MIN_REVISION: u32 = 35;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

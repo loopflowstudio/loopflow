@@ -54,7 +54,7 @@ pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
     })
 }
 
-/// Revision 33 snapshots, saves and invalidations carry a required Work ID.
+/// File snapshots, saves and invalidations carry a required Work ID.
 pub(super) fn file_owner(workspace: &WorkspaceRecord) -> OpsResult<&TaskId> {
     workspace.work_id.as_ref().ok_or_else(|| {
         crate::engine::Error::new(

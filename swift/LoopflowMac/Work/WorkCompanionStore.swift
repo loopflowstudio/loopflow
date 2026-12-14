@@ -38,7 +38,7 @@ extension WorkTreeProjection {
     }
 }
 
-/// Rev 33 comparisons identify a Machine, even from a specific Workspace.
+/// Work comparisons identify a Machine, even from a specific Workspace.
 struct ChangesScope {
     enum Destination: Equatable {
         case chooseMachine

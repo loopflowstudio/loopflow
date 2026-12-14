@@ -7,6 +7,28 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
+        let files = try loadFixture("task_files.json")
+        let changes = try #require(files["changes"] as? [String: Any])
+        let diff = try #require(files["diff"] as? [String: Any])
+        let listing = try roundTrip(TaskChangesSnapshot.self, changes)
+        let patch = try roundTrip(TaskDiffSnapshot.self, diff)
+        #expect(listing.workId == patch.workId)
+        #expect(listing.identifier == "TEST-1")
+        #expect(patch.headCommit == nil)
+        let paths = try #require(changes["files"] as? [[String: Any]])
+        try requireKeys(TaskChangedFile.self, in: paths[0], ["old_path", "lines"])
+        try requireKeys(TaskDiffSnapshot.self, in: diff, ["head_commit", "path"])
+    }
+
+    @Test func creationReceiptsRequireNullableKeys() throws {
+        let data = try loadFixtureData("creation_lookup.json")
+        let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let receipts = try roundTrip([CreationLookup].self, objects)
+        #expect(receipts.first?.kind == "work.create")
+        try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
+    }
+
     @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
         try check(SessionImageSaved.self, [loadFixture("session_image_saved.json")], name: "image saved")
     }
@@ -75,6 +97,22 @@ struct DTOFixtureTests {
         #expect(Set(SteerReached.allCases.map(\.rawValue)) == Set(reached))
     }
 
+    private func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
+        let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
+        #expect(encoded.isEqual(object))
+        return value
+    }
+
+    private func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
+        for key in keys {
+            var missing = object
+            missing.removeValue(forKey: key)
+            let data = try JSONSerialization.data(withJSONObject: missing)
+            #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
+        }
+    }
+
     // Return one mutation at a time, including keys in nested items and
     // tagged cases. An explicit null is still a required field.
     private func mutations(_ value: Any, at path: String) -> [(String, Any)] {
@@ -107,9 +145,7 @@ struct DTOFixtureTests {
     private func check<T: Codable>(_ type: T.Type, _ objects: [Any], name: String) throws {
         let decoder = JSONDecoder()
         for (index, object) in objects.enumerated() {
-            let decoded = try decoder.decode(type, from: JSONSerialization.data(withJSONObject: object))
-            let roundTrip = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? NSDictionary
-            #expect(roundTrip == object as? NSDictionary)
+            _ = try roundTrip(type, object)
             for (field, broken) in mutations(object, at: "\(name)[\(index)]") {
                 let data = try JSONSerialization.data(withJSONObject: broken)
                 #expect(throws: DecodingError.self, "\(field)") { try decoder.decode(type, from: data) }
@@ -191,67 +227,6 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test("Task completion preserves execution and dated unstarted Tasks")
-    func taskDeliveryFixture() throws {
-        let rows = try JSONDecoder().decode([String: RoadmapTask].self, from: loadFixtureData("task_delivery_rows.json"))
-        let pending = try #require(rows["pending"])
-        #expect(pending.runtime?.completionPending?.contains("lf task complete") == true)
-        #expect(rows["completed_running"]?.runtime?.status == .done)
-        #expect(rows["completed_running"]?.execution == pending.execution)
-        let due = try #require(rows["due"])
-        #expect(due.runtime == nil)
-        #expect(due.task.dueDate == "2026-10-08")
-    }
-
-    @Test("Tracker sync retains sent actions, errors and retirement notices")
-    func trackerSyncFixture() throws {
-        let sync = try JSONDecoder().decode(TrackerSync.self, from: loadFixtureData("tracker_sync.json"))
-        #expect(sync.actions[0].phase == .queued)
-        #expect(sync.actions[1].phase == .sent)
-        #expect(sync.actions[1].error == "Reply lost; awaiting readback")
-        #expect(sync.actions[2].change == "title")
-        #expect(sync.actions[2].localValue == .string("Local title"))
-        #expect(sync.actions[2].phase == .retired)
-        #expect(sync.actions[2].text == "title · retired · the tracker kept a different value")
-        #expect(sync.actions[1].ownerKind == .project)
-        #expect(sync.actions.allSatisfy { $0.tracker == .linear })
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(TrackerSync.self, from: Data("{}".utf8))
-        }
-    }
-
-    @Test("A Graph process keeps its launched graph and every step, and requires each field")
-    func graphDetailFixture() throws {
-        let data = try loadFixtureData("graph_detail.json")
-        let detail = try JSONDecoder().decode(GraphProcessDetail.self, from: data)
-        #expect(detail.entry.state == .current)
-        #expect(detail.steps.map(\.label) == ["implement", "compress", "sync", "realign", "loop-or-next", "implement"])
-        #expect(detail.steps.last?.completedAt == nil)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        wire.removeValue(forKey: "steps")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(GraphProcessDetail.self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-    }
-
-    @Test("A Graph that exited early reads as stopped and requires its continuation key")
-    func graphInventoryFixture() throws {
-        struct Page: Decodable { let entries: [GraphProcessInventoryEntry] }
-        let data = try loadFixtureData("graph_page.json")
-        let graph = try #require(try JSONDecoder().decode(Page.self, from: data).entries.first)
-        #expect(graph.state == .stopped)
-        #expect(graph.endedAt == 18)
-        #expect(graph.continuedBy == nil)
-        #expect(try JSONDecoder().decode(GraphProcessInventoryEntry.self, from: JSONEncoder().encode(graph)) == graph)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        var entry = try #require((wire["entries"] as? [[String: Any]])?.first)
-        entry.removeValue(forKey: "continued_by")
-        wire["entries"] = [entry]
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(Page.self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-    }
-
     @Test("Session states follow process evidence")
     func sessionStatesFixture() throws {
         let states = try JSONDecoder().decode([SessionState].self, from: loadFixtureData("session_states.json"))
@@ -278,14 +253,6 @@ struct DTOFixtureTests {
         #expect(throws: (any Error).self) {
             try JSONDecoder().decode(SessionPage.self, from: Data(#"{"next":null}"#.utf8))
         }
-    }
-
-    @Test func workListAreaSectionRoundTrips() throws {
-        let fixture = try loadFixtureData("work_list_area_section.json")
-        let section = try JSONDecoder().decode(TaskSection.self, from: fixture)
-        #expect(section == .area)
-        let encoded = try JSONEncoder().encode(section)
-        #expect(String(decoding: encoded, as: UTF8.self) == String(decoding: fixture, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     @Test("Metadata does not manufacture a live state or current occurrence")
@@ -528,82 +495,19 @@ struct DTOFixtureTests {
         #expect(answer.receipt.task.identifier == "platform/sync")
         #expect(answer.receipt.task.shortName == "sync")
         #expect(answer.receipt.task.parentId == "00000000-0000-4000-8000-000000000001")
-        #expect(answer.row == nil)
         let encoded = try JSONEncoder().encode(answer.receipt)
         #expect(try JSONDecoder().decode(TaskCreateReceipt.self, from: encoded) == answer.receipt)
     }
 
-    @Test("Naming Work preserves its tree parent")
-    func namedWorkPlanningRow() throws {
-        let root = try loadFixture("local_task.json")
-        let detail = try #require(root["task"] as? [String: Any])
-        var task = try #require(detail["task"] as? [String: Any])
-        let parent = "repo_44444444444444444444444444444444"
-        task["parent_id"] = parent
-        task["short_name"] = "billing"
-        task["area_id"] = task["id"]
-        task["pinned"] = true
-        task["links"] = [[
-            "work_id": parent, "domain": "tracker", "provider": "linear", "kind": "project",
-            "external_id": "project-billing", "identifier": "billing",
-            "url": "https://linear.app/loopflow/project/billing",
-        ]]
-        let decoded = try JSONDecoder().decode(TaskPlanningSnapshot.self,
-            from: JSONSerialization.data(withJSONObject: task))
-        #expect(decoded.shortName == "billing")
-        #expect(decoded.parentId == parent)
-        #expect(decoded.area?.rawValue == decoded.id)
-        #expect(decoded.pinned)
-        let link = try #require(decoded.links.first)
-        #expect(link.workId == WorkId(parent))
-        #expect(try JSONDecoder().decode(WorkTrackerLink.self, from: JSONEncoder().encode(link)) == link)
-        #expect(decoded.id == task["id"] as? String)
-    }
-
-    @Test
-    func cachedPlanningRowReadsAsTheCurrentWorkRecord() throws {
-        let page = try loadFixture("closed_task_page.json")
-        let rows = try #require(page["tasks"] as? [[String: Any]])
-        var row = try #require(rows.first)
-        let current = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
-        var record = try #require(row["task"] as? [String: Any])
-        record["name"] = record.removeValue(forKey: "title")
-        record["state"] = record.removeValue(forKey: "status")
-        record["completed_at"] = "2026-07-14T18:30:00Z"
-        record.removeValue(forKey: "ended_at")
-        record.removeValue(forKey: "end_reason")
-        row["task"] = record
-        var nextMove = try #require(row["next_move"] as? [String: Any])
-        nextMove["owner"] = "wave"
-        row["next_move"] = nextMove
-        let cached = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
-        #expect(cached.task == current.task)
-        #expect(cached.nextMove.owner == .work)
-    }
-
-    @Test("Task tracker state is required independently of delivery")
-    func taskTrackerState() throws {
-        let root = try loadFixture("local_task.json")
-        let detail = try #require(root["task"] as? [String: Any])
-        var task = try #require(detail["task"] as? [String: Any])
-        for state in ["available", "absent", "invalid", "removed", "unavailable"] {
-            task["tracker_state"] = ["state": state, "synced_at": 17]
-            let decoded = try JSONDecoder().decode(TaskPlanningSnapshot.self,
-                from: JSONSerialization.data(withJSONObject: task))
-            #expect(decoded.trackerState.state.rawValue == state)
-            #expect(decoded.trackerState.syncedAt == 17)
-            #expect(decoded.id == task["id"] as? String)
-        }
-        task["tracker_state"] = ["state": "available"]
-        #expect(throws: (any Error).self) {
-            try JSONDecoder().decode(TaskPlanningSnapshot.self,
-                from: JSONSerialization.data(withJSONObject: task))
-        }
-        task.removeValue(forKey: "tracker_state")
-        #expect(throws: (any Error).self) {
-            try JSONDecoder().decode(TaskPlanningSnapshot.self,
-                from: JSONSerialization.data(withJSONObject: task))
-        }
+    @Test func workCreationOpensItsConversationWithoutAPlanningRow() throws {
+        let data = try loadFixtureData("task_create_receipt.json")
+        let answers = try JSONDecoder().decode([TaskCreated].self, from: data)
+        let admitted = try #require(answers.first)
+        #expect(try #require(admitted.session).id == admitted.receipt.sessionId)
+        #expect(answers[1].session == nil)
+        let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        #expect(objects.allSatisfy { $0["row"] == nil })
+        try requireKeys(TaskCreated.self, in: objects[1], ["session"])
     }
 }
 

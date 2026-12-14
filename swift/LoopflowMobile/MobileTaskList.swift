@@ -1,6 +1,12 @@
 import Foundation
 import Loopflow
 
+public enum WorkingGroup: String, CaseIterable, Sendable {
+    case active, shipping
+
+    public var title: String { rawValue.capitalized }
+}
+
 /// One Task on the phone: its planning row from `work.ls` joined to what each
 /// Machine's `machines.state` says runs it.
 public struct MobileTaskRow: Equatable, Identifiable, Sendable {

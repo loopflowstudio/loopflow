@@ -25,3 +25,10 @@ Not observed: what Desktop does when every `Subscribe` is refused with `Unavaila
 ## Q4. `LF_INSTALL_HOLD=1` through the released installer
 
 Assumed the released `0.16.1+a9c2ac935` `lf install` passes its environment to `release/install.sh`. `probe_promoted_server` strips `LF_*` from the server probe, so some spawns do drop these. Confirm in `published.rs::run_release_installer`; if it is stripped, the runbook runs `install.sh --hold` directly.
+
+## Pass 1 choices
+
+- Resume starts a normal server even when stopped. Hold replaces a running server but leaves a stopped Machine stopped. Use EpochFence's stop under registration and admission to cover pre-listen and draining servers as well as an answering socket.
+- Doctor warns while held. Limit it to store and hold checks to avoid spawning external diagnostic tools.
+- Only admit the verification reads and diagnostics while held. Catalog reads include Git and harness commands and server operations opening a writable store. CLI commands can write a journal or reconnect a repository before they reach the server, so check CLI admission too. The no-server Machine state fallback also suppresses peer calls.
+- Test ordinary startup via the cold server connect path to ensure(), without invoking install or promotion. Exercise real protocol requests as well as CLI reads since some CLI commands read directly.

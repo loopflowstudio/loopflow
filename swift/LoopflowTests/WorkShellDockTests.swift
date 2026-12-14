@@ -118,15 +118,14 @@ struct WorkShellDockTests {
         }
     }
 
-    @Test func exactWorkspaceAndBootstrapTravelOnlyOnTheirOwnArguments() async throws {
+    @Test func exactWorkspaceAndBootstrapTravelOnlyOnTheirOwnArguments() throws {
         let checkout = WorkspaceId(rawValue: "ws_00000000000000000000000000000001")
-        let live = LiveWorkTransport()
-        let attach = try await live.shellAttachment("tab", in: checkout, on: "remote", create: false)
-        #expect(Array(attach.argv.dropFirst()) == ["desktop", "shell", "--workspace", checkout.rawValue,
-                                                   "--machine", "remote", "--id", "tab"])
-        let create = try await live.shellAttachment("tab", in: checkout, on: "remote", create: true)
+        let attach = try LiveWorkTransport.shellArguments("tab", in: checkout, on: "remote", create: false)
+        #expect(attach == ["desktop", "shell", "--workspace", checkout.rawValue,
+                           "--machine", "remote", "--id", "tab"])
+        let create = try LiveWorkTransport.shellArguments("tab", in: checkout, on: "remote", create: true)
         let bootstrap = try desktopShellBootstrap()
-        #expect(create.argv == attach.argv + ["--create", "--bootstrap", bootstrap])
+        #expect(create == attach + ["--create", "--bootstrap", bootstrap])
     }
 
     #if canImport(GhosttyKit)

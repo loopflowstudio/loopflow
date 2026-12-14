@@ -359,7 +359,7 @@ fn connect_naming_a_missing_project_adds_no_wave() {
 
 #[test]
 fn connect_can_claim_another_waves_project_only_after_removal() {
-    with_planning_task(|runtime, fixture, repo, _, state| {
+    with_planning_task(|runtime, fixture, repo, task, state| {
         super::test_fixture::commit_planning_repo(repo);
         let head = || crate::git::git_stdout(repo, &["rev-parse", "HEAD"]).unwrap();
         let before = head();
@@ -388,7 +388,15 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
         assert_eq!(head(), before);
 
         let mut issue = runtime.block_on(state.lock()).issues[0].clone();
-        wave_lifecycle::remove(repo, "product", false).unwrap();
+        // Work abandonment does not yet retire the linked Project.
+        fixture
+            .store
+            .sqlite
+            .retire_waves(
+                std::slice::from_ref(task.wave_id.as_ref().unwrap()),
+                "Archived",
+            )
+            .unwrap();
         issue["id"] = json!("issue-99");
         issue["identifier"] = json!("FIX-99");
         {
@@ -455,10 +463,16 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
         runtime.block_on(async {
             fixture.store.delete_provider_token("linear").await.unwrap();
             // Offline, the Wave is added without its Linear Project.
-            wave_lifecycle::add(repo, "sales", None).await.unwrap();
-            wave_lifecycle::rename(repo, "sales", Some("payments"), None)
-                .await
-                .unwrap();
+            let sales = wave_lifecycle::add(repo, "sales", None).await.unwrap();
+            crate::work::wave::relocate::relocate_wave(
+                &fixture.store,
+                &sales.id,
+                repo,
+                None,
+                Some("payments"),
+            )
+            .await
+            .unwrap();
             fixture.seed(now() + 3600).await;
             let mut provider = state.lock().await;
             provider.export_mode = true;
@@ -530,7 +544,7 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
 
 #[test]
 fn wave_creation_requires_an_explicit_linear_project_request() {
-    with_planning_task(|runtime, fixture, repo, _, state| {
+    with_planning_task(|runtime, fixture, repo, task, state| {
         super::test_fixture::commit_planning_repo(repo);
         runtime.block_on(async {
             state.lock().await.export_mode = true;
@@ -569,9 +583,24 @@ fn wave_creation_requires_an_explicit_linear_project_request() {
                 .unwrap()
                 .is_empty());
 
-            wave_lifecycle::rename(repo, "product", Some("payments"), None)
-                .await
-                .unwrap();
+            // Only relocation queues a Project rename today. Work name edits do not.
+            let product = task.wave_id.as_ref().unwrap();
+            crate::work::wave::relocate::relocate_wave(
+                &fixture.store,
+                product,
+                repo,
+                None,
+                Some("payments"),
+            )
+            .await
+            .unwrap();
+            let project = fixture.store.sqlite.wave_project(product).unwrap();
+            crate::ops::planning_sync::sync_after_save(
+                &fixture.store,
+                &repo.to_string_lossy(),
+                Some(&loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(project)),
+            )
+            .await;
             let provider = state.lock().await;
             let renamed = provider.project_fields.as_ref().unwrap();
             assert_eq!(renamed["id"], "project-1");

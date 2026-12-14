@@ -207,8 +207,8 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     static func shellArguments(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) throws -> [String] {
-        var args = ["desktop", "shell", "--workspace", workspace.rawValue, "--machine", machine, "--id", id]
-        if create { args += ["--create", "--bootstrap", try desktopShellBootstrap()] }
+        var args = ["server", "shell", "--workspace", workspace.rawValue, "--machine", machine, "--id", id]
+        if create { args += ["--bootstrap", try desktopShellBootstrap()] }
         return args
     }
 

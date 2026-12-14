@@ -1322,7 +1322,33 @@
         },
         {
           "additionalProperties": false,
-          "description": "A request another Machine's `lf` makes for `sender`; only a `machine`\nclient over SSH sends one.",
+          "description": "A repository-scoped read forwarded by another Machine over SSH.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "operation": {
+              "$ref": "#/$defs/Operation"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "type": {
+              "const": "peer_read",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "operation",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A write another Machine forwards for `sender` over SSH.",
           "properties": {
             "id": {
               "type": "string"
@@ -1356,7 +1382,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A subscription another Machine's `lf` holds for `sender`, admitted as\n`peer_request` is.",
+          "description": "A repository-scoped watch forwarded by another Machine over SSH.",
           "properties": {
             "id": {
               "type": "string"
@@ -1364,14 +1390,14 @@
             "operation": {
               "$ref": "#/$defs/Read"
             },
+            "repository": {
+              "type": "string"
+            },
             "resume": {
               "type": [
                 "string",
                 "null"
               ]
-            },
-            "sender": {
-              "$ref": "#/$defs/Sender"
             },
             "type": {
               "const": "peer_subscribe",
@@ -1383,7 +1409,7 @@
             "id",
             "operation",
             "resume",
-            "sender"
+            "repository"
           ],
           "type": "object"
         },
@@ -6171,7 +6197,7 @@
             ],
             "observed_at": 1796650000
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -6434,7 +6460,7 @@
             },
             "session_id": "session_00000000000000000000000000000001"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -6501,7 +6527,7 @@
             "text": "🦊",
             "total_bytes": 20028
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -6585,7 +6611,7 @@
               "turn": null
             }
           ],
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -6734,7 +6760,7 @@
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -6797,7 +6823,7 @@
             "session_id": "session_00000000000000000000000000000001",
             "transcript_anchor": "3993f982750c36a7baf26ad8e9e96579ec86839dd3f9235828bca4d1e1ec3424"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -6888,7 +6914,7 @@
             "work_id": "task_00000000000040008000000000000001",
             "workspace_id": "ws_00000000000000000000000000000001"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -6969,7 +6995,7 @@
               "work_id": "task_00000000000040008000000000000001"
             }
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -7104,7 +7130,7 @@
               }
             ]
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": true
         },
         {
@@ -8257,8 +8283,8 @@
             "work_id": "00000000-0000-4000-8000-000000000004",
             "workspace_id": "ws_00000000000000000000000000000001"
           },
-          "x-runs": "on_session",
-          "x-subscribable": true
+          "x-runs": "on_machine_or_work",
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -8328,7 +8354,7 @@
             "$ref": "#/$defs/RunList"
           },
           "x-runs": "on_work",
-          "x-subscribable": true
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -9979,7 +10005,7 @@
           "$ref": "#/$defs/TaskSection"
         },
         "selection_states": {
-          "description": "The same lifecycle, section and conversation activity states as selections.",
+          "description": "Lifecycle, section and observed conversation activity for this Task.",
           "items": {
             "$ref": "#/$defs/SelectionState"
           },
@@ -11755,7 +11781,7 @@
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_pinned_work",
           "x-subscribable": false
         },
         {
@@ -11847,7 +11873,7 @@
             },
             "text": "Check the retry budget before landing."
           },
-          "x-runs": "on_session",
+          "x-runs": "on_pinned_work",
           "x-subscribable": false
         },
         {
@@ -11965,7 +11991,7 @@
             "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_pinned_work",
           "x-subscribable": false
         },
         {
@@ -12027,7 +12053,7 @@
             ],
             "summary": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_steer_target",
           "x-subscribable": false
         },
         {
@@ -12095,7 +12121,7 @@
           "x-result": {
             "$ref": "#/$defs/SessionSteerPage"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": false
         },
         {
@@ -20501,7 +20527,7 @@
             "identifier": null,
             "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_steer_target",
           "x-subscribable": false
         },
         {
@@ -20560,7 +20586,7 @@
             "at": 1796515200,
             "outcome": "retracted"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": false
         },
         {
@@ -20625,7 +20651,7 @@
             "url": "loopflow://loopflow/task/LOO-13",
             "work": "task_00000000000000000000000000000002"
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": false
         },
         {
@@ -20743,7 +20769,7 @@
               "worktree": "/src/loopflow.task"
             }
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": false
         },
         {
@@ -20893,7 +20919,7 @@
               }
             ]
           },
-          "x-runs": "on_session",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": false
         },
         {
@@ -21648,8 +21674,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 33,
-  "x-revision": 33,
+  "x-min-revision": 34,
+  "x-revision": 34,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

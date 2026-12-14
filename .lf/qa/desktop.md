@@ -1,4 +1,4 @@
-Read when the change touches Loopflow Desktop, its native windows or screenshot fixtures.
+Read when the change touches Loopflow Desktop, its terminal, server responses, or screenshot fixtures.
 
 # Desktop QA
 
@@ -23,7 +23,7 @@ To render a view against a private server (for example, a populated Settings sco
 
 ## Native journeys
 
-`uv run python scripts/benchmarks/desktop_latency.py --native --runs 1` mounts the real window and PTYs against a copy of the store. It reports only "trial failed" and deletes each trial's `test.log`; to find the failing `#require`, temporarily copy that log out beside the `result.json` read.
+`uv run python scripts/desktop_performance.py terminal-feedback --mounted --output /tmp/lf-terminal-feedback` runs the contained Ghostty input, copy and find diagnostics. Use a fresh output directory and read `terminal-feedback.json` and `native.log` there. Run `desktop_latency.py` without `--native` for the copied-store server benchmark.
 
 ## Isolated app bundle
 

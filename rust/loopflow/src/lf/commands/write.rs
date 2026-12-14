@@ -4,7 +4,7 @@
 //! Session another Machine runs goes to that Machine's server as this same
 //! value, over SSH, with the [`Sender`] it runs with there.
 
-use crate::server::catalog::{self, Runs, Settings};
+use crate::server::catalog::{self, PeerContext, Runs};
 use std::path::{Path, PathBuf};
 
 use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
@@ -844,26 +844,39 @@ impl Write {
         let spec = catalog::of(self);
         let (work, machine) = address_of!(self);
         match (spec.runs, machine.and_then(Option::as_ref)) {
-            (Runs::OnPinnedWork, Some(expected)) => {
+            (Runs::OnPinnedWork, pin) => {
                 use super::work_route::{
                     is_local_machine, pinned_work_route, require_local_machine,
                 };
                 let Some(work) = work else {
-                    require_local_machine(expected)?;
+                    if let Some(expected) = pin {
+                        require_local_machine(expected)?;
+                    }
                     return self.execute(None, steering, key);
                 };
-                let route = pinned_work_route(work, None, expected)?;
-                if is_local_machine(expected)? {
+                let route = match pin {
+                    Some(expected) => {
+                        let route = pinned_work_route(work, None, expected)?;
+                        (!is_local_machine(expected)?).then_some(route)
+                    }
+                    None => loopflow_execution::machine::task::remote_task(work, None)?,
+                };
+                let Some(route) = route else {
                     return self.execute(None, steering, key);
-                }
-                let (peer, sender) = super::read::peer_of(&route)?;
+                };
+                let peer = super::work_route::owner_machine(&route.machine_id)?;
+                let sender = Sender {
+                    repository: route.repository_id,
+                    selection: Selection::origin_only()?,
+                    secrets: Secrets::default(),
+                };
                 return self.answered(save(&peer, Some(sender), self)?.result);
             }
-            (Runs::OnMachine | Runs::OnSession, Some(id)) => {
+            (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(id)) => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
                     return self.execute(None, steering, key);
                 };
-                if spec.settings == Settings::Resident {
+                if spec.peer_context == PeerContext::Resident {
                     return self.answered(save(&peer, None, &self.unpinned())?.result);
                 }
                 let Self::SteerSend {
@@ -882,7 +895,8 @@ impl Write {
                     remote.call_with(|peer, sender, change| save(peer, Some(sender), change))?,
                 );
             }
-            _ => {}
+            (Runs::Here | Runs::AllMachines | Runs::OnHub | Runs::OnWork | Runs::OnSession, _)
+            | (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, None) => {}
         }
         let Some(remote) = self.remote()? else {
             return self.execute(None, steering, key);
@@ -1031,9 +1045,13 @@ impl Write {
         };
         let route = match catalog::of(self).runs {
             Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
-            Runs::OnSession | Runs::OnPinnedWork => remote_task(work, None)?,
+            Runs::OnMachineOrWork | Runs::OnSteerTarget => remote_task(work, None)?,
             Runs::OnHub => remote_ownership_writer(work, None)?,
-            Runs::Here | Runs::AllMachines | Runs::OnMachine => None,
+            Runs::Here
+            | Runs::AllMachines
+            | Runs::OnMachine
+            | Runs::OnSession
+            | Runs::OnPinnedWork => None,
         };
         let Some(route) = route else {
             return Ok(None);
@@ -1723,9 +1741,9 @@ mod tests {
         let waiting = json!({"kind": "waiting"});
         assert_eq!(
             readback
-                .read_with(None, &|| false, |peer, sender, _| {
+                .read_with(None, &|| false, |peer, scope, _| {
                     assert_eq!(peer.id, origin, "readback stays on the reporting Machine");
-                    assert!(sender.is_none(), "historical reads use the resident store");
+                    assert!(scope.is_none(), "historical reads use the resident store");
                     Ok(response(waiting.clone()))
                 })
                 .unwrap(),
@@ -1734,10 +1752,10 @@ mod tests {
         let receipt = json!({"kind": "run.admit", "creation_id": request.creation_id, "milestone": "complete"});
         assert_eq!(
             recover(None)
-                .read_with(None, &|| false, |peer, sender, _| {
+                .read_with(None, &|| false, |peer, scope, _| {
                     assert_eq!(peer.id, origin);
                     assert!(
-                        sender.is_none(),
+                        scope.is_none(),
                         "recovery must not require live Work on the origin"
                     );
                     Ok(response(receipt.clone()))
@@ -1777,12 +1795,12 @@ mod tests {
         }
         assert_eq!(
             recover(Some(next_owner.clone()))
-                .read_with(None, &|| false, |peer, sender, _| {
+                .read_with(None, &|| false, |peer, scope, _| {
                     assert_eq!(
                         peer.id, next_owner,
                         "an explicitly pinned read bypasses the dispatch"
                     );
-                    assert!(sender.is_none());
+                    assert!(scope.is_none());
                     Ok(response(Value::Null))
                 })
                 .unwrap(),

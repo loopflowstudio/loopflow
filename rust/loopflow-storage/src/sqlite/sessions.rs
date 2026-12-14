@@ -846,7 +846,7 @@ pub(super) fn claim_session_input_in(
     Ok((next, attachment))
 }
 
-pub(super) fn session_summaries_in(
+fn session_summaries_in(
     conn: &Connection,
     filter: &crate::session::SessionFilter,
     projection: &SessionProjection,

@@ -18,7 +18,7 @@ use super::wire::ServerMessage;
 use super::HostedSessions;
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::machine::{client, wire::Sender};
+use loopflow_execution::machine::client;
 use loopflow_execution::read_stream::{ReadingClock, Subscription};
 use loopflow_model::contract::{MachineReading, MachineState, WorkExecutionStatus};
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
@@ -677,13 +677,12 @@ impl Producer {
                 match current {
                     Some(route) => {
                         let mut placed = query.clone();
-                        let (placed, machine, sender, route) =
-                            tokio::task::spawn_blocking(move || {
-                                let (machine, sender) = placed.address_peer(route.clone())?;
-                                anyhow::Ok((placed, machine, sender, route))
-                            })
-                            .await??;
-                        self.peer(&machine, placed, Some((sender, &route)))
+                        let (placed, machine, route) = tokio::task::spawn_blocking(move || {
+                            let machine = placed.address_peer(&route)?;
+                            anyhow::Ok((placed, machine, route))
+                        })
+                        .await??;
+                        self.peer(&machine, placed, Some(&route))
                             .await
                             .map_err(|error| client::unavailable_on(&machine, error))
                     }
@@ -763,16 +762,13 @@ impl Producer {
         &self,
         machine: &Machine,
         query: Read,
-        placement: Option<(Sender, &loopflow_execution::durable::TaskExecutionRoute)>,
+        route: Option<&loopflow_execution::durable::TaskExecutionRoute>,
     ) -> Result<()> {
         let mut generation = lock(&self.requested).generation;
         let mut asked = generation;
         let placed = query.clone();
-        let (sender, route) = match placement {
-            Some((sender, route)) => (Some(sender), Some(route)),
-            None => (None, None),
-        };
-        let mut peer = super::peers::PeerSubscription::open(machine, sender, query).await?;
+        let repository = route.map(|route| route.repository_id.clone());
+        let mut peer = super::peers::PeerSubscription::open(machine, repository, query).await?;
         self.latest.send_modify(|latest| latest.ready = true);
         loop {
             let requested = lock(&self.requested).generation;

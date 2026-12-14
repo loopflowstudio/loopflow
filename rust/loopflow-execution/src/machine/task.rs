@@ -71,8 +71,8 @@ impl crate::machine::wire::Selection {
         })
     }
 
-    /// A repository-scoped read needs neither a checkout nor launch settings.
-    pub fn resident_read() -> Result<Self> {
+    /// Credit a checkpoint reply to this Machine without capturing launch settings.
+    pub fn origin_only() -> Result<Self> {
         let store = read_registry()?.context("Machine registry is absent")?;
         let origin = store.saved_local_machine()?;
         Ok(Self {

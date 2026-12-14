@@ -58,8 +58,8 @@ struct MobileRemoteTaskWorkspaceTests {
 
             // Try again gets as far as the first start, but the connection drops.
             await disconnect.arm()
-            let held = try await client.shellID(task: task.id)
-            world.trackShell(task.id, id: held, on: world.miniID)
+            let held = try await client.shell(task: task.id)
+            world.trackShell(held)
             let shellScreen = TerminalScreen(shell)
             await shell.open()
             guard case .disconnected = shell.state else {
@@ -93,7 +93,7 @@ struct MobileRemoteTaskWorkspaceTests {
             try await sessionScreen.waitFor("mini received hello in \(checkout.path)")
             viewer.send(Data("quit\r".utf8))
             try await eventually("the Session ends", showing: { "\(viewer.state)" }) { viewer.state == .ended }
-            try await world.closeShell(task.id, id: held, on: world.miniID)
+            try await world.closeShell(held)
 
             // Mini goes away: the open watch and a new read both name it.
             // Keep ssh offline whenever mini's server is stopped so a watch retry
@@ -179,8 +179,8 @@ struct MobileRemoteTaskWorkspaceTests {
             let laptopCheckout = try await world.laptop.json(["task", "checkout", task.id, "--json"], cwd: world.repo,
                                                              as: Checkout.self).worktree
             let size = TerminalGeometry(columns: 80, rows: 24)
-            let laptopShell = try await client.shellID(task: task.id)
-            world.trackShell(task.id, id: laptopShell, on: world.laptopID)
+            let laptopShell = try await client.shell(task: task.id)
+            world.trackShell(laptopShell)
             // Open an already-running shell so attaching is what turns off auto-start.
             try await client.start(.shell, task: task.id, size: size)
             let shell = TerminalLink(client: client, task: task, target: .shell)
@@ -209,22 +209,15 @@ struct MobileRemoteTaskWorkspaceTests {
 
             // The phone's shell was started on the laptop. Reattaching reaches mini,
             // which never started it: the shell has ended there, and New shell starts one in mini's checkout.
-            let miniShell = try await client.shellID(task: task.id)
-            world.trackShell(task.id, id: miniShell, on: world.miniID)
+            let miniShell = try await client.shell(task: task.id)
+            world.trackShell(miniShell)
             await shell.open()
             try #require(shell.state == .ended, "Reopening after a move must offer New shell")
             await shell.start()
             try await screen.checkDirectory(moved.path)
-            try await world.closeShell(task.id, id: miniShell, on: world.miniID)
-            try await world.closeShell(task.id, id: laptopShell, on: world.laptopID)
+            try await world.closeShell(miniShell)
+            try await world.closeShell(laptopShell)
         }
-    }
-}
-
-private extension RemoteMobileClient {
-    /// The phone's own ID for a Task's shell, as `lf desktop shell --id` takes it.
-    func shellID(task: String) async throws -> String {
-        try await shell(task: task).shellID
     }
 }
 

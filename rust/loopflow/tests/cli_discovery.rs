@@ -642,11 +642,6 @@ fn open_remains_a_root_command() {
     assert!(
         matches!(&composed.command, Some(Commands::Open(args)) if args.selection.session.as_deref() == Some("session-exact") && composed.json)
     );
-    assert!(Cli::command()
-        .find_subcommand("desktop")
-        .unwrap()
-        .find_subcommand("open")
-        .is_none());
     let saved: loopflow_execution::graph::Command =
         serde_json::from_value(serde_json::json!({"command": "open", "args": []})).unwrap();
     assert_eq!(saved.clone().current().argv(), ["lf", "open"]);
@@ -955,11 +950,6 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
     let update = help.lines().find(|line| line.contains("lf work update"));
     assert!(update.is_some_and(|line| line.contains("auto")), "{help}");
     success(run(repo.path(), home.path(), &["help", "open"]));
-    assert!(
-        !run(repo.path(), home.path(), &["desktop", "open", "--help"])
-            .status
-            .success()
-    );
     success(run(repo.path(), home.path(), &["publish", "--help"]));
     assert!(!home.path().join(".lf").exists());
 }
@@ -972,6 +962,7 @@ fn retired_installation_and_capture_paths_do_not_resolve() {
         vec!["installation", "install"],
         vec!["machine", "install"],
         vec!["machine", "user"],
+        vec!["desktop"],
         vec!["machine", "desktop"],
         vec!["machine", "screenshot"],
         vec!["self", "screenshot"],
@@ -1123,30 +1114,6 @@ fn portable_help_describes_exact_kind_selection() {
     assert!(help(&["help", "team-check"]).contains("team-check — flow"));
     assert!(help(&["help", "skill", "team-check"])
         .contains("Untyped lookup selects the same-named flow"));
-}
-
-#[test]
-fn structured_help_describes_desktop_shell_as_private_runtime() {
-    use loopflow::lf::navigation::describe_command;
-    let repo = fixture();
-    let home = tempfile::tempdir().unwrap();
-    let output = success(run(
-        repo.path(),
-        home.path(),
-        &["help", "desktop", "shell", "--json"],
-    ));
-    let runtime: serde_json::Value = serde_json::from_slice(&output).unwrap();
-    assert_eq!(runtime["definition"]["command"], "lf desktop shell");
-    assert!(runtime["definition"].get("result_schema").is_none());
-    assert!(!home.path().join(".lf").exists());
-    for recursive in [false, true] {
-        let desktop = describe_command(&["desktop".into()], recursive).unwrap();
-        assert!(!desktop["definition"]["commands"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|command| command["command"] == "lf desktop shell"));
-    }
 }
 
 #[test]
@@ -1346,7 +1313,6 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                             | "wave"
                             | "machine"
                             | "config"
-                            | "desktop"
                     )
                 {
                     path.push(second.clone());
@@ -1625,8 +1591,8 @@ fn public_help_says_work_flow_and_run_and_unique_verbs_stand_alone() {
         top,
         [
             "work", "run", "usage", "memory", "steer", "session", "open", "page", ":", "flow",
-            "skill", "desktop", "ws", "worktree", "server", "ready", "machine", "repo", "config",
-            "self", "help",
+            "skill", "ws", "worktree", "server", "ready", "machine", "repo", "config", "self",
+            "help",
         ]
     );
 }

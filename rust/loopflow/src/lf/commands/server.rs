@@ -110,6 +110,12 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&read.read()?)?);
             Ok(())
         }
+        ServerCommand::Shell {
+            workspace,
+            machine,
+            id,
+            bootstrap,
+        } => shell(workspace, machine, id, bootstrap.as_deref()),
         ServerCommand::Run => crate::server::run(),
         ServerCommand::Connect => crate::server::connect::run(),
         ServerCommand::Status { diagnostics: false } => {
@@ -168,6 +174,61 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+fn shell(
+    workspace: &loopflow_model::id::WorkspaceId,
+    machine: &loopflow_model::durable::MachineId,
+    id: &str,
+    bootstrap: Option<&str>,
+) -> Result<()> {
+    use anyhow::Context;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::{client, wire::ServerOperation};
+    use loopflow_execution::transport;
+
+    let socket = loopflow_execution::machine::socket_path()?;
+    let mut server = Connection::open_at(&socket)?;
+    if let Some(bootstrap) = bootstrap {
+        let (rows, cols) = transport::size();
+        server.request(ServerOperation::WorkspaceShellStart {
+            workspace_id: workspace.clone(),
+            machine: Some(machine.clone()),
+            shell_id: id.to_owned(),
+            rows,
+            cols,
+            bootstrap: Some(bootstrap.to_owned()),
+            command: Vec::new(),
+        })?;
+    }
+    let attached = server.query(ServerOperation::WorkspaceShellAttach {
+        workspace_id: workspace.clone(),
+        machine: Some(machine.clone()),
+        shell_id: id.to_owned(),
+    });
+    let issued = match attached {
+        Ok(answer) => serde_json::from_value(answer.result)
+            .context("Loopflow server answered workspace.shell.attach without a ticket")?,
+        Err(error) => {
+            // An ended shell here still paints its last screen.
+            let ended = error
+                .downcast_ref::<Error>()
+                .filter(|e| e.code == ErrorCode::NotFound);
+            if let Some(ended) = ended {
+                transport::report_shell_ended();
+                if let Some(terminal) = ended
+                    .data
+                    .as_ref()
+                    .and_then(|data| serde_json::from_value(data["terminal_id"].clone()).ok())
+                {
+                    transport::shell_history(&terminal)?;
+                }
+            }
+
+            return Err(error);
+        }
+    };
+    transport::relay_socket(client::redeem_terminal(&socket, issued)?, None)
 }
 
 #[cfg(test)]

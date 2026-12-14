@@ -179,7 +179,37 @@ mod tests {
     }
 
     #[test]
-    fn only_peer_frames_name_a_sender_and_none_selects() {
+    fn peer_reads_and_watches_carry_only_repository_scope() {
+        for raw in [
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/peer_read.json"),
+            include_str!(
+                "../../../loopflow-execution/tests/fixtures/dto/server/peer_subscribe.json"
+            ),
+        ] {
+            let fixture: serde_json::Value = serde_json::from_str(raw).unwrap();
+            let message: ClientMessage = serde_json::from_str(raw).unwrap();
+            assert_eq!(serde_json::to_value(message).unwrap(), fixture);
+            for field in ["sender", "selection", "secrets", "idempotency_key"] {
+                let mut extra = fixture.clone();
+                extra[field] = serde_json::Value::Null;
+                assert!(
+                    serde_json::from_value::<ClientMessage>(extra).is_err(),
+                    "{field}"
+                );
+            }
+            for field in fixture.as_object().unwrap().keys() {
+                let mut missing = fixture.clone();
+                missing.as_object_mut().unwrap().remove(field);
+                assert!(
+                    serde_json::from_value::<ClientMessage>(missing).is_err(),
+                    "{field}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn plain_frames_never_name_a_sender_or_selection() {
         let raw = |text: &str| serde_json::from_str::<ClientMessage>(text);
         let plain = r#""id":"a","operation":{"kind":"config.catalog"}"#;
         raw(&format!(

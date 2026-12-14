@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Pins Run admissions and creation recovery to their origin.
-    public static let revision = 33
-    public static let minRevision = 33
+    /// Separates repository-scoped peer reads from write senders.
+    public static let revision = 34
+    public static let minRevision = 34
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -340,6 +340,12 @@ public enum ServerOperation: Encodable, Sendable {
         case .workspaceShellAttach(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("workspace.shell.attach", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
+            try box.encode(shellID, forKey: .shellID)
+        case .workspaceShellClose(let workspace, let machine, let shellID):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("workspace.shell.close", forKey: .kind)
             try box.encode(workspace, forKey: .workspaceID)
             try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)

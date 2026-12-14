@@ -17,7 +17,8 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use loopflow::server::wire::{ServerMessage, ServerOperation};
-use loopflow_model::id::LfSessionId;
+use loopflow_execution::machine::{client, wire::SessionAttached};
+use loopflow_model::id::{LfSessionId, WorkspaceId};
 use loopflow_test_support::{MachineServer, TestRepo};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -259,7 +260,6 @@ read -r answer < /dev/tty
     }
     /// Run fixture code in a held Task shell.
     fn start_held(&self, argv: &[&str]) -> String {
-        use loopflow::server::wire::{Operation, ServerOperation};
         const TASK: &str = "task_5e55105e000040008000000000000077";
         if !self
             .sql()
@@ -273,26 +273,10 @@ read -r answer < /dev/tty
             self.shell_task(TASK);
         }
         let script = format!("exec {}", shlex::try_join(argv.iter().copied()).unwrap());
-        let workspace: String = self
-            .sql()
-            .query_row("SELECT id FROM workspaces WHERE work_id=?1", [TASK], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        let started =
-            loopflow_execution::machine::client::Connection::open_at(&self.endpoint("machine"))
-                .unwrap()
-                .request(Operation::Server(ServerOperation::WorkspaceShellStart {
-                    workspace_id: loopflow_model::id::WorkspaceId::parse(&workspace).unwrap(),
-                    machine: None,
-                    shell_id: uuid::Uuid::new_v4().to_string(),
-                    rows: 24,
-                    cols: 80,
-                    bootstrap: Some(json!({"script": script, "files": {}}).to_string()),
-                    command: vec![],
-                }))
-                .unwrap();
-        started.result["terminal_id"].as_str().unwrap().to_owned()
+        self.shell(TASK, &uuid::Uuid::new_v4().to_string()).start(
+            Some(json!({"script": script, "files": {}}).to_string()),
+            &[],
+        )
     }
 
     /// A view of a held terminal attached with `request`.
@@ -2021,32 +2005,9 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let _server = fixture.machine_server();
     let task = "task_5e55105e000040008000000000000007";
     fixture.shell_task(task);
-    let mut launch = fixture
-        .command(&[
-            "desktop",
-            "shell",
-            task,
-            "--id",
-            "cleanup-shell",
-            "--create",
-            "--",
-            "/bin/sh",
-            "-c",
-            "printf ready > \"$HOME/ready\"",
-        ])
-        .env("SHELL", "/bin/bash")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    fixture.wait_file("ready");
-    let owner = fixture.wait_shell_terminal("cleanup-shell");
-    // The launch's view attaches after the shell starts; close it and view
-    // through this one.
-    fixture.wait_held_viewed(&owner);
-    launch.kill().unwrap();
-    launch.wait().unwrap();
-    let mut viewer = fixture.held_viewer(&owner);
+    let shell = fixture.shell(task, "cleanup-shell");
+    let owner = shell.start(None, &[]);
+    let mut viewer = shell.attach(&owner);
     viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
     let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
     fixture.sql().execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
@@ -2131,23 +2092,17 @@ impl Fixture {
         machine
     }
 
-    fn wait_shell_terminal(&self, id: &str) -> String {
-        // The shell can write its ready file before the launcher binds its terminal.
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            let terminal: Option<String> = self
-                .sql()
-                .query_row(
-                    "SELECT terminal_id FROM desktop_shells WHERE substr(id,instr(id,'.')+1)=?1",
-                    [id],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            if let Some(terminal) = terminal {
-                return terminal;
-            }
-            assert!(Instant::now() < deadline, "{id} terminal was never bound");
-            std::thread::sleep(Duration::from_millis(20));
+    fn shell(&self, task: &str, id: &str) -> Shell {
+        let workspace: String = self
+            .sql()
+            .query_row("SELECT id FROM workspaces WHERE work_id=?1", [task], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        Shell {
+            socket: self.endpoint("machine"),
+            workspace: WorkspaceId::parse(&workspace).unwrap(),
+            id: id.to_owned(),
         }
     }
 
@@ -2167,11 +2122,58 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
 
-    fn shell_count(&self) -> u32 {
-        self.sql()
-            .query_row("SELECT count(*) FROM desktop_shells", [], |r| r.get(0))
+struct Shell {
+    socket: PathBuf,
+    workspace: WorkspaceId,
+    id: String,
+}
+
+impl Shell {
+    fn start(&self, bootstrap: Option<String>, command: &[&str]) -> String {
+        let started = client::Connection::open_at(&self.socket)
             .unwrap()
+            .request(ServerOperation::WorkspaceShellStart {
+                workspace_id: self.workspace.clone(),
+                machine: None,
+                shell_id: self.id.clone(),
+                rows: 24,
+                cols: 80,
+                bootstrap,
+                command: command.iter().map(|arg| arg.to_string()).collect(),
+            })
+            .unwrap();
+        started.result["terminal_id"].as_str().unwrap().to_owned()
+    }
+
+    fn ticket(&self) -> anyhow::Result<SessionAttached> {
+        let answer = client::Connection::open_at(&self.socket)?.query(
+            ServerOperation::WorkspaceShellAttach {
+                workspace_id: self.workspace.clone(),
+                machine: None,
+                shell_id: self.id.clone(),
+            },
+        )?;
+        Ok(serde_json::from_value(answer.result)?)
+    }
+
+    fn attach(&self, terminal: &str) -> Viewer {
+        let ticket = self.ticket().unwrap();
+        assert_eq!(ticket.terminal_id.as_str(), terminal);
+        let socket = client::redeem_terminal(&self.socket, ticket).unwrap();
+        Viewer::new(socket).attach(json!({"kind":"attach","rows":24,"cols":80}))
+    }
+
+    fn close(&self) {
+        client::Connection::open_at(&self.socket)
+            .unwrap()
+            .request(ServerOperation::WorkspaceShellClose {
+                workspace_id: self.workspace.clone(),
+                machine: None,
+                shell_id: self.id.clone(),
+            })
+            .unwrap();
     }
 }
 
@@ -2216,6 +2218,60 @@ fn desktop_shell_bootstrap() -> String {
 }
 
 #[test]
+fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let task = "task_5e55105e000040008000000000000009";
+    let machine = fixture.shell_task(task);
+    let shell = fixture.shell(task, "unbound");
+    fixture
+        .sql()
+        .execute(
+            "UPDATE workspaces SET work_id=NULL WHERE id=?1",
+            [shell.workspace.as_str()],
+        )
+        .unwrap();
+    let launch = || {
+        let mut cmd = fixture.command(&[
+            "server",
+            "shell",
+            "--workspace",
+            shell.workspace.as_str(),
+            "--machine",
+            machine.as_str(),
+            "--id",
+            &shell.id,
+        ]);
+        cmd.current_dir(fixture.home.path());
+        cmd
+    };
+    let bootstrap = json!({"script": "pwd -P > \"$HOME/checkout\"; export MARK=held; exec /bin/sh -i", "files": {}});
+    let mut start = launch();
+    start.args(["--bootstrap", &bootstrap.to_string()]);
+    let first = Terminal::spawn(start);
+    assert_eq!(
+        Path::new(fixture.wait_file("checkout").trim()),
+        fixture.repo.path().canonicalize().unwrap()
+    );
+    let owner = shell.ticket().unwrap().terminal_id;
+    fixture.wait_held_viewed(owner.as_str());
+    first.stop();
+
+    let mut second = Terminal::spawn(launch());
+    second
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"echo \"$MARK\" > \"$HOME/retained\"\r")
+        .unwrap();
+    assert_eq!(fixture.wait_file("retained").trim(), "held");
+    shell.close();
+    second.wait_exit();
+    fixture.shell_settles(owner.as_str());
+}
+
+#[test]
 fn desktop_shell_reconnects_without_replay_and_close_settles_its_jobs() {
     shell_reconnects_and_settles(false);
     shell_reconnects_and_settles(true);
@@ -2226,36 +2282,20 @@ fn shell_reconnects_and_settles(integrated: bool) {
     let _server = fixture.machine_server();
     let task = "task_5e55105e000040008000000000000005";
     fixture.shell_task(task);
-    let base = ["desktop", "shell", task, "--id", "desktop-shell"];
-    let mut command = fixture.command(&base);
-    command.arg("--create");
-    if integrated {
-        command.args(["--bootstrap", &desktop_shell_bootstrap()]);
-    }
-    let mut launch = command
-        .args([
-            "--",
-            "/bin/sh",
-            "-c",
-            "printf '%s\\n' \"$1\" >> \"$HOME/launches\"",
-            "initial",
-            "$(literal); spaced argument",
-        ])
-        .env_remove("GHOSTTY_RESOURCES_DIR")
-        .env("SHELL", "/bin/bash")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let shell = fixture.shell(task, "desktop-shell");
+    let command = [
+        "/bin/sh",
+        "-c",
+        "printf '%s\\n' \"$1\" >> \"$HOME/launches\"",
+        "initial",
+        "$(literal); spaced argument",
+    ];
+    let owner = shell.start(integrated.then(desktop_shell_bootstrap), &command);
     assert_eq!(
         fixture.wait_file("launches").trim(),
         "$(literal); spaced argument"
     );
-    let owner = fixture.wait_shell_terminal("desktop-shell");
-    fixture.wait_held_viewed(&owner);
-    launch.kill().unwrap();
-    launch.wait().unwrap();
-    let mut viewer = fixture.held_viewer(&owner);
+    let mut viewer = shell.attach(&owner);
     viewer.input("export RETAINED=still-here; sleep 30 & printf 'job:%s\\n' $! > \"$HOME/job\"; printf 'state-ready\\n'\r");
     until_out(&mut viewer, "state-ready");
     viewer.input(
@@ -2288,27 +2328,12 @@ fn shell_reconnects_and_settles(integrated: bool) {
     // Nobody viewing it ends nothing.
     std::thread::sleep(Duration::from_secs(4));
     assert!(fixture.held_running(&owner));
-    let mut retry = fixture
-        .command(&base)
-        .arg("--create")
-        .env("SHELL", "/bin/bash")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    fixture.wait_held_viewed(&owner);
-    retry.kill().unwrap();
-    retry.wait().unwrap();
-    let mut returning = fixture.held_viewer(&owner);
+    assert_eq!(shell.start(None, &command), owner);
+    let mut returning = shell.attach(&owner);
     returning.input("printf 'value:%s\\n' \"$RETAINED\"\r");
     until_out(&mut returning, "value:still-here");
     assert_eq!(fixture.wait_file("launches").lines().count(), 1);
-    let close = fixture.command(&base).arg("--close").output().unwrap();
-    assert!(
-        close.status.success(),
-        "{}",
-        String::from_utf8_lossy(&close.stderr)
-    );
+    shell.close();
     assert_eq!(returning.until_close(), json!({"reason":"retired"}));
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
@@ -2336,19 +2361,19 @@ fn shell_reconnects_and_settles(integrated: bool) {
                 .trim()
                 .starts_with('Z')
     );
-    // History remains readable after retirement removed the recorded directory.
-    let checkout = fixture.repo.path().to_path_buf();
+    // After retirement, retries still name the original terminal and never replay argv.
+    let checkout = fixture.repo.path();
     let retired = checkout.with_extension("retired");
-    std::fs::rename(&checkout, &retired).unwrap();
-    let ended = fixture
-        .command(&base)
-        .current_dir(fixture.home.path())
-        .arg("--create")
-        .output()
+    std::fs::rename(checkout, &retired).unwrap();
+    let original = shell.start(None, &command);
+    let ended = shell.ticket().unwrap_err();
+    std::fs::rename(&retired, checkout).unwrap();
+    assert_eq!(original, owner);
+    let error = ended
+        .downcast_ref::<loopflow_execution::engine::Error>()
         .unwrap();
-    std::fs::rename(&retired, &checkout).unwrap();
-    assert!(!ended.status.success());
-    assert!(String::from_utf8_lossy(&ended.stderr).contains("Shell ended"));
+    assert_eq!(error.code, loopflow_execution::engine::ErrorCode::NotFound);
+    assert_eq!(error.data.as_ref().unwrap()["terminal_id"], owner);
     assert_eq!(fixture.wait_file("launches").lines().count(), 1);
 }
 
@@ -2360,30 +2385,10 @@ fn desktop_shell_repeated_lifecycles_leave_no_jobs() {
     fixture.shell_task(task);
     for cycle in 0..3 {
         let id = format!("cycle-{cycle}");
-        let base = ["desktop", "shell", task, "--id", &id];
-        let ready = fixture.home.path().join("cycle-ready");
-        let _ = std::fs::remove_file(&ready);
+        let shell = fixture.shell(task, &id);
         let _ = std::fs::remove_file(fixture.home.path().join("shell-pid"));
-        let mut launch = fixture
-            .command(&base)
-            .args([
-                "--create",
-                "--",
-                "/bin/sh",
-                "-c",
-                "printf ready > \"$HOME/cycle-ready\"",
-            ])
-            .env("SHELL", "/bin/bash")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        fixture.wait_file("cycle-ready");
-        let owner = fixture.wait_shell_terminal(&id);
-        fixture.wait_held_viewed(&owner);
-        launch.kill().unwrap();
-        launch.wait().unwrap();
-        let mut viewer = fixture.held_viewer(&owner);
+        let owner = shell.start(None, &[]);
+        let mut viewer = shell.attach(&owner);
         viewer
             .input("sleep 30 & printf '%s\\n' $$ > \"$HOME/shell-pid\"; printf 'cycle-ready\\n'\r");
         until_out(&mut viewer, "cycle-ready");
@@ -2393,13 +2398,7 @@ fn desktop_shell_repeated_lifecycles_leave_no_jobs() {
             .parse::<u32>()
             .unwrap();
         drop(viewer);
-        assert!(fixture
-            .command(&base)
-            .arg("--close")
-            .output()
-            .unwrap()
-            .status
-            .success());
+        shell.close();
         fixture.held_ends(&owner);
         fixture.shell_settles(&owner);
         let inventory = Command::new("ps")
@@ -3952,7 +3951,7 @@ fn session_open_starts_one_held_terminal() {
             .connect()
             .request_reporting(
                 held_session_open(session, "phone-open"),
-                None,
+                loopflow_execution::machine::client::PeerScope::Resident,
                 None,
                 loopflow_execution::engine::ErrorCode::OutcomeUnknown,
                 None,

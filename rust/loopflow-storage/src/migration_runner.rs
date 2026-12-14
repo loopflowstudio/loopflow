@@ -400,12 +400,6 @@ fn _migration_transaction(
 }
 
 pub(crate) fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResult<()> {
-    // Dashboard intent is introduced by the current draft; older prefixes omit it.
-    let has_dashboards: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='dashboards')",
-        [],
-        |row| row.get(0),
-    )?;
     // Released stores still carry this field until delivery receipts take ownership.
     let mut failures = if conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tasks') WHERE name='pm_writeback_json')",
@@ -421,26 +415,6 @@ pub(crate) fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResul
     } else {
         Vec::new()
     };
-    if has_dashboards {
-        failures.extend(validate_json_column::<crate::work::selection::Selection>(
-            conn,
-            "dashboard_arrangements",
-            "dashboard_id",
-            "selection_json",
-        )?);
-        failures.extend(validate_json_column::<crate::work::selection::Arrangement>(
-            conn,
-            "dashboard_arrangements",
-            "dashboard_id",
-            "arrangement_json",
-        )?);
-        failures.extend(validate_json_column::<crate::work::selection::SlotLayout>(
-            conn,
-            "dashboards",
-            "id",
-            "slots_json",
-        )?);
-    }
     // A historical migration prefix has not moved delivery into pull_requests yet.
     let pr_table = if conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='pull_requests')",

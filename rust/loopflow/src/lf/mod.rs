@@ -4,8 +4,6 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-mod desktop_inputs;
-pub use desktop_inputs::ShellArgs;
 pub mod commands;
 pub mod navigation;
 
@@ -432,7 +430,6 @@ impl Cli {
                         }
                         | Commands::Ws { .. }
                         | Commands::Worktree { .. }
-                        | Commands::Desktop { .. }
                 )
             )
             && !matches!(&self.command, Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration())
@@ -774,11 +771,6 @@ Writing rules:
         #[command(subcommand)]
         cmd: SkillCommand,
     },
-    /// Open a Work's shell
-    Desktop {
-        #[command(subcommand)]
-        cmd: DesktopCommand,
-    },
     /// Commit, sync, and deliver the current checkout
     Ws {
         #[command(subcommand)]
@@ -919,7 +911,6 @@ impl Commands {
                         ..
                     },
             } => true,
-            Self::Desktop { .. } => false,
             Self::Session { cmd } => matches!(
                 cmd,
                 SessionCommand::Resume { .. }
@@ -1047,16 +1038,6 @@ pub enum RepoCommand {
     },
 }
 
-#[derive(Subcommand, Debug)]
-pub enum DesktopCommand {
-    /// Loopflow's Task shell viewer: the local server runs the shell wherever the Task runs.
-    #[command(hide = true)]
-    Shell {
-        #[command(flatten)]
-        args: ShellArgs,
-    },
-}
-
 // ── Which commands change state ─────────────────────────────────────────────
 // Only a command that changes state writes a journal trace. A read (status, list,
 // show, diff, file, every `--subscribe` reader) writes none, and it never wakes a
@@ -1076,7 +1057,6 @@ impl Commands {
             Self::CarryRun => true,
             Self::Flow { cmd } => matches!(cmd, FlowCommand::Run(_)),
             Self::Skill { cmd } => cmd.changes_work(),
-            Self::Desktop { .. } => true,
             Self::Ws { .. } => true,
             Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
@@ -1198,6 +1178,18 @@ pub enum PageHost {
 
 #[derive(Debug, Subcommand)]
 pub enum ServerCommand {
+    /// Relay a Workspace shell to Desktop. Only the first attachment sends a bootstrap.
+    #[command(hide = true)]
+    Shell {
+        #[arg(long)]
+        workspace: loopflow_model::id::WorkspaceId,
+        #[arg(long)]
+        machine: loopflow_model::durable::MachineId,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        bootstrap: Option<String>,
+    },
     /// Look up a submitted creation without retrying it
     #[command(hide = true)]
     Receipt {
@@ -3035,57 +3027,32 @@ mod tests {
     #[test]
     fn desktop_shell_targets_one_workspace_without_work_lookup() {
         let workspace = "ws_00000000000000000000000000000001";
+        let machine = "home_00000000000000000000000000000001";
         let parse = |extra: &[&str]| {
             Cli::try_parse_from(
-                ["lf", "desktop", "shell", "--id", "one"]
+                ["lf", "server", "shell", "--id", "one", "--machine", machine]
                     .into_iter()
                     .chain(extra.iter().copied()),
             )
         };
-        let machine = "home_00000000000000000000000000000001";
-        let cli = parse(&["--workspace", workspace, "--machine", machine, "--create"]).unwrap();
-        let Some(Commands::Desktop {
-            cmd: DesktopCommand::Shell { args },
+        let cli = parse(&["--workspace", workspace, "--bootstrap", "{}"]).unwrap();
+        let Some(Commands::Server {
+            cmd:
+                ServerCommand::Shell {
+                    workspace: id,
+                    machine: host,
+                    bootstrap,
+                    ..
+                },
         }) = cli.command
         else {
-            panic!("Expected Desktop shell");
+            panic!("Expected a Workspace shell");
         };
-        assert!(args.issue.is_none());
-        assert_eq!(args.workspace.unwrap().as_str(), workspace);
-        assert_eq!(args.machine.unwrap().as_str(), machine);
-        assert!(parse(&[]).is_err());
+        assert_eq!(id.as_str(), workspace);
+        assert_eq!(host.as_str(), machine);
+        assert_eq!(bootstrap.as_deref(), Some("{}"));
         assert!(parse(&["--workspace", workspace]).is_ok());
-        assert!(parse(&["task-id", "--workspace", workspace]).is_err());
-    }
-
-    #[test]
-    fn desktop_shell_runtime_needs_no_gui_and_task_shell_is_removed() {
-        assert!(Cli::try_parse_from(["lf", "task", "shell", "task-id"]).is_err());
-        let cli = Cli::try_parse_from([
-            "lf", "desktop", "shell", "task-id", "--id", "shell-id", "--create",
-        ])
-        .unwrap();
-        // Only Close names the Machine that started the shell.
-        assert!(Cli::try_parse_from([
-            "lf",
-            "desktop",
-            "shell",
-            "task-id",
-            "--id",
-            "s",
-            "--started-on",
-            "home_1",
-        ])
-        .is_err());
-        let Some(Commands::Desktop { cmd }) = cli.command else {
-            panic!("Desktop runtime command");
-        };
-        assert!(matches!(cmd, DesktopCommand::Shell { .. }));
-        let mut command = Cli::command();
-        let task = command.find_subcommand_mut("task").unwrap();
-        assert!(task.find_subcommand("shell").is_none());
-        let desktop = command.find_subcommand_mut("desktop").unwrap();
-        assert!(!desktop.render_help().to_string().contains("shell runtime"));
+        assert!(parse(&["task-id"]).is_err());
     }
 
     #[test]
@@ -3096,7 +3063,6 @@ mod tests {
                 .command
                 .is_some_and(|command| command.changes_work())
         };
-        assert!(records(&["desktop", "shell", "t", "--id", "s"]));
         assert!(records(&["task", "create", "--title", "x"]));
         assert!(!records(&["task", "status", "x"]));
     }

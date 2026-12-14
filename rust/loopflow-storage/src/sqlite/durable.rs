@@ -51,15 +51,16 @@ impl SqliteStore {
 
     /// Make this Machine public under `name`, or private again with `None`.
     pub fn set_local_public_name(&self, name: Option<&str>) -> StoreResult<()> {
-        if name.is_some_and(|name| name.trim().is_empty()) {
+        let name = name.map(str::trim);
+        if name == Some("") {
             return Err(StoreError::InvalidData(
                 "a public Machine name cannot be empty".into(),
             ));
         }
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE machines SET public_name=?1 WHERE is_local=1",
-            [name.map(str::trim)],
+            "UPDATE machines SET public_name=?1 WHERE is_local=1 AND public_name IS NOT ?1",
+            [name],
         )?;
         Ok(())
     }
@@ -497,6 +498,22 @@ mod durable_store_tests {
 
     use crate::work::task::TaskEventKind;
     use crate::work::wave::Wave;
+
+    #[test]
+    fn local_public_name_only_updates_the_row_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("loopflow.db")).unwrap();
+        let changes = || store.conn.lock().unwrap().total_changes();
+
+        for (name, equivalent) in [(Some("host"), Some(" host ")), (None, None)] {
+            store.set_local_public_name(name).unwrap();
+            assert_eq!(store.local_public_name().unwrap().as_deref(), name);
+
+            let before = changes();
+            store.set_local_public_name(equivalent).unwrap();
+            assert_eq!(changes(), before);
+        }
+    }
 
     #[test]
     fn task_events_reject_missing_tasks_without_returning_a_previous_event() {

@@ -331,17 +331,46 @@ reads or answers the stop.
   who may advance the stop; atomic `(run_step_id, generation)` CAS guarantees
   only one reply advances the Run.
 
-Replies check `(run_id, generation)` atomically so two clients racing on
+Checkpoint generations count up per Work across all of its primary Runs:
+parking at a checkpoint, reopening finished or abandoned Work, and taking up a
+new Flow each assign the Work's next generation rather than restarting at `1`.
+Because each checkpoint on a Work gets a fresh generation, a stale `RUN_ID@N`
+or `WORK --generation N` command from an earlier review, a reopened Run, or a
+replaced Run cannot approve a newer checkpoint:
+
+```console
+$ lf work abandon LOO-12                # closes waiting checkpoint at generation 2
+$ lf work reopen LOO-12                 # restores the checkpoint at generation 3
+$ lf run LOO-12 --generation 1          # generation 1 was already answered earlier
+Already answered continue.
+$ lf run LOO-12 --generation 2          # generation 2 closed when LOO-12 was abandoned
+Error: Checkpoint step_0000… no longer waits
+$ lf run LOO-12 --generation 3          # advances only the reopened checkpoint
+Answered continue.
+```
+
+Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
 advances the cursor; the other receives `already_answered` with the winning
 `answer` (`answered_at`, `answered_value`, `answered_from` naming the Machine
 that answered, and `answered_by`). In `run.show`, each `RunStep.stop` is typed
-(`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`). In Run detail
-and `machine.state`, a `Checkpoint` carries `run_id`, `work_id`, and a nullable
-`answer`. Completing or abandoning Work
+(`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`), and
+`lf run show <run-id>` prints each checkpoint's `step_id`, `generation`, and
+answered value. In Run detail and `machine.state`, a `Checkpoint` carries
+`run_id`, `work_id`, and a nullable `answer`. Completing or abandoning Work
 closes any waiting stop (`Interrupted` in `lf run show`); reopening opens a
-fresh waiting step with a new `run_step_id`, so a delayed reply from before
-completion returns `conflict`.
+fresh waiting step with a new `run_step_id` and the Work's next `generation`,
+so a delayed reply naming the pre-completion step, `RUN_ID@N`, or
+`WORK --generation N` never advances the reopened Run.
+
+Stores upgraded from older builds keep historical duplicate generations
+untouched (preserving existing step IDs, generations, and answer receipts). If
+a fenced alias (`RUN_ID@N` within one Run, or `WORK --generation N` across a
+Work's primary Runs) matches more than one checkpoint, `lf run` fails without
+advancing, names `lf run show <run-id>`, and—when one of those checkpoints is
+still waiting—prints the exact step command (`lf run <step-id> --generation <n>`,
+plus `--work <work-id>` for a Run on another Machine). Answering by step ID
+requires `--generation <n>` (or `@<n>`).
 
 Before building `.lf/scratch/ship-review.html`, `ship-review` fixes small,
 clear improvements on the branch (such as a release-note typo or missed

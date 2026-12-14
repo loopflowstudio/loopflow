@@ -498,8 +498,10 @@ Completing or abandoning Work closes any waiting stop, ends its live
 primary Run, and clears `attended` on its Machine, so its waiting checkpoints
 leave `lf ready` (`machines.state` with `status: ["waiting"]`) immediately.
 Reopening restores a paused Run by opening a fresh waiting step with a new
-`run_step_id`, so a delayed reply naming the pre-completion step returns
-`conflict`. A Workspace or Session can still keep it in `machine.state` /
+`run_step_id` and the Work's next `generation`, so a delayed reply naming the
+pre-completion step, `RUN_ID@N`, or `WORK --generation N` cannot advance the
+reopened checkpoint (`conflict` for an interrupted stop, `already_answered` for
+an earlier answered stop). A Workspace or Session can still keep it in `machine.state` /
 `machines.state`. When `lf work abandon` removes the checkout, it retires the
 Workspace at once.
 
@@ -525,7 +527,8 @@ feature ended.
 
 `run.show`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
 once a newer primary Run supersedes it, and surface each step's stored `session_id`,
-`exit_code`, and `error` (plain and `--json`). Named Projects completed only by their
+`exit_code`, and `error`, plus each checkpoint step's `step_id`, `generation`,
+and answered value (plain and `--json`). Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
 ## Updates and disabled background access

@@ -475,6 +475,7 @@ def _check_budgets(results: dict, seconds: float, section: str = "server_idle") 
     violations: list[str] = []
     for phase, limits in budgets.items():
         if phase not in results:
+            violations.append(f"{section}: missing {phase} phase.")
             continue
         r = results[phase]
         if r["cpu_percent"] > limits["max_cpu_percent"]:

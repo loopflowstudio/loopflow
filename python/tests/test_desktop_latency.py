@@ -67,16 +67,23 @@ def test_native_desktop_reports_incompatible_lf_before_build(tmp_path, monkeypat
     source.touch()
     monkeypatch.setenv("LOOPFLOW_TEST_LF", str(binary))
     monkeypatch.setattr(desktop_latency.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(desktop_latency.platform, "mac_ver", lambda: ("26.0", (), ""))
     monkeypatch.setattr(
-        sys, "argv", ["desktop_latency.py", "--native", "--db", str(source), "--report", str(report)]
+        sys,
+        "argv",
+        ["desktop_latency.py", "--native", "--db", str(source), "--report", str(report)],
     )
 
-    desktop = json.loads((desktop_latency.REPO / "tests/fixtures/dto/server_schema.json").read_text())
+    desktop = json.loads(
+        (desktop_latency.REPO / "tests/fixtures/dto/server_schema.json").read_text()
+    )
     stale = desktop["x-min-revision"] - 1
 
     def check_output(command, **_):
         if command == [binary, "--version"]:
             return "lf fixture"
+        if command[0] in ("git", "swift"):
+            return "version"
         assert command == [binary, "server", "describe", "--json"]
         return json.dumps({"x-min-revision": stale, "x-revision": stale}).encode()
 
@@ -93,7 +100,9 @@ def test_native_desktop_reports_incompatible_lf_before_build(tmp_path, monkeypat
     assert diagnostic in report.read_text()
 
 
-def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(tmp_path, monkeypatch):
+def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
+    tmp_path, monkeypatch
+):
     local, relay = tmp_path / "local.sock", tmp_path / "relay.sock"
     tried = []
     prefixes = []
@@ -110,13 +119,12 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(tm
         snapshot = json.loads((directory / "desktop-snapshot.json").read_text())
         assert trial["cachedWorks"] == len(snapshot["work"]["works"])
         assert trial["terminalCount"] == 6
+        assert not any("capture" in key.lower() for key in trial)
         assert prefixes[-1].name == f"NSIRD_{trial['processName']}_"
         staging = tmp_path / f"{prefixes[-1].name}owned"
         staging.mkdir()
         tried.append((trial["socket"], trial["checkpointWork"]))
-        durations = dict.fromkeys(
-            desktop_latency.NATIVE_METRICS.keys() - desktop_latency.OPTIONAL_CAPTURE, 1.0
-        )
+        durations = dict.fromkeys(desktop_latency.NATIVE_METRICS, 1.0)
         durations.update(open_echo_draw=5.0, open_echo_action=20.0)
         durations["outliner_return_draw"] = 23.0
         durations.update(
@@ -129,7 +137,8 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(tm
         )
         if trial["socket"] == str(relay):
             del durations["cached_tree_draw"]
-            del durations["outliner_scroll_draw"]
+            if len(tried) == 2:
+                durations["outliner_scroll_draw"] = False
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
             json.dumps(
@@ -188,12 +197,73 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(tm
     assert rows["toggle_pty_resizes_rtt_50ms"].values == [1, 1]
     assert failures == [
         "open_echo_action_local p95 20.00 ms exceeds <16 ms.",
+        "cached_tree_draw_rtt_50ms has 0 of 2 samples.",
         "open_echo_action_rtt_50ms p95 20.00 ms exceeds <16 ms.",
+        "outliner_scroll_draw_rtt_50ms has 1 of 2 samples.",
         "toggle_pty_resizes_rtt_50ms observed redundant size calls.",
     ]
-    capture = rows["first_compositor_capture_local"]
-    assert not capture.values and capture.errors == 0
-    assert "2 capture observations unavailable" in capture.detail
+    assert "first_compositor_capture_local" not in rows
+
+
+def test_every_budget_has_a_measurement_and_missing_server_phases_fail():
+    budgets = json.loads(desktop_latency.BUDGETS_PATH.read_text())
+    assert budgets["desktop_native"].keys() <= desktop_latency.NATIVE_METRICS.keys()
+    assert desktop_latency._check_budgets(
+        {"quiet": dict(cpu_percent=12, threads=10, spawns=0, store_opens=1)}, 10, "desktop_server"
+    ) == ["desktop_server: missing db_writes phase."]
+
+
+def test_report_compares_the_same_samples_to_distinct_limits(tmp_path, capsys):
+    report = tmp_path / "report.html"
+    metrics = desktop_latency.NATIVE_METRICS
+    sample = desktop_latency.Samples
+    rows = {
+        "open_echo_action_local": sample(metrics["open_echo_action"], [16], ceiling=16),
+        "steer_echo_action_local": sample(metrics["steer_echo_action"], [0.3]),
+        "open_echo_draw_local": sample(metrics["open_echo_draw"], [20], ceiling=700),
+        "palette_query_draw_local": sample(metrics["palette_query_draw"], [16.7]),
+        "checkpoint_ack_local": sample(metrics["checkpoint_ack"], [65]),
+        "toggle_pty_resizes_local": sample(metrics["toggle_pty_resizes"], [0]),
+    }
+    desktop_latency._report(report, "fixture", rows, [])
+    output = capsys.readouterr().out
+    for text in [output, report.read_text().replace("&amp;", "&")]:
+        assert "#2164 ceiling" in text and "fb32aa target" in text
+        echo, rest = text.split("Drawn frames")
+        draws, rest = rest.split("Server & SQLite phases")
+        _, other = rest.split("Synthetic fixtures & unavailable observations")
+        assert "UI echo" in echo and "open_echo_action_local" in echo and "exceeds ceiling" in echo
+        assert "steer_echo_action_local" in echo and "meets target" in echo
+        assert "open_echo_draw_local" in draws and "within ceiling, misses target" in draws
+        assert "palette_query_draw_local" in draws and draws.count("misses target") == 2
+        assert "checkpoint_ack_local" in other and "synthetic single-checkpoint Flow" in other
+        assert "toggle_pty_resizes_local" in other and "meets target" in other
+        assert all(name in other for name in desktop_latency.UNAVAILABLE)
+        assert "screen capture disabled" in other
+
+
+def test_server_only_report_disclaims_native_responsiveness(tmp_path, monkeypatch, capsys):
+    binary, source, report = (tmp_path / name for name in ("lf", "private.db", "report.html"))
+    binary.touch(mode=0o700)
+    source.touch()
+    monkeypatch.setenv("LOOPFLOW_TEST_LF", str(binary))
+    monkeypatch.setattr(desktop_latency.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(desktop_latency.platform, "mac_ver", lambda: ("26.0", (), ""))
+    monkeypatch.setattr(
+        sys, "argv", ["desktop_latency.py", "--db", str(source), "--report", str(report)]
+    )
+    monkeypatch.setattr(desktop_latency.subprocess, "check_output", lambda *a, **kw: "fixture")
+
+    async def server_only(*_):
+        return []
+
+    monkeypatch.setattr(desktop_latency, "_run", server_only)
+    assert desktop_latency.main() == 0
+    for text in (report.read_text(), capsys.readouterr().out):
+        assert "Native responsiveness not measured" in text
+        assert "macOS 26.0" in text and "head fixture" in text
+        assert "private.db" not in text
+        assert "--db $DB" in text
 
 
 def test_startup_lock_holds_do_not_count_as_steady_state(tmp_path: Path) -> None:
@@ -214,3 +284,20 @@ def test_server_log_prefers_the_journal_and_writers_is_a_context_manager(tmp_pat
     journal.write_bytes(b"")
     assert desktop_latency._server_log(machine) == journal
     assert hasattr(desktop_latency._writers(machine, "w", {}), "__enter__")
+
+
+def test_writer_load_leaves_no_chat_pane_on_the_native_composer_work(tmp_path):
+    machine = desktop_latency.Machine(tmp_path, tmp_path, tmp_path / "server.log")
+    machine.database.parent.mkdir()
+    with closing(sqlite3.connect(machine.database)) as db:
+        db.execute(
+            "CREATE TABLE agent_sessions(id TEXT PRIMARY KEY, title, title_source, created_at, "
+            "cwd, input_published, task_id, work_source)"
+        )
+        db.execute("INSERT INTO agent_sessions(id) VALUES ('existing')")
+        db.commit()
+        with desktop_latency._writers(machine, "owned", {}):
+            assert db.execute(
+                "SELECT count(*) FROM agent_sessions WHERE task_id='owned'"
+            ).fetchone() == (6,)
+        assert db.execute("SELECT id FROM agent_sessions").fetchall() == [("existing",)]

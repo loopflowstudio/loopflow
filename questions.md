@@ -32,3 +32,9 @@ Assumed the released `0.16.1+a9c2ac935` `lf install` passes its environment to `
 - Doctor warns while held. Limit it to store and hold checks to avoid spawning external diagnostic tools.
 - Only admit the verification reads and diagnostics while held. Catalog reads include Git and harness commands and server operations opening a writable store. CLI commands can write a journal or reconnect a repository before they reach the server, so check CLI admission too. The no-server Machine state fallback also suppresses peer calls.
 - Test ordinary startup via the cold server connect path to ensure(), without invoking install or promotion. Exercise real protocol requests as well as CLI reads since some CLI commands read directly.
+
+## Pass 2 choices
+
+- Q4 tested with `.lf/scratch/released-handoff.py`. The fixture extracts the release tag, newest release and green build selectors, promotion command, installer launcher and embedded shell from a9c2ac935. It uses fake CLI, network, DMG and signing tools. Stable/preview use the old embedded script. All three routes pass LF_INSTALL_HOLD=1 to the candidate with no hold flag. Only a candidate that understands that variable will honor it. The runbook calls the staged candidate directly.
+- A matching running server can answer ensure() without rereading the marker. Explicit install holds therefore stop an existing server under the registration and admission locks, including on a same-build repair. Reuse those locks through selection. Do not restore the prior server on failure or reopen Desktop under the hold. Unrequested same-epoch updates retain their original behavior.
+- Held promotion requires a settled installation. Recovering a different pinned switch before validating the new candidate could advance the store without the requested hold. Private installs only copy files, so direct them to server hold. A preview does not place a marker.

@@ -1,0 +1,125 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 9m 20s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-f4c4df8d7aec9f26)
+
+running 61 tests
+test lf::commands::install::app_process_tests::app_process_fixture ... ignored, entry point for the process-discovery fixture
+test lf::commands::install::artifact_tests::a_reinstalled_fallback_is_retained_once ... ok
+test lf::commands::install::artifact_tests::artifact_keepalive ... ignored, entry point for the artifact-retention fixture
+test lf::commands::install::artifact_tests::app_replacement_leaves_session_helpers_running ... ok
+test lf::commands::install::compatibility_tests::a_build_promotes_onto_its_exact_frontier ... ok
+test lf::commands::install::compatibility_tests::a_candidate_advances_the_store_only_with_merged_migrations ... ok
+test lf::commands::install::artifact_tests::app_tree_copy_preserves_content_and_modes ... ok
+test lf::commands::install::artifact_tests::partial_promotion_keeps_the_installed_bundle ... ok
+test lf::commands::install::artifact_tests::entry_symlink_switches_to_the_complete_target ... ok
+test lf::commands::install::artifact_tests::staging_is_content_addressed_and_rejects_replaced_bytes ... ok
+test lf::commands::install::compatibility_tests::exact_store_needs_no_candidate_protocol ... ok
+test lf::commands::install::compatibility_tests::executable_references_include_ready_unretired_waves ... ok
+test lf::commands::install::compatibility_tests::existing_empty_store_fails_closed ... ok
+test lf::commands::install::artifact_tests::staging_the_published_link_retains_independent_bytes ... ok
+test lf::commands::install::artifact_tests::public_lf_is_the_apps_lf_when_the_install_includes_the_app ... ok
+test lf::commands::install::artifact_tests::repeated_installs_leave_one_bundle_in_the_applications_folder ... ok
+test lf::commands::install::app_process_tests::convergence_nests_a_flat_retired_bundle_with_a_live_helper ... ok
+test lf::commands::install::app_process_tests::deleted_cli_does_not_block_app_upgrade ... ok
+test lf::commands::install::app_process_tests::bundle_replacement_stops_desktop_and_preserves_a_live_session_helper ... ok
+test lf::commands::install::artifact_tests::recovery_checks_the_legacy_candidates_frontier_after_store_advance_starts ... ok
+test lf::commands::install::artifact_tests::a_settled_install_keeps_only_what_it_can_select_or_is_running ... ok
+test lf::commands::install::artifact_tests::interrupted_switch_uses_the_receipts_bundle_targets_through_settlement ... ok
+test lf::commands::install::published::tests::a_release_stream_keeps_a_newer_installed_build ... ok
+test lf::commands::install::published::tests::a_switch_is_recorded_beside_other_machine_settings ... ok
+test lf::commands::install::published::tests::an_installed_build_cannot_report_success_when_promotion_fails ... ok
+Automatic updates and cleanup are unscheduled: crontab is missing; install cron and run `lf install schedule`
+test lf::commands::install::published::tests::automatic_scheduling_recognizes_an_absent_crontab ... ok
+test lf::commands::install::published::tests::cleanup_schedule_keeps_one_minute_job_separate_from_updates ... ok
+test lf::commands::install::published::tests::cleanup_schedule_pins_machine_and_reloads_only_when_needed ... ok
+test lf::commands::install::published::tests::cli_only_skips_setup_but_keeps_an_existing_app ... ok
+test lf::commands::install::published::tests::current_cli_does_not_hide_a_missing_stale_or_incomplete_app ... ok
+test lf::commands::install::published::tests::explicit_destination_wins_without_splitting_an_existing_cli_only_install ... ok
+test lf::commands::install::published::tests::failed_installer_remains_a_failure ... ok
+test lf::commands::install::published::tests::hold_reaches_release_and_dev_candidates ... ok
+
+running 1 test
+test lf::commands::install::published::tests::install_hold_accepts_the_released_handoff_and_explicit_candidate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 676 filtered out; finished in 0.00s
+
+test lf::commands::install::published::tests::install_hold_accepts_the_released_handoff_and_explicit_candidate ... ok
+test lf::commands::install::published::tests::installed_release_needs_only_the_verified_cli ... ok
+test lf::commands::install::published::tests::installer_receives_the_pinned_release ... ok
+Installation scheduled at login and daily (09:00 local time): /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation scheduled at login and daily (09:00 local time): /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+Installation scheduled at login and hourly: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation scheduled at login and hourly: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+Installation scheduled at login and every five minutes: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation scheduled at login and every five minutes: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+Installation scheduled at login and weekly (Monday at 09:00 local time): /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation scheduled at login and weekly (Monday at 09:00 local time): /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpz8r9Up/logs/refresh.log
+test lf::commands::install::published::tests::launchd_schedule_preserves_frequency_and_reuses_its_job ... ok
+test lf::commands::install::published::tests::main_installs_the_newest_green_run_for_this_platform ... ok
+test lf::commands::install::published::tests::ordinary_and_scheduled_updates_pass_the_custom_destination_to_the_installer ... ok
+test lf::commands::install::published::tests::preview_is_the_newest_published_release ... ok
+Downloading lf-aarch64-unknown-linux-gnu…
+Downloading lf-aarch64-unknown-linux-gnu…
+test lf::commands::install::published::tests::rental_downloads_the_linux_cli_from_the_pinned_main_run ... ok
+Installation scheduled at login and daily (09:00 local time): /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation scheduled at login and hourly: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation scheduled at login and weekly (Monday at 09:00 local time): /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist
+Installation scheduled at login and every five minutes: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/refresh.log
+Installation already scheduled: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmp8DCl1P/Library/LaunchAgents/com.loopflow.refresh.plist
+test lf::commands::install::published::tests::schedule_is_independent_of_checkout_and_retains_its_cadence ... ok
+Installation scheduled at login and hourly: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpgF4SpS/Library/LaunchAgents/com.loopflow.refresh.plist; logs: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpgF4SpS/refresh.log
+test lf::commands::install::published::tests::scheduling_preserves_existing_cadence_when_install_location_changes ... ok
+Removed the retired com.loopflow.rental-renewal job
+test lf::commands::install::published::tests::scheduling_removes_the_retired_rental_renewal_job ... ok
+test lf::commands::install::published::tests::the_cron_schedule_replaces_only_its_own_line ... ok
+test lf::commands::install::settle_tests::a_settled_install_keeps_its_clone_while_an_older_build_runs ... ok
+test lf::commands::install::published::tests::a_main_build_app_without_a_developer_id_signature_is_refused ... ok
+test lf::commands::install::compatibility_tests::a_ref_whose_catalog_root_is_gone_does_not_block_promotion has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::absent_store_is_an_uninitialized_frontier has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::an_exact_store_is_validated_in_place has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::promotion_refuses_a_store_a_newer_build_migrated has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::promotion_wire_keeps_the_retired_active_run_field_empty has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::repeated_previews_leave_settings_for_the_real_promotion has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::work_shadow_preview_and_promotion_keep_an_unaffected_hub_at_its_translated_cursor has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::work_shadow_preview_refuses_a_collision_with_task_owned_data has been running for over 60 seconds
+test lf::commands::install::epoch_fence_tests::a_same_epoch_update_does_not_fence_the_server has been running for over 60 seconds
+test lf::commands::install::epoch_fence_tests::hold_precedes_same_epoch_advance_and_survives_candidate_failure has been running for over 60 seconds
+test lf::commands::install::epoch_fence_tests::migration_failure_restores_the_prior_service has been running for over 60 seconds
+test lf::commands::install::epoch_fence_tests::pre_advance_recovery_clears_the_receipt has been running for over 60 seconds
+test lf::commands::install::epoch_fence_tests::recovery_after_sqlite_commit_never_restores_the_old_selection has been running for over 60 seconds
+test lf::commands::install::epoch_fence_tests::the_old_build_is_stopped_before_v3_validation_and_migration has been running for over 60 seconds
+test lf::commands::install::compatibility_tests::absent_store_is_an_uninitialized_frontier ... ok
+note: skipped 1 placed Work reference(s) whose catalog root is gone (dead worktrees); they cannot run and do not gate promotion
+test lf::commands::install::compatibility_tests::a_ref_whose_catalog_root_is_gone_does_not_block_promotion ... ok
+test lf::commands::install::epoch_fence_tests::migration_failure_restores_the_prior_service ... ok
+test lf::commands::install::epoch_fence_tests::pre_advance_recovery_clears_the_receipt ... ok
+test lf::commands::install::compatibility_tests::an_exact_store_is_validated_in_place ... ok
+test lf::commands::install::compatibility_tests::promotion_wire_keeps_the_retired_active_run_field_empty ... ok
+Machine held for verification. Run `lf server resume` after verification.
+test lf::commands::install::epoch_fence_tests::hold_precedes_same_epoch_advance_and_survives_candidate_failure ... ok
+note: skipped 2 placed Work reference(s) whose catalog root is gone (dead worktrees); they cannot run and do not gate promotion
+test lf::commands::install::epoch_fence_tests::the_old_build_is_stopped_before_v3_validation_and_migration ... ok
+test lf::commands::install::compatibility_tests::work_shadow_preview_refuses_a_collision_with_task_owned_data ... ok
+test lf::commands::install::epoch_fence_tests::a_same_epoch_update_does_not_fence_the_server ... ok
+test lf::commands::install::epoch_fence_tests::recovery_after_sqlite_commit_never_restores_the_old_selection ... ok
+test lf::commands::install::compatibility_tests::work_shadow_preview_and_promotion_keep_an_unaffected_hub_at_its_translated_cursor ... ok
+test lf::commands::install::compatibility_tests::repeated_previews_leave_settings_for_the_real_promotion ... ok
+test lf::commands::install::compatibility_tests::promotion_refuses_a_store_a_newer_build_migrated ... ok
+
+test result: ok. 59 passed; 0 failed; 2 ignored; 0 measured; 616 filtered out; finished in 469.96s
+

@@ -36,7 +36,7 @@ Use candidate REVISION/MIN_REVISION and server describe x-revision wherever this
 Recorded from Task `a7874d` and review direction:
 - **Zero external or recovery effects during offline verification:** no recovery, retention, tracker sends, Hub sync, terminal adoption, `machines.public_name` write, `history.db` upgrade, loopback bind, Tailscale remote bind, or peer SSH dialing.
 - **Explicit supported offline verification path + tests** (preferred over relying on unguarded CLI fallbacks or external sandboxes). The recorded spelling was `lf server run --offline`; this plan keeps the supported path and its tests but moves the mode from that flag to the hold. Challenged constraint, see `.lf/scratch/questions.md` Q1.
-- **Task `a7874d` "Done when" 2** reads "`lf install` either stops before server start for this upgrade or the runbook replaces it with explicit steps; a test pins which." Under a hold `lf install` keeps its start logic and what starts is held; the pinned test is that no starter can bring up effects while the hold exists. Same Q1.
+- **Task `a7874d` "Done when" 2** reads "`lf install` either stops before server start for this upgrade or the runbook replaces it with explicit steps; a test pins which." The runbook uses explicit staged candidate promotion and then starts the held server. Tests cover the selected digest on both platforms and a failing same-epoch migration.
 - **Runbook location:** `docs/dev/cutover-verification.md` documenting the exact install/runbook sequence and day-of counts.
 - **Sibling Task boundaries (do not cross):**
   - Keep store compatibility / fail-closed older-build gate & old-writer exclusion checklist in **Task `ed2bc9`**.
@@ -48,11 +48,6 @@ Recorded from Task `a7874d` and review direction:
   - Shared disk constraints: always pass `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2` on local builds/focused tests, unset `LF_*` on `cargo test` with `< /dev/null`, and run focused tests only (no full suites).
 
 ## Source of Truth & Affected Surfaces
-
-### 3. Install (`lf/commands/install.rs`, `install/published.rs`, `release/install.sh`)
-- `--hold` on `lf install`, `lf install promote`, and `release/install.sh` (also `LF_INSTALL_HOLD=1`, see revised direction). Persist the marker before `advance_switch_store`, so a promotion that fails midway still leaves the Machine held.
-- Nothing else in install changes: `finish_switch`, `start_fenced_server`, `resume_switch_app`, `refresh_after_promotion`, and `schedule_after_install` keep their signatures and behavior. A server they start is held. A scheduled `lf install` during the hold is harmless for the same reason.
-- Not in this plan any more: `--no-start`, `LF_INSTALL_NO_START`, `finish_switch(start_services)`, skipping `install schedule`, and the `should_refresh_after_promotion` listener check (moved to Deferred findings).
 
 ### 4. Cutover Verification Runbook (`docs/dev/cutover-verification.md`)
 - New doc `docs/dev/cutover-verification.md` (linked from `docs/dev/reference-cutover.md` without touching `docs/dev/index.md` / `index.html`):
@@ -74,7 +69,7 @@ Recorded from Task `a7874d` and review direction:
 
 - **Deleted from the earlier plan before any code:** `ServerMode` as a `run` argument, `lf server run --offline`, the offline-only `SIGINT` handler, `--no-start` and its plumbing through four entrypoints, `machines::read_local_only`.
 - **Explicit exclusions:**
-  - No changes to store forward-compatibility / `pending_migrations` / `validate_applied_schema` (owned by `ed2bc9`). Stopping the old server before an unfenced migration is that Task's old-writer exclusion, not the hold.
+  - No changes to store forward-compatibility / `pending_migrations` / `validate_applied_schema` (owned by `ed2bc9`). The explicit hold drains the existing server. General old-writer exclusion remains with ed2bc9.
   - No changes to pre-migration backup retention or `history.db` automatic snapshots (owned by `7dddca`).
   - No live install, promotion, migration, or server start on this Machine or `mini-heart`.
   - No edits to `docs/dev/index.md` / `docs/dev/index.html` or `/Users/jack/.lf/workspaces/loopflow-306e2db2/591524-step-5e-deep/.lf/scratch/`.
@@ -83,11 +78,7 @@ Recorded from Task `a7874d` and review direction:
 
 Pass 1 complete in 5147141e5f and 6128f06cfc. Both held_server tests in rust/loopflow/tests/served_reads.rs and the isolated runbook subscription probe passed. CLI set_hold takes EpochFence and can restart a listening server, so extract its marker write for the installer before advancing the selected store, never nest the registration lock or restart an old build. The existing promoted-server ConfigCatalog probe is admitted.
 
-### Pass 2: `--hold` on install
-- Implement and test the a9c2ac935 handoff in the revised direction above. The prior installer embeds its own shell. Test candidate promotion parsing with the inherited variable, selection of the pinned CLI and app helper, and install failure before resume. Do not run a real installer or promote even under temporary HOME.
-- Flag and `LF_INSTALL_HOLD=1` on `SelfCommand::Install`, `InstallCommand::Promote`, `published.rs`, `release/install.sh`.
-- Tests: CLI parsing; `promote --hold` writes the hold before the store advances and keeps it when promotion fails; `install.sh --hold` passes the flag (stubbed temp dir, never a real home); the existing `a_same_epoch_update_does_not_fence_the_server` stays untouched.
-- **Verify:** `cargo test -p loopflow --lib lf::commands::install::` with the disk-budget env and `LF_*` unset.
+Pass 2 complete in 9be7d9079d. 59 install tests passed (two fixture entry points ignored), four stubbed shell/runbook checks passed, and .lf/scratch/released-handoff.py verified a9c2ac935 passes LF_INSTALL_HOLD without selecting the new installer or pinning the reviewed build. Explicit held promotions require a settled install, drain the server under both locks before advancement, leave Desktop closed and preserve the marker through failure. Start the candidate with lf install server for verification.
 
 ### Pass 3: Cutover verification runbook & repo gates
 - Verify and finish existing docs/dev/cutover-verification.md against the fixture, verify SQL including ledger against the actual candidate and review references. Add release/unreleased/ note if needed. Check incoming docs/dev/cutover-writers.md link from ed2bc9.
@@ -96,4 +87,4 @@ Pass 1 complete in 5147141e5f and 6128f06cfc. Both held_server tests in rust/loo
 ## Deferred findings
 
 - `refresh_after_promotion` (`install.rs:3170`) treats a leftover socket file as "a server was running" and starts one. Under a hold that start is harmless; the listener check (`status_at(&socket)?.listening`) is still a correct small fix for ordinary installs. Separate change, about ten lines plus a test.
-- The unfenced upgrade lets the old server write during migration (`plan_switch_fence` arms only on a planning-epoch change). Owned by `ed2bc9`; arming the fence on any pending store migration would make stop-migrate-hold one sequence.
+- An ordinary upgrade without an explicit hold lets the old server write during migration (`plan_switch_fence` arms only on a planning-epoch change). Owned by `ed2bc9`; arming the fence on any pending store migration would make stop-migrate-hold one sequence.

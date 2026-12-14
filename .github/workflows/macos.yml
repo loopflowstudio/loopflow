@@ -65,6 +65,10 @@ jobs:
           restore-keys: ${{ steps.swift-inputs.outputs.restore-prefix }}
       - name: Restore unchanged Swift source timestamps
         run: uv run python scripts/swift_cache.py restore
+      - name: Compile Desktop in release mode
+        run: |
+          swift --version
+          swift build -c release --package-path swift --scratch-path "$RUNNER_TEMP/swift-release"
       - name: Build CLI for Swift transport tests
         run: /usr/bin/time -l cargo build -p loopflow --bin lf
       - name: Build Desktop and its tests

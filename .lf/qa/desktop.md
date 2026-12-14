@@ -23,7 +23,7 @@ To render a view against a private server (for example, a populated Settings sco
 
 ## Native journeys
 
-`uv run python scripts/desktop_performance.py terminal-feedback --mounted --output /tmp/lf-terminal-feedback` runs the contained Ghostty input, copy and find diagnostics. Use a fresh output directory and read `terminal-feedback.json` and `native.log` there. Run `desktop_latency.py` without `--native` for the copied-store server benchmark.
+`uv run python scripts/desktop_performance.py terminal-feedback --mounted --output /tmp/lf-terminal-feedback` runs the contained Ghostty input, copy and find diagnostics. Use a fresh output directory and read `terminal-feedback.json` and `native.log` there. Run `desktop_latency.py --native` on a display host to measure the mounted `WorkWindowView` against a copied store (omit `--native` for the headless server-only benchmark, which does not measure native responsiveness).
 
 ## Isolated app bundle
 

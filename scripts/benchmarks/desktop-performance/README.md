@@ -12,8 +12,9 @@ uv run python scripts/benchmarks/desktop-performance/record_live.py record --sec
 uv run python scripts/benchmarks/desktop-performance/record_live.py record --seconds 60 --process "Loopflow Dev"
 uv run python scripts/benchmarks/desktop-performance/record_live.py summarize /tmp/loopflow-live-recording
 
-# Benchmark Desktop against a read-only copy of a real store (local + 50 ms RTT).
-uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50
+# Benchmark Desktop against a read-only copy of a real store (local + 50 ms RTT;
+# omit --native for a headless server-only run).
+uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50 --native
 ```
 
 Keep recordings, snapshots and reports outside the checkout. Snapshots contain
@@ -180,14 +181,17 @@ not its children.
 
 ## Desktop real-DB latency benchmark
 
-The macOS server baseline runs headless with a branch-built `lf`.
-It measures live subscriptions, Work detail and Open/Close
-receipts, plus quiet and active-writer server resource use.
+`desktop_latency.py` benchmarks a branch-built `lf` server and, with `--native`
+on a macOS display host, the mounted `WorkWindowView` against disposable
+read-only copies of real stores. Only a `--native` run supports a Desktop
+responsiveness claim; omitting `--native` runs the headless server baseline
+alone and marks native responsiveness as not measured in the report.
 
 ```sh
-# Copy ~/.lf/loopflow.db (read-only) into a temp LF_HOME and run 5 iterations
-# locally plus over a simulated 50 ms Unix-socket RTT relay.
-uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50
+# Copy ~/.lf/loopflow.db (read-only) into a temp LF_HOME and run 5 native and
+# server trials locally plus over a simulated 50 ms Unix-socket RTT relay.
+LOOPFLOW_TEST_LF=$PWD/target/release/lf \
+uv run python scripts/benchmarks/desktop_latency.py --runs 5 --rtt-ms 50 --native
 
 # Point at an explicit store copy, include a peer store (for example a copied
 # mini-heart DB), pad small stores to 1,000 active Works, or write the HTML
@@ -199,16 +203,51 @@ uv run python scripts/benchmarks/desktop_latency.py \
   --min-works 1000 \
   --rtt-ms 50 \
   --runs 5 \
+  --native \
   --report /tmp/desktop-measure.html
 ```
 
-Excerpt from a five-trial server baseline:
+Each run prints a versioned heading (UTC timestamp, git HEAD, `lf --version`,
+macOS and Swift versions, trial count, RTT, and command arguments) followed by
+four tables in stdout and appended to the HTML report:
+
+1. **UI echo** — synchronous optimistic state transitions (`open_echo_action`,
+   `close_echo_action`, `steer_echo_action`, `checkpoint_echo_action`) against
+   both `#2164` ceilings and original `fb32aa` targets.
+2. **Drawn frames** — AppKit layout/draw timings across `WorkWindowView`
+   journeys (cached tree, Attend/Unattend, All Work ↔ Work Page, Outliner
+   scroll and filter, `⌘K` palette query, Steer and Checkpoint dock draws,
+   sidebar switch across six streaming PTY panes, and `TUI ↔ Chat` toggles).
+3. **Server & SQLite phases** — first-reading SQL receipts, local and RTT
+   request acks, SQLite write-lock wait, and quiet / active-writer server CPU
+   against `desktop_server` ceilings and the `server_idle` reference.
+4. **Synthetic fixtures & unavailable observations** — fixture provenance for
+   every synthetic journey (six synthetic Session-row writers, synthetic Steer
+   and Checkpoint rows, local-PTY `/bin/zsh` streaming and toggle fixtures) and
+   every unavailable observation with its concrete reason.
+
+Illustrative excerpt of the report format:
 
 ```text
-metric                                 p50          p95          max   ok  err  detail
-machine_state_first_reading      732.92 ms    732.92 ms    732.92 ms    1    0  3838 SQL statements, 5397 SQL rows
-open_ack_local                    82.33 ms    260.32 ms    260.32 ms    5    0
-open_ack_rtt_50ms                117.96 ms    141.05 ms    141.05 ms    5    0
+Desktop latency · 2026-12-14T20:00:00+00:00 · head <sha> · lf <ver> · macOS <ver> · Swift <ver> · 5 trials · 50 ms RTT · Swift release
+
+UI echo
+metric                         p50        p95        max   ceiling   target   ok  err  verdict                       detail
+open_echo_action_local      0.42 ms    0.61 ms    0.61 ms   <16 ms   <16 ms    5    0  meets target                  Attend synchronous optimistic state check
+
+Drawn frames
+metric                         p50        p95        max   ceiling   target   ok  err  verdict                       detail
+outliner_filter_draw_local 48.10 ms   62.30 ms   62.30 ms  <550 ms  <16.7 ms   5    0  within ceiling, misses target focused Outliner filter edit and AppKit draw
+palette_query_draw_local   31.40 ms   44.20 ms   44.20 ms        —  <16.7 ms   5    0  misses target                 ⌘K palette query and AppKit draw
+
+Server & SQLite phases
+metric                         p50        p95        max   ceiling   target   ok  err  verdict                       detail
+server_cpu_quiet             4.20 %     4.20 %     4.20 %   <=12 %    <=1 %    1    0  within ceiling, misses target 35.0s, 19 threads, 12 spawns, 1 opens
+
+Synthetic fixtures & unavailable observations
+metric                     verdict       reason
+first_compositor_capture   unavailable   screen capture disabled to avoid capturing private store content
+outliner_dropped_frames    unavailable   frame cadence is not measured by the sandboxed draw harness
 ```
 
 `desktop_latency.py` uses the Desktop snapshot code and SQLite's online backup
@@ -222,45 +261,69 @@ one CPU sample per phase. The quiet phase covers a fallback read period. The
 active phase holds the same feeds open while six connections update Session
 rows at four writes per second each. SQLite wait covers acquisition of
 `BEGIN IMMEDIATE`; request latency includes the wire and server response.
-Compare matching builds, source populations, and RTT settings. The server
-budget check returns nonzero for budget misses and still writes the report.
+Compare matching builds, source populations, and RTT settings.
 
-The optional `--native` phase still targets the removed Swift test
-`DesktopLatencyMeasurement`. Leave it off. The server benchmark reports
-native metrics as unavailable.
+With `--native`, `desktop_latency.py` checks wire-protocol compatibility
+against `tests/fixtures/dto/server_schema.json`, builds the release Swift test
+binary, and runs `DesktopLatencyMeasurement` inside
+`scripts/desktop-performance.sb` against both the local socket and the
+`--rtt-ms` relay. The native harness mounts an isolated `WorkWindowView` with
+no `lf` subprocess spawns and never calls screen capture
+(`first_compositor_capture` and `outliner_compositor_capture` remain
+unavailable with that reason).
+
+Every thresholded row carries one verdict: `meets target`, `within ceiling,
+misses target`, `misses target` (target-only rows without a `#2164` ceiling),
+`exceeds ceiling`, or `unavailable`; observed rows without a ceiling or target
+show `—`. The exit code gates on `#2164` ceilings, completeness, zero redundant
+toggle resizes, and zero steady-state `slow_write_warnings` (never silently
+passing empty samples): any required native metric with fewer than `--runs`
+samples on a route fails by name, and any missing budgeted `desktop_server`
+phase fails the run while still writing the report.
 
 | Flag | Default | Purpose |
 |---|---|---|
 | `--db <path>` | `~/.lf/loopflow.db` | Source SQLite store copied read-only into a disposable `LF_HOME` |
 | `--peer-db <path>` | none | Optional second store copied and launched as an isolated peer Machine in the same fleet |
 | `--rtt-ms <ms>` | `0` | Simulated round-trip delay added by an in-process local Unix-socket byte relay (loopback only, no network listener) |
-| `--runs <n>` | `5` | Measured iterations per metric (use at least `5` for alternating comparisons) |
+| `--runs <n>` | `5` | Measured iterations per metric per route (use at least `5` for alternating comparisons) |
 | `--min-works <n>` | none | Pads smaller copied stores up to `<n>` synthetic active Works inside the disposable copy |
+| `--native` | off | Build and run the sandboxed `WorkWindowView` native measurement (`DesktopLatencyMeasurement`) on a display host |
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
 The `server_idle`, `desktop_server` and `desktop_native` sections in
-`scripts/performance-budgets.json` supply thresholds for measured samples.
-Synchronous Open and Close echoes keep the `< 16 ms` p95 ceiling. Draw
-ceilings for mounts, page jumps, scroll and the `TUI ↔ Chat` toggle are
-wire-28 release baselines with headroom (see the baseline section below), and
-the real-store server budget is separate from `server_idle`. The structural
-guards run in CI on every change:
+`scripts/performance-budgets.json` supply `#2164` release ceilings for measured
+samples; original `fb32aa` targets appear in a separate report column and do
+not change the exit code. Report labels say Attend / Unattend while keeping the
+`open_echo_*` and `close_echo_*` keys unchanged in `performance-budgets.json`
+for ceiling continuity. `palette_query_draw`, `steer_echo_action`, and
+`checkpoint_echo_action` are reported against original targets without a
+`#2164` ceiling.
+
+On `WorkSessionDeckView`, switching to Chat releases the terminal viewer and
+returning to TUI mounts a fresh surface at the same frame geometry.
+`toggle_pty_resizes` counts redundant size calls beyond initial surface
+creation (`max(0, surfaceResizeCount - 1)`), so `toggle_pty_resizes` and
+`chat_to_tui_draw` are not comparable with wire 28, and whether a real attached
+Session sees a resize on return to TUI is reported as unavailable.
+
+The structural guards run in CI on every change:
 
 | Workload | Release budget | Structural guard |
 |---|---|---|
 | Cold launch → first painted tree | `desktop_native` ceiling | 0 transport calls before first paint |
-| Sidebar jump / Work switch (4–6 streaming Sessions) | `desktop_native` ceiling | 1 `machines.state` subscription total |
-| Optimistic write echo (Open, Close `⌘W`) | `< 16 ms` p95 UI echo | Local and `--rtt-ms` server ack tracked separately |
-| All Work Outliner scroll & `⌘K` search | `desktop_native` ceiling | 0 `lf` spawns across core clicks |
-| In-place `TUI ↔ Chat` toggle (`⇧⌘G`) | `desktop_native` ceiling | 0 PTY resize (`ghostty_surface_set_size`) calls |
-| Background `lf` server CPU & concurrent writers | `desktop_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 4–6 writers |
+| Sidebar jump / Work switch (6 streaming Sessions) | `desktop_native` ceiling | 1 `machines.state` subscription total |
+| Optimistic write echo (Attend / Unattend `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo (`open_echo_action` / `close_echo_action` ceilings; target column for all four) | Local and `--rtt-ms` server ack tracked separately |
+| All Work Outliner scroll, filter & `⌘K` palette query | `desktop_native` ceiling (`outliner_scroll_draw`, `outliner_filter_draw`; target column for `palette_query_draw`) | 0 `lf` spawns across core clicks |
+| Session `TUI ↔ Chat` toggle (`⇧⌘G`) | `desktop_native` ceiling | 0 redundant PTY resize calls at steady geometry; Chat holds no terminal viewer |
+| Background `lf` server CPU & concurrent writers | `desktop_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 6 writers |
 
 Lock holds logged before the server is ready (a one-time migration of a
 pre-migration copy) are reported as `startup_slow_write_warnings` and do not
 fail the run.
 
-Stdout and the HTML report record timings, row counts, error counts and
-profiled function or query names only—never task titles, briefs, prompts,
+Stdout and the HTML report record timings, row counts, error counts, versions,
+and profiled function or query names only—never task titles, briefs, prompts,
 credentials or raw database rows.
 
 ### Structural CI invariants
@@ -271,7 +334,7 @@ without wall-clock thresholds:
 ```sh
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib query_plans:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib read_stream:: < /dev/null
-swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|WorkDesktopTests|SessionPaneChatTests|sixWorkPanesUseOneFleetSubscription|chatToggleDoesNotResizeSurface"
+swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|WorkDesktopTests|SessionChatViewTests|sixWorkPanesUseOneFleetSubscription|chatToggleDoesNotResizeSurface"
 ```
 
 - `query_plans::`: 0 growing SQLite scans and 0 empty writes across
@@ -280,11 +343,11 @@ swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|
   with measured `sqlite_stat1`).
 - `read_stream::`: 0 redundant `machine.state` or `machines.state` frames
   emitted when only `observed_at` advances.
-- Swift Work and Session pane suites: 0 transport calls before first cached
-  paint, 1 `machines.state` subscription with 6 mounted Session panes, 1
-  `run.show` across remounts at the same live Run position on a Machine, 0 `lf`
-  subprocess spawns across core Work clicks, and 0 PTY resizes on `TUI ↔ Chat`
-  toggle at steady pane geometry.
+- Swift Work and Session suites: 0 transport calls before first cached paint,
+  1 `machines.state` subscription with 6 mounted Session panes, 1 `run.show`
+  across remounts at the same live Run position on a Machine, 0 `lf` subprocess
+  spawns across core Work clicks, Chat leaves the terminal unattached, and 0
+  redundant PTY resizes on `TUI ↔ Chat` toggle at steady pane geometry.
 
 ## Isolated startup, snapshots and terminal feedback
 
@@ -329,8 +392,9 @@ RTT settings, and archive the output directories outside the checkout.
 # Qualify the host before a trial (writes preflight.json; exits nonzero if busy or headless).
 uv run python scripts/desktop_performance.py preflight --output /tmp/lf-preflight
 
-# Run parent and candidate against the same copied store and RTT setting.
-uv run python scripts/benchmarks/desktop_latency.py --db /tmp/task-snapshot/loopflow.db --runs 5 --rtt-ms 50 --report /tmp/desktop-measure.html
+# Run parent and candidate against the same copied store and RTT setting
+# (omit --native for a headless server-only comparison).
+uv run python scripts/benchmarks/desktop_latency.py --db /tmp/task-snapshot/loopflow.db --runs 5 --rtt-ms 50 --native --report /tmp/desktop-measure.html
 ```
 
 Keep `preflight.json` even when the host is busy. A successful preflight

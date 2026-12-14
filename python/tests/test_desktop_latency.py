@@ -301,3 +301,37 @@ def test_writer_load_leaves_no_chat_pane_on_the_native_composer_work(tmp_path):
                 "SELECT count(*) FROM agent_sessions WHERE task_id='owned'"
             ).fetchone() == (6,)
         assert db.execute("SELECT id FROM agent_sessions").fetchall() == [("existing",)]
+
+
+def test_unavailable_display_accounts_for_every_unstarted_route(tmp_path, monkeypatch):
+    attempts = []
+
+    def no_display(command, *, env, **_):
+        directory = Path(env["LF_DESKTOP_MEASUREMENT"])
+        attempts.append(directory)
+        (directory / "result.json").write_text('{"display":false,"measurements":{}}')
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(desktop_latency, "_foundation_temporary_items", lambda: tmp_path)
+    monkeypatch.setattr(desktop_latency, "_native_command", lambda *a, **kw: ["helper"])
+    monkeypatch.setattr(
+        desktop_latency, "_prepare_native_inputs", lambda _, count: ("session", ["work"] * count)
+    )
+    monkeypatch.setattr(desktop_latency.subprocess, "run", no_display)
+    samples = {}
+    failures = desktop_latency._measure_native(
+        tmp_path,
+        desktop_latency.Machine(tmp_path, tmp_path, tmp_path / "server.log"),
+        "machine",
+        {"local": tmp_path / "local.sock", "rtt_50ms": tmp_path / "relay.sock"},
+        "owned",
+        {"works": [{}]},
+        [],
+        2,
+        samples,
+    )
+    assert len(attempts) == 1
+    assert len(samples) == 2 * len(desktop_latency.NATIVE_METRICS)
+    for name, row in samples.items():
+        assert row.errors == 2
+        assert f"{name} has 0 of 2 samples." in failures

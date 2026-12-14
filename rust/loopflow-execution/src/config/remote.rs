@@ -137,10 +137,8 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
             SettingScope::Global,
         );
         super::files::overlay(&mut global, &project(&stored));
-        for key in &settings.cleared {
-            let key = super::keys::typed_key(key);
-            super::files::remove(&mut global, &key.split('.').collect::<Vec<_>>());
-        }
+        let clears = super::settings::cleared_preferences(&settings.cleared);
+        super::files::remove_leaves(&mut global, &clears);
     }
     let repository_path = repo.map(super::files::private_path).transpose()?;
     let repository_values = repository_path

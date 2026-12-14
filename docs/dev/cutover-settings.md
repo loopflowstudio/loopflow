@@ -1,50 +1,19 @@
-# Personal Settings Cutover
+# Personal settings cutover
 
-On a Machine with an existing `~/.lf/config.yaml` and an empty `work_settings`
-table, existing personal settings remain active without a bulk import:
+Skip the bulk import of `~/.lf/config.yaml`. Even with an empty `work_settings`
+table, Loopflow reads each portable key from the file until `My Work` sets or
+clears it. See [Which value wins](../config.md#which-value-wins).
 
-```yaml
-# ~/.lf/config.yaml (untouched on disk)
-default_agent: codex
-machines:
-  laptop: { id: m1 }
-  mini: { id: m2 }
-```
-
-```bash
-lf config get --global default_agent
-# codex
-lf config get --global default_agent --json   # "path": "<LF_HOME>/config.yaml"
-
-lf config set --global skill.implement.agent claude
-# My Work: skills.implement.agent saved
-# default_agent and machines.* stay active from ~/.lf/config.yaml; the file is untouched.
-
-lf config unset --global default_agent
-# My Work: default_agent unset
-lf config get --global default_agent
-# My Work: no default_agent                   # tombstone on My Work silences the file
-```
-
-## Decision
-
-Skip the bulk import of `~/.lf/config.yaml`. Loopflow already reads the file
-for each synced key that `My Work` has neither set nor cleared. See
-[Which value wins](../config.md#which-value-wins) for precedence.
-
-`lf config set --global` and `lf config unset --global` record just the edited
-synced key in `work_settings` on `My Work`. The file stays intact, including
-sibling settings under `context`, `skills` and `machines`. The cutover copies
-no personal file contents or `forward.env` entries into Work settings, Hub
-sync or a migration journal. There is no import to rehearse or roll back.
+An edit with `--global` records only the edited portable key on `My Work`.
+The file stays intact. The cutover copies no personal file contents or
+`forward.env` entries into Work settings, Hub sync or a migration journal.
 The shared runbook owner will reconcile C.1.2 and C.2.2 separately.
 
 ## Step 6 checks
 
-- Expect an empty `work_settings` table before the first edit. Check a known
-  portable key with `lf config get --global <key> --json`. Its path should
-  point to the personal file. Use `lf config explain <key>` to see what wins
-  in the checkout.
+- For an unedited portable key, `lf config get --global <key> --json` should
+  report the personal file path. Use `lf config explain <key>` to see what
+  wins in the checkout.
 - Check the public Machine name after server start. `store::copy_public_name`
   copies `machine.public` into `machines.public_name` and sets it to `NULL`
   when absent. To restore a name previously held only in SQLite, run
@@ -62,8 +31,9 @@ precedence in resolved settings, but those routes still see the file theme.
 
 ## Synthetic-file verification
 
-Run the focused tests with a temporary home so profile discovery also sees
-only synthetic fixtures.
+The tests start with a temporary personal file and an empty store. They
+check the source before and after an edit, sibling keys, Machine aliases
+and the forwarded profile. A temporary home also isolates profile discovery.
 
 ```bash
 (
@@ -72,10 +42,8 @@ only synthetic fixtures.
   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
     CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HOME="$home" \
     CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2 \
-    cargo test -p loopflow-execution --lib -- config::settings::tests:: \
-    engine::config::tests:: config::remote::tests:: --test-threads=1 < /dev/null
+    cargo test -p loopflow-execution --lib -- engine::config::tests::global_ \
+    config::settings::tests::my_work_inherits config::settings::tests::personal_defaults_yield \
+    config::remote::tests::forwarding_projects_my_work --test-threads=1 < /dev/null
 )
-uv run python scripts/check_repo_rules.py
-uv run python scripts/check_architecture.py
-uv run python scripts/check_migrations.py
 ```

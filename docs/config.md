@@ -310,16 +310,10 @@ For `machine.tasks` and `machine.session`, the effective value is the Machine
 ID. The explanation layers still show the declared alias.
 
 `lf config get` reads the declaration at the selected Work. With `--global`,
-portable keys read `My Work` first and fall back per leaf to `~/.lf/config.yaml`
-(reporting the file's path in `--json`) unless `My Work` cleared the key:
-
-```bash
-lf config get --global default_agent      # codex (from ~/.lf/config.yaml when My Work has no row)
-lf config unset --global default_agent    # My Work: default_agent unset
-lf config get --global default_agent      # My Work: no default_agent
-```
-
-`lf config show` shows the effective values, including those it inherits.
+use `--json` to see which [global source](#which-value-wins) supplied a key.
+For a map that combines both sources, `path` points to the `work_settings`
+entry for `My Work`. Ask for a single field such as `context.docs` to see
+its own source. `lf config show` includes inherited values.
 
 `lf set` validates keys and types strictly. File edits preserve YAML comments.
 Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.
@@ -339,7 +333,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 |---|---|---|
 | `My Work` & Org Area settings (`work_settings`, `lf set --global` for portable keys) | Personal global defaults and optional org areas above repositories | Syncs across your Machines (Personal channel) |
 | Work settings (`work_settings`, `lf set` / `--work`) | The repository root or selected Work and its descendants | Syncs across your Machines (Repository channel) |
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `portfolio`, `chrome`, `machine.jobs`, `machine.public`, `logs.*`, `approvers`, pools, rentals) and portable global keys that `My Work` has neither set nor cleared | Machine file (never synced) |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local settings and fallback values for portable global keys | Machine file (never synced) |
 | `.lf/config.local.yaml` (`--local`) | Machine-local repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
@@ -354,8 +348,14 @@ lowest:
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
 4. Repository config (`.lf/config.yaml`, Skill frontmatter, Flow step, and legacy Wave declarations before import)
 5. Ancestor Org Areas above the repository (nearest Org Area up toward `My Work`)
-6. Personal global defaults: `My Work`, falling back per leaf to `~/.lf/config.yaml` unless `My Work` cleared it (Machine-local keys live only in `~/.lf/config.yaml`)
+6. Personal global defaults on `My Work` and in `~/.lf/config.yaml`
 7. Built-in defaults
+
+For each portable global key, `~/.lf/config.yaml` supplies the value until you
+set or clear that key on `My Work`. Both edits leave the file intact. For
+example, `lf config unset --global context.docs` suppresses the file's docs
+list but keeps its `context.diff` setting. Machine-local global keys always
+come from the file.
 
 Position comes first, then target: within one position, a Flow step wins over a
 Skill, which wins over the general setting. Clearing a key with `lf config unset`
@@ -765,11 +765,9 @@ defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 repository defaults (`.lf/config.yaml`) and Machine-local settings
 (`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
 Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
-approvers). Existing portable keys in `~/.lf/config.yaml` stay active on that
-Machine until you set or clear them on `My Work`. Both edits leave the file
-intact. Clearing a key with `--global` suppresses its file value. SQLite
-(`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks, work
-memory, Sessions, turns, and usage rollups. Desktop pane layouts live locally on
-each Mac.
+approvers). The personal file also supplies [global defaults](#which-value-wins).
+SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks,
+work memory, Sessions, turns, and usage rollups. Desktop pane layouts live
+locally on each Mac.
 
 Next: [Native authentication](subscriptions.md) · [Security](security.md).

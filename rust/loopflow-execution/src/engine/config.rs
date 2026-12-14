@@ -437,7 +437,7 @@ pub fn destination_declaration(
 
 /// Write synced keys to My Work and keep host-local bootstrap settings in its file.
 fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
-    use crate::config::{catalog, keys, settings};
+    use crate::config::{catalog, files, keys, settings};
     let preference = settings::preference_path(key)?.join(".");
     let address = Destination::PersonalGlobal {}.resolve()?;
     if catalog::definition(&preference)
@@ -456,46 +456,39 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         }
         return Ok(declaration);
     }
-    let owner = |_: &loopflow_storage::sqlite::SqliteStore| Ok(WorkId::personal_root());
+    let my_work =
+        |saved| stored_declaration(&address, key, edit, saved, |_| Ok(WorkId::personal_root()));
     if edit.is_write() {
-        return stored_declaration(&address, key, edit, None, owner);
+        return my_work(None);
     }
 
     let walk = WorkContextWalk::load(None, &[], &crate::store::lf_home_dir())?;
     let Some(work) = walk.settings_lineage().next() else {
         return file_declaration(address, key, edit);
     };
-    let stored = stored_declaration(&address, key, edit, Some(work), owner)?;
+    let stored = my_work(Some(work))?;
     if !stored.value.is_null() && !stored.value.is_mapping() {
         return Ok(stored);
     }
 
-    // A clear covers the named leaf or subtree. Reading a containing map
-    // must also hide any cleared children from the file.
-    let path = keys::typed(&key.split('.').collect::<Vec<_>>());
-    let mut removed = Vec::new();
-    for cleared in &work.cleared {
-        let cleared = keys::typed(&cleared.split('.').collect::<Vec<_>>());
-        if path.starts_with(&cleared) {
+    let clears = settings::cleared_preferences(&work.cleared);
+    // A null on the way down clears the entire subtree.
+    let mut subtree = Some(&clears);
+    for part in keys::typed_key(key).split('.') {
+        subtree = subtree.and_then(|value| value.get(part));
+        if subtree.is_some_and(Value::is_null) {
             return Ok(stored);
-        }
-        if cleared.starts_with(&path) {
-            removed.push(cleared);
         }
     }
     let mut file = file_declaration(address, key, edit)?;
-    if key == "machine" && (!removed.is_empty() || stored.value.is_mapping()) {
+    if key == "machine" && (subtree.is_some() || stored.value.is_mapping()) {
         crate::config::placement::expand_shorthand(&mut file.value)?;
     }
-    for cleared in removed {
-        let parts = cleared[path.len()..]
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        crate::config::files::remove(&mut file.value, &parts);
+    if let Some(cleared) = subtree {
+        files::remove_leaves(&mut file.value, cleared);
     }
-    if !stored.value.is_null() {
-        crate::config::files::overlay(&mut file.value, &stored.value);
+    if stored.value.is_mapping() {
+        files::overlay(&mut file.value, &stored.value);
         file.path = stored.path;
     }
     Ok(file)
@@ -868,15 +861,12 @@ forward: {env: [EXAMPLE_NAME]}
             walk.stored.nodes.pop().unwrap().settings
         };
         let resolved = || resolved(None, None).unwrap();
-        let initial = resolved();
-        assert_eq!(
-            initial.config.default_agent.as_deref(),
-            Some("codex:personal")
-        );
-        assert_eq!(initial.config.chrome, Some(false));
-        assert_eq!(initial.config.machine.jobs, Some(2));
-        assert_eq!(initial.config.machine.public.as_deref(), Some("desk"));
-        assert_eq!(initial.config.forward.env, ["EXAMPLE_NAME"]);
+        let initial = &resolved().config;
+        assert_eq!(initial.default_agent.as_deref(), Some("codex:personal"));
+        assert_eq!(initial.chrome, Some(false));
+        assert_eq!(initial.machine.jobs, Some(2));
+        assert_eq!(initial.machine.public.as_deref(), Some("desk"));
+        assert_eq!(initial.forward.env, ["EXAMPLE_NAME"]);
         assert_eq!(
             explain(&global, key).unwrap().value.unwrap(),
             "codex:personal"
@@ -895,8 +885,9 @@ forward: {env: [EXAMPLE_NAME]}
                 .to_string()
                 .contains("Machine-local"));
         }
-        assert!(saved().values.is_empty());
-        assert!(saved().cleared.is_empty());
+        let untouched = saved();
+        assert!(untouched.values.is_empty());
+        assert!(untouched.cleared.is_empty());
 
         let my_work = work_locator(&WorkId::personal_root());
         set(&global, key, "pi").unwrap();
@@ -904,8 +895,8 @@ forward: {env: [EXAMPLE_NAME]}
         assert_eq!(edited.path, my_work);
         assert_eq!(edited.value, "pi");
         assert_eq!(
-            serde_json::to_value(saved().values).unwrap(),
-            serde_json::json!({"default_agent": "pi"})
+            saved().values,
+            [(key.into(), serde_json::json!("pi"))].into()
         );
         assert_eq!(explain(&global, key).unwrap().value.unwrap(), "pi");
         unset(&global, key).unwrap();
@@ -929,8 +920,9 @@ forward: {env: [EXAMPLE_NAME]}
         let context = get(&global, "context").unwrap().value;
         assert!(context.get("docs").is_none());
         assert_eq!(context["diff"], true);
-        assert!(resolved().config.context.docs.is_empty());
-        assert!(resolved().config.context.diff);
+        let effective = &resolved().config.context;
+        assert!(effective.docs.is_empty());
+        assert!(effective.diff);
         let profile = remote::outgoing(None, "desk").unwrap();
         assert!(profile.global.get(key).is_none());
         assert!(profile.global["context"].get("docs").is_none());
@@ -942,7 +934,8 @@ forward: {env: [EXAMPLE_NAME]}
 
     #[test]
     fn global_alias_edits_keep_other_machines_from_the_personal_file() {
-        use loopflow_model::durable::MachineSetting;
+        use crate::config::settings::work_locator;
+        use loopflow_model::{durable::MachineSetting, id::WorkId};
 
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -962,6 +955,7 @@ forward: {env: [EXAMPLE_NAME]}
         };
         assert_eq!(read().machines.len(), 2);
         assert_eq!(owner(MachineSetting::Tasks).as_str(), "m1");
+        assert_eq!(get(&global, "machine").unwrap().value, "laptop");
         assert_eq!(get(&global, "machine.tasks").unwrap().value, "laptop");
 
         set(&global, "machines.mini.id", "m3").unwrap();
@@ -988,13 +982,20 @@ forward: {env: [EXAMPLE_NAME]}
         set(&global, "machines.desk.id", "m4").unwrap();
         unset(&global, "machines.mini.id").unwrap();
         let cleared = read();
-        let aliases = get(&global, "machines").unwrap().value;
-        assert_eq!(aliases["desk"]["id"], "m4");
-        assert_eq!(aliases["laptop"]["id"], "m1");
-        assert!(aliases.get("mini").is_none());
+        let aliases = get(&global, "machines").unwrap();
+        assert_eq!(aliases.path, work_locator(&WorkId::personal_root()));
+        assert_eq!(
+            aliases.value,
+            serde_yaml_ng::to_value(&cleared.machines).unwrap()
+        );
         assert_eq!(cleared.machines["desk"].id.as_str(), "m4");
         assert_eq!(cleared.machines["laptop"].id.as_str(), "m1");
         assert!(!cleared.machines.contains_key("mini"));
+
+        unset(&global, "machines.laptop").unwrap();
+        let id = get(&global, "machines.laptop.id").unwrap();
+        assert_eq!(id.path, aliases.path);
+        assert!(id.value.is_null());
         assert_eq!(std::fs::read_to_string(file).unwrap(), text);
     }
 

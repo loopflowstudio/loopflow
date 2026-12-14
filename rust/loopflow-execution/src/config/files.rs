@@ -685,7 +685,7 @@ pub(crate) fn overlay(target: &mut Value, source: &Value) {
 
 /// Remove every leaf named by `keys`, including explicit clears. A partially
 /// emptied document must still validate (a Machine alias requires its ID).
-pub(super) fn remove_leaves(document: &mut Value, keys: &Value) {
+pub(crate) fn remove_leaves(document: &mut Value, keys: &Value) {
     let (Some(map), Some(keys)) = (document.as_mapping_mut(), keys.as_mapping()) else {
         return;
     };

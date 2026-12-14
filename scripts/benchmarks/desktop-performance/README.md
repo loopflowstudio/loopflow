@@ -411,3 +411,51 @@ original 16 ms goals: the SwiftUI mount and page-jump draws measure 0.1–1 s
 on this store. Only `open_echo_action` and `close_echo_action` keep the 16 ms
 ceiling. The `desktop_server` quiet phase includes about 30 git observations
 from live Workspaces (31 spawns in 35 s), so its spawn ceiling is 45.
+
+### Protocol-35 release baseline (858 Works, 5 trials, 50 ms RTT, `--native`)
+
+Snapshot role: laptop Step 5E copy. Build: release `lf` from the 7caf753489 checkout, wire revision 35.
+Command: `desktop_latency.py --db $DB --runs 5 --rtt-ms 50 --min-works 0 --native --report $REPORT`.
+Every required native metric has 5 samples and 0 errors on both routes; no screen was captured.
+Times are p50 / max in ms. A mini-snapshot one-trial run populated the same rows and exited 0.
+
+Exit status 1: the `db_writes` phase recorded 1 `lf` spawn against its ceiling of 0
+(reproduced on three server-only reruns of this snapshot; the mini snapshot records 0).
+No native ceiling was exceeded. The spawn is unexplained: it lands in the window of a
+15 s periodic `git worktree list` in the server's tracker poll (`plan_sync::watch_trackers`),
+but I did not confirm that is the counted spawn. It is not a `WorkWindowView` cost, so it is
+reported here rather than fixed.
+
+UI echo (the action's own echo; ceilings and targets: 16 ms):
+
+| metric | local | rtt 50 ms |
+|---|---|---|
+| Attend (`open_echo_action`) | 0.25 / 0.93 | 0.24 / 0.90 |
+| Unattend (`close_echo_action`) | 0.10 / 0.48 | 0.12 / 0.14 |
+| Steer (`steer_echo_action`) | 0.04 / 0.05 | 0.08 / 0.09 |
+| Checkpoint (`checkpoint_echo_action`) | 0.06 / 0.12 | 0.06 / 0.24 |
+
+Drawn frame (AppKit draw, not presentation); ceiling → p50 / max, all within ceiling and all missing the target
+unless the row says otherwise:
+
+| metric (ceiling; target) | local | rtt 50 ms |
+|---|---|---|
+| `cached_tree_draw` (2500; 100) | 430 / 491 | 553 / 586 |
+| `work_page_switch_draw` (1500; 16) | 32 / 67 | 81 / 118 |
+| `outliner_return_draw` (none; 16) | 131 / 174 | 122 / 178 |
+| `streaming_work_switch_draw` (1500; 16) | 148 / 177 | 160 / 166 |
+| `open_echo_draw` Attend (700; 16) | 86 / 101 | 99 / 148 |
+| `close_echo_draw` Unattend (1500; 16) | 173 / 196 | 175 / 215 |
+| `steer_echo_draw` (1400; 16) | 5 / 7 (meets) | 11 / 17 |
+| `checkpoint_echo_draw` (700; 16) | 17 / 28 | 23 / 116 |
+| `outliner_scroll_draw` (900; 16.7) | 22 / 152 | 68 / 90 |
+| `outliner_filter_draw` (550; 16.7) | 169 / 221 | 156 / 205 |
+| `palette_query_draw` (none; 16.7) | 16 / 23 | 9 / 36 |
+| `chat_to_tui_draw` (450; 16) | 39 / 97 | 56 / 115 |
+| `tui_to_chat_draw` (300; 16) | 55 / 95 | 21 / 59 |
+| `loaded_chat_to_tui_draw` (none; 16) | 138 / 152 | 94 / 156 |
+| `loaded_tui_to_chat_draw` (none; 16) | 221 / 284 | 265 / 405 |
+
+`toggle_pty_resizes` is 0 redundant calls on both routes. The Chat toggles are not comparable with wire 28
+(Chat releases the terminal viewer, so TUI mounts a fresh surface). Presentation time, frame cadence and dropped
+frames are unavailable; see the report's unavailable table for each reason.

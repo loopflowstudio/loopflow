@@ -385,11 +385,6 @@ final class GhosttySurfacePool {
         else { model.returnToChat(offset: nil, atBottom: false) { nil } }
     }
 
-    func screen(_ id: TerminalIdentity) -> String? {
-        guard let view = views[id], case .available(let text, _) = try? view.readText(region: .screen, maxBytes: 16384) else { return nil }
-        return text
-    }
-
     func retirement(of id: TerminalIdentity) -> Task<Void, Never>? { retiring[id]?.task }
 
     /// Leaving a pane detaches its lf relay (Ctrl+]) before freeing the surface,
@@ -855,6 +850,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         return .available(text: text, truncated: truncated)
     }
 
+    private func readViewport() -> String? {
+        guard case .available(let text, _) = try? readText(region: .screen, maxBytes: 16 * 1024) else { return nil }
+        return text
+    }
+
     func receiveScrollbar(total: Int, offset: Int, visible: Int) {
         scrollbar = (total, offset, visible)
         syncChatPlace()
@@ -875,10 +875,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         let bar = pendingChatPlace == nil ? scrollbar : nil
         pendingChatPlace = nil
         let atBottom = bar.map { $0.offset + $0.visible >= $0.total } ?? false
-        model.returnToChat(offset: bar?.offset, atBottom: atBottom) {
-            if case .available(let text, _) = try? readText(region: .screen, maxBytes: 16 * 1024) { return text }
-            return nil
-        }
+        model.returnToChat(offset: bar?.offset, atBottom: atBottom, viewport: readViewport)
     }
 
     private func syncChatPlace() {
@@ -901,9 +898,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         for _ in 0..<16 {
             guard offset == row || performBinding("scroll_to_row:\(row)") else { break }
             offset = row
-            if case .available(let text, _) = try? readText(region: .screen, maxBytes: 16 * 1024), match(text) {
-                return row
-            }
+            if let text = readViewport(), match(text) { return row }
             guard row > 0 else { break }
             row = max(0, row - step)
         }
@@ -1238,7 +1233,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         guard event.keyCode == 36 || event.keyCode == 76,
               event.modifierFlags.intersection(shortcutModifiers).isEmpty,
               let record = measuredSession, record.provider == "codex",
-              case .available(let before, _) = try? readText(region: .screen, maxBytes: 16384) else { return }
+              let before = readViewport() else { return }
         Perf.userAction(.firstWord, scenario: "send_to_response_observed", id: record.id,
                         repository: measurementRepository, liveSessions: nil, owner: measurementOwner) {
             if CGPreflightScreenCaptureAccess() {
@@ -1253,7 +1248,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     private func observeResponseVisibility() {
         guard let observation = responseObservation, let record = measuredSession, let preview = record.preview,
-              case .available(let visible, _) = try? readText(region: .screen, maxBytes: 16384),
+              let visible = readViewport(),
               observation.matches(preview, visible: visible) else { return }
         responseObservation = nil
         Perf.stateObserved(.firstWord, id: record.id, owner: measurementOwner) { [weak self] in
@@ -2029,7 +2024,6 @@ final class GhosttySurfacePool {
     func returnToChat(_ id: TerminalIdentity, model: SessionChatModel) {
         model.returnToChat(offset: nil, atBottom: false) { nil }
     }
-    func screen(_ id: TerminalIdentity) -> String? { nil }
     func retirement(of id: TerminalIdentity) -> Task<Void, Never>? { nil }
     @discardableResult
     func release(_ id: TerminalIdentity) -> Task<Void, Never>? { nil }

@@ -4,35 +4,12 @@ Verify a migrated Loopflow store on a **held** Machine before recovery,
 retention, tracker sends, Hub exchange, `history.db` upgrades, or peer SSH
 start.
 
-## Example: hold, verify, and resume
+## Hold, verify and resume
 
-```bash
-# 1. Quit Loopflow Desktop on macOS, then install under a hold.
-#    (From 0.16.1+a9c2ac935, pass LF_INSTALL_HOLD=1; newer builds also accept --hold.)
-LF_INSTALL_HOLD=1 lf install
-
-# 2. Confirm the Machine is held and the local held server speaks protocol 35.
-lf machine doctor
-#   store              ok    selected database is compatible with this build
-#   verification-hold  warn  Machine is held for store verification since 2026-12-14T20:00:00Z; run `lf server resume` to start effects
-
-lf server status
-#   {"ready":true,"protocol":35,"instance":"a1b2…", ...}
-
-# 3. Run read-only store checks and protocol-35 reads (full checklist below).
-lf machine state --json
-#   Local Machine listed; registered remote peers report:
-#   "unreachable" ("held for store verification") with zero SSH dials.
-
-# 4. Writes and peer dials are refused until resume.
-lf work create "smoke"
-#   Error: This Machine is held for store verification. Run `lf server resume` to start it.
-
-# 5. Once both Machines pass verification, end the hold and start normal service.
-lf server resume
-lf server status
-#   {"ready":true,"protocol":35,"instance":"c3d4…", ...}
-```
+Use the staged candidate in step 2 on each Machine. Confirm the hold with
+`lf machine doctor`, then match the server digest and protocol to that
+candidate before the read checks. Keep both Machines held until both pass.
+`lf server resume` starts recovery and external work immediately.
 
 ## Scope and sibling Tasks
 
@@ -45,8 +22,8 @@ before running the install step below:
 
 - **Old-writer exclusion and compatibility gate (Task `ed2bc9`):** the released
   `0.16.1+a9c2ac935` binary admits a store whose migration ledger extends its
-  own catalog. Stop every superseded `lf` process before migrating and verify
-  zero superseded binaries remain (`lf monitor ps`).
+  own catalog. Follow the [process inventory and writer exclusion procedure](cutover-writers.md)
+  before migration. Older binaries do not honor the hold.
 - **Durable paired rollback snapshot and restore (Task `7dddca`):** take a
   timestamped snapshot of both `~/.lf/loopflow.db` and `~/.lf/history.db`
   together (outside `~/.lf` automatic backup naming, which `lf install` prunes
@@ -60,11 +37,11 @@ A Machine home is held whenever `<LF_HOME>/verification-hold` exists beside
 `loopflow.db`. Because the file lives inside `<LF_HOME>` rather than `/tmp`, it
 survives a reboot.
 
-While the hold file exists, every server starter — `launchd`/`systemd`,
-`lf install server`, Loopflow Desktop, an agent launch, `lf ready --subscribe`,
-or a peer's `lf server connect` — brings up a **held** server:
+While the hold file exists, every server start comes up held. This includes
+`launchd` or `systemd`, `lf install server`, Loopflow Desktop and a peer's
+`lf server connect`.
 
-- **Enabled:** local Unix socket (`0o600`), protocol-35 `Status`/`Hello`, and
+- **Enabled:** local Unix socket (`0o600`), local `Status`/`Hello`, and
   read-only store queries (`open_read_only_validated`, `history.db` attached
   `mode=ro`).
 - **Disabled:** recovery (`reap_agent_processes`, `restart_runs`,
@@ -74,15 +51,18 @@ or a peer's `lf server connect` — brings up a **held** server:
   sync and `usage_daily_rollups` / `history.db` 6→7 upgrade, held-terminal
   registry and `held.sock`, loopback browser pages, Tailscale remote listener,
   transcript watcher, login-shell environment snapshot, and peer SSH dialing.
-- **Refused (`Unavailable`):** every write, `Subscribe`/`PeerSubscribe`,
-  `PeerRead`, `PlanSync`, and reads that spawn external tools such as
-  `Read::HarnessCatalog`. Every refusal names `lf server resume`.
+
+The held server accepts one-shot Work lists, Machine state, Machine doctor,
+Workspace lists, unfinished Session lists, config show and catalog, status and diagnostics.
+Doctor checks the store and hold only. Other requests, including writes,
+subscriptions, peer requests, plan sync and harness discovery, return
+`Unavailable` and name `lf server resume`. The CLI also checks the hold before
+commands can record a Process or fall back to a local write.
 
 `lf install --hold` (and `LF_INSTALL_HOLD=1`) writes the hold file before the
 store advances, so a promotion that fails midway still leaves the Machine held.
-`lf server hold` places the hold directly (replacing any running normal server
-with a held one); `lf server resume` removes the hold file and brings up a
-normal server.
+`lf server hold` replaces a running server and leaves a stopped one stopped.
+`lf server resume` removes the hold file and starts normal service in either case.
 
 ## 1. Pre-cutover checks and day-of counts
 
@@ -173,42 +153,55 @@ Machine on cutover day.
 Perform this sequence on **both Machines** so both are held before either is
 resumed.
 
-1. **Quit Loopflow Desktop** on macOS and keep it quit until step 5. (If Desktop
-   is running during promotion, `resume_switch_app` reopens it after the switch
-   against the held server.)
-2. **Complete old-writer exclusion (`ed2bc9`) and paired backup (`7dddca`).**
-3. **Install with a hold:**
-   - Upgrading from the released `0.16.1+a9c2ac935` CLI (its `lf install` does
-     not recognize `--hold`, but its `run_release_installer` passes
-     `LF_INSTALL_HOLD=1` through to the new `install.sh`):
-     ```bash
-     LF_INSTALL_HOLD=1 lf install
-     ```
-   - Or invoke the release script directly:
-     ```bash
-     curl -fsSL https://loopflow.studio/install.sh | sh -s -- --version <tag> --hold
-     ```
-   - Or promote a staged candidate binary directly:
-     ```bash
-     <candidate-lf> install promote --hold --cli-target "$HOME/.local/bin/lf"
-     ```
-   - On a Machine that is already on the new binary and only needs a hold:
-     ```bash
-     lf server hold
-     ```
-4. **Confirm the hold is active:**
-   ```bash
-   ls -la "$HOME/.lf/verification-hold"
-   lf machine doctor
-   ```
-   `lf machine doctor` must report `store: ok` and a `verification-hold` row
-   showing when the hold started.
+Quit Loopflow Desktop and keep it quit. Complete writer exclusion and the
+paired backup. Use a terminal outside any running Session, with the default
+Machine home. Keep the verified candidate files available until verification
+finishes.
+
+**Do not run the old `lf install` for this cutover.** At `a9c2ac935`, stable
+and preview choose a stream release and use the script embedded in the old
+CLI. Dev selects a main build. Neither pins the reviewed candidate.
+`LF_INSTALL_HOLD=1` alone cannot select a build or make an old candidate
+honor the hold.
+
+Set `CANDIDATE` to the absolute path of the verified candidate CLI and
+`CLI_TARGET` to the existing installed CLI entry. On macOS set
+`CANDIDATE_APP` to the verified, staged Loopflow.app from the same build and
+`APP_TARGET` to the existing Loopflow.app destination. Check the staged files
+against the approved artifact digests before proceeding. Run in a fresh shell
+and stop on any error.
+
+```bash
+set -eu
+: "${CANDIDATE:?}" "${CLI_TARGET:?}"
+test -z "${LF_HOME:-}"
+test -x "$CANDIDATE"
+test -x "$CLI_TARGET"
+revision=$("$CANDIDATE" server describe --json | jq -er '."x-revision"')
+set -- install promote --hold --cli-target "$CLI_TARGET" --sync-skills
+expected_server="$CANDIDATE"
+if [ "$(uname -s)" = Darwin ]; then
+  : "${CANDIDATE_APP:?}" "${APP_TARGET:?}"
+  expected_server="$CANDIDATE_APP/Contents/MacOS/lf"
+  set -- "$@" --app-source "$CANDIDATE_APP" --app-target "$APP_TARGET"
+fi
+digest=$(shasum -a 256 "$expected_server" | awk '{print $1}')
+test -n "$digest"
+"$CANDIDATE" "$@"
+test -f "$HOME/.lf/verification-hold"
+test "$(command -v lf)" = "$CLI_TARGET"
+lf machine doctor
+```
+
+Expect `store` to report `ok` and `verification-hold` to report `warn` with
+the start time. If the Machine already runs the verified build, `lf server hold`
+can place the hold without a promotion.
 
 ## 3. Held verification pass (C.2.2)
 
-Keep the held server running throughout this pass. Do **not** run
-`lf machine state` while the server is stopped: the no-server offline CLI path
-can still dial peers over SSH, whereas the held server never dials peers.
+Keep the held server running throughout the read checks. If it stops,
+`lf machine state` can still read the local store directly. It skips peer
+connections for as long as the hold exists.
 
 ### Confirm the held server is listening
 
@@ -224,8 +217,13 @@ lf install server
 lf server status
 ```
 
-It starts in held mode automatically because `<LF_HOME>/verification-hold` is
-present.
+Check the answering executable and protocol against the values captured
+before promotion. A matching protocol alone cannot identify the candidate.
+
+```bash
+lf server status | jq -e --arg sha "$digest" --argjson rev "$revision" \
+  '.ready and .revision == $rev and .executable_sha256 == $sha'
+```
 
 ### Store integrity, ledger frontier, and current-table checks
 
@@ -294,9 +292,10 @@ SQL
 Compare these counts (and any anti-join against your pre-migration snapshot)
 to verify no pending delivery rows were dropped or corrupted by the migration.
 
-### Protocol-35 read checks
+### Candidate protocol read checks
 
-Run every read surface against the held server:
+Run these commands from a Git checkout. Machine state and ready query the
+server. Some commands, including doctor and Work lists, read the store directly.
 
 ```bash
 lf server status
@@ -313,24 +312,42 @@ Check `lf machine state --json`: every registered remote peer must be reported
 unreachable with reason `"held for store verification"` and zero SSH processes
 spawned.
 
-### Confirm writes are refused and held restarts mutate nothing
+### Confirm the hold without writing
 
-Record checksums (or SQLite `PRAGMA data_version` / table row counts) before
-and after stopping and starting the held server:
+Ask for a subscription to a read. A held server refuses it with `unavailable`
+and names `lf server resume`. The probe closes immediately on any other answer.
+Stop verification if it fails.
 
 ```bash
-shasum -a 256 "$HOME/.lf/loopflow.db" "$HOME/.lf/history.db"
+python3 - "$revision" "$digest" <<'PYTHON'
+import json, socket, subprocess, sys
+revision, digest = int(sys.argv[1]), sys.argv[2]
+status = json.loads(subprocess.check_output(["lf", "server", "status"]))
+with socket.socket(socket.AF_UNIX) as sock:
+    sock.settimeout(5)
+    sock.connect(status["socket"])
+    lines = sock.makefile("rb")
+    def ask(**frame):
+        sock.sendall(json.dumps(frame).encode() + b"\n")
+        return json.loads(lines.readline())
+    welcome = ask(type="hello", revision=revision, min_revision=revision,
+                  client=dict(kind="cli", platform=sys.platform, name="verify", version="1"))
+    if (welcome.get("type"), welcome.get("revision"), welcome.get("executable_sha256")) != ("welcome", revision, digest):
+        raise SystemExit("Unexpected server")
+    reply = ask(type="subscribe", id="check", resume=None,
+                operation=dict(kind="machines.state", status=None))
+    if reply.get("code") != "unavailable" or "lf server resume" not in reply.get("message", ""):
+        raise SystemExit("Verification hold not confirmed")
+PYTHON
 ```
 
-1. Attempt one write (for example, `lf work create "should-fail"`): expect an
-   `Unavailable` error naming `lf server resume`.
-2. Stop the held server by its PID (`SIGTERM`, never `pkill`), wait for it to
-   exit, start it again with `lf install server`, repeat the read commands, and
-   stop it once more.
-3. Re-check `shasum -a 256 "$HOME/.lf/loopflow.db" "$HOME/.lf/history.db"` and
-   `PRAGMA user_version` on `history.db`: both files and every table must be
-   unchanged (if WAL files exist, confirm zero new WAL frames and unchanged
-   table contents).
+Record `shasum -a 256 "$HOME/.lf/loopflow.db" "$HOME/.lf/history.db"`.
+Use the [writer inventory](cutover-writers.md) to identify the held server,
+send it `SIGTERM` by PID and wait for exit. If the supervisor has not already
+restarted it, run `lf install server`. Check the new instance, digest, revision
+and hold again. Repeat the reads, stop it once more and compare checksums,
+WAL frames, table contents and the history schema version to the baseline.
+Expect no changes.
 
 ## 4. What the first normal boot does after `lf server resume`
 

@@ -555,16 +555,17 @@ or peer SSH start, install or run under a verification hold:
 ```bash
 lf install --hold        # place <LF_HOME>/verification-hold before migrating
 lf machine doctor        # confirms the Machine is held
-lf server status         # protocol-35 local reads succeed; writes are refused
+lf server status         # check revision and executable against the candidate
 lf server resume         # remove the hold and replace with a normal server
 ```
 
 While `<LF_HOME>/verification-hold` exists, every server start on that Machine
 (`launchd`/`systemd`, `lf install server`, agent launches, or a peer's
-`lf server connect`) comes up held: local read-only queries work, and writes,
-subscriptions, peer connections, and background workers stay off. Use
-`lf server hold` to place the hold without installing, or `LF_INSTALL_HOLD=1`
-when invoking an older `lf install` or `install.sh --hold`. See
+`lf server connect`) comes up held. The server accepts the local verification
+reads in the runbook and diagnostics. Writes, subscriptions, peer connections
+and background workers stay off. Doctor reports only the store and hold. Use
+`lf server hold` to place the hold without installing, or promote the staged
+candidate directly for a cutover to an exact build. See
 [Cutover verification](dev/cutover-verification.md) for the full runbook.
 
 To restore disabled background access, enable Loopflow in macOS System

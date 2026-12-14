@@ -864,8 +864,9 @@ final class WorkStore {
             case .answered: releaseAnswered(work, in: next)
             case .unconfirmed:
                 let reported = change.owners.contains { id in
-                    guard let machine = next.machines[id], machine.stateReach.isLive else { return false }
-                    return !isLive(id) || machine.state?.observedAt != machines[id]?.state?.observedAt
+                    // Binding MachineReport across the state read crashes Swift 6.2.3's -O CopyPropagation pass.
+                    guard next.machines[id]?.stateReach.isLive == true else { return false }
+                    return !isLive(id) || next.machines[id]?.state?.observedAt != machines[id]?.state?.observedAt
                 }
                 if reported { pendingAttendance[work] = nil }
             }

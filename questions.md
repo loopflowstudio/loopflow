@@ -44,3 +44,15 @@ Assumed the released `0.16.1+a9c2ac935` `lf install` passes its environment to `
 - Use the default account entry at `$HOME/.local/bin/lf` in the staged promotion fixture and runbook. The selected app helper resolves through that entry. Keep the pre-cutover bundle immutable for the comparison. The rollback branch currently puts its standalone snapshot at `members/lf_home/loopflow.db`.
 - Both sibling docs are present on their respective Task branches, absent here. The writer checklist expects `lf-binaries` and `strays` before resume, but held Doctor intentionally skips process inspection. Keep the manual PID inventory during the hold and run the two Doctor checks after resume. No sibling files changed.
 - The rehearsal ledger is evidence, not a frozen target. Compare the applied version with the candidate's own known version, ordered by applied_at and rowid. The earlier five delivery tables are legacy receipts. Compare them and tracker_actions in both directions against the snapshot.
+
+## Built review (decision pass 1, 9b7183598a)
+
+- Q1 has no explicit ruling. Steer 235cd750 directs the work in the hold's terms: "The new candidate's **promote** path must honor LF_INSTALL_HOLD=1 itself, not just install.sh." Carried to ship-review as open, with the hold as built.
+- Q2 gains a third option: a held line in `lf server status` printed from the local marker, no wire change.
+- Q3: promotion no longer reopens Desktop under a hold (`resume_switch_app`). Desktop against refused subscriptions is still unobserved.
+- Q4 is answered by `.lf/scratch/released-handoff.py` (Pass 2 choices).
+
+## Compress
+
+- Keep CLI and wire admission separate. Local commands can execute before dispatch and the wire exposes operations the CLI never sends. Parse once so the CLI checks exactly the command it runs.
+- Keep the marker format, one-shot read set and installation handoff unchanged. Leave the deferred policy for other install subcommands to review.

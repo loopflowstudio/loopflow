@@ -31,6 +31,7 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
 | Install or update Loopflow and its server | `lf install` |
+| Hold a Machine for read-only store verification | `lf install --hold`, `lf server hold`, `lf server resume` |
 
 Machine commands choose **where work runs**. The server opens a Task's files,
 changes, shells and Sessions on the Machine that owns it. It keeps idle SSH
@@ -545,6 +546,26 @@ and read the store. An inactive server stays off until needed.
 - If the update is interrupted, run `lf install` to finish recovery.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
+
+### Hold a Machine for store verification
+
+To verify a migrated store before recovery, retention, tracker sends, Hub sync,
+or peer SSH start, install or run under a verification hold:
+
+```bash
+lf install --hold        # place <LF_HOME>/verification-hold before migrating
+lf machine doctor        # confirms the Machine is held
+lf server status         # protocol-35 local reads succeed; writes are refused
+lf server resume         # remove the hold and replace with a normal server
+```
+
+While `<LF_HOME>/verification-hold` exists, every server start on that Machine
+(`launchd`/`systemd`, `lf install server`, agent launches, or a peer's
+`lf server connect`) comes up held: local read-only queries work, and writes,
+subscriptions, peer connections, and background workers stay off. Use
+`lf server hold` to place the hold without installing, or `LF_INSTALL_HOLD=1`
+when invoking an older `lf install` or `install.sh --hold`. See
+[Cutover verification](dev/cutover-verification.md) for the full runbook.
 
 To restore disabled background access, enable Loopflow in macOS System
 Settings or enable its user service on Linux. Status checks, Retry, and

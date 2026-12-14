@@ -2,15 +2,15 @@
 
 Temporary input for C.2.1 of the Step 6 runbook. Delete this file and its [cutover index](reference-cutover.md) link when LOO-1279 completes.
 
-**Stop every old launcher and writer before the switch. Repeat the inventory immediately afterwards and again when schedules resume.** Run these checks from an independent Bash shell on each affected Machine, outside Loopflow Desktop and managed Sessions. Keep process arguments, crontabs and diagnostic output private. A failed check, an unknown PID or an unexpected restart blocks the switch.
+**Stop every old launcher and writer before the switch. Keep automatic relaunches and schedules frozen on both Machines until coordinated held verification (a7874d) passes on both and resume is approved.** Run these checks from an independent Bash shell on each affected Machine, outside Loopflow Desktop and managed Sessions. Keep process arguments, crontabs and diagnostic output private. A failed check, an unknown PID or an unexpected restart blocks the switch.
 
 ## Why the protocol check is insufficient
 
-The released [migration runner](https://github.com/loopflowstudio/loopflow/blob/a9c2ac935/rust/loopflow-storage/src/migration_runner.rs) accepts an extended ledger and carries `reader_floor` forward without enforcing it. Protocol 26 cannot connect to the Step 6 server on revision 35, but `lf session ls` can still read SQLite directly. An old `lf work create` can insert another `task.create` receipt after [the one-time rewrite](../../rust/loopflow-storage/src/migrations/work_create_receipt_kind.sql) to `work.create`. Neither an old Doctor reporting compatibility nor a refused RPC excludes that write. The [reader guard](../../rust/loopflow-storage/src/MIGRATIONS.md) protects builds that include it at open and revalidation.
+The released [migration runner](https://github.com/loopflowstudio/loopflow/blob/a9c2ac935/rust/loopflow-storage/src/migration_runner.rs) accepts an extended ledger and carries `reader_floor` forward without enforcing it. Even when the candidate server rejects a protocol 26 client, `lf session ls` can still read SQLite directly. An old `lf work create` can insert another `task.create` receipt after [the one-time rewrite](../../rust/loopflow-storage/src/migrations/work_create_receipt_kind.sql) to `work.create`. Neither an old Doctor reporting compatibility nor a refused RPC excludes that write. The [reader guard](../../rust/loopflow-storage/src/MIGRATIONS.md) protects builds that include it at open and revalidation.
 
 ## 1. Freeze launches and identify the target
 
-Pause incoming work, remote clients, logins, scripts, timers and automatic relaunches. Let active Runs and agents finish or arrange a controlled pause while their owner still runs. Keep them paused through verification. Record the target home, the expected new CLI revision and the **server executable SHA-256 from the approved artifact** independently of the running server.
+Pause incoming work, remote clients, logins, scripts, timers and automatic relaunches. Let active Runs and agents finish or arrange a controlled pause while their owner still runs. Keep them paused through verification. For each Machine record the target home, CLI source revision, **candidate protocol revision** and server executable SHA-256 from the approved candidate before switching. Use the candidate’s `rust/loopflow-execution/src/machine/wire.rs` constant `REVISION` or the matching build record. Never take expected values from the live server.
 
 ```bash
 store_home=${LF_HOME:-"$HOME/.lf"}
@@ -24,7 +24,7 @@ Match Doctor's `store.database_path` to `$store_home/loopflow.db`. Record the so
 
 ## 2. Pause schedules and stop automatic restarts
 
-Record the loaded jobs, refresh frequency and disabled jobs first. Let any in-flight install settle before unloading its job. Keep unattended jobs off through the switch. Both refresh and cleanup can run at load on macOS. The old cleanup invokes `lf task retire` every minute. The new one invokes `lf machine cleanup`.
+Record the loaded jobs, refresh frequency and disabled jobs first. Let any in-flight install settle before unloading its job. Keep unattended jobs off through the hold. Use a switch procedure that leaves them off. A stream install can recreate schedules automatically and is unsuitable while held. Both refresh and cleanup can run at load on macOS. The old cleanup invokes `lf task retire` every minute. The new one invokes `lf machine cleanup`.
 
 **macOS** — Inspect `launchctl list` and `launchctl print-disabled "$domain"`. For each loaded refresh or cleanup job, set `label` to its exact name and run the following pair. Check custom jobs too, including any surviving `com.loopflow.rental-renewal` job.
 
@@ -117,24 +117,37 @@ Wait for exit. Only for a stuck process with no work left to flush, recheck its 
 2. Run `lf doctor --json` from the still-selected entry. Check `store.database_path`, `store.migration_error` (null) and the `store`, `lf-binaries` and `strays` checks (`ok`). Investigate warnings. Doctor groups recorded processes relative to the selected build, which is **still old**.
 3. After Doctor exits, run `cutover_inventory` again. Require zero old processes, zero target server owners and zero open descriptors on both databases and their sidecars. Keep the launch freeze in place. If a writer returns, find its launcher and repeat the drain before handing back to C.2.1.
 
-## 5. Verify the promoted build before resuming work
+## 5. Verify the promoted build under the hold
 
-After the approved switch and new server start, use the promoted entry in a fresh shell with the same target home. Re-establish `store_home`, `domain` and the inventory function if needed.
+Recheck the schedule and supervisor freeze and repeat `cutover_inventory` immediately after the switch. An automatic restart invalidates the hold. Once the coordinated procedure starts the candidate server for verification, use the promoted entry in a fresh shell with the same target home. Re-establish `store_home`, `domain` and the inventory function if needed. Set `expected_socket`, `expected_revision` and `expected_sha256` from the independent records in step 1.
 
 ```bash
 type -a lf
-lf server status
+set -o pipefail
+lf server status | python3 -c '
+import json, sys
+socket, revision, digest = sys.argv[1:]
+status = json.load(sys.stdin)
+for key, expected in (("socket", socket), ("revision", int(revision)),
+                      ("executable_sha256", digest), ("ready", True), ("error", None)):
+    if status[key] != expected:
+        sys.exit(f"Hold both Machines. Unexpected server {key}")
+' "$expected_socket" "$expected_revision" "$expected_sha256"
 lf doctor --json
 cutover_inventory
 ```
 
-- Require the target socket, `ready: true`, `revision: 35`, no error and the independently recorded `executable_sha256`.
+- Require the target socket, `ready: true` and no error. Compare both `revision` and `executable_sha256` with the values recorded independently for this Machine’s candidate. A successful connection alone is insufficient.
 - Require Doctor's expected `store.build_source_revision` and database path, null `store.migration_error`, and `ok` for `store`, `lf-binaries` and `strays`.
 - Require zero old processes or old file holders. Match every remaining target PID, including the lock owner and any SQLite holder, to a verified new executable. If an old writer touched the migrated store, keep work paused and escalate for a data check. Stopping it cannot undo a write.
 
-Reinspect schedules immediately. A stream install can recreate them. Restore only the intended jobs and cadence.
+Keep both Machines held after these local checks. If either Machine fails or its result is unavailable, keep automatic relaunches and schedules frozen on both.
+
+## 6. Restore only after coordinated approval
+
+Wait for coordinated held verification (a7874d) to pass on **both** Machines and for explicit approval to resume. Only then restore the approved supervisors, automatic relaunches and schedules at their prior cadence.
 
 - For the standard refresh and cleanup pair, run `lf install schedule "$frequency"` with the saved `weekly`, `daily`, `hourly` or `5min` value. For custom or partially disabled schedules, restore only the previously active jobs with the promoted entry.
 - On macOS check each loaded label and its arguments with `launchctl print "$domain/$label"`. On Linux compare `crontab -l` with the private backup, remove obsolete commented entries with `crontab -e` and preserve concurrent edits. Restart any previously active custom timer with `systemctl --user start "$timer"` after verifying its service command.
 
-Verify cleanup now runs `lf machine cleanup`. Repeat all three post-switch checks after jobs have started, then release the freeze.
+Verify cleanup now runs `lf machine cleanup`. Repeat the server, Doctor and PID checks on both Machines after jobs have started. Stop further launches if any old writer reappears.

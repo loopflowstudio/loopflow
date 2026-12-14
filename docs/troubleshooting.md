@@ -93,6 +93,13 @@ migrations, so an incompatible store still reports which Sessions and runs it
 can read. The `disk` check still runs when the store cannot open and warns
 without failing the command.
 
+If an older `lf` refuses to open `~/.lf/loopflow.db` because a newer build
+applied a contract drop or breaking migration, it stops before running any
+query or write, names the required migration and migrating build, and
+`lf doctor` records that refusal under `store`. Keep `loopflow.db` and run
+`lf install` to move onto a compatible build (additive upgrades stay readable
+and writable by older builds).
+
 Binary freshness compares against locally cached `origin/main`, without
 fetching. That reference may be stale, and merged source may be newer than the
 stable release. `lf install` installs that stable release; Doctor

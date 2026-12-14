@@ -232,4 +232,12 @@ lf config                                    # interactive Skill→Agent routing
 lf config show|get|set|unset|explain|catalog|user
 lf repo [--bind <ID> | --relocate <ID>]      # inspect or bind this checkout's repository identity
 lf repo path|tracker|ci                      # checkout path, hub/tracker status, and CI repair summary
+lf repo reconcile --db <PATH> --from <ID> --to <ID> --peer-db <PATH> [--backup <PATH>] [--dry-run]
+                                             # offline repair: fold a diverged repository ID into its canonical ID
 ```
+
+`lf repo reconcile` repairs an offline copy of `loopflow.db` (it refuses the
+active `$LF_HOME/loopflow.db` and has no `--json` output) when one plan was
+stamped with two repository IDs across Machines; it proves identity through
+shared non-root Work IDs in `--peer-db` and refuses to merge two independently
+grown plans ([Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)).

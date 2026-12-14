@@ -489,7 +489,11 @@ repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on
 the laptop if the clone fails or the checkout already has a different ID.
 If the checkouts have different IDs, run `lf repo` in the checkout
 holding the Tasks and `lf repo --bind <id>` in the empty checkout.
-When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
+When both checkouts already hold Work for the **same plan** under two IDs,
+repair the store offline with
+[`lf repo reconcile`](#reconcile-diverged-repository-ids) before binding.
+Two plans that grew independently share no Work IDs and are not merged — decide
+which repository ID to keep before binding. Earlier Tasks
 in a rebound checkout keep their old ID and disappear from `lf work ls`
 and Desktop. Rebinding a checkout to another repository ID starts
 its hub exchange over from the beginning for the new repository.
@@ -656,6 +660,82 @@ plan records.
   `not taken` for the affected record.
 
 A `tracker: { git: … }` key from earlier versions is read as no tracker.
+
+#### Reconcile diverged repository IDs
+
+When one repository plan ends up stamped with two `RepositoryId`s across
+Machines (for example, a hub checkout selected a second ID while still sharing
+Work IDs with a spoke), `lf repo reconcile` moves `--from <source>` into
+`--to <target>` inside an offline copy of the SQLite store and leaves `<source>`
+as an empty unselected locator.
+
+```console
+# Read each checkout's repository ID (diverged source on mini, canonical target on laptop)
+mini$ lf repo
+repo_019a4f2c110070008000000000000002
+laptop$ lf repo
+repo_0199a2f1000070008000000000000001
+
+# Take consistent SQLite backups (lf repo reconcile refuses the active ~/.lf/loopflow.db)
+mini$ sqlite3 ~/.lf/loopflow.db ".backup /tmp/mini-loopflow.db"
+laptop$ sqlite3 ~/.lf/loopflow.db ".backup /tmp/laptop-loopflow.db"
+# Copy /tmp/laptop-loopflow.db to mini as /tmp/laptop-loopflow.db
+
+# Preview proof and row counts without writing
+mini$ lf repo reconcile \
+  --db /tmp/mini-loopflow.db \
+  --peer-db /tmp/laptop-loopflow.db \
+  --from repo_019a4f2c110070008000000000000002 \
+  --to repo_0199a2f1000070008000000000000001 \
+  --dry-run
+dry-run: repo_019a4f2c110070008000000000000002 -> repo_0199a2f1000070008000000000000001 (hub)
+  proof: peer_shared_work (8 shared, 6 local-only)
+  would move: 14 tasks, 5 work_links, 3 workspaces, 14 task_creation_intents
+  would publish: 27 plan_changes
+
+# Apply (writes a verified pre-reconcile snapshot to --backup before mutating)
+mini$ lf repo reconcile \
+  --db /tmp/mini-loopflow.db \
+  --peer-db /tmp/laptop-loopflow.db \
+  --from repo_019a4f2c110070008000000000000002 \
+  --to repo_0199a2f1000070008000000000000001 \
+  --backup /tmp/mini-loopflow.pre-reconcile.db
+reconciled: repo_019a4f2c110070008000000000000002 -> repo_0199a2f1000070008000000000000001 (hub)
+  proof: peer_shared_work (8 shared, 6 local-only)
+  moved: 14 tasks, 5 work_links, 3 workspaces, 14 task_creation_intents
+  published: 27 plan_changes
+  verified: 0 remaining under source, foreign keys ok, triggers restored
+```
+
+- **One plan only — never merges independent plans.** Identity is never guessed
+  from checkout path, basename, or Git remote. To mutate `--db`, `--peer-db`
+  (opened read-only) must select `--to`, share at least one non-root Work ID
+  with `--from`, and hold zero `--from` Work IDs under another repository or in
+  Personal. Two independently grown plans share no Work IDs: the command exits
+  non-zero, writes nothing, and explains what proof is missing.
+- **Offline and transactional.** `--db` is required and cannot be the current
+  environment's store (`$LF_HOME/loopflow.db`). The command never contacts the
+  Machine server, SSH, or trackers, and prints plain text only (no `--json`;
+  output contains only repository IDs, proof kind, counts, and table or
+  constraint names). Applying creates a verified SQLite snapshot backup before
+  writing (at `--backup <path>` if passed, or beside `--db`), runs inside one
+  exclusive transaction, and rolls back automatically on any failure. Re-running
+  on an already-reconciled copy exits `0` without writing or creating another
+  backup.
+- **Preserves history and enforces strict boundaries.** Work IDs, edits,
+  comments, memories, settings, ownership, workspaces, pull requests, Runs,
+  Sessions, tracker links and actions, `history.db`, and canonical hub receipts
+  stay intact; moved records are re-published so spokes pull them on the next
+  incremental exchange, and runtime cross-repository immutability triggers stay
+  in force. Any ambiguity — a spoke that still selects `--from`, active sibling
+  name collisions, tracker-link external-key collisions, live workspace
+  collisions, in-flight hub receipts on `--from`, or state attached directly to
+  the `--from` root — rejects cleanly without writing.
+- **Promoting the repaired copy.** Stop the Machine's local server, replace
+  `~/.lf/loopflow.db` with the reconciled copy (removing any stale `-wal` and
+  `-shm` sidecars from the replaced file), restart the server, run
+  `lf repo --bind <target>` in the checkout to refresh its Git locator without
+  resetting Work, and run `lf machine hub sync` on each spoke to converge.
 
 ### Linear or Asana (two-way sync)
 

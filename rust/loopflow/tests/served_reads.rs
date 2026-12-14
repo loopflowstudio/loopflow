@@ -3780,24 +3780,20 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
             .unwrap();
         let input = relay.stdin.as_mut().unwrap();
         let mut output = BufReader::new(relay.stdout.take().unwrap()).lines();
-        writeln!(
-            input,
-            "{}",
-            serde_json::json!({"type":"hello","revision":REVISION,"min_revision":MIN_REVISION,
-            "client":{"kind":"machine","platform":"test","name":"peer","version":"1"}})
-        )
-        .unwrap();
-        let welcome: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        let mut ask = |frame: Value| -> Value {
+            writeln!(input, "{frame}").unwrap();
+            serde_json::from_str(&output.next().unwrap().unwrap()).unwrap()
+        };
+        let welcome = ask(serde_json::json!({
+            "type": "hello", "revision": REVISION, "min_revision": MIN_REVISION,
+            "client": {"kind": "machine", "platform": "test", "name": "peer", "version": "1"}
+        }));
         assert_eq!(welcome["type"], "welcome", "{welcome}");
-        writeln!(
-            input,
-            "{}",
-            serde_json::json!({"type":"peer_read","id":"p",
-            "operation":Read::MachineStateGet { status: None },
-            "repository":loopflow_model::durable::RepositoryId::new()})
-        )
-        .unwrap();
-        let answer: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        let answer = ask(serde_json::json!({
+            "type": "peer_read", "id": "p",
+            "operation": Read::MachineStateGet { status: None },
+            "repository": loopflow_model::durable::RepositoryId::new()
+        }));
         assert_eq!(answer["code"], "unavailable", "{answer}");
         assert!(answer["message"]
             .as_str()
@@ -3923,8 +3919,13 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
     assert_ne!(status().unwrap().instance, last);
     Connection::open().unwrap().request(rename()).unwrap();
     let normal = status().unwrap().instance;
+    cli(&["server", "resume"]);
+    assert_eq!(status().unwrap().instance, normal);
     cli(&["server", "hold"]);
-    assert_ne!(status().unwrap().instance, normal);
+    let held = status().unwrap().instance;
+    assert_ne!(held, normal);
+    cli(&["server", "hold"]);
+    assert_eq!(status().unwrap().instance, held);
     assert!(Connection::open().unwrap().request(rename()).is_err());
 }
 

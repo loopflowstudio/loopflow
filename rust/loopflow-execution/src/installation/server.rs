@@ -56,24 +56,23 @@ pub fn set_hold(mode: ServerStart) -> Result<()> {
     let home = crate::store::lf_home_dir();
     fs::create_dir_all(&home)?;
     let mut fence = EpochFence::lock(&home)?;
-    if start_mode(&home)? == mode {
-        drop(fence);
-        if mode == ServerStart::Normal {
-            ensure()?;
+    let start = match (start_mode(&home)?, mode) {
+        (ServerStart::Held, ServerStart::Held) => return Ok(()),
+        (ServerStart::Normal, ServerStart::Held) => {
+            let running = fence.was_running()?;
+            fence.hold()?;
+            running
         }
-        return Ok(());
-    }
-    let running = fence.was_running()?;
-    match mode {
-        ServerStart::Held => fence.hold()?,
-        ServerStart::Normal => {
+        (ServerStart::Held, ServerStart::Normal) => {
             fence.stop_server()?;
             fs::remove_file(home.join(HOLD))?;
             super::sync_directory(&home)?;
+            true
         }
-    }
-    drop(fence.admission.take());
-    if running || mode == ServerStart::Normal {
+        (ServerStart::Normal, ServerStart::Normal) => true,
+    };
+    if start {
+        drop(fence.admission.take());
         ensure_locked(&fence.home, &fence.socket)?;
     }
     Ok(())

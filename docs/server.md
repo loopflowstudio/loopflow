@@ -547,33 +547,6 @@ and read the store. An inactive server stays off until needed.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
 
-### Hold a Machine for store verification
-
-Use a verification hold to check a migrated store before recovery, retention,
-tracker sends, Hub sync, or peer SSH start.
-
-```bash
-lf install --hold        # place <LF_HOME>/verification-hold before migrating
-lf machine doctor        # confirms the Machine is held
-lf install server        # start the selected server under the hold
-lf server status         # check revision and executable against the candidate
-```
-
-A held promotion stops the previous server before migration and leaves
-Desktop closed. It requires a settled installation. If a switch fails after
-the hold is placed, keep the Machine held and older builds stopped.
-
-While `<LF_HOME>/verification-hold` exists, the selected build starts held
-under `launchd` or `systemd`, through `lf install server`, on an agent launch,
-or when a peer runs `lf server connect`. The server accepts the local verification
-reads in the runbook and diagnostics. Writes, subscriptions, peer connections
-and background workers stay off. Doctor reports only the store and hold. Use
-`lf server hold` to place the hold without installing, or promote the staged
-candidate directly for a cutover to an exact build. See
-[Cutover verification](dev/cutover-verification.md) for the full runbook.
-
-After verification, run `lf server resume`. Recovery starts immediately.
-
 To restore disabled background access, enable Loopflow in macOS System
 Settings or enable its user service on Linux. Status checks, Retry, and
 `lf install` respect that setting.
@@ -585,6 +558,29 @@ unfinished Flows or agents, or once its `LF_HOME` directory is removed. Holders
 started for that home also close their PTYs and exit when the directory is
 removed; holders in an existing home still outlive server restarts and
 `lf install`.
+
+### Hold a Machine for store verification
+
+Start from a settled installation and stop older builds. For an exact
+candidate, follow [Cutover verification](dev/cutover-verification.md).
+For an update on the current stream, use a build that supports `--hold`.
+
+```bash
+lf install --hold       # stop the server and place the hold before migration
+lf machine doctor       # check the store and hold
+lf install server       # start the selected build under the hold
+lf server status        # check the protocol revision and executable digest
+```
+
+To hold the installed build without updating, run `lf server hold`.
+While `<LF_HOME>/verification-hold` exists, every start of a supporting
+build serves only local verification reads and diagnostics. This includes
+supervisor restarts, agent launches and starts through `lf server connect`.
+A held promotion leaves Desktop closed. If promotion fails, keep the hold
+in place and older builds stopped.
+
+After verification, `lf server resume` starts recovery, retention, tracker
+delivery, Hub sync and peer access immediately.
 
 ## Runtime diagnostics
 

@@ -364,17 +364,11 @@ pub(super) async fn run(
     loopflow_execution::installation::authorize_server_start(&executable_sha256)?;
     loopflow_storage::instrumentation::enable_request_tracing();
     let mode = start_mode(&home)?;
-    let (_transcripts, environment) = match mode {
-        ServerStart::Normal => {
-            let observations = loopflow_execution::observe::Cache::shared();
-            let transcripts = loopflow_execution::transcript::watch::watch(&observations);
-            (
-                Some(transcripts),
-                Some(loopflow_execution::os_process::MachineEnvironment::snapshot()),
-            )
-        }
-        ServerStart::Held => (None, None),
-    };
+    let normal = mode == ServerStart::Normal;
+    let _transcripts = normal.then(|| {
+        loopflow_execution::transcript::watch::watch(&loopflow_execution::observe::Cache::shared())
+    });
+    let environment = normal.then(loopflow_execution::os_process::MachineEnvironment::snapshot);
     if path.exists() {
         std::fs::remove_file(&path)?;
     }
@@ -414,14 +408,12 @@ pub(super) async fn run(
         (None, Err(HELD.to_owned()), None)
     };
     let server = Server::new(mode, instance.clone(), executable_sha256, terminals);
-    let plan = if mode == ServerStart::Normal {
-        match super::plan_sync::start(server.stop.clone()) {
-            Ok(handle) => Some(handle),
-            Err(error) => {
-                tracing::warn!(%error, "plan synchronization worker did not start");
-                None
-            }
-        }
+    let plan = if normal {
+        super::plan_sync::start(server.stop.clone())
+            .inspect_err(
+                |error| tracing::warn!(%error, "plan synchronization worker did not start"),
+            )
+            .ok()
     } else {
         None
     };
@@ -446,16 +438,11 @@ pub(super) async fn run(
         })
     }));
     let remote = async {
-        match mode {
-            ServerStart::Normal => {
-                super::remote::manage(super::mobile::configured(), remote_requests, server.clone())
-                    .await
-            }
-            ServerStart::Held => {
-                server.stop.cancelled().await;
-                Ok(())
-            }
+        if !normal {
+            server.stop.cancelled().await;
+            return Ok(());
         }
+        super::remote::manage(super::mobile::configured(), remote_requests, server.clone()).await
     };
     tokio::pin!(remote);
     let client_activity = Arc::new(Notify::new());
@@ -936,34 +923,11 @@ impl Start {
             Self::Subscribe(read, ..) => catalog::of(read),
         }
     }
-}
 
-/// Where a connection's operations run.
-#[derive(Debug)]
-enum Origin {
-    /// A client on this Machine: a write for Work another Machine runs is
-    /// sent there.
-    Local {
-        mode: ServerStart,
-        peers: Arc<PeerPool>,
-        subscriptions: Arc<Subscriptions>,
-    },
-    /// Operations arriving from another Machine are never forwarded.
-    Peer(PeerScope),
-}
-
-/// Check the carrier before applying the operation's peer requirements.
-fn admit(
-    start: &Start,
-    mode: ServerStart,
-    local_authority: bool,
-    origin: &Origin,
-) -> Result<(), Error> {
-    let spec = start.spec();
-    if mode == ServerStart::Held {
-        // Effect::Read covers Git, harness probes and even server operations
-        // with a writable store. Only verification reads can run under a hold.
-        let verification = match start {
+    // Effect::Read includes Git, harness probes and writable store opens.
+    // Subscriptions and operations outside this set stay off during verification.
+    fn verification_read(&self) -> bool {
+        match self {
             Start::Request(
                 Operation::Read(query)
                 | Operation::Measured(super::wire::MeasuredOperation::Read { query }),
@@ -985,11 +949,25 @@ fn admit(
             ),
             Start::Request(Operation::Server(ServerOperation::ServerDiagnostics {}), _) => true,
             _ => false,
-        };
-        if matches!(origin, Origin::Peer(_)) || spec.effect != Effect::Read || !verification {
-            return Err(Error::new(ErrorCode::Unavailable, HELD));
         }
     }
+}
+
+/// Where a connection's operations run.
+#[derive(Debug)]
+enum Origin {
+    /// A client on this Machine: a write for Work another Machine runs is
+    /// sent there.
+    Local {
+        peers: Option<Arc<PeerPool>>,
+        subscriptions: Arc<Subscriptions>,
+    },
+    /// Operations arriving from another Machine are never forwarded.
+    Peer(PeerScope),
+}
+
+/// Check the carrier before applying the operation's peer requirements.
+fn admit(spec: &OperationSpec, local_authority: bool, origin: &Origin) -> Result<(), Error> {
     let allowed = spec.callers;
     let local = allowed.includes(Callers::LOCAL);
     let peer = allowed.includes(Callers::PEER);
@@ -1280,21 +1258,20 @@ pub(super) async fn session<C: Carrier>(
             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
             continue;
         }
+        let held = listed.server.mode == ServerStart::Held;
+        if held && (listed.machine || !start.verification_read()) {
+            send(lines, &error(Some(id), ErrorCode::Unavailable, HELD)).await?;
+            continue;
+        }
         let origin = if listed.machine {
             Origin::Peer(scope)
         } else {
             Origin::Local {
-                mode: listed.server.mode,
-                peers: listed.server.peers.clone(),
+                peers: (!held).then(|| listed.server.peers.clone()),
                 subscriptions: subscriptions.clone(),
             }
         };
-        if let Err(refusal) = admit(
-            &start,
-            listed.server.mode,
-            local_authority.is_some(),
-            &origin,
-        ) {
+        if let Err(refusal) = admit(spec, local_authority.is_some(), &origin) {
             send(lines, &ServerMessage::error(Some(id), refusal)).await?;
             continue;
         }
@@ -2409,8 +2386,12 @@ async fn operate(
                             steering,
                             idempotency_key.as_deref(),
                             |machine, sender, write| {
-                                let response =
-                                    peers.save(machine, sender, write, idempotency_key.clone())?;
+                                let response = peers.as_ref().context(HELD)?.save(
+                                    machine,
+                                    sender,
+                                    write,
+                                    idempotency_key.clone(),
+                                )?;
                                 if let Some(revisions) = &response.revisions {
                                     let _ = owner.set(revisions.clone());
                                 }
@@ -2509,7 +2490,7 @@ async fn place_server_operation(
         return Ok(Placement::Here(operation));
     }
     let (peers, repository) = match origin {
-        Origin::Local { peers, .. } => (Some(peers.clone()), None),
+        Origin::Local { peers, .. } => (peers.clone(), None),
         Origin::Peer(PeerScope::Repository(repo)) => (None, Some(repo.clone())),
         Origin::Peer(PeerScope::Sender(sender)) => (None, Some(sender.repository.clone())),
         Origin::Peer(PeerScope::Resident) => (None, None),
@@ -2750,11 +2731,10 @@ async fn served(
                     loopflow_execution::journal::request::isolate(|| {
                         loopflow_execution::observe::Cache::shared().read_once(|| match origin {
                             Origin::Local {
-                                mode,
                                 peers,
                                 subscriptions,
                             } => {
-                                let pool = (mode == ServerStart::Normal).then_some(peers.as_ref());
+                                let pool = peers.as_deref();
                                 if let Read::MachinesState { status } = &query {
                                     super::machines::read(status.as_deref(), pool, || {
                                         subscriptions.held_machines()

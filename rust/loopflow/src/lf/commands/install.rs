@@ -2037,15 +2037,15 @@ fn quiesce_switch_app(
 
 #[cfg(target_os = "macos")]
 fn resume_switch_app(receipt: &loopflow_execution::installation::SwitchReceipt) -> Result<()> {
-    if !receipt.app_was_running
-        || installation::server::start_mode(
-            receipt
-                .target
-                .store
-                .parent()
-                .context("switch store has no Machine home")?,
-        )? == installation::server::ServerStart::Held
-    {
+    if !receipt.app_was_running {
+        return Ok(());
+    }
+    let home = receipt
+        .target
+        .store
+        .parent()
+        .context("switch store has no Machine home")?;
+    if installation::server::start_mode(home)? == installation::server::ServerStart::Held {
         return Ok(());
     }
     let app = receipt
@@ -2416,25 +2416,19 @@ fn hold_installation(store: &Path) -> Result<EpochFence> {
 }
 
 fn plan_switch_fence(receipt: &mut SwitchReceipt, hold: bool) -> Result<Option<EpochFence>> {
-    let hold = hold
-        .then(|| hold_installation(&receipt.target.store))
-        .transpose()?;
-    let Some(target_planning_epoch) = installation::pending_planning_epoch(&receipt.target.store)?
-    else {
-        return Ok(hold);
+    let store = &receipt.target.store;
+    let held = hold.then(|| hold_installation(store)).transpose()?;
+    let Some(target_planning_epoch) = installation::pending_planning_epoch(store)? else {
+        return Ok(held);
     };
-    // Never restore an older executable that may ignore the marker.
-    let (fence, was_running) = match hold {
-        Some(fence) => (fence, false),
-        None => {
-            let fence = lock_switch_server(&receipt.target.store)?;
-            let running = fence.was_running()?;
-            (fence, running)
-        }
+    let fence = match held {
+        Some(fence) => fence,
+        None => lock_switch_server(store)?,
     };
     receipt.server_fence = Some(ServerFence {
         target_planning_epoch,
-        was_running,
+        // Never restore an older executable that may ignore the marker.
+        was_running: !hold && fence.was_running()?,
     });
     receipt.recovery_owner = installation::RecoveryOwner::Candidate;
     Ok(Some(fence))

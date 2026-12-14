@@ -443,27 +443,25 @@ run concurrently. Compare their effects to the recorded counts.
 Wait for approval after **both** Machines have passed step 3 while held.
 Keep scheduled jobs frozen until the rollback checklist permits restoration.
 
-1. **Resume the Hub Machine first**
-   ```bash
-   lf server resume
-   lf server status
-   lf machine doctor
-   ```
-   Confirm `verification-hold` is gone, `instance` changed in `lf server status`,
-   and `lf machine doctor` exits 0. Check `lf-binaries` and `strays` now.
-   A still-held spoke refuses peer reads with `Unavailable`.
-2. **Resume the spoke Machine**
-   ```bash
-   lf server resume
-   lf server status
-   lf machine doctor
-   ```
-3. **Verify convergence between Machines**
-   ```bash
-   lf machine state --json
-   lf ready
-   ```
-   Confirm both Machines report reachable and Hub sync completes without
-   protocol errors.
-4. **Launch Loopflow Desktop** and verify the Work list, a live Session, and
-   `lf server status --diagnostics --json`.
+**Resume the Hub first, then the spoke.** Run these checks on each Machine
+before moving on. A still-held spoke refuses peer reads with `Unavailable`.
+
+```bash
+lf server resume
+lf server status
+lf machine doctor
+```
+
+Confirm `verification-hold` is gone, the server instance changed and Doctor
+exits 0. Check `lf-binaries` and `strays` now.
+
+Once both Machines have resumed, verify convergence.
+
+```bash
+lf machine state --json
+lf ready
+```
+
+Confirm both Machines are reachable and Hub sync completes without protocol
+errors. Launch Loopflow Desktop and verify the Work list, a live Session
+and `lf server status --diagnostics --json`.

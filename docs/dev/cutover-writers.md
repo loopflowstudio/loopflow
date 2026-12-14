@@ -1,198 +1,140 @@
-# Excluding `0.16.1+a9c2ac935` Writers During Step 6 Cutover
+# Excluding `0.16.1+a9c2ac935` writers during Step 6
 
-Temporary Step 6 cutover runbook input (for integration into C.2.1): delete this file when `LOO-1279` completes.
+Temporary input for C.2.1 of the Step 6 runbook. Delete this file and its [cutover index](reference-cutover.md) link when LOO-1279 completes.
 
-## At a glance: verifying a clean cutover
+**Stop every old launcher and writer before the switch. Repeat the inventory immediately afterwards and again when schedules resume.** Run these checks from an independent Bash shell on each affected Machine, outside Loopflow Desktop and managed Sessions. Keep process arguments, crontabs and diagnostic output private. A failed check, an unknown PID or an unexpected restart blocks the switch.
 
-Before switching the store and again immediately after promoting the new build, confirm that no `0.16.1+a9c2ac935` process holds `~/.lf/loopflow.db` or `~/.lf/history.db`, that `lf doctor` reports no superseded binaries, and that `lf server status` reports the promoted build on protocol revision `35`:
+## Why the protocol check is insufficient
+
+The released [migration runner](https://github.com/loopflowstudio/loopflow/blob/a9c2ac935/rust/loopflow-storage/src/migration_runner.rs) accepts an extended ledger and carries `reader_floor` forward without enforcing it. Protocol 26 cannot connect to the Step 6 server on revision 35, but `lf session ls` can still read SQLite directly. An old `lf work create` can insert another `task.create` receipt after [the one-time rewrite](../../rust/loopflow-storage/src/migrations/work_create_receipt_kind.sql) to `work.create`. Neither an old Doctor reporting compatibility nor a refused RPC excludes that write. The [reader guard](../../rust/loopflow-storage/src/MIGRATIONS.md) protects builds that include it at open and revalidation.
+
+## 1. Freeze launches and identify the target
+
+Pause incoming work, remote clients, logins, scripts, timers and automatic relaunches. Let active Runs and agents finish or arrange a controlled pause while their owner still runs. Keep them paused through verification. Record the target home, the expected new CLI revision and the **server executable SHA-256 from the approved artifact** independently of the running server.
 
 ```bash
-# 1. No external or superseded process holds either SQLite file
-lsof ~/.lf/loopflow.db ~/.lf/history.db 2>/dev/null
-
-# 2. Recorded processes and store compatibility are clean
-lf doctor --json | python3 -c '
-import json, sys
-r = json.load(sys.stdin)
-print("migration_error:", r["store"]["migration_error"])
-for c in r["checks"]:
-    if c["name"] in ("store", "lf-binaries", "strays"):
-        print(c["status"], c["name"], "-", c["detail"])
-'
-
-# 3. Server runs the new build on protocol revision 35
+store_home=${LF_HOME:-"$HOME/.lf"}
+domain="gui/$(id -u)"
+type -a lf
 lf server status
-```
-
-Expected post-cutover result (only the newly promoted server/CLI PIDs appear in `lsof`, `lf-binaries` reports zero superseded builds, and `revision` is `35`):
-
-```text
-migration_error: None
-ok store - selected database is compatible with this build
-ok lf-binaries - 1 live lf process(es) run lf-a1b2c3d (0.17.0)
-ok strays - every process carrying a Loopflow identity belongs to a live Session or run
-
-{"socket":"/private/tmp/lf-501-0123456789abcdef/machine.sock","ready":true,"listening":true,"instance":"...","revision":35,"executable_sha256":"<new-sha256>","clients":[],"error":null}
-```
-
-## Why `0.16.1+a9c2ac935` must be excluded by procedure
-
-HEAD and later builds enforce `schema_migrations.reader_floor` at every store open and revalidation gate (see [`MIGRATIONS.md`](../../rust/loopflow-storage/src/MIGRATIONS.md)). Already-released `0.16.1+a9c2ac935` cannot retroactively gain that guard:
-
-- **Socket RPC refuses, direct SQLite does not:** `0.16.1+a9c2ac935` speaks server protocol revision `26` (`MIN_REVISION = 26`) while HEAD speaks revision `35` (`MIN_REVISION = 35`). An `a9c2ac935` client fails on the server socket, but direct SQLite opens bypass the server.
-- **Extended ledgers are admitted and `reader_floor` is ignored:** `a9c2ac935` allows `schema_migrations` to extend past its own catalog and does not inspect `reader_floor`.
-- **Silent data divergence:** after a rewrite such as `work_create_receipt_kind.sql` (`UPDATE creation_receipts SET kind = 'work.create' WHERE kind = 'task.create'`), a surviving `a9c2ac935` writer keeps inserting `kind = 'task.create'` rows without error.
-
-## Writer-class inventory (`0.16.1+a9c2ac935`)
-
-Every process class that can write `~/.lf/loopflow.db` or `~/.lf/history.db` on `0.16.1+a9c2ac935`, and how it behaves across cutover:
-
-| Writer class | How it appears | Opens SQLite directly? | Cutover handling |
-|---|---|---|---|
-| **Supervised Machine server** (`lf server run`) | macOS: `gui/$(id -u)/com.loopflow.server`, legacy `com.loopflow.machine`, or legacy custom-home `com.loopflow.server.<16-hex>` / `com.loopflow.machine.<16-hex>`. Linux: `~/.config/systemd/user/com.loopflow.server.<16-hex>.service` or `com.loopflow.machine.<16-hex>.service` (`<16-hex>` = first 16 hex chars of SHA-256 of `LF_HOME`). | Yes (`loopflow.db`, `history.db`) | Stop via OS supervisor before quiescing; do not let launchd/systemd respawn it on the old binary. |
-| **Hand-started or detached `lf server run`** (including custom `LF_HOME`) | `lf server run` in `ps`; holds `/tmp/lf-$(id -u)-<16-hex>/machine.owner-lock` (macOS `/private/tmp/...`) and `machine.sock`. | Yes | Identify PID from `ps` and `lsof` on `machine.owner-lock`; stop by PID. |
-| **Graph / Flow runners and step workers** | `a9c2ac935`: `lf ... graph run`, `lf flow run`, `lf ... skill run`, `lf -b ...` (HEAD adds `lf __run` and `lf __step`). | Yes | Pause or let active runs finish, then stop any remaining `a9c2ac935` runner/worker PIDs. |
-| **Managed session owners & terminal holders** | Pre-holder builds: `lf session serve`. `a9c2ac935` and HEAD: `lf holder run` with state under `~/.lf/holders/<short>` (holder wire revision `5` in both builds). | `lf session serve`: **Yes**. `lf holder run`: **No** (opens no SQLite DB; runs providers directly and exits after 60 s idle). | Stop any surviving `lf session serve` PID (or quit its agent and run `lf resume`). Old `lf holder run` processes cannot touch SQLite; stop an old holder PID only if you also want to terminate its held PTYs rather than letting them drain. |
-| **Direct CLI & harness exit paths** | Interactive/headless `lf` commands (`work create`, `rental`, `session_record`, `agent_process.rs` exit recording). | Yes while the `a9c2ac935` process is still alive | Already-running `a9c2ac935` CLI/launcher processes still write exit records in-process when their child finishes; stop or wait for them to exit before switching. Harness hooks (`context_block.rs`, `harness/context.rs`) resolve through `resolve_lf_binary()` (the entry binary) and automatically invoke the new `lf` once promoted. |
-| **Scheduled jobs / cron** | macOS LaunchAgents: `~/Library/LaunchAgents/com.loopflow.refresh.plist` (`com.loopflow.refresh`) and `com.loopflow.cleanup.plist` (`com.loopflow.cleanup`, runs `lf task retire` every 60 s). Linux crontab lines marked `# loopflow install schedule` and `# loopflow cleanup schedule`. | Yes (`lf task retire` and `lf install` open the store) | Unload/disable before quiescing so unattended cleanup or refresh cannot fire during cutover; re-enable after switch. |
-| **Desktop bundled `lf`** | `Loopflow.app` (`com.loopflow.mac`), bundled helper at `Loopflow.app/Contents/MacOS/lf`. | Yes (helper `lf` subprocesses) | Quit `Loopflow.app` before switching so promotion replaces the app bundle cleanly and no helper runs on the old build. |
-| **`history.db` writers** | Same `a9c2ac935` processes above (`history.db` moved from `user_version` 6 to 7 with an additive index; sits outside `schema_migrations` and `loopflow.db.backup-*`, and degrades write failures to `RecordingGap`). | Yes (`history.db`) | Excluded by stopping every `a9c2ac935` process and verifying zero old FDs on `~/.lf/history.db`. |
-| **Ad-hoc `sqlite3` / external scripts** | `sqlite3`, Python scripts, or backup tools holding `~/.lf/loopflow.db` or `~/.lf/history.db`. | Yes | Discover via `lsof ~/.lf/loopflow.db ~/.lf/history.db` and stop by PID before switch. |
-
-## Ordered stop-by-PID procedure
-
-Never use pattern-based `pkill` or `killall`. Enumerate exact PIDs, verify each command line and binary version, and signal each PID individually.
-
-### 1. Pause scheduled jobs
-
-**macOS:**
-
-```bash
-UID_NUM="$(id -u)"
-for label in com.loopflow.refresh com.loopflow.cleanup; do
-  launchctl disable "gui/${UID_NUM}/${label}" 2>/dev/null || true
-  launchctl bootout "gui/${UID_NUM}/${label}" 2>/dev/null || true
-done
-```
-
-**Linux:**
-
-Back up the user crontab, then remove lines tagged `# loopflow install schedule` or `# loopflow cleanup schedule`:
-
-```bash
-crontab -l > /tmp/crontab.pre-cutover.bak
-crontab -l | grep -vE '# loopflow (install|cleanup) schedule$' | crontab -
-```
-
-### 2. Stop the supervised Machine server
-
-**macOS:**
-
-```bash
-UID_NUM="$(id -u)"
-for label in com.loopflow.server com.loopflow.machine; do
-  launchctl bootout "gui/${UID_NUM}/${label}" 2>/dev/null || true
-done
-# Also check for any legacy custom-home server labels:
-launchctl print "gui/${UID_NUM}" 2>/dev/null | grep -E 'com\.loopflow\.(server|machine)\.[0-9a-f]{16}' || true
-```
-
-If any legacy custom-home label appears, run `launchctl bootout "gui/${UID_NUM}/<label>"` for that exact label.
-
-**Linux:**
-
-```bash
-systemctl --user list-units --all --no-legend 'com.loopflow.server.*.service' 'com.loopflow.machine.*.service'
-# Stop each listed unit by exact name:
-systemctl --user stop <unit-name>
-```
-
-### 3. Quit Loopflow Desktop (macOS)
-
-```bash
-osascript -e 'tell application "Loopflow" to quit' 2>/dev/null || true
-```
-
-Confirm no `Loopflow.app` or `Loopflow.app/Contents/MacOS/lf` process remains in `ps`.
-
-### 4. Enumerate every remaining `a9c2ac935` or store-holding PID
-
-Inspect all three sources so neither recorded nor unrecorded processes are missed:
-
-```bash
-# Recorded lf processes and superseded binaries
 lf doctor --json
-
-# Every running lf binary and its version
-ps -axo pid,ppid,etime,command | grep -E '[ /]lf( |$)' | grep -v grep
-
-# Every open file descriptor on loopflow.db, history.db, and server owner locks
-lsof ~/.lf/loopflow.db ~/.lf/history.db /tmp/lf-$(id -u)-*/machine.owner-lock /private/tmp/lf-$(id -u)-*/machine.owner-lock 2>/dev/null
 ```
 
-For each PID found above, inspect its executable path and version before signaling it (on macOS `lsof -a -p <pid> -d txt | head`; on Linux `readlink -f /proc/<pid>/exe`, then `<exe> --version`). Exclude `lf holder run` if you intentionally leave held PTYs to drain (holders open no SQLite DB); include every `a9c2ac935` server, runner, worker, `lf session serve`, Desktop helper, direct CLI process, and any ad-hoc `sqlite3` / script holding either DB.
+Match Doctor's `store.database_path` to `$store_home/loopflow.db`. Record the socket from `lf server status` even if the server is down. Check other homes, explicit `LF_BIN` overrides, shell aliases, bundled helpers and pinned artifact paths that could access this store. Repeat for aliases or shared files. A custom home normally runs a detached server. Never launch the old binary against the migrated store to test exclusion.
 
-### 5. Stop enumerated PIDs individually
+## 2. Pause schedules and stop automatic restarts
+
+Record the loaded jobs, refresh frequency and disabled jobs first. Let any in-flight install settle before unloading its job. Keep unattended jobs off through the switch. Both refresh and cleanup can run at load on macOS. The old cleanup invokes `lf task retire` every minute. The new one invokes `lf machine cleanup`.
+
+**macOS** — Inspect `launchctl list` and `launchctl print-disabled "$domain"`. For each loaded refresh or cleanup job, set `label` to its exact name and run the following pair. Check custom jobs too, including any surviving `com.loopflow.rental-renewal` job.
 
 ```bash
-# Send SIGTERM to each verified PID
-kill -TERM <pid>
-
-# Wait a few seconds and confirm exit
-ps -p <pid>
+label=com.loopflow.refresh  # repeat for com.loopflow.cleanup
+launchctl print "$domain/$label"
+launchctl bootout "$domain/$label"
 ```
 
-If a verified PID ignores `SIGTERM` after waiting (for example, a wedged process with no live work to flush), send `SIGKILL` to that exact PID only:
+**Linux** — Inspect user timers and cron. Stop any matching timer by exact name with `systemctl --user stop "$timer"` and check for an already running service. For an existing crontab make a private backup, then use the editor to comment out only the relevant jobs. Preserve unrelated lines. If `crontab -l` reports no crontab, skip editing. Resolve any other read error before proceeding.
 
 ```bash
-kill -KILL <pid>
-ps -p <pid>
+systemctl --user list-timers --all
+umask 077
+backup=$(mktemp -d) && crontab -l > "$backup/before" && crontab -e
+crontab -l
 ```
 
-## Pre-switch verification
+Identify `# loopflow install schedule`, `# loopflow cleanup schedule`, any retired `# loopflow rental renewal`, and untagged scripts that invoke an old entry. Save the original timing fields. Never pipe a failed listing into `crontab -`.
 
-Run all three checks immediately before promoting the new build. Every check must be clean before proceeding:
+**Supervised server** — Close Desktop clients to prevent reconnects. Quit Loopflow Desktop fully so `Loopflow.app/Contents/MacOS/lf` can be replaced. Inspect the supervisor's PID and stop the job itself before signaling any surviving PID.
+
+- On macOS use the same `launchctl print` and `bootout` pair for each loaded target, including `com.loopflow.server`, legacy `com.loopflow.machine` and their legacy variants `com.loopflow.server.<16-hex>` and `com.loopflow.machine.<16-hex>`. The bundled service has `KeepAlive` enabled.
+- On Linux list the units below. For each exact target name set `unit`, inspect its PID, stop it and confirm `inactive` with `MainPID=0`. The suffix is the first 16 hex digits of SHA-256 of the canonical home path. If there is no user manager, check for detached servers anyway.
 
 ```bash
-# 1. Zero open descriptors on loopflow.db, history.db, or machine.owner-lock
-lsof ~/.lf/loopflow.db ~/.lf/history.db /tmp/lf-$(id -u)-*/machine.owner-lock /private/tmp/lf-$(id -u)-*/machine.owner-lock 2>/dev/null
-
-# 2. Zero non-holder a9c2ac935 lf processes in the process table
-ps -axo pid,etime,command | grep -E '[ /]lf( |$)' | grep -v grep
-
-# 3. Scheduled jobs are unloaded / removed
-# macOS:
-launchctl print "gui/$(id -u)/com.loopflow.refresh" 2>&1 | head -n 3
-launchctl print "gui/$(id -u)/com.loopflow.cleanup" 2>&1 | head -n 3
-# Linux:
-crontab -l 2>/dev/null | grep -E '# loopflow (install|cleanup) schedule$' || echo "no loopflow cron entries"
+systemctl --user list-units --all 'com.loopflow.server.*.service' 'com.loopflow.machine.*.service'
+systemctl --user show "$unit" -p MainPID -p ActiveState
+systemctl --user stop "$unit"
+systemctl --user show "$unit" -p MainPID -p ActiveState
 ```
 
-Expected pre-switch result: `lsof` prints nothing; `ps` shows zero `a9c2ac935` store-opening `lf` processes (at most draining `lf holder run` processes with zero DB descriptors); launchd reports `Could not find service` (or crontab prints `no loopflow cron entries`).
+## 3. Drain remaining processes by PID
 
-## Post-switch verification and restoring schedules
+Run the inventory below. Inspect the full process tree, including executables named `lf-<digest>`, wrappers, detached children and renamed copies. A writer can close SQLite between commands. A snapshot of open files alone misses it.
 
-After promoting the new build and starting the new server:
+| Process to account for | How to drain it |
+|---|---|
+| Hand-started or detached `lf server run`, surviving supervisor child | Match the socket peer or the PID holding the adjacent `machine.owner-lock`, including after socket removal. Stop the verified server PID. A lock file left on disk is normal. |
+| Run owners and step workers | The [released launcher](https://github.com/loopflowstudio/loopflow/blob/a9c2ac935/rust/loopflow/src/lf/commands/graph.rs) uses `lf task run`, `lf … graph run` and children such as `lf -b … skill <name>`. Include operation steps, Flow commands and newer `lf __run` and `lf __step` processes. Drain each Run, then check the parent and every worker PID separately. |
+| Managed Sessions and terminal holders | Find any surviving `lf session serve` owner from earlier builds, including under holders. Quit its agent and wait for the owner to exit. In a9c2ac935 the [holder](https://github.com/loopflowstudio/loopflow/blob/a9c2ac935/rust/loopflow-execution/src/terminal_holder.rs) (`lf holder run`, state in `$store_home/holders/<short>`) opens no store. Its PTYs and children survive server replacement. Both builds speak holder revision 5. Drain children, then wait for the idle holder to exit after 60 seconds or stop its verified PID. |
+| Interactive or headless CLI, rentals, Desktop helpers and harness exits | Wait for launchers as well as provider children. `harness/agent_process.rs` and `session_record.rs` can write on exit. Hooks in `context_block.rs` and `harness/context.rs` capture a path from `resolve_lf_binary()`. A stable entry follows selection, but a pinned path can still start the old build. Retire old hook sources before resuming. |
+| In-flight cron, refresh, cleanup, external `sqlite3`, backup tools or scripts | Stop the trigger first. Let a running install or transaction settle. Identify each remaining writer by PID, including anything holding only `history.db`. That sibling has its own schema and sits outside the main migration backup. |
 
-1. **Re-enable scheduled jobs:**
-   - **macOS:**
-     ```bash
-     UID_NUM="$(id -u)"
-     launchctl enable "gui/${UID_NUM}/com.loopflow.refresh"
-     launchctl enable "gui/${UID_NUM}/com.loopflow.cleanup"
-     lf install schedule
-     ```
-   - **Linux:** run `lf install schedule` (which installs both `# loopflow install schedule` and `# loopflow cleanup schedule` pointing at the newly promoted binary).
-2. **Verify zero superseded writers and healthy new server:**
-   ```bash
-   # Server answers on protocol revision 35 with the new executable SHA-256
-   lf server status
+```bash
+cutover_inventory() (
+  shopt -s nullglob
+  ps -axww -o uid,pid,ppid,lstart,comm || exit 1
+  test -r "$store_home/loopflow.db" || exit 1
+  for file in "$store_home"/{loopflow,history}.db{,-wal,-shm,-journal} \
+              /tmp/lf-"$(id -u)"-*/machine.owner-lock; do
+    test -e "$file" || continue
+    printf '\nChecking %s\n' "$file"
+    if output=$(lsof -nP "$file" 2>&1); then
+      printf '%s\n' "$output"
+    elif [[ $? != 1 || -n $output ]]; then
+      printf 'Scan failed for %s\n%s\n' "$file" "$output" >&2
+      exit 1
+    fi
+  done
+)
+cutover_inventory
+```
 
-   # Store compatible, zero superseded binaries, zero strays
-   lf doctor
+On macOS `/tmp` resolves to `/private/tmp`. Check the directories for all relevant accounts. Confirm that any absent sibling really is absent. For each existing file, empty output with `lsof` status 1 and no diagnostic means no visible holder. Resolve permission errors, warnings or incomplete visibility before relying on the result.
 
-   # Every remaining DB holder runs the new binary (check executable path per PID)
-   lsof ~/.lf/loopflow.db ~/.lf/history.db 2>/dev/null
-   ps -axo pid,etime,command | grep -E '[ /]lf( |$)' | grep -v grep
-   ```
-   Confirm `lf server status` reports `"ready": true`, `"revision": 35`, and the expected `"executable_sha256"`, `lf doctor` reports `ok` for `store`, `lf-binaries`, and `strays`, and every PID in `lsof` resolves to the newly promoted `lf` binary.
+For each candidate set `pid` to a single numeric PID greater than 1. Inspect the owner, start time, parent, arguments and running executable locally. Confirm it belongs to this cutover. On macOS set `artifact` to the executable path from `lsof` and match its device and inode to the artifact before hashing it. A path can already point to a replacement.
+
+```bash
+ps -ww -p "$pid" -o uid,pid,ppid,lstart,command
+lsof -nP -a -p "$pid" -d txt     # macOS
+stat -f '%d %i %N' "$artifact"  # macOS
+shasum -a 256 "$artifact"       # macOS
+readlink "/proc/$pid/exe"       # Linux
+sha256sum "/proc/$pid/exe"      # Linux
+```
+
+Allow normal exit and recording first. For a verified leftover, recheck identity immediately before each signal. Stop if the PID changed hands. Never signal by name, pattern or process group.
+
+```bash
+kill -TERM "$pid"
+ps -ww -p "$pid" -o uid,pid,ppid,lstart,command
+```
+
+Wait for exit. Only for a stuck process with no work left to flush, recheck its start time and executable, then use `kill -KILL "$pid"` and repeat the PID check. Rescan for orphaned children.
+
+## 4. Verify immediately before the switch
+
+1. Recheck schedules and supervisors. On macOS `launchctl print "$domain/$label"` must report service not found for each unloaded label. On Linux verify `crontab -l`, timers and unit states again.
+2. Run `lf doctor --json` from the still-selected entry. Check `store.database_path`, `store.migration_error` (null) and the `store`, `lf-binaries` and `strays` checks (`ok`). Investigate warnings. Doctor groups recorded processes relative to the selected build, which is **still old**.
+3. After Doctor exits, run `cutover_inventory` again. Require zero old processes, zero target server owners and zero open descriptors on both databases and their sidecars. Keep the launch freeze in place. If a writer returns, find its launcher and repeat the drain before handing back to C.2.1.
+
+## 5. Verify the promoted build before resuming work
+
+After the approved switch and new server start, use the promoted entry in a fresh shell with the same target home. Re-establish `store_home`, `domain` and the inventory function if needed.
+
+```bash
+type -a lf
+lf server status
+lf doctor --json
+cutover_inventory
+```
+
+- Require the target socket, `ready: true`, `revision: 35`, no error and the independently recorded `executable_sha256`.
+- Require Doctor's expected `store.build_source_revision` and database path, null `store.migration_error`, and `ok` for `store`, `lf-binaries` and `strays`.
+- Require zero old processes or old file holders. Match every remaining target PID, including the lock owner and any SQLite holder, to a verified new executable. If an old writer touched the migrated store, keep work paused and escalate for a data check. Stopping it cannot undo a write.
+
+Reinspect schedules immediately. A stream install can recreate them. Restore only the intended jobs and cadence.
+
+- For the standard refresh and cleanup pair, run `lf install schedule "$frequency"` with the saved `weekly`, `daily`, `hourly` or `5min` value. For custom or partially disabled schedules, restore only the previously active jobs with the promoted entry.
+- On macOS check each loaded label and its arguments with `launchctl print "$domain/$label"`. On Linux compare `crontab -l` with the private backup, remove obsolete commented entries with `crontab -e` and preserve concurrent edits. Restart any previously active custom timer with `systemctl --user start "$timer"` after verifying its service command.
+
+Verify cleanup now runs `lf machine cleanup`. Repeat all three post-switch checks after jobs have started, then release the freeze.

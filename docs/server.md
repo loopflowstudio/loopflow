@@ -521,14 +521,14 @@ mini: unreachable (Connection refused)
 
 $ lf run show run_00000000000000000000000000000012
 feature ended.
-  1. explore (Succeeded)  session_9f2a…
-  2. ship-review (Interrupted)
+  1. explore (Succeeded) · Session session_9f2a… · exit 0
+  2. ship-review (Interrupted) · step_18a2… · generation 1
 ```
 
 `run.show`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
-once a newer primary Run supersedes it, and surface each step's stored `session_id`,
-`exit_code`, and `error`, plus each checkpoint step's `step_id`, `generation`,
-and answered value (plain and `--json`). Named Projects completed only by their
+once a newer primary Run supersedes it. Run detail also includes each step's
+`session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
+step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
 ## Updates and disabled background access

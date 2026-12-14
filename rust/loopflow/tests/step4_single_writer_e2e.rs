@@ -657,6 +657,91 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert!(plain.contains("exit 42"), "{plain}");
 }
 
+fn waiting_step(repo: &Path, home: &Path, run: &str, generation: u64) -> String {
+    wait_for(|| {
+        let detail: Run =
+            serde_json::from_value(json_cli(repo, home, &["run", "show", run, "--json"])).unwrap();
+        detail.steps.into_iter().find_map(|step| match step.stop {
+            Some(Stop::Checkpoint(stop)) if step.state == RunStepState::Waiting => {
+                assert_eq!(stop.generation, generation);
+                assert!(stop.answer.is_none());
+                Some(step.id.to_string())
+            }
+            _ => None,
+        })
+    })
+}
+
+fn rejected(output: std::process::Output) -> String {
+    assert!(!output.status.success(), "{output:?}");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn checkpoint_addresses_after_reopening_work() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let _server = Server::start(path, &home);
+    let cli = |args: &[&str]| json_cli(path, &home, args);
+    let created = cli(&["work", "create", "Reopen review", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap();
+    let flow = "- cmd: help work\n- checkpoint: review\n- checkpoint: verify\n";
+    let admitted = cli(&["run", work, "--flow", flow, "--json"]);
+    let run = admitted["run_id"].as_str().unwrap();
+    let first = waiting_step(path, &home, run, 1);
+    let receipt = cli(&["run", &format!("{run}@1"), "--json"]);
+    assert_eq!(receipt["kind"], "accepted");
+    let second = waiting_step(path, &home, run, 2);
+    read(path, &home, &["work", "abandon", work], None);
+    read(path, &home, &["work", "reopen", work], None);
+    let restored = waiting_step(path, &home, run, 3);
+    assert_ne!(restored, second);
+
+    for replay in [
+        cli(&["run", &format!("{run}@1"), "--json"]),
+        cli(&["run", work, "--generation", "1", "--json"]),
+        cli(&["run", &first, "--generation", "1", "--json"]),
+    ] {
+        assert_eq!(replay["kind"], "already_answered");
+        assert_eq!(replay["answer"], receipt["answer"]);
+    }
+    for args in [
+        &["run", &format!("{run}@2")][..],
+        &["run", work, "--generation", "2"],
+        &["run", &second, "--generation", "2"],
+    ] {
+        let stale = rejected(isolated_lf(path, &home, args).wait_with_output().unwrap());
+        assert!(
+            stale.contains(&format!("Checkpoint {second} no longer waits")),
+            "{stale}"
+        );
+    }
+    assert_eq!(waiting_step(path, &home, run, 3), restored);
+    let show = read(path, &home, &["run", "show", run], None);
+    for text in [
+        format!("{first} · generation 1 · answered continue"),
+        format!("{second} · generation 2"),
+        format!("{restored} · generation 3"),
+    ] {
+        assert!(show.contains(&text), "{show}");
+    }
+    let answer = cli(&["run", &format!("{run}@3"), "--json"]);
+    assert_eq!(answer["kind"], "accepted");
+    assert_eq!(answer["answer"]["run_step_id"], restored);
+    let replay = cli(&["run", &restored, "--generation", "3", "--json"]);
+    assert_eq!(replay["kind"], "already_answered");
+    assert_eq!(replay["answer"], answer["answer"]);
+    assert_eq!(
+        cli(&["run", "show", run, "--json"])["status"]["state"],
+        "ended"
+    );
+}
+
 #[test]
 fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
     let home = tempfile::tempdir().unwrap();
@@ -1093,6 +1178,200 @@ fn a_session_binds_once_resumes_and_owns_its_threads_without_history() {
     }
 }
 
+fn cli_output(repo: &Path, home: &Path, path: &str, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
+        .env_clear()
+        .env("HOME", home)
+        .env("LF_HOME", home)
+        .env("PATH", path)
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+// Reproduce the old reopen trigger by appending a new step for the same
+// arrival at generation 1. The original row and all receipts are immutable.
+fn restore_legacy_checkpoint(home: &Path, previous: &str) -> String {
+    let mut db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let tx = db.transaction().unwrap();
+    let closed = tx
+        .execute(
+            "UPDATE run_steps SET ended_at=unixepoch() WHERE id=?1 AND ended_at IS NULL",
+            [previous],
+        )
+        .unwrap();
+    assert_eq!(closed, 1);
+    let step = tx
+        .query_row(
+            "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+         SELECT run_id,unixepoch(),stop_kind,1,stop_payload FROM run_steps WHERE id=?1
+         RETURNING id",
+            [previous],
+            |row| row.get(0),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    step
+}
+
+#[test]
+fn checkpoint_addresses_with_duplicate_history_here_and_on_a_peer() {
+    use loopflow_execution::machine::ssh::sh_quote;
+    use loopflow_execution::store::{machines, open_sqlite};
+    use loopflow_storage::test_fixture::exchange;
+
+    let homes = tempfile::tempdir_in("/tmp").unwrap();
+    let laptop = homes.path().join("laptop");
+    let mini = homes.path().join("mini");
+    support::seed_store(&laptop);
+    support::seed_store(&mini);
+    // Run the actual SSH command, including the inspection hint, in mini's home.
+    let lf = env!("CARGO_BIN_EXE_lf");
+    std::fs::create_dir_all(mini.join(".local/bin")).unwrap();
+    std::os::unix::fs::symlink(lf, mini.join(".local/bin/lf")).unwrap();
+    let ssh = format!(
+        r#"#!/bin/sh
+for arg in "$@"; do command="$arg"; done
+cd {home} || exit 1
+[ ! -e offline ] || exit 255
+exec env -i HOME={home} LF_HOME={home} PATH=/usr/bin:/bin bash -c "$command"
+"#,
+        home = sh_quote(mini.to_str().unwrap()),
+    );
+    let _env = support::EnvGuard::with_home(&[("ssh", &ssh)], Some(&laptop));
+    std::env::set_var("LF_HOME", &laptop);
+    let path = std::env::var("PATH").unwrap();
+    let local = open_sqlite(&laptop.join("loopflow.db")).unwrap();
+    let owner = open_sqlite(&mini.join("loopflow.db")).unwrap();
+    let mini_id = machines::local_machine(&owner).unwrap().id;
+    machines::add_machine(&local, &mini_id, "mini", "Studio Mini").unwrap();
+    let _mini = MachineServer::start(lf, &mini);
+    let repo = TestRepo::new();
+    let repo = &repo.path().canonicalize().unwrap();
+    let here = |args: &[&str]| json_cli(repo, &mini, args);
+    let created = here(&["work", "create", "Remote review", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap();
+    read(repo, &mini, &["work", "claim", work], None);
+    let dir = repo.to_str().unwrap();
+    let identity = owner.repository_id(dir).unwrap().unwrap();
+    read(repo, &laptop, &["repo", "--bind", identity.as_str()], None);
+    exchange(&local, dir, &owner, dir);
+    let remote = |args: &[&str]| {
+        let output = cli_output(repo, &laptop, &path, args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let reply = |args: &[&str]| serde_json::from_str::<Value>(&remote(args)).unwrap();
+    let duplicate = |run: &str, previous: &str, within_run: bool| {
+        let step = restore_legacy_checkpoint(&mini, previous);
+        let exact = format!("lf run {step} --generation 1");
+        let ready = read(repo, &mini, &["ready"], None);
+        assert!(ready.contains(&exact), "{ready}");
+        let ready = remote(&["ready"]);
+        assert!(ready.contains(&format!("lf run {run}@1")), "{ready}");
+        let check = |args: &[&str]| {
+            let error = rejected(isolated_lf(repo, &mini, args).wait_with_output().unwrap());
+            assert!(error.contains(&format!("`lf run show {run}`")), "{error}");
+            assert!(error.contains(&format!("`{exact}`")), "{error}");
+            let error = rejected(cli_output(repo, &laptop, &path, args));
+            assert!(
+                error.contains(&format!("`lf --machine {mini_id} run show {run}`")),
+                "{error}"
+            );
+            assert!(
+                error.contains(&format!("`{exact} --work {work}`")),
+                "{error}"
+            );
+        };
+        check(&["run", work, "--generation", "1"]);
+        if within_run {
+            check(&["run", &format!("{run}@1")]);
+        }
+        let show = remote(&["--machine", mini_id.as_str(), "run", "show", run]);
+        assert!(
+            show.contains(&format!("(Waiting) · {step} · generation 1")),
+            "{show}"
+        );
+        step
+    };
+
+    let flow = "- cmd: help work\n- checkpoint: review\n";
+    let admitted = here(&["run", work, "--flow", flow, "--json"]);
+    let old = admitted["run_id"].as_str().unwrap();
+    let first = waiting_step(repo, &mini, old, 1);
+    let winner = here(&["run", &format!("{first}@1"), "--json"]);
+    assert_eq!(winner["kind"], "accepted");
+
+    // A different Flow starts at 2 even though this is its first checkpoint.
+    let flow = "- cmd: help ws\n- checkpoint: publish\n- checkpoint: verify\n- checkpoint: ship\n";
+    let admitted = here(&["run", work, "--flow", flow, "--json"]);
+    let run = admitted["run_id"].as_str().unwrap();
+    assert_ne!(run, old);
+    let publish = waiting_step(repo, &mini, run, 2);
+    let replay = reply(&["run", work, "--generation", "1", "--json"]);
+    assert_eq!(replay["kind"], "already_answered");
+    assert_eq!(replay["answer"], winner["answer"]);
+    let publish = duplicate(run, &publish, false);
+    read(repo, &mini, &["run", work], None);
+    let verify = waiting_step(repo, &mini, run, 3);
+    let receipt = reply(&["run", &format!("{run}@1"), "--json"]);
+    assert_eq!(receipt["kind"], "already_answered");
+    assert_eq!(receipt["answer"]["run_step_id"], publish);
+    assert!(receipt["answer"]["answered_at"].is_number());
+    assert_eq!(
+        here(&["run", &format!("{first}@1"), "--json"])["answer"],
+        winner["answer"]
+    );
+
+    // Now even the Run-scoped address collides. Only the exact step can answer.
+    let verify = duplicate(run, &verify, true);
+    assert_eq!(
+        here(&["run", &publish, "--generation", "1", "--json"]),
+        receipt
+    );
+    let exact = |step: &str| reply(&["run", step, "--generation", "1", "--work", work, "--json"]);
+    assert_eq!(exact(&publish), receipt);
+    let accepted = exact(&verify);
+    assert_eq!(accepted["kind"], "accepted");
+    assert_eq!(accepted["answer"]["run_step_id"], verify);
+    assert_eq!(
+        accepted["answer"]["answered_from"],
+        machines::local_machine(&local).unwrap().id.as_str()
+    );
+    let ship = waiting_step(repo, &mini, run, 4);
+    let again = exact(&verify);
+    assert_eq!(again["kind"], "already_answered");
+    assert_eq!(again["answer"], accepted["answer"]);
+    assert_eq!(
+        here(&["run", &verify, "--generation", "1", "--json"]),
+        again
+    );
+
+    // A failed history read must leave the next step for an explicit reply.
+    std::fs::write(mini.join("offline"), "").unwrap();
+    let error = rejected(cli_output(
+        repo,
+        &laptop,
+        &path,
+        &["run", work, "--generation", "4"],
+    ));
+    assert!(
+        error.contains("Cannot verify checkpoint history"),
+        "{error}"
+    );
+    read(repo, &mini, &["run", run], None);
+    assert_eq!(
+        here(&["run", "show", run, "--json"])["status"]["state"],
+        "ended"
+    );
+    assert_eq!(
+        here(&["run", &format!("{ship}@4"), "--json"])["kind"],
+        "already_answered"
+    );
+    assert_eq!(here(&["run", &format!("{publish}@1"), "--json"]), receipt);
+}
+
 #[test]
 fn multi_machine_reads_and_forwarded_replies() {
     use loopflow_execution::machine::ssh::sh_quote;
@@ -1436,15 +1715,7 @@ exec {lf} server connect
     // With the resident server stopped, the CLI reads its own store and goes
     // straight to registered peers.
     let laptop_cli = |args: &[&str]| {
-        let output = std::process::Command::new(lf)
-            .env_clear()
-            .env("HOME", &laptop)
-            .env("LF_HOME", &laptop)
-            .env("PATH", &path)
-            .current_dir(repo)
-            .args(args)
-            .output()
-            .unwrap();
+        let output = cli_output(repo, &laptop, &path, args);
         assert!(
             output.status.success(),
             "{}",

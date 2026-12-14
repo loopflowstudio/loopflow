@@ -144,7 +144,7 @@ all five of which elide to top level.
 lf run EXP-12 pursue                                          # admit a named Flow Run (`lf run start EXP-12 pursue`)
 lf run EXP-12 --flow .lf/scratch/flow.yaml --request-id r1    # admit an ephemeral Flow Run
 lf run ls --work EXP-12 --current                             # list Runs for EXP-12 (`--limit N`, `--after ID`)
-lf run show RUN_ID                                            # inspect one Run, including checkpoint step_id, generation, answer, session_id, exit_code, and error
+lf run show RUN_ID                                            # inspect one Run, including checkpoint IDs, generations, and answers
 lf run show RUN_ID --json                                     # same Run and step fields as JSON
 lf run EXP-12 --generation 1                                  # continue only the checkpoint stop you reviewed
 lf run RUN_ID@1 --decision iterate                            # choose a loop's next move at that stop
@@ -169,8 +169,9 @@ Read commands print concise plain text by default and carry the same facts in `-
   dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus
   `--final`, `--input`, `--context`, `--instructions`, `--transcript`).
 - `lf run show <run-id>` surfaces each step's `session_id`, `exit_code`, and
-  `error`, plus each checkpoint step's `step_id`, `generation`, and answered
-  value, in both plain text and `--json`.
+  `error`, plus the step ID, generation, and recorded answer for each checkpoint.
+  With `--json`, read `id`, `stop.generation`, and `stop.answer` on the checkpoint
+  step. An unanswered step has a null `stop.answer`.
 
 Each admission creates a Run recording its frozen Flow definition, steps,
 attempts, exit codes, and errors. Checkpoint generations count up per Work

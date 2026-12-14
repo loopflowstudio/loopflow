@@ -911,10 +911,7 @@ mod tests {
         assert!(personal.editable);
         assert_eq!(personal.slots["yolo"].entries[0].value, false);
         for file in scope.files {
-            assert!(file
-                .slots
-                .values()
-                .all(|slot| matches!(slot.promotion, super::promotion::Availability::None)));
+            assert!(file.slots.values().all(|slot| !slot.can_promote));
         }
     }
 

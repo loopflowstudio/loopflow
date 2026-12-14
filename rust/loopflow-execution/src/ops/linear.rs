@@ -591,16 +591,8 @@ async fn connect_async(
     let locator = crate::work::wave::discover(repo, &wave)
         .map_err(|error| OpsError::Message(error.to_string()))?;
     let repo_id = repository_id(repo)?;
-    let name = options
-        .team_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let key = options
-        .team_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let [name, key] = [options.team_name.as_deref(), options.team_key.as_deref()]
+        .map(|value| value.map(str::trim).filter(|s| !s.is_empty()));
     let Some(team_id) = selected_linear_team(repo)? else {
         if name.is_none() && key.is_none() {
             return Err(OpsError::Message(format!(
@@ -608,16 +600,15 @@ async fn connect_async(
                 team_config("<TEAM-ID>")
             )));
         }
+        let name = name
+            .map(str::to_owned)
+            .unwrap_or_else(|| title_case(repo_id.name()));
+        let key = key
+            .map(str::to_owned)
+            .unwrap_or_else(|| default_team_key(repo_id.name()));
         let team = build_client(repo, None)
             .await?
-            .ensure_team(
-                &name
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| title_case(repo_id.name())),
-                &key.map(str::to_owned)
-                    .unwrap_or_else(|| default_team_key(repo_id.name())),
-                repo_id.as_str(),
-            )
+            .ensure_team(&name, &key, repo_id.as_str())
             .await
             .map_err(linear_error)?;
         return Err(OpsError::Message(format!(

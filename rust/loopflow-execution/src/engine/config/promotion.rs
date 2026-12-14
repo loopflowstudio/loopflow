@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::files::{self, edit, Destination, Editable};
 use crate::config::settings::EffectiveSetting;
 
-fn broader(source: &Destination) -> Option<Destination> {
+pub(super) fn broader(source: &Destination) -> Option<Destination> {
     match source {
         Destination::PersonalWave { repository, .. } => Some(Destination::PersonalRepository {
             repository: repository.clone(),
@@ -17,74 +17,18 @@ fn broader(source: &Destination) -> Option<Destination> {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Availability {
-    None,
-    Move { destination: Destination },
-}
-
-pub(super) fn offer_moves(files: &mut [super::ScopeFile]) {
-    for index in 0..files.len() {
-        let Some(destination) = broader(&files[index].destination) else {
-            continue;
-        };
-        let Some(other) = files
-            .iter()
-            .position(|file| file.destination == destination)
-        else {
-            continue;
-        };
-        let [source, receiving] = files
-            .get_disjoint_mut([index, other])
-            .expect("a broader destination is distinct");
-        for (key, slot) in &mut source.slots {
-            let Some(broader_slot) = receiving.slots.get(key) else {
-                continue;
-            };
-            if matches!(broader_slot.declared, super::Authored::Absent)
-                && matches!(slot.declared, super::Authored::Present { .. })
-            {
-                slot.promotion = Availability::Move {
-                    destination: destination.clone(),
-                };
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Review {
-    pub changes: Vec<FilePreview>,
-    pub effective: EffectiveSetting,
-    pub receipt: Receipt,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct FilePreview {
     pub path: PathBuf,
     pub patch: String,
+    pub effective: EffectiveSetting,
+    pub receipt: Receipt,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Receipt {
     pub source: edit::Applied,
     pub receiving: edit::Applied,
-}
-
-impl Receipt {
-    fn inverse(&self) -> Self {
-        fn reverse(edit: &edit::Applied) -> edit::Applied {
-            edit::Applied {
-                before: edit.after.clone(),
-                after: edit.before.clone(),
-            }
-        }
-        Self {
-            source: reverse(&self.source),
-            receiving: reverse(&self.receiving),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -135,20 +79,20 @@ impl Move<'_> {
         Ok(Receipt { source, receiving })
     }
 
-    fn restore(&self, document: &mut serde_yaml_ng::Value, receipt: &Receipt) -> Result<()> {
-        for (address, applied) in [
-            (self.source, &receipt.source),
-            (self.receiving, &receipt.receiving),
-        ] {
+    fn undo(&self, document: &mut serde_yaml_ng::Value, receipt: &Receipt) -> Result<Receipt> {
+        let mut restore = |address: &Editable, applied: &edit::Applied| {
             edit::Setting::catalogued(address, self.key).prepare(
                 document,
-                &applied.before,
+                &applied.after,
                 &edit::Change::Restore {
-                    entries: applied.after.clone(),
+                    entries: applied.before.clone(),
                 },
-            )?;
-        }
-        Ok(())
+            )
+        };
+        Ok(Receipt {
+            source: restore(self.source, &receipt.source)?,
+            receiving: restore(self.receiving, &receipt.receiving)?,
+        })
     }
 }
 
@@ -175,9 +119,8 @@ pub fn run(
     let mut document = edit::Document::read(&source)?;
     let (receipt, text) = match action {
         Action::Undo { receipt } => {
-            let inverse = receipt.inverse();
-            operation.restore(&mut document.value, &inverse)?;
-            (inverse, document.edited_text()?)
+            let undone = operation.undo(&mut document.value, receipt)?;
+            (undone, document.edited_text()?)
         }
         Action::Preview | Action::Confirm { .. } => {
             let receipt = operation.forward(&mut document.value)?;
@@ -186,10 +129,8 @@ pub fn run(
                 super::scope::projected_setting(repository, wave, key)
             })?;
             let review = Review {
-                changes: vec![FilePreview {
-                    path: source.path.clone(),
-                    patch: edit::preview(&document.original.text, &text),
-                }],
+                path: source.path.clone(),
+                patch: edit::preview(&document.original.text, &text),
                 effective,
                 receipt,
             };
@@ -246,7 +187,7 @@ mod tests {
         let Outcome::Preview { review } = perform(Action::Preview) else {
             panic!("expected preview")
         };
-        assert_eq!(review.changes.len(), 1);
+        assert_eq!(review.path, private.resolve().unwrap().path);
         repo.create_file(".lf/config.yaml", "context: {docs: [repo.md]}\n");
         let Outcome::Preview { review } = perform(Action::Confirm { review }) else {
             panic!("changed effective result needs review")

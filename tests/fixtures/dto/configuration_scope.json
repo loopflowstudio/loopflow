@@ -15,7 +15,6 @@
           "repo": "/project"
         },
         "path": "/project/.lf/config.local.yaml",
-        "read_path": "/project/.lf/config.local.yaml",
         "slots": {
           "context.diff": {
             "declared": {
@@ -32,9 +31,7 @@
               }
             ],
             "key": "context.diff",
-            "promotion": {
-              "kind": "none"
-            }
+            "can_promote": false
           }
         },
         "editable": true
@@ -45,7 +42,6 @@
           "repo": "/project"
         },
         "path": "/project/.lf/config.yaml",
-        "read_path": "/project/.lf/config.yaml",
         "slots": {
           "context.diff": {
             "declared": {
@@ -61,9 +57,7 @@
               }
             ],
             "key": "context.diff",
-            "promotion": {
-              "kind": "none"
-            }
+            "can_promote": false
           }
         },
         "editable": false
@@ -143,12 +137,8 @@
     "action": {
       "kind": "confirm",
       "review": {
-        "changes": [
-          {
-            "path": "/project/.lf/config.local.yaml",
-            "patch": "- waves:\\n-   8ae21a68-8940-4553-a3ab-135133925e35:\\n-     context: {diff: false}\\n+ context: {diff: false}"
-          }
-        ],
+        "path": "/project/.lf/config.local.yaml",
+        "patch": "- waves:\n-   8ae21a68-8940-4553-a3ab-135133925e35:\n-     context: {diff: false}\n+ context: {diff: false}",
         "effective": {
           "value": false,
           "candidates": [
@@ -210,12 +200,8 @@
   "move_result": {
     "kind": "preview",
     "review": {
-      "changes": [
-        {
-          "path": "/project/.lf/config.local.yaml",
-          "patch": "- waves:\\n-   8ae21a68-8940-4553-a3ab-135133925e35:\\n-     context: {diff: false}\\n+ context: {diff: false}"
-        }
-      ],
+      "path": "/project/.lf/config.local.yaml",
+      "patch": "- waves:\n-   8ae21a68-8940-4553-a3ab-135133925e35:\n-     context: {diff: false}\n+ context: {diff: false}",
       "effective": {
         "value": false,
         "candidates": [

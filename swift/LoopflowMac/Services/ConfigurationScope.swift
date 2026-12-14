@@ -149,14 +149,8 @@ struct ConfigurationScope: Codable {
         let destination: JSONValue
         let editable: Bool
         let path: String
-        let readPath: String
         let slots: [String: Slot]
         var id: JSONValue { destination }
-
-        private enum CodingKeys: String, CodingKey {
-            case destination, editable, path, slots
-            case readPath = "read_path"
-        }
 
         func declaration(_ key: String) -> SettingDeclaration? {
             guard editable, let slot = slots[key] else { return nil }
@@ -168,8 +162,8 @@ struct ConfigurationScope: Codable {
         }
 
         func prepareForOpening() throws -> URL {
-            let url = URL(fileURLWithPath: readPath)
-            if !FileManager.default.fileExists(atPath: readPath) {
+            let url = URL(fileURLWithPath: path)
+            if !FileManager.default.fileExists(atPath: path) {
                 // The scoped writer also installs the Git exclusion for a private checkout file.
                 guard owner == .personalGlobal else {
                     throw RegistryQueryError("Save a setting here to create \(path).")
@@ -191,7 +185,12 @@ struct ConfigurationScope: Codable {
         let key: String
         let declared: Authored
         let entries: [ConfigurationEntry]
-        let promotion: JSONValue
+        let canPromote: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case key, declared, entries
+            case canPromote = "can_promote"
+        }
     }
 
     enum Authored: Codable, Hashable {
@@ -248,7 +247,7 @@ struct ConfigurationScope: Codable {
         if path == "builtin" { return "Default" }
         return files.first { file in
             if file.owner == .personalWave { return path.hasPrefix(file.path + "#waves.") }
-            return file.readPath == path
+            return file.path == path
         }?.owner?.title ?? path
     }
 }

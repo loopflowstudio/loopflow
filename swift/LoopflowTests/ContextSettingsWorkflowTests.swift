@@ -106,7 +106,7 @@ struct ContextSettingsWorkflowTests {
             _ = try row.find(button: "Move to My Repository Settings…")
             let source = try row.find(ScopedSettingRow.self).actualView().declaration
             let review = try #require(await model.promote(.preview, for: source, notices: notices, manager: nil))
-            #expect(review.changes.map(\.path) == [repo.appending(path: ".lf/config.local.yaml").path])
+            #expect(review.path == repo.appending(path: ".lf/config.local.yaml").path)
             #expect(try await cliValue("context.diff") == .null)
             _ = await model.promote(.confirm(review), for: source, notices: notices, manager: nil)
             try #require(try await cliValue("context.diff") == .bool(false))

@@ -101,18 +101,13 @@ struct ScopedSettings: View {
                 if let file = model.file {
                     SettingsGroup {
                         if pane == .project {
-                            Text(file.readPath).font(Typography.mono).foregroundStyle(palette.textSecondary).textSelection(.enabled)
+                            Text(file.path).font(Typography.mono).foregroundStyle(palette.textSecondary).textSelection(.enabled)
                         }
                         Button(pane == .project ? "Open file…" : "Open ~/.lf/config.yaml") {
                             openFile(file)
                         }
-                        .help(file.readPath)
+                        .help(file.path)
                         .settingsRow(highlightedFileKey, highlighted: highlightedKey)
-                        if file.readPath != file.path {
-                            SettingRow("First change saves to") {
-                                Text(file.path).font(Typography.mono).textSelection(.enabled)
-                            }
-                        }
                     }
                 }
             } else if model.reading.isLoading { ProgressView("Loading settings") }

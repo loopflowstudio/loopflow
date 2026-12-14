@@ -93,7 +93,7 @@ struct ConfigurationSettingsTests {
 
     @Test func destinationKindsMatchTheRustFiles() throws {
         let files = try JSONDecoder().decode([JSONValue].self, from: loadFixtureData("configuration_destinations.json"))
-        let owners = files.map { ConfigurationScope.File(destination: $0, editable: true, path: "", readPath: "", slots: [:]).owner }
+        let owners = files.map { ConfigurationScope.File(destination: $0, editable: true, path: "", slots: [:]).owner }
         #expect(owners == [.personalGlobal, .personalRepository, .sharedRepository, .personalWave])
     }
 }

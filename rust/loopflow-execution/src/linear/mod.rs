@@ -33,7 +33,6 @@ use loopflow_storage::planning::{
 pub struct TeamBinding {
     pub id: String,
     pub key: String,
-    pub created: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -541,9 +540,6 @@ impl LinearClient {
             .iter()
             .find(|team| team.name.eq_ignore_ascii_case(name))
         {
-            if team.key.eq_ignore_ascii_case(&requested_key) {
-                return self.claim_team(team, repository).await;
-            }
             return Err(LinearError::Message(format!(
                 "a Linear team named {name:?} already exists with key {:?} (id {}). \
                  Pass --team-key {} to adopt it, or rename the team.",
@@ -563,11 +559,7 @@ impl LinearClient {
             )
             .await?;
         let team_id = response.team_create.team.id;
-        let binding = self.validate_team_claim(&team_id, repository).await?;
-        Ok(TeamBinding {
-            created: true,
-            ..binding
-        })
+        self.validate_team_claim(&team_id, repository).await
     }
 
     async fn claim_team(&self, team: &TeamNode, repository: &str) -> LinearResult<TeamBinding> {
@@ -593,9 +585,7 @@ impl LinearClient {
                     .await?;
             }
         }
-        let mut binding = self.validate_team_claim(&team.id, repository).await?;
-        binding.created = false;
-        Ok(binding)
+        self.validate_team_claim(&team.id, repository).await
     }
 
     pub async fn claim_configured_team(
@@ -646,7 +636,6 @@ impl LinearClient {
             Some(claimed) if claimed == repository => Ok(TeamBinding {
                 id: team.id,
                 key: team.key,
-                created: false,
             }),
             Some(claimed) => Err(LinearError::Message(format!(
                 "Linear team {} ({}, key {}) is claimed by repository {claimed}; \
@@ -2761,7 +2750,6 @@ mod tests {
             TeamBinding {
                 id: "team-prd".to_string(),
                 key: "PRD".to_string(),
-                created: false,
             }
         );
         assert_eq!(requests.lock().await.len(), 2);
@@ -2799,7 +2787,6 @@ mod tests {
             TeamBinding {
                 id: "team-new".to_string(),
                 key: "PRD".to_string(),
-                created: true,
             }
         );
         let requests = requests.lock().await;

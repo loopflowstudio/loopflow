@@ -224,38 +224,6 @@
         }
       ]
     },
-    "Availability": {
-      "oneOf": [
-        {
-          "properties": {
-            "kind": {
-              "const": "none",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "destination": {
-              "$ref": "#/$defs/Destination"
-            },
-            "kind": {
-              "const": "move",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "destination"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "BoundaryGap": {
       "additionalProperties": false,
       "description": "Boundaries the hook could not record, in Unix seconds.",
@@ -2687,21 +2655,6 @@
           "type": "string"
         }
       ]
-    },
-    "FilePreview": {
-      "properties": {
-        "patch": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "patch"
-      ],
-      "type": "object"
     },
     "FlowSelector": {
       "oneOf": [
@@ -9321,21 +9274,22 @@
     },
     "Review": {
       "properties": {
-        "changes": {
-          "items": {
-            "$ref": "#/$defs/FilePreview"
-          },
-          "type": "array"
-        },
         "effective": {
           "$ref": "#/$defs/EffectiveSetting"
+        },
+        "patch": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
         },
         "receipt": {
           "$ref": "#/$defs/Receipt"
         }
       },
       "required": [
-        "changes",
+        "path",
+        "patch",
         "effective",
         "receipt"
       ],
@@ -9599,10 +9553,6 @@
         "path": {
           "type": "string"
         },
-        "read_path": {
-          "description": "Document supplying these slots, or the destination when no document exists.",
-          "type": "string"
-        },
         "slots": {
           "additionalProperties": {
             "$ref": "#/$defs/Slot"
@@ -9615,7 +9565,6 @@
         "destination",
         "editable",
         "path",
-        "read_path",
         "slots"
       ],
       "type": "object"
@@ -13412,6 +13361,9 @@
     },
     "Slot": {
       "properties": {
+        "can_promote": {
+          "type": "boolean"
+        },
         "declared": {
           "$ref": "#/$defs/Authored"
         },
@@ -13423,16 +13375,13 @@
         },
         "key": {
           "type": "string"
-        },
-        "promotion": {
-          "$ref": "#/$defs/Availability"
         }
       },
       "required": [
         "key",
         "declared",
         "entries",
-        "promotion"
+        "can_promote"
       ],
       "type": "object"
     },

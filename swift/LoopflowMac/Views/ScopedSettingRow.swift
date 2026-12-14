@@ -103,16 +103,14 @@ struct ScopedSettingRow: View {
         if let moveReview {
             if updatedReview { Text("The move preview changed. Review it again before confirming.") }
             Text("Applies to all work in this checkout.")
-            ForEach(moveReview.changes, id: \.path) { change in
-                Text(change.path).textSelection(.enabled)
-                Text(change.patch).font(Typography.mono).textSelection(.enabled)
-            }
+            Text(moveReview.path).textSelection(.enabled)
+            Text(moveReview.patch).font(Typography.mono).textSelection(.enabled)
             SettingRow("In effect after move") { Text(definition.displayText(for: moveReview.effective.value)) }
             HStack {
                 Button("Cancel") { self.moveReview = nil }
                 Button("Confirm move") { promote(.confirm(moveReview)) }
             }
-        } else if slot.promotion["kind"] == .string("move") {
+        } else if slot.canPromote {
             Button("Move to My Repository Settings…") { promote(.preview) }
         }
     }

@@ -39,11 +39,8 @@ public struct ConfigurationEditReceipt: Codable, Sendable {
 }
 
 public struct MoveReview: Codable, Sendable {
-    public struct Patch: Codable, Sendable {
-        public let path: String
-        public let patch: String
-    }
-    public let changes: [Patch]
+    public let path: String
+    public let patch: String
     public let effective: ConfigurationValue
     public let receipt: MoveReceipt
 }

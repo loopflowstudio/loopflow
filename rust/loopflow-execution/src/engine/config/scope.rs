@@ -1,4 +1,4 @@
-//! Effective settings for selected work alongside the declarations that can be edited.
+//! Effective settings for selected work and the declarations that supply them.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,8 +25,6 @@ pub struct ScopeFile {
     pub destination: Destination,
     pub editable: bool,
     pub path: PathBuf,
-    /// Document supplying these slots, or the destination when no document exists.
-    pub read_path: PathBuf,
     /// Includes absent slots. Omitted keys do not apply at this destination.
     pub slots: BTreeMap<String, Slot>,
 }
@@ -36,7 +34,7 @@ pub struct Slot {
     pub key: String,
     pub declared: Authored,
     pub entries: Vec<edit::Entry>,
-    pub promotion: promotion::Availability,
+    pub can_promote: bool,
 }
 
 #[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -161,7 +159,7 @@ pub fn scope(
                 }),
         };
         let mut documents = BTreeMap::new();
-        let mut files = Vec::new();
+        let mut files: Vec<ScopeFile> = Vec::new();
         let local = work
             .as_ref()
             .filter(|id| id.to_repository_id().is_none())
@@ -169,15 +167,18 @@ pub fn scope(
             .or(wave);
         for destination in destinations(repository.as_deref(), local)? {
             let address = destination.resolve()?;
-            let (read_path, raw, normalized) = match documents.entry(address.path.clone()) {
+            let (raw, normalized) = match documents.entry(address.path.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let document = edit::Document::read(&address)?;
                     let mut normalized = document.value.clone();
                     crate::config::normalize_preferences(&mut normalized);
-                    entry.insert((document.original.path, document.value, normalized))
+                    entry.insert((document.value, normalized))
                 }
             };
+            // Destinations are read broadest first, so a Wave sees its repository slots.
+            let receiving = promotion::broader(&destination)
+                .and_then(|target| files.iter().find(|file| file.destination == target));
             let mut slots = BTreeMap::new();
             for definition in &definitions {
                 // Personal preferences keep their global address even when inspecting a Skill.
@@ -201,13 +202,17 @@ pub fn scope(
                     },
                     None => Authored::Absent,
                 };
+                let can_promote = matches!(declared, Authored::Present { .. })
+                    && receiving
+                        .and_then(|file| file.slots.get(&key))
+                        .is_some_and(|slot| matches!(slot.declared, Authored::Absent));
                 slots.insert(
                     key,
                     Slot {
                         key: edit_key,
                         declared,
                         entries,
-                        promotion: promotion::Availability::None,
+                        can_promote,
                     },
                 );
             }
@@ -215,11 +220,9 @@ pub fn scope(
                 editable: !destination.is_shared(),
                 destination,
                 path: address.path,
-                read_path: read_path.clone(),
                 slots,
             });
         }
-        promotion::offer_moves(&mut files);
         Ok(Scope { settings, files })
     })
 }

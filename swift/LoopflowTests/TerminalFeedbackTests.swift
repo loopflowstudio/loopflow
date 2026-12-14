@@ -51,6 +51,11 @@ struct TerminalFeedbackTests {
             model.restoreReadingPlace(key, savedAt: .now) { _ in }
             return model
         }
+        let missing = chat(reading: "This passage does not exist in the terminal.")
+        pool.enterTerminal(terminal, from: missing)
+        #expect(view.scrollbar?.offset == bottom)
+        #expect(terminalViewport(view).contains(below))
+
         let found = chat(reading: passage)
         pool.enterTerminal(terminal, from: found)
         try await waitForTerminal(view, timeout: .seconds(5)) {
@@ -59,7 +64,6 @@ struct TerminalFeedbackTests {
         }
         let detached = try #require(view.scrollbar?.offset)
 
-        let missing = chat(reading: "This passage does not exist in the terminal.")
         pool.enterTerminal(terminal, from: missing)
         #expect(view.scrollbar?.offset == detached)
         #expect(terminalViewport(view).contains(passage))

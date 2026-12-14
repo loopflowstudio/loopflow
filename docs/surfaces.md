@@ -766,14 +766,14 @@ global file for settings such as Machine pools and SSH forwarding.
 Machine placement. Pick a repository or Area from your Work tree (`work.ls`) in
 **Applies to**, or use **Choose Checkout…** to select another directory. Every
 edit saves to your personal `.lf/config.local.yaml` (the repository section for
-a checkout, or the Wave section when viewing a Wave). Committed defaults in
-`.lf/config.yaml` are strictly read-only to `lf`—edit and commit them in Git;
-Desktop reads them and shows their provenance alongside your local overrides.
+a checkout, or the Wave section when viewing a Wave). Desktop shows committed
+defaults from `.lf/config.yaml` alongside your local overrides. To change a
+shared default, edit the file and commit the change in Git.
 Saving the first setting creates `.lf/config.local.yaml`, and **Open file…**
 opens it in its associated app. Switching to a personal pane keeps the selected
 checkout ready for your return.
 
-Expand **Skill or Flow step** to see launch settings for that target.
+Expand **Skill or Graph step** to see launch settings for that target.
 **Inspect general work** returns to all settings. A step needs an `id:` before
 you can save its preferences. Git & Release applies to the repository. While
 viewing a Wave, **Inspect repository settings** returns to its checkout. Opening
@@ -783,10 +783,10 @@ it.
 Unset controls and **In effect** show what currently applies and where it came
 from. For example, open **Project & Wave Config** on a checkout where
 `.lf/config.yaml` sets `merge_method: squash` and `.lf/config.local.yaml` does
-not declare it: **Merge method** shows **Squash (from Shared repository
+not declare it. **Merge method** shows **Squash (from Shared repository
 settings)** and **In effect** shows **Squash · Shared repository settings**.
 Choose **Rebase** to save `merge_method: rebase` to `.lf/config.local.yaml`
-without touching `.lf/config.yaml`; **In effect** updates to **Rebase · My
+without touching `.lf/config.yaml`. **In effect** updates to **Rebase · My
 repository settings**. Expand **In effect** to inspect every contributing
 candidate and file path, or click **Reset** to drop the local override and
 inherit **Squash** again.
@@ -797,7 +797,7 @@ inherit **Squash** again.
   lets them apply again.
 - **Move to My Repository Settings…** appears on a personal Wave override when
   your repository slot in `.lf/config.local.yaml` is empty. Review the YAML
-  diff and **In effect after move** before clicking **Confirm move**; if the
+  diff and **In effect after move** before clicking **Confirm move**. If the
   file changes before you confirm, review the updated preview again.
 - Switches and pickers save immediately. Text fields save on Return or focus
   loss. Escape discards the text. YAML editors have **Apply** and **Cancel**.

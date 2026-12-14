@@ -1,11 +1,16 @@
 import Loopflow
 import SwiftUI
 
-/// The work inspected by one Settings subscription. Save in can change independently.
+/// The work inspected by one Settings subscription.
 struct SettingsWork: Equatable {
     var checkout: String?
     var wave: WorkId?
     var target = ConfigurationTarget.general
+
+    var destination: ConfigurationDestination {
+        if wave != nil { return .personalWave }
+        return checkout == nil ? .personalGlobal : .personalRepository
+    }
 
     func scope(for definition: ConfigurationDefinition) -> Self {
         var work = self
@@ -21,30 +26,21 @@ final class ScopedSettingsModel {
     var work = SettingsWork() {
         didSet {
             guard work != oldValue else { return }
-            if work.checkout != oldValue.checkout || work.wave != oldValue.wave {
-                if work.wave != nil { destination = .personalWave }
-                else if work.checkout != nil { destination = .personalRepository }
-                else { destination = .personalGlobal }
-            }
             reading = .loading
             errors.removeAll()
             refresh()
         }
     }
-    var destination = ConfigurationDestination.personalGlobal
     private(set) var observation = UUID()
     private(set) var reading = Reading<ConfigurationScope>.loading
     private(set) var catalogue: [ConfigurationDefinition] = []
     struct RowError {
-        enum Recovery { case refresh, dismissMove }
         let message: String
-        let recovery: Recovery?
+        let isConflict: Bool
 
-        init(_ error: Error, move: MoveAction? = nil) {
+        init(_ error: Error) {
             message = error.localizedDescription
-            if (error as? ServerError)?.code == .conflict {
-                if case .resume = move { recovery = .dismissMove } else { recovery = .refresh }
-            } else { recovery = nil }
+            isConflict = (error as? ServerError)?.code == .conflict
         }
     }
     private(set) var errors: [SettingDeclaration.ID: RowError] = [:]
@@ -55,7 +51,7 @@ final class ScopedSettingsModel {
 
     init(location: ServerLocation = .shared) { self.location = location }
 
-    var file: ConfigurationScope.File? { reading.value?.files.first { $0.owner == destination } }
+    var file: ConfigurationScope.File? { reading.value?.files.first { $0.editable && $0.owner == work.destination } }
 
     var editsDisabled: Bool { saving || reading.failure != nil }
 
@@ -114,7 +110,6 @@ final class ScopedSettingsModel {
                     if let value = frame.body {
                         delay = .seconds(1)
                         reading = .available(value)
-                        if destination == .personalWave && file == nil { destination = .sharedWave }
                     } else { reading = reading.failed(frame.unavailable ?? "Settings unavailable") }
                     if let answered = frame.answers { finishConfirmations(through: answered) }
                 }
@@ -191,24 +186,19 @@ final class ScopedSettingsModel {
             let title = title(for: key)
             switch result {
             case .preview(let review): return review
-            case .pending: refresh()
-            case .dismissed: notices.post(Notice("Dismissed pending move for \(title)", key: key))
-            case .recovered: notices.post(Notice("Finished moving \(title)", key: key))
             case .applied(let receipt):
                 let name = "Move \(title)"
                 let undo = Notice.Action.undo(name, manager: manager, target: self) { [weak notices] model in
                     Task {
                         do {
-                            switch try await model.move(declaration.id, wave: wave, action: .undo(receipt)) {
-                            case .applied: notices?.clear(key: key)
-                            default: notices?.post(Notice("Refresh to inspect the move in progress", key: key))
-                            }
+                            _ = try await model.move(declaration.id, wave: wave, action: .undo(receipt))
+                            notices?.clear(key: key)
                         } catch { model.report(error, id: id, declaration: declaration, notices: notices) }
                     }
                 }
                 notices.post(Notice("Moved \(title)", key: key, action: undo))
             }
-        } catch { report(error, id: id, declaration: declaration, notices: nil, move: action) }
+        } catch { report(error, id: id, declaration: declaration, notices: nil) }
         return nil
     }
 
@@ -226,8 +216,8 @@ final class ScopedSettingsModel {
             expected: declaration.slot.entries, change: change), location: location).decode()
     }
 
-    private func report(_ error: Error, id: UUID, declaration: SettingDeclaration, notices: NoticeCenter?, move: MoveAction? = nil) {
-        if observation == id { errors[declaration.id] = RowError(error, move: move) }
+    private func report(_ error: Error, id: UUID, declaration: SettingDeclaration, notices: NoticeCenter?) {
+        if observation == id { errors[declaration.id] = RowError(error) }
         notices?.post(Notice(error.localizedDescription, key: declaration.catalogKey))
     }
 }

@@ -2,22 +2,17 @@ import Foundation
 import Loopflow
 
 // Rust derives paths and applicability from the destination.
-enum ConfigurationDestination: String, Identifiable {
+enum ConfigurationDestination: String {
     case personalGlobal = "personal_global"
     case personalRepository = "personal_repo"
     case sharedRepository = "shared_repo"
     case personalWave = "personal_wave"
-    case sharedWave = "shared_wave"
-
-    var id: String { rawValue }
-    var isWave: Bool { self == .personalWave || self == .sharedWave }
     var title: String {
         switch self {
         case .personalGlobal: "My global preferences"
         case .personalRepository: "My repository settings"
         case .sharedRepository: "Shared repository settings"
         case .personalWave: "My Wave preferences"
-        case .sharedWave: "Shared Wave preferences"
         }
     }
 }
@@ -164,7 +159,7 @@ struct ConfigurationScope: Codable {
         }
 
         func declaration(_ key: String) -> SettingDeclaration? {
-            guard let slot = slots[key] else { return nil }
+            guard editable, let slot = slots[key] else { return nil }
             return SettingDeclaration(catalogKey: key, destination: destination, path: path, owner: owner, slot: slot)
         }
 

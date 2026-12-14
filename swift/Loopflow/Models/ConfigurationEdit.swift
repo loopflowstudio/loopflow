@@ -56,31 +56,23 @@ public struct MoveReceipt: Codable, Sendable {
 public enum MoveResult: Decodable, Sendable {
     case preview(MoveReview)
     case applied(MoveReceipt)
-    case pending
-    case recovered, dismissed
-
     private enum Keys: String, CodingKey { case kind, review, receipt }
-    private enum Kind: String, Decodable { case preview, applied, pending, recovered, dismissed }
+    private enum Kind: String, Decodable { case preview, applied }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: Keys.self)
         switch try fields.decode(Kind.self, forKey: .kind) {
         case .preview: self = .preview(try fields.decode(MoveReview.self, forKey: .review))
         case .applied: self = .applied(try fields.decode(MoveReceipt.self, forKey: .receipt))
-        case .pending: self = .pending
-        case .recovered: self = .recovered
-        case .dismissed: self = .dismissed
         }
     }
 }
 
 public enum MoveAction: Encodable, Sendable {
-    case preview, resume, dismiss, confirm(MoveReview), undo(MoveReceipt)
+    case preview, confirm(MoveReview), undo(MoveReceipt)
 
     public func encode(to encoder: Encoder) throws {
         let fields: TaggedFields = switch self {
         case .preview: TaggedFields("preview")
-        case .resume: TaggedFields("resume")
-        case .dismiss: TaggedFields("dismiss")
         case .confirm(let review): TaggedFields("confirm", ["review": review])
         case .undo(let receipt): TaggedFields("undo", ["receipt": receipt])
         }

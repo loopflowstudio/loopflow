@@ -40,6 +40,8 @@ struct ConfigurationSettingsTests {
         #expect(mine.editable)
         let shared = try #require(scope.files.first { $0.owner == .sharedRepository })
         #expect(!shared.editable)
+        #expect(shared.slots["context.diff"] != nil)
+        #expect(shared.declaration("context.diff") == nil)
         guard case .object(var incomplete) = try json(shared) else { Issue.record("Expected a file"); return }
         incomplete.removeValue(forKey: "editable")
         #expect(throws: DecodingError.self) {
@@ -69,14 +71,6 @@ struct ConfigurationSettingsTests {
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(ConfigurationScope.Authored.self, from: Data(#"{"kind":"present"}"#.utf8))
         }
-    }
-
-    @MainActor @Test func dismissIsOfferedOnlyWhenResumingDivergedFiles() {
-        let conflict = ServerError(code: "conflict", message: "Declaration changed", data: .null)
-        let offline = ServerError(code: "unavailable", message: "Machine offline", data: .null)
-        #expect(ScopedSettingsModel.RowError(conflict, move: .resume).recovery == .dismissMove)
-        #expect(ScopedSettingsModel.RowError(conflict).recovery == .refresh)
-        #expect(ScopedSettingsModel.RowError(offline, move: .resume).recovery == nil)
     }
 
     @Test func rowsSummarizeMapsAndListsInWords() {

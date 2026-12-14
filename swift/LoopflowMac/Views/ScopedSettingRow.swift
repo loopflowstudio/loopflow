@@ -46,7 +46,7 @@ struct ScopedSettingRow: View {
             control.help(definition.description)
             if let editError {
                 InlineCallout("Setting could not be saved", machine: editError.message) {
-                    if editError.recovery == .refresh { Button("Refresh") { refreshRow() } }
+                    if editError.isConflict { Button("Refresh") { refreshRow() } }
                 }
             }
             if declaration.owner != .personalGlobal, definition.section != .policy,
@@ -102,7 +102,7 @@ struct ScopedSettingRow: View {
     @ViewBuilder private var moveControls: some View {
         if let moveReview {
             if updatedReview { Text("The move preview changed. Review it again before confirming.") }
-            Text(declaration.owner == .personalWave ? "Applies to all work in this checkout." : "Applies to everyone using this repository.")
+            Text("Applies to all work in this checkout.")
             ForEach(moveReview.changes, id: \.path) { change in
                 Text(change.path).textSelection(.enabled)
                 Text(change.patch).font(Typography.mono).textSelection(.enabled)
@@ -112,19 +112,8 @@ struct ScopedSettingRow: View {
                 Button("Cancel") { self.moveReview = nil }
                 Button("Confirm move") { promote(.confirm(moveReview)) }
             }
-        } else if case .object(let promotion) = slot.promotion {
-            if promotion["kind"] == .string("resume") {
-                Text("A move between files was interrupted.")
-                Button("Finish interrupted move…") { promote(.resume) }
-                if editError?.recovery == .dismissMove {
-                    Text("Dismiss keeps both files as they are.")
-                    Button("Dismiss pending move") { promote(.dismiss) }
-                }
-            } else if case .object(let destination) = promotion["destination"] {
-                Button(destination["kind"] == .string("shared_repo") ? "Move to Shared Repository…" : "Move to My Repository Settings…") {
-                    promote(.preview)
-                }
-            }
+        } else if slot.promotion["kind"] == .string("move") {
+            Button("Move to My Repository Settings…") { promote(.preview) }
         }
     }
 

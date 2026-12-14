@@ -2,8 +2,8 @@
 
 Take an independent, WAL-safe rollback bundle on each macOS Machine before a
 schema-advancing cutover, keep it until verification passes, and restore or
-retire it explicitly with `scripts/cutover_rollback.py` (stdlib-only Python 3;
-requires neither `lf` nor `uv`).
+retire it explicitly with `scripts/cutover_rollback.py`. It uses Python 3.9+
+with the standard library and the macOS `cp` and `lsof` commands.
 
 ```bash
 # 1. With both Machines quiet and scheduled updates off, snapshot and verify on each
@@ -12,13 +12,13 @@ python3 scripts/cutover_rollback.py snapshot --label pre-cutover
 
 python3 scripts/cutover_rollback.py verify \
   ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover
-# OK: 6 members verified (loopflow.db, history.db, bin/, install/, Loopflow.app, lf)
+# OK: 6 members verified
 
 # 2a. If cutover fails — stop both Machines again, then restore on both
 python3 scripts/cutover_rollback.py restore \
   ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover
-# Displaced current state to ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover.displaced-20261214T184500Z
-# Restored and verified 6 members
+# Displaced current state to ~/.lf-machine/cutover-rollback/20261214T180000Z-pre-cutover.displaced-20261214T184500Z-abcd1234
+# Restored and verified 6 members, zero store sidecars
 
 # 2b. Once cutover verification passes on both Machines — retire and re-enable updates
 python3 scripts/cutover_rollback.py retire \
@@ -53,11 +53,15 @@ Bundles live under `<HOME>/.lf-machine/cutover-rollback/<YYYYMMDDTHHMMSSZ>-<labe
 automated pruner (`migration_runner`, `file_retention`, `lf install` artifact
 pruning, `scripts/disk_cleanup.py`, and OS temp/cache sweeps).
 
-Paths in `manifest.json` are stored relative to three roots—`--home` (default
-`$HOME`), `--lf-home` (default `$LF_HOME`, else `<home>/.lf`), and `--app`
-(default `/Applications/Loopflow.app` only when `--home` is the account home;
-omitted otherwise unless passed explicitly). A bundle taken from one root can
-restore onto another and records no absolute paths or Work/Session content.
+The manifest uses paths relative to `--home`, `--lf-home`, and `--app`.
+Defaults are `$HOME`, `${LF_HOME:-$HOME/.lf}`, and `/Applications/Loopflow.app`.
+Explicit `--home` ignores inherited `LF_HOME` and uses `<home>/.lf` unless
+you also pass `--lf-home`. Outside the account home, pass `--app` explicitly
+to include an app.
+
+**Use the original paths for a real rollback.** Restoring to a disposable
+home retargets the shell entry, but preserves `active.json` byte for byte,
+including its absolute store and artifact paths. Keep the whole bundle private.
 
 | Member | Root-relative path | Kind | Role |
 | --- | --- | --- | --- |

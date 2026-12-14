@@ -2245,16 +2245,25 @@ fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
         cmd.current_dir(fixture.home.path());
         cmd
     };
-    let bootstrap = json!({"script": "pwd -P > \"$HOME/checkout\"; export MARK=held; exec /bin/sh -i", "files": {}});
+    let bootstrap = json!({"script": "exec /bin/sh -i", "files": {}});
     let mut start = launch();
     start.args(["--bootstrap", &bootstrap.to_string()]);
-    let first = Terminal::spawn(start);
+    let mut first = Terminal::spawn(start);
+    // The startup script can run before the server records the terminal.
+    // Only an attached viewer can send this command to the shell.
+    first
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"pwd -P > \"$HOME/checkout\"; echo $$ > \"$HOME/first-pid\"\r")
+        .unwrap();
+    let pid = fixture.wait_file("first-pid");
     assert_eq!(
         Path::new(fixture.wait_file("checkout").trim()),
         fixture.repo.path().canonicalize().unwrap()
     );
     let owner = shell.ticket().unwrap().terminal_id;
-    fixture.wait_held_viewed(owner.as_str());
     first.stop();
 
     let mut second = Terminal::spawn(launch());
@@ -2263,9 +2272,9 @@ fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
         .stdin
         .as_mut()
         .unwrap()
-        .write_all(b"echo \"$MARK\" > \"$HOME/retained\"\r")
+        .write_all(b"echo $$ > \"$HOME/second-pid\"\r")
         .unwrap();
-    assert_eq!(fixture.wait_file("retained").trim(), "held");
+    assert_eq!(fixture.wait_file("second-pid"), pid);
     shell.close();
     second.wait_exit();
     fixture.shell_settles(owner.as_str());

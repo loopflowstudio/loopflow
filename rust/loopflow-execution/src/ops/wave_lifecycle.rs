@@ -15,26 +15,13 @@ fn lifecycle_error(message: impl ToString) -> OpsError {
     OpsError::Message(message.to_string())
 }
 
-/// What happened to the authored files on the main checkout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum AuthoredFiles {
-    Committed { commit: String },
-    Unchanged,
-    Uncommitted { reason: String },
-}
-
-/// Receipt for creating a Wave in Desktop. `summary`
-/// holds what is left to do after the add, one sentence per line; empty when
-/// nothing is.
+/// Receipt for registering a Wave.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WaveAdded {
     pub id: WaveId,
     pub name: String,
     pub created: bool,
     pub main_checkout: PathBuf,
-    pub files: AuthoredFiles,
-    pub summary: Vec<String>,
 }
 
 /// Register a Wave and save its brief.
@@ -86,8 +73,6 @@ pub(crate) async fn add_local(
         name: wave.slug().to_owned(),
         created,
         main_checkout: main.to_path_buf(),
-        files: AuthoredFiles::Unchanged,
-        summary: Vec::new(),
     })
 }
 
@@ -106,40 +91,4 @@ pub async fn register_authored(repo: &Path) -> OpsResult<()> {
     let store = super::planning_sync::planning_store().await?;
     crate::work::wave::bootstrap::register_authored_waves(&store.sqlite, &main.to_string())
         .map_err(lifecycle_error)
-}
-
-/// Commit the repository configuration selected by tracker connection.
-pub(crate) fn commit_authored(main: &Path, paths: &[String], message: &str) -> AuthoredFiles {
-    let mut status = vec!["status", "--porcelain", "--"];
-    status.extend(paths.iter().map(String::as_str));
-    match crate::git::git_stdout(main, &status) {
-        Ok(changes) if changes.trim().is_empty() => return AuthoredFiles::Unchanged,
-        Ok(_) => {}
-        Err(error) => {
-            return AuthoredFiles::Uncommitted {
-                reason: error.to_string(),
-            }
-        }
-    }
-    if crate::git::git_stdout(main, &["symbolic-ref", "-q", "HEAD"]).is_err() {
-        return AuthoredFiles::Uncommitted {
-            reason: format!("{} is not on a branch", main.display()),
-        };
-    }
-    match crate::ops::commit_selected(main, paths, Some(message))
-        .map_err(lifecycle_error)
-        .and_then(|()| {
-            crate::git::git_stdout(main, &["rev-parse", "HEAD"]).map_err(lifecycle_error)
-        }) {
-        Ok(commit) => AuthoredFiles::Committed {
-            commit: commit.trim().to_string(),
-        },
-        // A concurrent lifecycle command may have committed the same files.
-        Err(_) if crate::git::git_stdout(main, &status).is_ok_and(|s| s.trim().is_empty()) => {
-            AuthoredFiles::Unchanged
-        }
-        Err(error) => AuthoredFiles::Uncommitted {
-            reason: error.to_string(),
-        },
-    }
 }

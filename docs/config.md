@@ -186,9 +186,9 @@ Error: `chrome` is Machine-local and cannot be saved on Work; use `--global` (or
 Repository defaults in `.lf/config.yaml` are parsed strictly. Syntax errors and
 duplicate keys fail rather than falling back silently. `.lf/config.yaml` is
 strictly read-only to `lf` across the CLI, local server, Desktop Settings, and
-tracker commands (including `--shared`): writes fail with
-`.lf/config.yaml is read-only to lf; edit the file in Git`. Edit and commit
-`.lf/config.yaml` in Git.
+tracker commands. Configuration writes targeting the shared file fail with
+`.lf/config.yaml is read-only to lf; edit the file in Git`. Commit repository
+defaults and [tracker settings](work.md#linear-or-asana-two-way-sync) in Git.
 
 ### Target one step inside a Flow
 

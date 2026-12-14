@@ -52,6 +52,9 @@ impl From<loopflow_storage::planning::ProjectDocumentError> for LinearError {
     }
 }
 
+pub(crate) const MISSING_TEAM: &str =
+    "Set `repo.tracker.linear.team` to the Linear Team id and commit .lf/config.yaml in Git.";
+
 pub type LinearResult<T> = Result<T, LinearError>;
 
 #[cfg(test)]
@@ -652,20 +655,17 @@ impl LinearClient {
             ))),
             None => Err(LinearError::Message(format!(
                 "Linear team {} ({}, key {}) has no Loopflow repository claim; \
-                 select a Team claimed for {repository} with `lf config set --shared repo.tracker.linear.team <TEAM-ID>`",
+                 set `repo.tracker.linear.team` to the id of a Team claimed for {repository} \
+                 and commit .lf/config.yaml in Git",
                 team.name, team.id, team.key
             ))),
         }
     }
 
     fn require_team_id(&self) -> LinearResult<String> {
-        self.team_id.clone().ok_or_else(|| {
-            LinearError::Message(
-                "Linear write requires `repo.tracker.linear.team` in .lf/config.yaml; \
-                 run `lf config set --shared repo.tracker.linear.team <TEAM-ID>`"
-                    .to_string(),
-            )
-        })
+        self.team_id
+            .clone()
+            .ok_or_else(|| LinearError::Message(MISSING_TEAM.into()))
     }
 
     async fn graphql<T>(&self, query: &str, variables: Value) -> LinearResult<T>

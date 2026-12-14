@@ -666,9 +666,19 @@ and changes stay synchronized both ways:
 lf machine auth login linear                    # or: lf machine auth login asana
 ```
 
-For Linear, set `tracker.linear.team` in `.lf/config.yaml` to a Team claimed
-for this repository and commit the file. For Asana, add your team to the same
-file:
+For Linear, use the stable ID of the Team claimed for this repository.
+Merge the following setting into `.lf/config.yaml` and commit the file in Git.
+If you already use `tracker.linear.team` or `planning: {provider: linear, team: …}`,
+keep that spelling.
+
+```yaml
+repo:
+  tracker:
+    linear:
+      team: "<team-id>"
+```
+
+For Asana, add your team to the same file.
 
 ```yaml
 # .lf/config.yaml

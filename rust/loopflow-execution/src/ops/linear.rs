@@ -10,8 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::linear::LinearClient;
-use crate::linear::LinearError;
+use crate::linear::{LinearClient, LinearError, MISSING_TEAM};
 use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::progress::Progress;
 use crate::provider_auth::{
@@ -37,9 +36,10 @@ pub struct LinearInitOptions {
     /// The existing Linear Project to link: its URL, id or name. Without one,
     /// the Wave's Project is made in the repository's Team.
     pub project: Option<String>,
-    /// Repository Team key (Task prefix, e.g. `LOO`). Defaults from the repository name.
+    /// With no configured Team, supply a key or name to adopt or create one.
+    /// The missing part defaults from the repository name.
     pub team_key: Option<String>,
-    /// Repository Team display name. Defaults to the repository name.
+    /// Repository Team display name.
     pub team_name: Option<String>,
 }
 
@@ -59,10 +59,6 @@ pub struct LinearInitResult {
     pub team_id: String,
     /// The repository Team's current display key (Task prefix).
     pub team_key: String,
-    /// Whether this run created the team (vs. adopted an existing one).
-    pub team_created: bool,
-    /// The binding's file (`.lf/config.yaml`) on the main checkout.
-    pub files: super::wave_lifecycle::AuthoredFiles,
 }
 
 /// How planning reads reconcile the local snapshot with Linear before reading.
@@ -171,13 +167,7 @@ pub fn selected_linear_team(repo: &Path) -> OpsResult<Option<String>> {
 }
 
 pub(crate) fn repository_team_id(repo: &Path) -> OpsResult<String> {
-    selected_linear_team(repo)?.ok_or_else(|| {
-        OpsError::Message(
-            ".lf/config.yaml has no `repo.tracker.linear.team`. \
-             Run `lf config set --shared repo.tracker.linear.team <TEAM-ID>` before creating or mutating work."
-                .to_string(),
-        )
-    })
+    selected_linear_team(repo)?.ok_or_else(|| OpsError::Message(MISSING_TEAM.into()))
 }
 
 async fn build_client(repo: &Path, team: Option<String>) -> OpsResult<LinearClient> {
@@ -601,43 +591,58 @@ async fn connect_async(
     let locator = crate::work::wave::discover(repo, &wave)
         .map_err(|error| OpsError::Message(error.to_string()))?;
     let repo_id = repository_id(repo)?;
-    // Connecting selects a transport; it must first preserve the existing binding.
-    let existing_team = selected_linear_team(repo)?;
-    let client = build_client(repo, existing_team.clone()).await?;
-    let team_name = options
+    let name = options
         .team_name
-        .clone()
-        .unwrap_or_else(|| title_case(repo_id.name()));
-    let team_key = options
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let key = options
         .team_key
-        .clone()
-        .unwrap_or_else(|| default_team_key(repo_id.name()));
-    let team = match existing_team.as_deref() {
-        Some(team_id) => client
-            .claim_configured_team(
-                team_id,
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let Some(team_id) = selected_linear_team(repo)? else {
+        if name.is_none() && key.is_none() {
+            return Err(OpsError::Message(format!(
+                "{MISSING_TEAM} To adopt or create a Team, specify its name or key.\n\n{}",
+                team_config("<TEAM-ID>")
+            )));
+        }
+        let team = build_client(repo, None)
+            .await?
+            .ensure_team(
+                &name
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| title_case(repo_id.name())),
+                &key.map(str::to_owned)
+                    .unwrap_or_else(|| default_team_key(repo_id.name())),
                 repo_id.as_str(),
-                options.team_name.as_deref(),
-                options.team_key.as_deref(),
             )
             .await
-            .map_err(linear_error)?,
-        None => client
-            .ensure_team(&team_name, &team_key, repo_id.as_str())
-            .await
-            .map_err(linear_error)?,
+            .map_err(linear_error)?;
+        return Err(OpsError::Message(format!(
+            "Linear Team {} ({}) is claimed for {repo_id}. Merge this setting into .lf/config.yaml, commit it in Git and retry.\n\n{}",
+            team.key, team.id, team_config(&team.id)
+        )));
     };
-    let files = if write_repository_linear_config(repo, &team.id)? {
-        super::wave_lifecycle::commit_authored(
-            repo,
-            &[".lf/config.yaml".to_string()],
-            &format!("Connect {wave} to Linear"),
-        )
-    } else {
-        super::wave_lifecycle::AuthoredFiles::Unchanged
+    let client = build_client(repo, Some(team_id.clone())).await?;
+    let team = client
+        .claim_configured_team(&team_id, repo_id.as_str(), name, key)
+        .await
+        .map_err(linear_error)?;
+    // The claim can take several requests. Do not link a Project if the
+    // checkout changed Teams while they were in flight.
+    if selected_linear_team(repo)?.as_deref() != Some(&team.id) {
+        return Err(OpsError::Message(format!(
+            "The Linear Team in .lf/config.yaml changed during connect. Check the binding for {} ({}) before retrying.\n\n{}",
+            team.key, team.id, team_config(&team.id)
+        )));
+    }
+    let ctx = LinearRepository {
+        client: client.for_repository(repo),
+        repo_id,
+        team_id,
     };
-
-    let ctx = resolve_repository_context(repo).await?;
     // Find the named Project before adding a Wave: a Wave added for a connect
     // that then fails would be left holding a Project of its own.
     let named = match options.project.as_deref() {
@@ -730,8 +735,6 @@ async fn connect_async(
         created,
         team_id: team.id,
         team_key: team.key,
-        team_created: team.created,
-        files,
     })
 }
 
@@ -969,13 +972,7 @@ fn reteam_comment_body(old_identifier: &str, team_key: &str) -> String {
 }
 
 async fn resolve_reteam_context(repo: &Path) -> OpsResult<ResolvedReteamContext> {
-    let team_id = selected_linear_team(repo)?.ok_or_else(|| {
-        OpsError::Message(
-            ".lf/config.yaml has no `repo.tracker.linear.team`. \
-             Run `lf config set --shared repo.tracker.linear.team <TEAM-ID>` to establish the migration target."
-                .to_string(),
-        )
-    })?;
+    let team_id = repository_team_id(repo)?;
     let repo_id = repository_id(repo)?;
     let client = build_client(repo, Some(team_id.clone()))
         .await?
@@ -1340,8 +1337,7 @@ async fn refresh_async(
     let team_id = selected_linear_team(repo)?;
 
     if team_id.is_none() {
-        let message = ".lf/config.yaml has no `repo.tracker.linear.team`; run `lf config set --shared repo.tracker.linear.team <TEAM-ID>`".to_string();
-        diagnostics.push(message);
+        diagnostics.push(MISSING_TEAM.into());
     }
 
     let client = build_client(repo, team_id.clone()).await?;
@@ -1453,46 +1449,8 @@ pub fn list_local_waves(repo: &Path) -> OpsResult<Vec<String>> {
 
 // ── helpers ─────────────────────────────────────────────────────────
 
-/// Declare the Linear tracker in the released layout, retaining unrelated settings and comments.
-fn write_repository_linear_config(repo: &Path, team_id: &str) -> OpsResult<bool> {
-    let path = repo.join(".lf/config.yaml");
-    let planning = serde_yaml_ng::to_value(crate::config::TrackerConfig::Linear {
-        team: Some(team_id.to_string()),
-    })
-    .map_err(|error| OpsError::Message(error.to_string()))?;
-    let config_error =
-        |error: anyhow::Error| OpsError::Message(format!("{}: {error:#}", path.display()));
-    let original = crate::config::files::read_text(&path).map_err(config_error)?;
-    let mut document: serde_yaml_ng::Value = if original.trim().is_empty() {
-        serde_yaml_ng::Value::Mapping(serde_yaml_ng::Mapping::new())
-    } else {
-        serde_yaml_ng::from_str(&original).map_err(|error| config_error(error.into()))?
-    };
-    if !document.is_mapping() {
-        return Err(OpsError::Message(format!(
-            "repository config {} must be a YAML mapping",
-            path.display()
-        )));
-    }
-    let previous = document.clone();
-    let written = crate::config::keys::gather(
-        &mut document,
-        &["planning"],
-        crate::config::keys::Root::General,
-    );
-    crate::config::settings::insert(
-        &mut document,
-        &written.iter().map(String::as_str).collect::<Vec<_>>(),
-        planning,
-    );
-    if document == previous {
-        return Ok(false);
-    }
-    std::fs::create_dir_all(path.parent().expect("config path has parent"))?;
-    // The committed file takes no lock file beside it; comments and order stay.
-    let text = crate::config::files::edited_text(&original, &document).map_err(config_error)?;
-    crate::config::files::atomic_write(&path, &text).map_err(config_error)?;
-    Ok(true)
+fn team_config(team_id: &str) -> String {
+    format!("repo:\n  tracker:\n    linear:\n      team: {team_id:?}")
 }
 
 /// A default team key (Task prefix) derived from the repository name: the first three
@@ -1764,7 +1722,7 @@ mod tests {
     }
 
     #[test]
-    fn connect_preserves_personal_transport_and_repository_binding() {
+    fn connect_preserves_manual_repo_config_bytes_without_committing() {
         with_pm_home(|home, runtime| {
             std::fs::write(
                 home.path().join("config.yaml"),
@@ -1774,6 +1732,15 @@ mod tests {
             runtime.block_on(async {
                 let fixture = test_fixture::Fixture::new().await;
                 let (repo, wave) = fixture.planning_repo().await;
+                let shared =
+                    "# retained team\nrepo:\n  tracker: {linear: {team: 'team-1'}} # keep\n";
+                write_repo_config(&repo, shared);
+                test_fixture::commit_planning_repo(&repo);
+                let head = || crate::git::git_stdout(&repo, &["rev-parse", "HEAD"]).unwrap();
+                let before = head();
+                let local = repo.join(".lf/config.local.yaml");
+                let personal = "context: {diff: true} # personal\n";
+                std::fs::write(&local, personal).unwrap();
                 fixture.seed(test_fixture::now() + 3600).await;
                 let team = json!({"data": {"teams": {"nodes": [{
                     "id": "team-1", "name": "Retained work", "key": "OLD",
@@ -1784,22 +1751,14 @@ mod tests {
                 }]}}});
                 let mut linked = project_node("project-1", "Billing");
                 linked["teams"] = json!({ "nodes": [{ "id": "team-1" }] });
-                let (url, _) = test_server::spawn(vec![
-                    json_response(StatusCode::OK, team.clone()),
-                    json_response(StatusCode::OK, team.clone()),
-                    json_response(StatusCode::OK, team.clone()),
-                    projects_response(json!([linked])),
-                    project_readback(&linked),
-                    issues_response(json!([])),
-                    // This process already validated the claim; the second
-                    // connect skips that ListTeams.
+                let responses = vec![
                     json_response(StatusCode::OK, team.clone()),
                     json_response(StatusCode::OK, team),
                     projects_response(json!([linked])),
                     project_readback(&linked),
                     issues_response(json!([])),
-                ])
-                .await;
+                ];
+                let (url, _) = test_server::spawn([responses.clone(), responses].concat()).await;
                 LINEAR_TEST_CONTEXT
                     .scope(fixture.context(&url), async {
                         let options = LinearInitOptions {
@@ -1814,8 +1773,14 @@ mod tests {
                             assert_eq!(result.team_id, "team-1");
                             assert_eq!(result.project_id.as_deref(), Some("project-1"));
                             assert_eq!(result.project_name, "Billing");
-                            assert!(!result.created && !result.team_created);
+                            assert!(!result.created);
                         }
+                        assert_eq!(head(), before);
+                        assert_eq!(
+                            std::fs::read_to_string(repo.join(".lf/config.yaml")).unwrap(),
+                            shared
+                        );
+                        assert_eq!(std::fs::read_to_string(local).unwrap(), personal);
                         let config = crate::config::load_config(Some(&repo)).unwrap().unwrap();
                         assert_eq!(
                             config.planning_transport(),
@@ -1843,6 +1808,155 @@ mod tests {
                             .is_empty());
                     })
                     .await;
+            });
+        });
+    }
+
+    fn fixture_team() -> QueuedResponse {
+        json_response(
+            StatusCode::OK,
+            json!({"data": {"teams": {"nodes": [{
+                "id": "team-123", "name": "Fixture", "key": "FIX",
+                "description": "<!-- loopflow-repository: loopflowstudio/fixture -->"
+            }]}}}),
+        )
+    }
+
+    #[test]
+    fn connect_claims_the_team_then_stops_until_the_file_names_it() {
+        with_pm_home(|_, runtime| {
+            runtime.block_on(async {
+                let fixture = test_fixture::Fixture::new().await;
+                let (repo, _) = fixture.local_planning_repo().await;
+                let path = repo.join(".lf/config.yaml");
+                std::fs::remove_file(&path).unwrap();
+                test_fixture::commit_planning_repo(&repo);
+                fixture.seed(test_fixture::now() + 3600).await;
+                let linked = project_node("project-123", "Billing");
+                let (url, requests) = test_server::spawn(vec![
+                    json_response(StatusCode::OK, json!({"data":{"teams":{"nodes":[]}}})),
+                    json_response(
+                        StatusCode::OK,
+                        json!({"data":{"teamCreate":{"team":{"id":"team-123"}}}}),
+                    ),
+                    fixture_team(),
+                    // Retry before editing the file, then after committing it.
+                    fixture_team(),
+                    fixture_team(),
+                    fixture_team(),
+                    fixture_team(),
+                    projects_response(json!([linked])),
+                    project_readback(&linked),
+                    issues_response(json!([])),
+                ])
+                .await;
+                LINEAR_TEST_CONTEXT
+                    .scope(fixture.context(&url), async {
+                        let mut options = LinearInitOptions {
+                            wave: Some("billing".into()),
+                            project: Some("Billing".into()),
+                            ..Default::default()
+                        };
+                        let error = connect_async(&repo, &options, &NullProgress)
+                            .await
+                            .unwrap_err()
+                            .to_string();
+                        assert!(error.contains("repo.tracker.linear.team"), "{error}");
+                        assert!(requests.lock().await.is_empty());
+
+                        options.team_key = Some("FIX".into());
+                        let first = connect_async(&repo, &options, &NullProgress)
+                            .await
+                            .unwrap_err()
+                            .to_string();
+                        assert!(
+                            first.contains("FIX") && first.contains(".lf/config.yaml"),
+                            "{first}"
+                        );
+                        let (_, yaml) = first.split_once("\n\n").unwrap();
+                        assert_eq!(
+                            yaml,
+                            "repo:\n  tracker:\n    linear:\n      team: \"team-123\""
+                        );
+                        assert_eq!(
+                            connect_async(&repo, &options, &NullProgress)
+                                .await
+                                .unwrap_err()
+                                .to_string(),
+                            first
+                        );
+                        assert!(!path.exists());
+                        assert_eq!(fixture.store.list_waves(None).await.unwrap().len(), 1);
+                        assert!(
+                            requests
+                                .lock()
+                                .await
+                                .iter()
+                                .all(|r| r.body.contains("ListTeams")
+                                    || r.body.contains("CreateTeam"))
+                        );
+
+                        write_repo_config(&repo, yaml);
+                        test_fixture::commit_planning_repo(&repo);
+                        let result = connect_async(&repo, &options, &NullProgress).await.unwrap();
+                        assert_eq!(result.project_id.as_deref(), Some("project-123"));
+                        assert_eq!(fixture.store.list_waves(None).await.unwrap().len(), 2);
+                        assert_eq!(std::fs::read_to_string(path).unwrap(), yaml);
+                        assert_eq!(
+                            requests
+                                .lock()
+                                .await
+                                .iter()
+                                .filter(|r| r.body.contains("CreateTeam"))
+                                .count(),
+                            1
+                        );
+                    })
+                    .await;
+            });
+        });
+    }
+
+    #[test]
+    fn connect_stops_if_the_configured_team_changes_during_the_claim() {
+        with_pm_home(|_, runtime| {
+            runtime.block_on(async {
+                let fixture = test_fixture::Fixture::new().await;
+                let (repo, _) = fixture.local_planning_repo().await;
+                write_repo_config(&repo, "planning: {provider: linear, team: team-123}");
+                fixture.seed(test_fixture::now() + 3600).await;
+                let entered = Arc::new(tokio::sync::Barrier::new(2));
+                let release = Arc::new(tokio::sync::Barrier::new(2));
+                let mut response = fixture_team();
+                response.gate = Some((entered.clone(), release.clone()));
+                let (url, requests) = test_server::spawn(vec![fixture_team(), response]).await;
+                let options = LinearInitOptions {
+                    wave: Some("billing".into()),
+                    ..Default::default()
+                };
+                let changed = "planning: {provider: linear, team: team-2}";
+                let (result, ()) = tokio::join!(
+                    LINEAR_TEST_CONTEXT.scope(
+                        fixture.context(&url),
+                        connect_async(&repo, &options, &NullProgress)
+                    ),
+                    async {
+                        entered.wait().await;
+                        write_repo_config(&repo, changed);
+                        release.wait().await;
+                    },
+                );
+                let error = result.unwrap_err().to_string();
+                assert!(
+                    error.contains("changed") && error.contains("team-123"),
+                    "{error}"
+                );
+                assert_eq!(
+                    std::fs::read_to_string(repo.join(".lf/config.yaml")).unwrap(),
+                    changed
+                );
+                assert_eq!(fixture.store.list_waves(None).await.unwrap().len(), 1);
+                assert_eq!(requests.lock().await.len(), 2);
             });
         });
     }
@@ -1930,15 +2044,6 @@ mod tests {
                             project.tracker_id.as_ref().map(|id| id.as_str())
                         );
                         assert_eq!(state.lock().await.creation_writes, 1);
-                        // The repository already names its Team; nothing to commit.
-                        assert!(
-                            matches!(
-                                result.files,
-                                super::super::wave_lifecycle::AuthoredFiles::Unchanged
-                            ),
-                            "{:?}",
-                            result.files
-                        );
                         assert!(!worktree.join(".lf/wave/ops").exists());
                         assert!(!main.join(".lf/wave/ops").exists());
                         assert_eq!(git(&["status", "--porcelain"], &main), "");
@@ -2034,37 +2139,6 @@ mod tests {
                     .await;
                 server.abort();
             });
-        });
-    }
-
-    #[test]
-    fn connection_selects_linear_and_preserves_unrelated_authored_content() {
-        with_pm_home(|_, _| {
-            let repo = tempfile::tempdir().unwrap();
-            write_repo_config(
-                repo.path(),
-                "agent: codex\nplanning:\n  provider: git\n  shared: colleagues\n",
-            );
-            write_goal(repo.path(), "product", "agent: claude\n");
-            let goal = repo.path().join(".lf/wave/product/GOAL.md");
-
-            write_repository_linear_config(repo.path(), "team-product").unwrap();
-            let config = crate::config::load_repo_config(repo.path())
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                config.planning_transport(),
-                Some(crate::config::TrackerConfig::Linear {
-                    team: Some("team-product".into())
-                })
-            );
-            assert_eq!(config.agent.as_deref(), Some("codex"));
-            let updated = std::fs::read_to_string(goal).unwrap();
-            assert!(updated.ends_with("---\nDrive the work.\n"));
-            let wave = crate::config::load_wave_config(Some(repo.path()), Some("product"))
-                .unwrap()
-                .unwrap();
-            assert_eq!(wave.agent.as_deref(), Some("claude"));
         });
     }
 

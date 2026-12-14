@@ -313,6 +313,12 @@ for 30 days, completed `context-deliveries/*.json` files after 7 days, old
 `loopflow.db.backup-*` snapshots once the next schema has been in use for 7
 days, and lock files whose owners have ended.
 
+The automatic `loopflow.db.backup-*` clone is **not** a cutover rollback point:
+`lf install` deletes it on settlement when no older build is running, hourly
+maintenance prunes it after 7 days, and it does not include `history.db` or
+install state. For an independent rollback point that survives until verified,
+see `docs/dev/cutover-rollback.md`.
+
 ## Processes (`lf holder run`, strays, and `ps`)
 
 ```bash

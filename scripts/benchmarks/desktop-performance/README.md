@@ -309,10 +309,11 @@ a waiting transcript and once with 80 items. It measures a synthetic local
 Session independent of the server route. Switching to Chat releases the
 terminal viewer and returning to TUI mounts a fresh surface at the same
 frame geometry.
-`toggle_pty_resizes` counts redundant size calls beyond initial surface
-creation (`max(0, surfaceResizeCount - 1)`), so `toggle_pty_resizes` and
-`chat_to_tui_draw` are not comparable with wire 28, and whether a real attached
-Session sees a resize on return to TUI is reported as unavailable.
+`toggle_pty_resizes` requires an initial size on each new surface and sums
+the extra calls (`surfaceResizeCount - 1`) across both returns to TUI.
+Wire 28 retained the surface, so its `toggle_pty_resizes` and
+`chat_to_tui_draw` results are not comparable. The report marks resize
+delivery to a real attached Session as unavailable.
 
 The structural guards run in CI on every change:
 
@@ -354,7 +355,12 @@ swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|
   1 `machines.state` subscription with 6 mounted Session panes, 1 `run.show`
   across remounts at the same live Run position on a Machine, 0 `lf` subprocess
   spawns across core Work clicks, Chat leaves the terminal unattached, and 0
-  redundant PTY resizes on `TUI ↔ Chat` toggle at steady pane geometry.
+  redundant size calls on a retained terminal at steady geometry.
+
+On a display host, `GhosttyTerminalMountTests.retainedTerminalRemount`
+checks that a fractional split sends one initial size, none on remount and
+one on a real resize. The native benchmark checks fresh surfaces on both
+returns from Chat.
 
 ## Isolated startup, snapshots and terminal feedback
 

@@ -29,7 +29,7 @@ struct TerminalFeedbackTests {
         defer { pool.release(terminal) }
         view.workingDirectory = NSTemporaryDirectory()
         view.command = try #require(buildGhosttyShellCommand(argv: ["/bin/sh", "-c", script], env: [:]))
-        view.sizeDidChange(CGSize(width: 320, height: 360))
+        view.setFrameSize(CGSize(width: 320, height: 360))
         view.createSurface(manager: manager)
         // Offscreen surfaces do not get display callbacks. Draw them here so
         // the native renderer publishes its scrollbar through the app callback.

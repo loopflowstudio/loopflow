@@ -56,7 +56,8 @@ enum GhosttyTerminalShortcut {
     }
 }
 
-struct GhosttyTerminalView: View {
+struct GhosttyTerminalView: NSViewRepresentable {
+    @Environment(\.isEnabled) private var isEnabled
     let repository: String?
     let workingDirectory: String
     let argv: [String]
@@ -98,47 +99,12 @@ struct GhosttyTerminalView: View {
         self.manager = manager
     }
 
-    var body: some View {
-        GeometryReader { geo in
-            GhosttyTerminalRepresentable(
-                repository: repository,
-                workingDirectory: workingDirectory,
-                command: shellCommand,
-                terminal: terminal,
-                surfacePool: surfacePool,
-                isFocused: isFocused,
-                onSurfaceCreated: onSurfaceCreated,
-                onSurfaceFailed: onSurfaceFailed,
-                onFocus: onFocus,
-                onOpenLink: onOpenLink,
-                size: geo.size,
-                manager: manager
-            )
-        }
-    }
-
     private var shellCommand: String? {
         let command = buildGhosttyShellCommand(argv: argv, env: env)
         // An attachment with no command must never become a local login shell.
         if case .shell = terminal { return command ?? "/usr/bin/false" }
         return command
     }
-}
-
-struct GhosttyTerminalRepresentable: NSViewRepresentable {
-    let repository: String?
-    @Environment(\.isEnabled) private var isEnabled
-    let workingDirectory: String
-    let command: String?
-    let terminal: TerminalIdentity
-    let surfacePool: GhosttySurfacePool?
-    let isFocused: Bool
-    let onSurfaceCreated: () -> Void
-    let onSurfaceFailed: (String) -> Void
-    let onFocus: () -> Void
-    let onOpenLink: TerminalLinkAction
-    let size: CGSize
-    @ObservedObject var manager: GhosttyManager
 
     func makeNSView(context: Context) -> GhosttyTerminalMount {
         let view: GhosttyMetalView
@@ -159,6 +125,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
         let nsView = mount.terminal
         nsView.recordMountLifecycle("update focused=\(isFocused) enabled=\(isEnabled)", host: mount)
         let enabled = isEnabled
+        let command = shellCommand
         mount.configure = { nsView in
             nsView.measurementRepository = repository
             nsView.workingDirectory = workingDirectory
@@ -167,15 +134,12 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
             nsView.onSurfaceFailed = onSurfaceFailed
             nsView.onFocus = onFocus
             nsView.onOpenLink = onOpenLink
-            let searchHeight = nsView.searchBar.isHidden ? 0 : TerminalSearchBar.height
-            nsView.sizeDidChange(CGSize(width: size.width, height: max(0, size.height - searchHeight)))
-
-            if case .ready = manager.state, nsView.surface == nil, !nsView.childExited,
-               size.width > 0, size.height > 0 {
-                nsView.createSurface(manager: manager)
-            }
             if case .failed(let reason) = manager.state { onSurfaceFailed(reason) }
             nsView.updateFocus(isFocused: isFocused, isEnabled: enabled)
+        }
+        if case .ready = manager.state, nsView.surface == nil {
+            mount.pendingSurface = manager
+            mount.needsLayout = true
         }
         guard nsView.superview === mount else { return }
         mount.configure?(nsView)
@@ -189,6 +153,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
 final class GhosttyTerminalMount: NSView {
     let terminal: GhosttyMetalView
     var configure: ((GhosttyMetalView) -> Void)?
+    var pendingSurface: GhosttyManager?
 
     init(terminal: GhosttyMetalView) {
         self.terminal = terminal
@@ -222,6 +187,12 @@ final class GhosttyTerminalMount: NSView {
         // Connection feedback overlays the retained screen. Showing or clearing
         // it must not resize the provider or move its cursor.
         terminal.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - searchHeight))
+        // SwiftUI's proposed width can differ from the mounted frame by a
+        // fraction of a point. Give the PTY only AppKit's final pixel grid.
+        if let manager = pendingSurface, window != nil, !terminal.bounds.isEmpty {
+            pendingSurface = nil
+            terminal.createSurface(manager: manager)
+        }
         let connectionHeight: CGFloat = terminal.connectionBar.isHidden ? 0 : min(36, terminal.frame.height)
         terminal.connectionBar.frame = NSRect(x: 8, y: terminal.frame.maxY - connectionHeight, width: max(0, bounds.width - 16), height: connectionHeight)
         terminal.layoutConnectionBar()
@@ -903,8 +874,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             row = max(0, row - step)
         }
         if offset != original {
-            // A retained surface may have received output since its last draw.
-            performBinding(original >= bottom ? "scroll_to_bottom" : "scroll_to_row:\(original)")
+            // scroll_to_bottom queues IO and can undo the next search. scroll_to_row
+            // runs synchronously and clamps past the last row to the live bottom,
+            // even if output has advanced since the last scrollbar callback.
+            let restore = original >= bottom ? Int.max : original
+            performBinding("scroll_to_row:\(restore)")
         }
         return original
     }
@@ -1305,12 +1279,6 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         appliedSize = (surface, width, height)
         surfaceResizeCount += 1
         ghostty_surface_set_size(surface, width, height)
-    }
-
-    func sizeDidChange(_ newSize: CGSize) {
-        guard newSize.width > 0, newSize.height > 0 else { return }
-        if frame.size != newSize { setFrameSize(newSize) }
-        updateContentScale()
     }
 
     // MARK: - Keyboard Input

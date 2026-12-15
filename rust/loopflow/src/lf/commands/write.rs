@@ -741,7 +741,7 @@ writes! {
     } => String;
     { destination, key, expected, change } => loopflow_execution::engine::config::preview_edit(destination, key, expected, change)?,
 
-    /// Preview, confirm or undo a move to the next broader configuration file.
+    /// Preview, confirm or undo a move from personal Wave to personal repository settings.
     #[serde(rename = "config.promote")]
     ConfigPromote {
         destination: loopflow_execution::config::files::Destination,

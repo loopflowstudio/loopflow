@@ -10,7 +10,7 @@ use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
-use loopflow_storage::sqlite::work_memories::MemoryEntry;
+use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryLookup, MemoryRepository};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Args)]
@@ -229,51 +229,98 @@ impl Change<'_> {
     }
 }
 
-async fn save(
+#[derive(Clone, Copy)]
+enum Scope<'a> {
+    Cli(&'a str),
+    Repository(MemoryRepository<'a>),
+}
+
+async fn save<'a>(
     store: &SharedStore,
     directory: &Path,
-    repo: &str,
-    change: Change<'_>,
+    scope: Scope<'a>,
+    change: Change<'a>,
 ) -> Result<MemorySaved> {
     let sqlite = &store.sqlite;
-    let resolve_id = |prefix: &str| -> Result<MemoryId> {
-        if let Some(id) = sqlite.find_memory(repo, prefix)? {
-            return Ok(id);
+    let lookup = |prefix: &'a str| -> Result<MemoryLookup<'a>> {
+        match scope {
+            Scope::Repository(repository) => Ok(MemoryLookup::Prefix(repository, prefix)),
+            Scope::Cli(repo) => {
+                let id = match sqlite.find_memory(repo, prefix)? {
+                    Some(id) => id,
+                    None => sqlite
+                        .find_memory(PERSONAL_CHANNEL, prefix)?
+                        .with_context(|| format!("No memory entry {prefix} in this repository"))?,
+                };
+                Ok(MemoryLookup::Id(id))
+            }
         }
-        sqlite
-            .find_memory(PERSONAL_CHANNEL, prefix)?
-            .with_context(|| format!("No memory entry {prefix} in this repository"))
     };
     let id = match change {
         Change::Add {
             target,
             text,
             source,
-        } => {
-            let repository =
-                loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
-            let owner = target.resolve(store, directory, repo, repository).await?;
-            work::add_memory(sqlite, &owner, text, source)?
-        }
-        Change::Edit { id, text } => work::edit_memory(sqlite, &resolve_id(id)?, text)?,
-        Change::Retire { id } => work::retire_memory(sqlite, &resolve_id(id)?)?,
+        } => match scope {
+            Scope::Cli(repo) => {
+                let repository =
+                    loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
+                let owner = target.resolve(store, directory, repo, repository).await?;
+                work::add_memory(sqlite, &owner, text, source)?
+            }
+            Scope::Repository(repository) => {
+                let owner = target
+                    .resolve(store, directory, repository.path, repository.id.clone())
+                    .await?;
+                work::add_repository_memory(sqlite, repository, &owner, text, source)?
+            }
+        },
+        Change::Edit { id, text } => work::edit_memory(sqlite, lookup(id)?, text)?,
+        Change::Retire { id } => work::retire_memory(sqlite, lookup(id)?)?,
         Change::Promote { id, target } => {
             let destination = match target {
                 Target::Ambient => None,
                 target => {
-                    let repository = sqlite
-                        .repository_id(repo)?
-                        .context("No Work is registered in this checkout")?;
-                    Some(target.resolve(store, directory, repo, repository).await?)
+                    let (path, repository) = match scope {
+                        Scope::Cli(repo) => (
+                            repo,
+                            sqlite
+                                .repository_id(repo)?
+                                .context("No Work is registered in this checkout")?,
+                        ),
+                        Scope::Repository(repository) => (repository.path, repository.id.clone()),
+                    };
+                    Some(target.resolve(store, directory, path, repository).await?)
                 }
             };
-            work::promote_memory(sqlite, &resolve_id(id)?, destination.as_ref())?
+            work::promote_memory(sqlite, lookup(id)?, destination.as_ref())?
         }
     };
     Ok(MemorySaved { id })
 }
 
-pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
+/// Machine operations carry a checkout, including those sent over native links.
+pub(crate) fn write_repository(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
+    const UNREGISTERED: &str = "No Work is registered in this checkout. Run `lf memory add --repository <text>` here first.";
+    let path = loopflow_execution::repository::containing(directory)?
+        .context("Memory changes require a repository checkout")?
+        .to_string();
+    loopflow_execution::runtime::block_on(async {
+        let store = Arc::new(
+            loopflow_execution::store::open_existing_store()
+                .await?
+                .context(UNREGISTERED)?,
+        );
+        let id = store.sqlite.repository_id(&path)?.context(UNREGISTERED)?;
+        let scope = Scope::Repository(MemoryRepository {
+            path: &path,
+            id: &id,
+        });
+        save(&store, directory, scope, change).await
+    })
+}
+
+fn write_cli(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
         let store = match change.id() {
@@ -282,7 +329,7 @@ pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved>
                 .with_context(|| format!("No memory entry {id} in this repository"))?,
             None => planning_sync::planning_store().await?,
         };
-        save(&Arc::new(store), directory, &repo, change).await
+        save(&Arc::new(store), directory, Scope::Cli(&repo), change).await
     })
 }
 
@@ -479,7 +526,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             };
         }
     };
-    let saved = write(directory, change)?;
+    let saved = write_cli(directory, change)?;
     if json {
         println!("{}", serde_json::to_string(&saved)?);
     } else {

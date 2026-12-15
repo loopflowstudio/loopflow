@@ -14,6 +14,7 @@ use loopflow_model::plan::PlanField;
 use loopflow_storage::execution::{TaskSection, TaskState};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::repositories::RepositoryRegistration;
+use loopflow_storage::sqlite::work_memories::{MemoryLookup, MemoryRepository};
 use loopflow_storage::sqlite::work_tree::{ListedWork, WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{Task, TaskUpdate};
@@ -351,17 +352,27 @@ pub fn add_memory(
     store.add_memory(owner, text, source)
 }
 
-pub fn edit_memory(store: &SqliteStore, id: &MemoryId, text: &str) -> StoreResult<MemoryId> {
+pub fn add_repository_memory(
+    store: &SqliteStore,
+    repository: MemoryRepository<'_>,
+    owner: &WorkId,
+    text: &str,
+    source: &str,
+) -> StoreResult<MemoryId> {
+    store.add_memory_in(Some(repository), owner, text, source)
+}
+
+pub fn edit_memory(store: &SqliteStore, id: MemoryLookup<'_>, text: &str) -> StoreResult<MemoryId> {
     store.edit_memory(id, text)
 }
 
-pub fn retire_memory(store: &SqliteStore, id: &MemoryId) -> StoreResult<MemoryId> {
+pub fn retire_memory(store: &SqliteStore, id: MemoryLookup<'_>) -> StoreResult<MemoryId> {
     store.retire_memory(id)
 }
 
 pub fn promote_memory(
     store: &SqliteStore,
-    id: &MemoryId,
+    id: MemoryLookup<'_>,
     destination: Option<&WorkId>,
 ) -> StoreResult<MemoryId> {
     store.promote_memory(id, destination)

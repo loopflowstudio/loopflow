@@ -45,6 +45,254 @@ fn install_fake_browser_opener(home: &std::path::Path) -> (String, std::path::Pa
     )
 }
 
+type PageSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect_page(url: &reqwest::Url) -> PageSocket {
+    let token = url.path_segments().unwrap().next().unwrap();
+    let port = url.port().unwrap();
+    let mut req = format!("ws://127.0.0.1:{port}/{token}/machine")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "origin",
+        url.origin().ascii_serialization().parse().unwrap(),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    let hello = ClientMessage::Hello(Hello {
+        revision: REVISION,
+        min_revision: REVISION,
+        client: ClientIdentity {
+            kind: "page".into(),
+            platform: "browser".into(),
+            name: "review-page".into(),
+            version: "1".into(),
+        },
+    });
+    ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
+        .await
+        .unwrap();
+    assert!(matches!(
+        page_reply(&mut ws).await,
+        ServerMessage::Welcome(_)
+    ));
+    ws
+}
+
+async fn page_reply(ws: &mut PageSocket) -> ServerMessage {
+    let reply = tokio::time::timeout(Duration::from_secs(5), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    serde_json::from_str(reply.to_text().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn repository_page_memory() {
+    use crate::isolated_lf::isolated_read;
+    use loopflow_execution::ops::work;
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+    use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+    use serde_json::{json, Value};
+
+    let repo = TestRepo::new();
+    let other = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let run = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+    run(&["work", "create", "--name", "parent"]);
+    let foreign = isolated_read(
+        other.path(),
+        home.path(),
+        &["memory", "add", "--repository", "Foreign"],
+        None,
+    );
+    let store =
+        loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
+            .unwrap();
+    let channel = repo.path().canonicalize().unwrap().display().to_string();
+    let second = other.path().canonicalize().unwrap().display().to_string();
+    let root = WorkId::parse(store.repository_id(&channel).unwrap().unwrap().as_str()).unwrap();
+    let parent = store.work_at(&channel, "parent").unwrap().unwrap().id;
+    let child = work::create(
+        &store,
+        &[
+            PlanField::Parent(Some(parent.clone())),
+            PlanField::Title(Some("Child".into())),
+        ],
+    )
+    .unwrap()
+    .id;
+    let local = work::add_memory(&store, &child, "Local", "fixture").unwrap();
+    let personal =
+        work::add_memory(&store, &WorkId::personal_root(), "Private", "fixture").unwrap();
+    let private = || {
+        store
+            .show_memory(PERSONAL_CHANNEL, personal.as_str())
+            .unwrap()
+    };
+    let original = private();
+    let outside = store.show_memory(&second, foreign.trim()).unwrap();
+
+    // "mem_" matches one note in each channel until the declared add runs.
+    let edits = [
+        (
+            json!({"kind":"memory.edit","id":"mem_","body":"Revised"}),
+            &child,
+        ),
+        (
+            json!({"kind":"memory.promote","id":local,"target":{"kind":"ambient"}}),
+            &parent,
+        ),
+        (
+            json!({"kind":"memory.promote","id":local,"target":{"kind":"repository"}}),
+            &root,
+        ),
+    ];
+    let add = json!({"kind":"memory.add","target":{"kind":"task","id":child},"body":"New"});
+    let retire = json!({"kind":"memory.retire","id":local});
+    let mut refused = vec![
+        (json!({"kind":"memory.retire","id":"mem_"}), "ambiguous"),
+        (
+            json!({"kind":"memory.edit","id":local,"body":"Retired"}),
+            "is retired",
+        ),
+        (
+            json!({"kind":"memory.edit","id":"","body":"Empty"}),
+            "Supply a memory ID",
+        ),
+        (
+            json!({"kind":"memory.edit","id":personal,"body":"Wrong owner"}),
+            "No memory entry",
+        ),
+        (
+            json!({"kind":"memory.promote","id":personal,"target":{"kind":"ambient"}}),
+            "No memory entry",
+        ),
+        (
+            json!({"kind":"memory.retire","id":personal}),
+            "No memory entry",
+        ),
+        (
+            json!({"kind":"memory.retire","id":outside.id}),
+            "No memory entry",
+        ),
+        (
+            json!({"kind":"memory.edit","id":"mem_unknown","body":"Missing"}),
+            "No memory entry",
+        ),
+    ];
+    for owner in [&original.owner, &outside.owner] {
+        let target = json!({"kind":"task","id":owner});
+        refused.push((
+            json!({"kind":"memory.add","target":target,"body":"Outside"}),
+            "not registered",
+        ));
+        refused.push((
+            json!({"kind":"memory.promote","id":local,"target":target}),
+            "not registered",
+        ));
+    }
+    let source: String = edits
+        .iter()
+        .map(|(action, _)| action)
+        .chain([&add, &retire, &retire])
+        .chain(refused.iter().map(|(action, _)| action))
+        .map(|action| format!("<button data-lf='{action}'>Save</button>"))
+        .collect();
+    fs::write(repo.path().join("memory.page.html"), source).unwrap();
+    run(&["page", "build", "memory.page.html", "--base", "HEAD"]);
+    let url = run(&["page", "show", "memory.html", "--print"]);
+    let html = fs::read_to_string(repo.path().join("memory.html")).unwrap();
+    let stamp: Value = serde_json::from_str(
+        html.split_once(r#"id="lf-page">"#)
+            .unwrap()
+            .1
+            .split_once("</script>")
+            .unwrap()
+            .0,
+    )
+    .unwrap();
+    let mut ws = connect_page(&reqwest::Url::parse(url.trim()).unwrap()).await;
+    let mut operations = stamp["operations"].as_array().unwrap().iter().enumerate();
+    let mut send = async |expected: &Value| {
+        let (index, operation) = operations.next().unwrap();
+        let mut stamped = expected.clone();
+        stamped["directory"] = json!(channel);
+        assert_eq!(*operation, stamped);
+        let request = json!({"type":"request", "id":format!("save-{index}"), "operation":operation,
+            "idempotency_key":format!("page-memory-{index}")});
+        ws.send(Message::Text(request.to_string().into()))
+            .await
+            .unwrap();
+        page_reply(&mut ws).await
+    };
+    for (action, owner) in edits {
+        let reply = send(&action).await;
+        assert!(
+            matches!(&reply, ServerMessage::Response { result, .. } if result["id"] == local.as_str()),
+            "{reply:?}"
+        );
+        let note = store.show_memory(&channel, local.as_str()).unwrap();
+        assert_eq!(&note.owner, owner);
+        assert_eq!(note.body, "Revised");
+        assert_eq!(note.retired_at, None);
+    }
+    let reply = send(&add).await;
+    let ServerMessage::Response { result, .. } = reply else {
+        panic!("{reply:?}")
+    };
+    let added = store
+        .show_memory(&channel, result["id"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(added.owner, child);
+    assert_eq!(added.body, "New");
+    assert_eq!(added.retired_at, None);
+    let reply = send(&retire).await;
+    assert!(
+        matches!(&reply, ServerMessage::Response { result, .. } if result["id"] == local.as_str()),
+        "{reply:?}"
+    );
+    assert!(store
+        .show_memory(&channel, local.as_str())
+        .unwrap()
+        .retired_at
+        .is_some());
+
+    let notes = || {
+        [&channel[..], &second, PERSONAL_CHANNEL]
+            .map(|repo| store.repository_memory(repo, None, true).unwrap())
+    };
+    let before = notes();
+    let revision = store.planning_revision().unwrap();
+    // A second retirement with a new request key is a successful no-op.
+    let reply = send(&retire).await;
+    assert!(
+        matches!(&reply, ServerMessage::Response { result, .. } if result["id"] == local.as_str()),
+        "{reply:?}"
+    );
+    let mut missing = None;
+    for (action, expected) in refused {
+        let reply = send(&action).await;
+        let ServerMessage::Error { message, .. } = reply else {
+            panic!("{action}: {reply:?}")
+        };
+        assert!(message.contains(expected), "{action}: {message}");
+        if expected == "No memory entry" {
+            let normalized = message.replace(action["id"].as_str().unwrap(), "<id>");
+            assert_eq!(missing.get_or_insert(normalized.clone()), &normalized);
+        }
+    }
+    assert_eq!(store.planning_revision().unwrap(), revision);
+    assert_eq!(notes(), before);
+    assert_eq!(private(), original);
+    assert_eq!(store.show_memory(&second, foreign.trim()).unwrap(), outside);
+    run(&["memory", "edit", personal.as_str(), "CLI revision"]);
+    assert_eq!(private().body, "CLI revision");
+}
+
 #[test]
 fn loopback_serves_page_enforces_admission_and_steers_task() {
     let repo = TestRepo::new();
@@ -278,36 +526,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 
         // Valid upgrade speaks Machine protocol (`client.kind = "page"`),
         // refuses `page.url` over loopback, and delivers `steer.send` with `delivery.sentence`.
-        let mut req = ws_url.into_client_request().unwrap();
-        req.headers_mut()
-            .insert("origin", good_origin.parse().unwrap());
-        let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
-
-        let hello = ClientMessage::Hello(Hello {
-            revision: REVISION,
-            min_revision: REVISION,
-            client: ClientIdentity {
-                kind: "page".into(),
-                platform: "browser".into(),
-                name: "review-page".into(),
-                version: "1".into(),
-            },
-        });
-        ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
-            .await
-            .unwrap();
-        let welcome = tokio::time::timeout(Duration::from_secs(5), ws.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let Message::Text(text) = welcome else {
-            panic!("expected welcome text frame");
-        };
-        assert!(matches!(
-            serde_json::from_str::<ServerMessage>(&text).unwrap(),
-            ServerMessage::Welcome(_)
-        ));
+        let mut ws = connect_page(&parsed_url).await;
 
         let request = |operation| serde_json::json!({
             "type": "request", "id": "page-action", "operation": operation,
@@ -353,18 +572,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             ), "{reply:?}");
         }
 
-        let origin = format!("http://127.0.0.1:{port}");
-        let edited_token = edited.path_segments().unwrap().next().unwrap();
-        let mut req = format!("ws://127.0.0.1:{port}/{edited_token}/machine")
-            .into_client_request()
-            .unwrap();
-        req.headers_mut().insert("origin", origin.parse().unwrap());
-        let (mut other_page, _) = tokio_tungstenite::connect_async(req).await.unwrap();
-        other_page
-            .send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
-            .await
-            .unwrap();
-        other_page.next().await.unwrap().unwrap();
+        let mut other_page = connect_page(&edited).await;
         for action in foreign_actions {
             other_page
                 .send(Message::Text(request(action).to_string().into()))

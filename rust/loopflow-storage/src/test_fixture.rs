@@ -18,6 +18,16 @@ use crate::steer::SteerAdapter;
 use crate::work::project::Project;
 use crate::work::task::{LinearWritebackState, Task, TaskPr, TaskPrId};
 
+pub const BREAKING_REWRITE: &str = "-- breaks: receipt kind changed
+UPDATE creation_receipts SET kind='future.create' WHERE kind='work.create';";
+
+pub const STEP6_CONTRACT: &str = "-- expand: retire_step6_remnants
+-- exports: no retained rows in this fixture
+DROP TABLE dashboard_arrangements;
+DROP TABLE dashboards;
+DROP TABLE task_orders;
+DROP TABLE wave_lifecycle_operations;";
+
 pub fn build() -> MigrationBuild<'static> {
     MigrationBuild {
         provenance: "development",

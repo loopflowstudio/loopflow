@@ -568,11 +568,7 @@ fn backup_before_migration(
     let temporary_path = path.with_file_name(unique);
     // An APFS clone shares blocks, so the backup costs nothing at any size.
     // Folding its WAL in keeps the published generation one file.
-    let sealed = super::copy::snapshot(path, &temporary_path).and_then(|()| {
-        let backup = rusqlite::Connection::open(&temporary_path)?;
-        backup.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
-        Ok(())
-    });
+    let sealed = super::copy::sealed_snapshot(path, &temporary_path);
     if let Err(error) = sealed {
         remove_with_sidecars(&temporary_path);
         return Err(error);
@@ -1430,13 +1426,22 @@ pub fn validate_set(set: &[Migration]) -> Result<(), String> {
 /// A database matches only if its complete product schema matches the schema the
 /// migration chain builds. Names alone miss type, constraint, index, trigger,
 /// and foreign-key drift.
+fn matches_schema(conn: &rusqlite::Connection, set: &[Migration]) -> StoreResult<bool> {
+    let expected = expected_schema(set.iter().map(|migration| migration.sql))?;
+    Ok(*product_schema(conn)? == *expected)
+}
+
+/// Offline data repairs must know every table and trigger in the store.
+pub(crate) fn current_schema(conn: &rusqlite::Connection) -> StoreResult<bool> {
+    matches_schema(conn, MIGRATIONS)
+}
+
 fn validate_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
     set: &[Migration],
 ) -> StoreResult<()> {
-    let expected = expected_schema(set.iter().map(|migration| migration.sql))?;
-    if *product_schema(conn)? != *expected {
+    if !matches_schema(conn, set)? {
         return Err(incompatible(build, conn));
     }
     Ok(())

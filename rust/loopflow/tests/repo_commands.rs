@@ -3,7 +3,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-fn run(repo: &Path, home: &Path, args: &[&str]) -> Output {
+pub(super) fn run(repo: &Path, home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_lf"))
         .env_clear()
         .env("HOME", home)

@@ -28,6 +28,7 @@ pub mod pr_landing;
 pub mod process;
 pub mod profile;
 pub mod provider;
+pub mod reconcile_repository;
 pub mod recording_gap;
 pub mod records;
 pub mod rental;

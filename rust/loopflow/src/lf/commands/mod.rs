@@ -24,6 +24,7 @@ pub mod page;
 pub mod read;
 pub mod rental;
 pub mod replay;
+pub mod repo_reconcile;
 pub mod run;
 pub mod run_target;
 pub mod screens;

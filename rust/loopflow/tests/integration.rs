@@ -26,6 +26,7 @@ mod page_tests;
 mod performance_tests;
 mod planning_setup_tests;
 mod repo_commands;
+mod repo_reconcile_cli;
 mod session_cli_tests;
 mod session_list_subscribe;
 mod session_steers;

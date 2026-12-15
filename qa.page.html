@@ -1,15 +1,17 @@
-<h1>QA: held Machine (a7874d), re-walk at c89d8284cc</h1>
+<h1>QA: held Machine (a7874d), re-walk at d796c04d36</h1>
 <h2>Worked</h2>
 <ul>
-<li>Seeded <code>held_server</code> tests (2) pass: ordinary starts leave <code>loopflow.db</code> and <code>history.db</code> untouched.</li>
+<li>Debug <code>lf</code> rebuilt at HEAD (<code>0.16.1+d796c04d3</code>). No fix was needed; no code changed.</li>
+<li><code>served_reads</code> held tests (2) pass: ordinary starts leave <code>loopflow.db</code> and <code>history.db</code> untouched; a missing or unmigrated store is never created or finished.</li>
 <li><code>probe-held.py</code>: runbook subscription refused, revision and digest match, socket removed, no databases created.</li>
-<li>Fresh home: <code>lf server hold</code>, <code>lf install server</code> answers <code>Status</code>; <code>machine doctor</code> shows the <code>verification-hold</code> warn row with the hold time; <code>work create</code> is refused naming <code>lf server resume</code>; <code>lf server resume</code> starts a new instance.</li>
+<li>Fresh disposable home: <code>lf server hold</code>, <code>lf install server</code> answers Status; <code>machine doctor</code> shows the verification-hold warn row with the hold time; <code>work create</code> is refused naming <code>lf server resume</code>; <code>lf server resume</code> starts a new instance (new instance id, marker removed).</li>
 </ul>
 <h2>Not reached</h2>
 <ul>
-<li>Real-size migrated store through the CLI (no live store copy used; live Machine untouched).</li>
-<li>Live Session hook entry points (<code>__context-block</code>, <code>__run</code>) under a hold, see plan deferred findings.</li>
+<li>Real-size migrated store through the CLI: no live store copy used, per direction.</li>
+<li>Live Session hook entry points under a hold.</li>
 </ul>
-<h2>Observed, not fixed</h2>
-<ul><li>After resume, SIGTERM of the normal server leaves <code>held.sock</code> (terminal holder socket) in the private tmp dir. The held server never creates it; looks like existing holder behavior, outside this Task.</li></ul>
-<p>No code fixes were needed. QA processes stopped by PID; temp home removed.</p>
+<h2>CI at HEAD (PR 2192)</h2>
+<p>Passed: architecture-check, e2e-smoke, macos-inputs, migration-check, python-test, website-test, rust-lint. Still pending when QA ended: rust-test (library and integration shards), rust-build, task-installation, macos swift-test, loopflow-ui-test, macos-process-test (15 and 26).</p>
+<h2>Still broken</h2>
+<p>Nothing found.</p>

@@ -46,7 +46,7 @@ extension SessionChatModel {
     }
 
     public func terminalReadingMatch() -> ((String) -> Bool)? {
-        guard !isFollowingLatest, let key = restoringPlace ?? lastVisibleKey ?? lastSeenKey,
+        guard let key = detachedReadingPlace,
               let row = timeline.rowContaining(key) else { return nil }
         let turn = timeline.turns[row.turnIndex]
         let item = turn.items.first { $0.key == key }
@@ -79,7 +79,7 @@ extension SessionChatModel {
                 return
             }
         }
-        if !isFollowingLatest { restoringPlace = restoringPlace ?? lastVisibleKey ?? lastSeenKey }
+        restoringPlace = detachedReadingPlace
     }
 
     private func itemMatchingViewport(_ text: String) -> ChatItemKey? {

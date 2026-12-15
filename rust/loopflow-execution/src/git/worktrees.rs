@@ -245,10 +245,13 @@ fn not_a_repository(repo: &Path) -> GitError {
 
 pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
     match locate(repo)? {
-        Located::Found(layout) => return Ok(layout.common_dir),
-        Located::NotARepository => return Err(not_a_repository(repo)),
-        Located::AskGit => {}
+        Located::Found(layout) => Ok(layout.common_dir),
+        Located::NotARepository => Err(not_a_repository(repo)),
+        Located::AskGit => common_dir_from_git(repo),
     }
+}
+
+fn common_dir_from_git(repo: &Path) -> Result<PathBuf, GitError> {
     let output = crate::observe::git(
         repo,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -275,21 +278,16 @@ pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
 }
 
 pub fn main_repo_root(repo: &Path) -> Result<PathBuf, GitError> {
-    match locate(repo)? {
-        Located::Found(layout) => {
-            // A primary checkout (including a submodule) can keep its
-            // metadata elsewhere. Only linked worktrees share a directory.
-            if layout.git_dir == layout.common_dir {
-                return Ok(layout.root);
-            }
-            if layout.common_dir.ends_with(".git") {
-                if let Some(main) = layout.common_dir.parent() {
-                    return Ok(main.to_owned());
-                }
-            }
-        }
+    let location = locate(repo)?;
+    match location {
         Located::NotARepository => return Err(not_a_repository(repo)),
-        Located::AskGit => {}
+        // Primary checkouts include submodules and separate Git directories.
+        Located::Found(layout) if layout.git_dir == layout.common_dir => return Ok(layout.root),
+        Located::Found(mut layout) if layout.common_dir.ends_with(".git") => {
+            layout.common_dir.pop();
+            return Ok(layout.common_dir);
+        }
+        Located::Found(_) | Located::AskGit => {}
     }
     let worktrees = list_porcelain(repo)?;
     // A bare or separate Git directory can appear first instead of a checkout.
@@ -299,8 +297,10 @@ pub fn main_repo_root(repo: &Path) -> Result<PathBuf, GitError> {
     {
         return Ok(path.clone());
     }
-    let own_git_dir = crate::git::absolute_git_dir(repo)?;
-    if own_git_dir == git_common_dir(repo)? {
+    // A linked checkout already identified on disk cannot be the primary.
+    if matches!(location, Located::AskGit)
+        && crate::git::absolute_git_dir(repo)? == common_dir_from_git(repo)?
+    {
         if let Ok(root) = crate::git::worktree_root(repo) {
             return Ok(root);
         }
@@ -1464,6 +1464,7 @@ mod tests {
         whole_github_answer, GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode,
         PullRequestState, RemoteFailure, WorktreePruneReason, WorktreeSegment,
     };
+    use crate::git::tests::init_repo;
     use crate::observe::thread_spawns;
     use std::collections::HashMap;
     use std::fs;
@@ -1471,40 +1472,8 @@ mod tests {
     use std::process::Command;
     use std::time::Duration;
 
-    fn init_repo() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("create temp dir");
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(dir.path())
-            .args(["init", "-b", "main"])
-            .output()
-            .expect("git init");
-        assert!(output.status.success());
-        // Deterministic author so branch projections don't depend on the host.
-        for (key, value) in [("user.name", "tester"), ("user.email", "t@example.com")] {
-            Command::new("git")
-                .arg("-C")
-                .arg(dir.path())
-                .args(["config", key, value])
-                .output()
-                .expect("git config");
-        }
-        dir
-    }
-
     fn git(repo: &Path, args: &[&str]) {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(repo)
-            .args(args)
-            .output()
-            .expect("run git");
-        assert!(
-            output.status.success(),
-            "git {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        crate::git::git_mutation(repo, args).unwrap();
     }
 
     fn assert_checkout(path: &Path, main: &Path, common: &Path) {
@@ -1641,7 +1610,7 @@ mod tests {
         let other = init_repo();
         let root = repo.path().canonicalize().unwrap();
         let output = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "git::worktrees::tests::discovery_honors_git_dir"])
+            .args(["--exact", std::thread::current().name().unwrap()])
             .current_dir(other.path())
             .env("LOOPFLOW_TEST_GIT_ROOT", &root)
             .env("GIT_DIR", root.join(".git"))

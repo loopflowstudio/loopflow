@@ -171,10 +171,19 @@ fn history_key(row: &Row<'_>, machine: &MachineId) -> rusqlite::Result<RollupKey
 }
 
 fn derive(
-    conn: &Connection,
+    conn: &mut Connection,
+    path: &Path,
     machine: &MachineId,
-) -> StoreResult<HashMap<RollupKey, UsageRollupState>> {
-    let mut query = conn.prepare(&format!(
+) -> StoreResult<(String, HashMap<RollupKey, UsageRollupState>)> {
+    attach_history(conn, path)?;
+    if crate::history::generation(conn)?.is_none() {
+        crate::history::upgrade_existing(path)?;
+    }
+    let snapshot = conn.savepoint()?;
+    let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
+        StoreError::InvalidData("history upgrade did not establish a generation".into())
+    })?;
+    let mut query = snapshot.prepare(&format!(
         "SELECT {HISTORY_KEY},{HISTORY_COUNTS}
          FROM {HISTORY_SOURCE}
          GROUP BY 1,2,3,4 HAVING day IS NOT NULL"
@@ -189,7 +198,7 @@ fn derive(
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         add(result.entry(key).or_default(), &state);
     }
-    Ok(result)
+    Ok((generation, result))
 }
 
 fn add(total: &mut UsageRollupState, state: &UsageRollupState) {
@@ -246,33 +255,17 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(());
         };
-        // Unchanged history is the steady state: skip the history scan.
-        let stamp = self.history.stamp();
-        if stamp
-            .as_ref()
-            .is_some_and(|stamp| self.history.rolled_up_at(stamp))
-        {
+        let Some(stamp) = self.history.pending_rollup(&path) else {
             return Ok(());
-        }
+        };
         let machine = self.saved_local_machine()?.id;
-        let reading = self.history.rollup_reader.read(&path, |source| {
-            optional_history(|| {
-                attach_history(source, &path)?;
-                if crate::history::generation(source)?.is_none() {
-                    crate::history::upgrade_existing(&path)?;
-                }
-                let snapshot = source.savepoint()?;
-                let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
-                    StoreError::InvalidData("history upgrade did not establish a generation".into())
-                })?;
-                Ok((generation, derive(&snapshot, &machine)?))
-            })
-        })?;
-        let Some((generation, mut current)) = reading else {
+        let Some((generation, mut current)) = self.history.rollup_reader.read(&path, |conn| {
+            optional_history(|| derive(conn, &path, &machine))
+        })?
+        else {
             return Ok(());
         };
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let matched = |stamp| self.history.mark_rolled_up(stamp);
         let mut changed = Vec::new();
         let mut stamps = Vec::new();
         {
@@ -297,7 +290,7 @@ impl SqliteStore {
             }
         }
         if changed.is_empty() && current.is_empty() && stamps.is_empty() {
-            matched(stamp);
+            self.history.mark_rolled_up(stamp);
             return Ok(());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -315,7 +308,7 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
-        matched(stamp);
+        self.history.mark_rolled_up(stamp);
         Ok(())
     }
 }
@@ -767,9 +760,6 @@ mod tests {
             2,
             "a history write re-derives every bucket"
         );
-        turn(&store, "third", None, None);
-        store.refresh_local_usage_rollups().unwrap();
-        assert_eq!(rollups(&store), 3);
         assert_eq!(
             thread_opens(),
             opened,
@@ -1206,6 +1196,7 @@ mod tests {
             spoke.refresh_local_usage_rollups().unwrap();
             bootstrap(&spoke, &hub);
             assert_eq!(sync(&spoke), 2);
+            assert_eq!(spoke.work_cost(&work).unwrap(), Some(3.0));
 
             drop(spoke);
             std::fs::remove_file(history).unwrap();

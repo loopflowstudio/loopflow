@@ -1433,6 +1433,10 @@ pub(crate) fn try_file_type(path: &Path) -> io::Result<Option<std::fs::FileType>
     Ok(try_metadata(path)?.map(|metadata| metadata.kind))
 }
 
+pub(crate) fn try_is_dir(path: &Path) -> io::Result<bool> {
+    Ok(try_file_type(path)?.is_some_and(|kind| kind.is_dir()))
+}
+
 pub(crate) fn try_is_file(path: &Path) -> io::Result<bool> {
     Ok(try_file_type(path)?.is_some_and(|kind| kind.is_file()))
 }

@@ -253,11 +253,8 @@ const BUSY: Duration = Duration::from_secs(2);
 #[cfg(test)]
 const BUSY: Duration = Duration::from_millis(50);
 
-/// The writer of `history.db`, shared by every store this process opens
-/// beside it: opened at its first write, and reopened after a failure. `store`
-/// is the store beside which the file lives; a store without a file keeps
-/// none. Sharing it means a held lock costs the process one wait, however many
-/// times it opens the store.
+/// Lazy readers and writer shared by every store beside the same `history.db`.
+/// Sharing the writer limits a held lock to one wait across store opens.
 #[derive(Debug)]
 pub struct HistoryFile {
     store: Option<PathBuf>,
@@ -311,29 +308,21 @@ struct WriterState {
 }
 
 impl HistoryFile {
-    /// The stamp of `history.db` now, or `None` for a store without a file.
-    pub(crate) fn stamp(&self) -> Option<FileStamp> {
-        let store = self.store.as_deref()?;
+    /// Skip the scan until history or its WAL changes.
+    pub(crate) fn pending_rollup(&self, store: &Path) -> Option<FileStamp> {
         let history = history_path(store);
         let wal = history.with_extension("db-wal");
         let read = |path: &Path| {
             let meta = std::fs::metadata(path).ok()?;
             Some((meta.modified().ok()?, meta.len()))
         };
-        Some(FileStamp([read(&history), read(&wal)]))
+        let stamp = FileStamp([read(&history), read(&wal)]);
+        let previous = self.rolled_up.lock().expect("rollup stamp poisoned");
+        (previous.as_ref() != Some(&stamp)).then_some(stamp)
     }
 
-    /// Whether usage rollups already matched `stamp`.
-    pub(crate) fn rolled_up_at(&self, stamp: &FileStamp) -> bool {
-        self.rolled_up
-            .lock()
-            .expect("rollup stamp poisoned")
-            .as_ref()
-            == Some(stamp)
-    }
-
-    pub(crate) fn mark_rolled_up(&self, stamp: Option<FileStamp>) {
-        *self.rolled_up.lock().expect("rollup stamp poisoned") = stamp;
+    pub(crate) fn mark_rolled_up(&self, stamp: FileStamp) {
+        *self.rolled_up.lock().expect("rollup stamp poisoned") = Some(stamp);
     }
 
     /// This process's writer of the history beside the store at `store`, or a

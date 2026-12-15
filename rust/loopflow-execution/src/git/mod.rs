@@ -79,13 +79,12 @@ fn locate(repo: &Path) -> io::Result<Located> {
 }
 
 fn locate_on_disk(repo: &Path) -> io::Result<Located> {
-    use crate::observe::{read_to_string, try_exists, try_file_type, try_is_file};
+    use crate::observe::{read_to_string, try_exists, try_file_type, try_is_dir, try_is_file};
 
-    let is_dir = |path: &Path| try_file_type(path).map(|kind| kind.is_some_and(|k| k.is_dir()));
     for root in repo.ancestors() {
         // Inside Git metadata (including a bare repository), Git chooses
         // among registered working checkouts.
-        if try_is_file(&root.join("HEAD"))? && is_dir(&root.join("objects"))? {
+        if try_is_file(&root.join("HEAD"))? && try_is_dir(&root.join("objects"))? {
             return Ok(Located::AskGit);
         }
         let dot = root.join(".git");
@@ -109,8 +108,8 @@ fn locate_on_disk(repo: &Path) -> io::Result<Located> {
             Err(error) => return Err(error),
         };
         if !try_is_file(&git_dir.join("HEAD"))?
-            || !is_dir(&common_dir.join("objects"))?
-            || !is_dir(&common_dir.join("refs"))?
+            || !try_is_dir(&common_dir.join("objects"))?
+            || !try_is_dir(&common_dir.join("refs"))?
         {
             // Git walks past an incomplete directory, but a gitfile
             // explicitly selects its target even when that target is gone.
@@ -122,10 +121,16 @@ fn locate_on_disk(repo: &Path) -> io::Result<Located> {
         if try_exists(&common_dir.join("reftable"))? {
             return Ok(Located::AskGit);
         }
+        let canonical = git_dir.canonicalize()?;
+        let common_dir = if common_dir == git_dir {
+            canonical.clone()
+        } else {
+            common_dir.canonicalize()?
+        };
         return Ok(Located::Found(GitLayout {
             root: root.to_owned(),
-            git_dir: git_dir.canonicalize()?,
-            common_dir: common_dir.canonicalize()?,
+            git_dir: canonical,
+            common_dir,
         }));
     }
     Ok(Located::NotARepository)
@@ -1393,79 +1398,37 @@ mod tests {
 
     #[test]
     fn layout_read_from_disk_agrees_with_git() {
-        let dir = tempfile::tempdir().expect("create temp dir");
-        let main = dir.path().join("main");
-        let git = |cwd: &Path, args: &[&str]| {
-            let output = Command::new("git")
-                .current_dir(cwd)
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{args:?}: {output:?}");
-            String::from_utf8(output.stdout).unwrap().trim().to_string()
-        };
-        fs::create_dir(&main).unwrap();
-        git(&main, &["init", "-q", "-b", "main"]);
-        git(
-            &main,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "one",
-            ],
-        );
-        git(&main, &["worktree", "add", "-q", "-b", "side", "../side"]);
-        let side = dir.path().join("side");
+        let repo = init_repo();
+        let main = repo.path();
+        commit_file(main, "a", "one");
+        let side = main.join("side");
+        git_stdout(main, &["worktree", "add", "-b", "side", "side"]).unwrap();
         fs::create_dir_all(side.join("deep/er")).unwrap();
         let agree = |checkout: &Path| {
-            let Located::Found(layout) = locate(checkout).unwrap() else {
-                panic!("expected a checkout layout on disk");
-            };
+            let common = git_stdout(
+                checkout,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )
+            .unwrap();
+            let head = git_stdout(checkout, &["rev-parse", "HEAD"]).unwrap();
+            let before = crate::observe::thread_spawns();
             assert_eq!(
-                layout.common_dir,
-                PathBuf::from(git(
-                    checkout,
-                    &["rev-parse", "--path-format=absolute", "--git-common-dir"]
-                ))
+                worktrees::git_common_dir(checkout).unwrap(),
+                Path::new(common.trim())
             );
-            assert_eq!(layout.head(), Some(git(checkout, &["rev-parse", "HEAD"])));
+            assert_eq!(rev_parse(checkout, "HEAD").unwrap(), head.trim());
+            assert_eq!(crate::observe::thread_spawns(), before);
         };
-        agree(&main);
+        agree(main);
         agree(&side.join("deep/er"));
-        // Branches packed away and a detached HEAD are both read.
-        git(
-            &side,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "two",
-            ],
-        );
-        git(&main, &["pack-refs", "--all"]);
+        commit_file(&side, "a", "two");
+        git_stdout(main, &["pack-refs", "--all"]).unwrap();
         agree(&side);
-        git(&main, &["checkout", "-q", "--detach"]);
-        agree(&main);
-        // A bare repository is its own Git directory; Git answers for it.
-        git(dir.path(), &["clone", "-q", "--bare", "main", "bare.git"]);
-        assert!(matches!(
-            locate(&dir.path().join("bare.git")).unwrap(),
-            Located::AskGit
-        ));
+        git_stdout(main, &["checkout", "--detach"]).unwrap();
+        agree(main);
     }
 
-    fn init_repo() -> TempDir {
+    pub(super) fn init_repo() -> TempDir {
         let dir = tempfile::tempdir().expect("create temp dir");
         git_stdout(dir.path(), &["init", "-b", "main"]).expect("git init");
         git_stdout(

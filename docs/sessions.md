@@ -458,8 +458,10 @@ pending until delivery is recorded.
   holds delivery until the Session has yielded with no open tool calls.
   Antigravity shows the steer inline in the conversation.
 - **Preview and retraction.** Each steer targets one Session or one Work.
-  A Task steer reaches that Task's Sessions. A Wave or repository steer flows
-  down its subtree on the Machine where it is saved.
+  A Task steer reaches that Task's Sessions. A Wave or repository steer reaches
+  every Task in its subtree that existed when the steer was saved, and follows
+  a descendant that moves to another Machine
+  ([Wave and repository direction across Tasks and Machines](#wave-and-repository-direction-across-tasks-and-machines)).
   `steer.preview` runs the same resolver as delivery on that Machine — for a
   Task running on another Machine, it asks that Machine directly, and an
   unreachable Machine is an error (`unavailable`), never an empty list. An
@@ -551,6 +553,61 @@ lf -b steer <session> "now add the migration test"
 
 On a running Session this saves the steer and returns immediately. Only a
 worker’s own Flow can continue its finished step this way.
+
+### Wave and repository direction across Tasks and Machines
+
+```console
+$ lf --work billing steer "invoices before refunds"
+Saved 0199a412 · "LOO-12 invoices" will read it the next time it runs · "LOO-13 refunds" will read it the next time it runs
+
+$ lf work move LOO-12 --to mini
+$ lf --machine mini session steers session_675c…
+1 pending (will read it the next time it runs)
+0199b80e pending
+```
+
+A Wave or repository steer is read once per kind of Session (interactive
+conversation vs. headless worker) by every Task in its subtree that already
+existed when the steer was saved. One sibling reading the steer does not hide
+it from another Task's next worker or conversation. Tasks created after an
+already-read Wave or repository steer start past it, and Wave or repository
+conversations themselves read each steer once.
+
+When a descendant Task moves to another Machine (`lf work move <ID> --to
+<machine>`), unread direction saved on its ancestor Waves (at any depth) and on
+its repository travels with the move alongside unread direct Task steers. Each
+Machine assigns its own local steer ID while preserving source and revision
+identity, so a retried move or round-trip never duplicates a steer. Retracting
+a steer before the move keeps it behind; direct Session steers
+(`lf steer <session>`) stay on the Machine where they were sent.
+
+- **Scope stays intact on the destination.** Carried Wave and repository steers
+  keep their Wave or repository scope rather than becoming direct Task steers:
+  they follow Wave and repository steer rules on the destination Machine—they
+  never start stopped Sessions or wake idle chats, stay hidden from unrelated
+  Waves and repositories, and become visible to other descendants of that same
+  Wave or repository there. Siblings on the source Machine keep reading the
+  source copy.
+- **Arrival is the only transport.** Wave and repository steers do not sync
+  independently across Machines; they reach another Machine only when a
+  descendant Task moves there. A Task that has always lived on `mini` sees a
+  Wave steer saved locally only after a sibling carries it over (or you steer
+  on `mini`).
+- **Delivery receipts stay Machine-local.** Each Machine tracks its own
+  deliveries, so delivery is once per Machine and at least once across
+  Machines. A Task that reads a steer on `mini` and moves back reads the source
+  Machine's copy once there, and a sibling that already read a Wave steer
+  locally reads it again on `mini` if another descendant carries it over.
+  Direct Task steers behave the same way.
+- **Missing ancestor Wave on the destination.** If the Task moves under a
+  local-only Wave that does not exist (or lacks its parent link) on the
+  destination Machine, that Wave steer is skipped with a warning rather than
+  failing the move or widening it into a Task steer.
+- **Tasks created late on the destination.** If a first descendant carries a
+  Wave steer to `mini` and reads it before a second descendant first appears in
+  `mini`'s store, the steer predates that second Task there and is skipped. In
+  a synced plan where both Tasks exist on `mini` before the move, both receive
+  it.
 
 ## Name, bind, and Desktop reconnect
 

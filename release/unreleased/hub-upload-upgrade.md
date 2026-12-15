@@ -1,23 +1,22 @@
 ### Finish uploads before upgrading the hub
 
-If your laptop misses the hub's reply to a title change, retrying on the
-original builds preserves a newer title on the hub. An outstanding upload
-blocks the sender's upgrade from plan protocol v1 or v2 and leaves the store
-intact. The error identifies the repository, hub and upload sequence.
-
-Pause edits before upgrading either side. The hub cannot check other Machines
-for missed replies. On compatible old builds, check each shared repository on
-every spoke. Verify the original repository ID with `lf repo` and remote hub ID
-with `lf repo tracker --json` (`hub.machine_id`). A local hub can report
-`nothing unsent` without an exchange.
-
-Run `lf task sync` on v0.16.1 or `lf work sync` on plan protocol v2 without
-an issue ID. Resolve errors and `not taken` refusals.
-Repeat until the command reports `nothing unsent` and `lf repo tracker` shows
-no pending plan edits or errors. For rentals, let the original hub finish
-the exchange and verify the rental has no unsent edits. Then upgrade together.
+Pause edits before upgrading either side. On plan protocol v1 or v2, an
+unacknowledged upload blocks the sender's upgrade to protect newer hub edits.
+The error lists the repository, hub and upload sequence. The hub cannot check
+which senders missed a reply.
 
 If either side already upgraded with an upload outstanding, the upload is
-unreadable, or you cannot verify the pairing or finish syncing, stop and
-preserve both stores and backups for coordinated recovery. Never clear the
-queue, switch hubs or open an upgraded store with an older build.
+unreadable or you cannot verify the pairing or finish syncing, stop.
+Preserve both stores and backups together. Never clear the queue, switch
+hubs or open an upgraded store with an older build.
+
+On compatible old builds, check every shared repository on each spoke.
+
+1. Verify the original repository ID with `lf repo` and remote hub ID with
+   `lf repo tracker --json` (`hub.machine_id`). A local hub can report
+   `nothing unsent` without syncing.
+2. Run `lf task sync` (v0.16.1) or `lf work sync` (plan protocol v2) without
+   an issue ID. Resolve errors and `not taken` refusals. Repeat until you see
+   `nothing unsent` and `lf repo tracker` confirms no pending edits or errors.
+3. Let the original hub finish syncing any rentals. Verify each rental has
+   no unsent edits, then upgrade all Machines together.

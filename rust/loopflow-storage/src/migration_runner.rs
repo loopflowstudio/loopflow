@@ -884,34 +884,33 @@ fn convert_project_content(conn: &rusqlite::Connection) -> StoreResult<()> {
 // Both cuts erase the retry page. Sending its fields under a new sequence
 // could overwrite a later Hub edit if the original reply was lost.
 fn check_outstanding_uploads(conn: &rusqlite::Connection) -> StoreResult<()> {
-    let mut query = conn.prepare(
-        "SELECT repository_id,hub_id,seq FROM plan_outgoing WHERE page IS NOT NULL ORDER BY repository_id",
-    )?;
-    let mut rows = query.query([])?;
-    let mut uploads = Vec::new();
-    while let Some(row) = rows.next()? {
-        let repository: String = row.get(0)?;
-        let hub: String = row.get(1)?;
-        let sequence: i64 = row.get(2)?;
-        uploads.push(format!(
-            "  repository {repository}, hub {hub}, sequence {sequence}"
-        ));
-    }
+    let uploads = conn
+        .prepare(
+            "SELECT repository_id,hub_id,seq FROM plan_outgoing
+             WHERE page IS NOT NULL ORDER BY repository_id",
+        )?
+        .query_map([], |row| {
+            let repository: String = row.get(0)?;
+            let hub: String = row.get(1)?;
+            let sequence: i64 = row.get(2)?;
+            Ok(format!(
+                "  repository {repository}, hub {hub}, sequence {sequence}"
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
     if uploads.is_empty() {
         return Ok(());
     }
     Err(StoreError::InvalidData(format!(
         "Cannot upgrade with unacknowledged plan uploads. The store is unchanged.\n{}\n\
-         Pause edits. If either side already upgraded, an upload is unreadable, or you cannot \
-         verify the pairing or finish syncing, preserve both stores and backups for recovery. \
-         Do not clear the queue, switch hubs or downgrade.\n\
-         On compatible old builds, verify the original repository (`lf repo`) and remote hub \
-         (`lf repo tracker --json`, hub.machine_id) on each spoke. A local hub can report zero \
-         without an exchange.\n\
+         Pause edits. If either side already upgraded, a page is unreadable or you cannot verify \
+         the pairing or finish syncing, stop and preserve both stores and backups. Do not clear \
+         the queue, switch hubs or downgrade.\n\
+         On compatible old builds, check each spoke's original repository (`lf repo`) and remote \
+         hub (`lf repo tracker --json`, hub.machine_id). A local hub can report zero without syncing.\n\
          Run `lf task sync` (v0.16.1) or `lf work sync` (v2) without an issue ID. Resolve errors \
-         and `not taken` refusals. Repeat until `nothing unsent` and check `lf repo tracker` for \
-         pending edits or errors. For rentals, let the original hub finish the exchange. \
-         Upgrade together only once every sender has finished.",
+         and `not taken` refusals. Repeat until `nothing unsent` and confirm with `lf repo tracker`. \
+         For rentals, let the original hub finish syncing. Upgrade together once all senders finish.",
         uploads.join("\n")
     )))
 }
@@ -2327,17 +2326,11 @@ mod tests {
                 VALUES('/repo','hub','hub',99,1);
              INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES
                 ('repo_11111111111111111111111111111111','spoke',7,
-                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');"#,
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES(?1,'hub',7)",
-            [repo],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES('/repo','tasks',?1,'settings')",
-            [repo],
+                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq)
+                VALUES('repo_11111111111111111111111111111111','hub',7);
+             INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
+                VALUES('/repo','tasks','repo_11111111111111111111111111111111','settings');"#,
         )
         .unwrap();
         upgrade_from_migration(&observers(), &build(), &conn, slug);
@@ -2748,8 +2741,8 @@ mod tests {
               ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name'),
               ('/repo','tasks','task_11111111111111111111111111111111','task_branch');
              INSERT INTO plan_carriers(repo,carrier,peer,seen_seq) VALUES('/repo','hub','hub',12);
-             INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
-              ('repo_11111111111111111111111111111111','hub',7,NULL);",
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES
+              ('repo_11111111111111111111111111111111','hub',7);",
         );
         use loopflow_model::plan::{PlanField, PlanRecordKind};
         let store =

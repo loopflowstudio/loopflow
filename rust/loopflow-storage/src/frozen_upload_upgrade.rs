@@ -1,4 +1,5 @@
-//! The old sender cannot tell a lost reply from an upload the Hub never saw.
+use std::path::Path;
+
 use loopflow_model::durable::TaskId;
 use loopflow_model::plan::PlanField;
 use rusqlite::{params, Connection};
@@ -39,11 +40,11 @@ fn seed(conn: &Connection, cut: &str) {
     }
 }
 
-fn stage(conn: &Connection, cut: &str) {
-    let (kind, field) = if cut == V1 {
-        ("task", "task_title")
+fn stage_title(conn: &Connection, kind: &str) {
+    let field = if kind == "task" {
+        "task_title"
     } else {
-        ("work", "title")
+        "title"
     };
     let page = json!({
         "records": [{"kind":kind, "id":TASK, "fields":[{"field":field, "value":"A"}]}],
@@ -75,50 +76,26 @@ fn copy_store(source: &Connection) -> Connection {
     copy
 }
 
-fn snapshot(conn: &Connection) -> Vec<Vec<Vec<rusqlite::types::Value>>> {
-    [
-        "schema_migrations",
-        "tasks",
-        "plan_changes",
-        "plan_carriers",
-        "plan_unsent",
-        "plan_outgoing",
-        "plan_received",
-        "tracker_actions",
-        "work_settings",
-    ]
-    .into_iter()
-    .filter(|table| conn.table_exists(None, *table).unwrap())
-    .map(|table| {
-        let mut query = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
-        let columns = query.column_count();
-        query
-            .query_map([], |row| {
-                (0..columns).map(|column| row.get(column)).collect()
-            })
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    })
-    .collect()
-}
-
 fn assert_refused(conn: &Connection) -> String {
-    let before = snapshot(conn);
-    let copy = copy_store(conn);
-    let error = apply_sqlite_preview(&build(), &copy, &observers())
+    // A second connection observes any commit, including a partial shadow repair.
+    conn.execute_batch("PRAGMA journal_mode = WAL").unwrap();
+    let path = Path::new(conn.path().unwrap());
+    let reader = Connection::open(path).unwrap();
+    let version = || {
+        reader
+            .pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = version();
+    let error = apply_sqlite_preview(&build(), conn, &observers())
         .unwrap_err()
         .to_string();
-    assert_eq!(snapshot(&copy), before);
-    let actual = apply_sqlite_with_backup(
-        &build(),
-        conn,
-        std::path::Path::new(conn.path().unwrap()),
-        &observers(),
-    )
-    .unwrap_err();
+    assert!(conn.is_autocommit());
+    assert_eq!(version(), before);
+    let actual = apply_sqlite_with_backup(&build(), conn, path, &observers()).unwrap_err();
     assert_eq!(actual.to_string(), error);
-    assert_eq!(snapshot(conn), before);
+    assert!(conn.is_autocommit());
+    assert_eq!(version(), before);
     assert!(
         error.contains(&format!("repository {REPOSITORY}, hub hub, sequence 2")),
         "{error}"
@@ -128,13 +105,18 @@ fn assert_refused(conn: &Connection) -> String {
 
 #[test]
 fn lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview() {
-    for cut in [V1, V2] {
+    for (cut, kind) in [(V1, "task"), (V2, "work")] {
         let dir = tempfile::tempdir().unwrap();
         let conn = Connection::open(dir.path().join("sender.db")).unwrap();
         seed(&conn, cut);
         apply_sqlite_preview(&build(), &copy_store(&conn), &observers()).unwrap();
-        let hub = hub_after_lost_reply(&conn);
-        stage(&conn, cut);
+        let hub = hub_after_lost_reply(&conn, "A", json!([]));
+        let refused = hub_after_lost_reply(
+            &conn,
+            "earlier",
+            json!([{"kind":kind,"id":TASK,"reason":"conflict"}]),
+        );
+        stage_title(&conn, kind);
         let message = assert_refused(&conn);
         assert!(
             message.contains("lf task sync")
@@ -143,14 +125,20 @@ fn lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview() {
             "{message}"
         );
 
-        // Also exercise the state after an old acknowledgement left a newer
-        // or refused field behind. Both cases still owe the Hub one edit.
-        check_pending_title(copy_store(&conn), copy_store(&hub), cut);
-
-        // The old build acknowledged A. B is still waiting in the Hub changefeed.
-        conn.execute_batch("UPDATE plan_outgoing SET page=NULL; DELETE FROM plan_unsent;")
+        // After the old reply arrives, only newer or refused fields stay unsent.
+        conn.execute_batch("UPDATE plan_outgoing SET page=NULL")
             .unwrap();
-        reconnect_twice(conn, hub, None);
+        let newer = copy_store(&conn);
+        newer
+            .execute("UPDATE tasks SET issue_title='C' WHERE id=?1", [TASK])
+            .unwrap();
+        reconnect_twice(newer, copy_store(&hub), "A", Some("C"));
+
+        reconnect_twice(copy_store(&conn), refused, "earlier", Some("A"));
+
+        // A was accepted and nothing else changed locally. Only B should arrive.
+        conn.execute_batch("DELETE FROM plan_unsent").unwrap();
+        reconnect_twice(conn, hub, "A", None);
     }
 }
 
@@ -202,7 +190,7 @@ fn refusal_rolls_back_a_repairable_shadow_and_newer_local_edit() {
     let dir = tempfile::tempdir().unwrap();
     let conn = Connection::open(dir.path().join("sender.db")).unwrap();
     seed(&conn, V1);
-    stage(&conn, V1);
+    stage_title(&conn, "task");
     conn.execute("UPDATE tasks SET issue_title='C' WHERE id=?1", [TASK])
         .unwrap();
     conn.execute(
@@ -223,7 +211,7 @@ fn refusal_rolls_back_a_repairable_shadow_and_newer_local_edit() {
 fn compatible_upgrade_keeps_the_frozen_sequence_and_value() {
     let conn = Connection::open_in_memory().unwrap();
     seed(&conn, V3);
-    stage(&conn, V3);
+    stage_title(&conn, "work");
     conn.execute("UPDATE tasks SET issue_title='C' WHERE id=?1", [TASK])
         .unwrap();
     let store = upgrade(conn);
@@ -239,9 +227,19 @@ fn compatible_upgrade_keeps_the_frozen_sequence_and_value() {
     );
 }
 
-// Snapshot after the Hub applied sequence 2, lost the reply and saved B.
-fn hub_after_lost_reply(sender: &Connection) -> Connection {
+// The Hub answered sequence 2, lost the reply and saved B.
+fn hub_after_lost_reply(
+    sender: &Connection,
+    first_title: &str,
+    not_taken: serde_json::Value,
+) -> Connection {
     let hub = copy_store(sender);
+    hub.execute(
+        "INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken)
+         SELECT ?1,id,2,?2 FROM machines WHERE is_local=1",
+        params![REPOSITORY, not_taken.to_string()],
+    )
+    .unwrap();
     hub.execute(
         "UPDATE machines SET id='home_22222222222222222222222222222222' WHERE is_local=1",
         [],
@@ -254,18 +252,11 @@ fn hub_after_lost_reply(sender: &Connection) -> Connection {
         [TASK],
     )
     .unwrap();
-    let machine: String = sender
-        .query_row("SELECT id FROM machines WHERE is_local=1", [], |r| r.get(0))
-        .unwrap();
-    hub.execute(
-        "INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES(?1,?2,2,'[]')",
-        [REPOSITORY, &machine],
-    ).unwrap();
     hub.execute(
         r#"INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker) VALUES
-        ('first',?1,'task_title','field','{"field":"task_title","value":"A"}','retired','linear'),
+        ('first',?1,'task_title','field',json_object('field','task_title','value',?2),'retired','linear'),
         ('second',?1,'task_title','field','{"field":"task_title","value":"B"}','queued','linear')"#,
-        [TASK],
+        params![TASK, first_title],
     )
     .unwrap();
     hub
@@ -276,7 +267,7 @@ fn upgrade(conn: Connection) -> SqliteStore {
     SqliteStore::from_fixture_connection(conn, crate::test_fixture::key)
 }
 
-fn reconnect_twice(sender: Connection, hub: Connection, pending: Option<&str>) {
+fn reconnect_twice(sender: Connection, hub: Connection, first_title: &str, pending: Option<&str>) {
     let task = TaskId::from_raw(TASK);
     let sender = upgrade(sender);
     let hub = upgrade(hub);
@@ -302,10 +293,7 @@ fn reconnect_twice(sender: Connection, hub: Connection, pending: Option<&str>) {
     assert_eq!(original.len(), 2);
     assert_eq!(original[0].id, "first");
     assert_eq!(original[0].phase, ActionPhase::Retired);
-    assert_eq!(
-        original[0].value["value"],
-        if pending == Some("A") { "earlier" } else { "A" }
-    );
+    assert_eq!(original[0].value["value"], first_title);
     assert_eq!(original[1].id, "second");
     assert_eq!(original[1].phase, ActionPhase::Queued);
     assert_eq!(original[1].value["value"], "B");
@@ -316,7 +304,7 @@ fn reconnect_twice(sender: Connection, hub: Connection, pending: Option<&str>) {
             .stage_plan_upload("/repo", &scope, "hub", None, usize::MAX)
             .unwrap()
     };
-    if let Some(title) = pending {
+    let (saved, expected, sequence) = if let Some(title) = pending {
         let (request, _) = stage().unwrap();
         assert_eq!(request.sender_seq, 3);
         assert_eq!(
@@ -340,13 +328,14 @@ fn reconnect_twice(sender: Connection, hub: Connection, pending: Option<&str>) {
         assert_eq!(updated[1].phase, ActionPhase::Retired);
         assert_eq!(updated[2].phase, ActionPhase::Queued);
         assert_eq!(updated[2].value["value"], title);
-    }
-    let saved = actions();
-    let expected = pending.unwrap_or("B");
+        (updated, title, 3)
+    } else {
+        (original, "B", 2)
+    };
     for _ in 0..2 {
         assert!(stage().is_none());
         crate::test_fixture::exchange(&sender, "/repo", &hub, "/repo");
-        assert_eq!(receipt(), if pending.is_some() { 3 } else { 2 });
+        assert_eq!(receipt(), sequence);
         assert_eq!(actions(), saved);
         assert_eq!(sender.plan_unsent("/repo", "hub", 0).unwrap().count, 0);
         for db in [&sender, &hub] {
@@ -363,31 +352,5 @@ fn reconnect_twice(sender: Connection, hub: Connection, pending: Option<&str>) {
             .unwrap()
             .records
             .is_empty());
-    }
-}
-
-fn check_pending_title(sender: Connection, hub: Connection, cut: &str) {
-    sender
-        .execute_batch("UPDATE plan_outgoing SET page=NULL")
-        .unwrap();
-    if cut == V1 {
-        sender
-            .execute("UPDATE tasks SET issue_title='C' WHERE id=?1", [TASK])
-            .unwrap();
-        reconnect_twice(sender, hub, Some("C"));
-    } else {
-        // Sequence 2 refused A. Only an earlier title and B reached the tracker queue.
-        hub.execute_batch(
-            "UPDATE tracker_actions SET value_json=json_set(value_json,'$.value','earlier')
-             WHERE id='first'",
-        )
-        .unwrap();
-        hub.execute(
-            "UPDATE plan_received SET not_taken=json_array(
-                json_object('kind','work','id',?1,'reason','conflict'))",
-            [TASK],
-        )
-        .unwrap();
-        reconnect_twice(sender, hub, Some("A"));
     }
 }

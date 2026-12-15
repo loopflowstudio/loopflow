@@ -1850,7 +1850,7 @@ mod tests {
         let plan =
             plan_branch_placement(repo.path(), segment, None, repo.path().join("child")).unwrap();
 
-        assert_eq!(plan.branch, "tester/child");
+        assert_eq!(plan.branch, "loopflow/child");
         assert_eq!(plan.base_ref, "main");
         assert_eq!(plan.strategy, PlacementStrategy::Create);
     }

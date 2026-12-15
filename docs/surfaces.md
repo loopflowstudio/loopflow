@@ -187,10 +187,21 @@ to review changes, read files and follow the workflow beside your conversation.
   state. Collapsed parents roll up the highest-priority descendant dot and show
   a subtle marker when they contain the active Work. Hover any dot for the full
   status sentence and Machine. Navigate the tree with `↑`/`↓`/`←`/`→`/`Return`/`Space`
-  or prefix type-ahead. Visit any Work to inspect it, click **Attend** to attend
-  it in the sidebar, or hover its row and click **×** to unattend it (under an
-  attended parent, checkpoints route back to that parent). The sidebar footer
-  holds a quiet Settings button (**⌘,**).
+  or prefix type-ahead. The sidebar footer holds Settings (**⌘,**).
+- **Attend and Unattend.** If you attend both **platform** and its child
+  **wire-server**, press **⌘W** on **wire-server** to stop attending it.
+  Desktop opens **platform** immediately. Press **⌘[** to return to
+  your draft in **wire-server** without attending it again. Click **Attend**
+  to add it back to your sidebar.
+
+  You can also hover a sidebar row and click **×** to stop attending it.
+  When you unattend the current Work, Desktop opens the nearest ancestor
+  you attend or **All Work** if you attend none. The row can still appear
+  as a group for attended children or as a match for a status filter.
+  If the Machine refuses the change, Desktop restores attendance. It also
+  reopens the previous page unless you've made another selection.
+  See [who receives checkpoints](orchestration.md#where-a-person-takes-part)
+  when you stop attending a child.
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
   that exact set: every unended Work across live reports in `waiting` state (an
   unanswered checkpoint addressed to you or a blocked PR landing, matching
@@ -248,13 +259,12 @@ to review changes, read files and follow the workflow beside your conversation.
   direction.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
   to select a range in the sidebar. A quiet bottom bar offers **Unattend**,
-  **Pause**, **Complete**, and **Clear**. **Unattend** stops attending each
-  selected Work on its Machine (`work.attend(attended: false)`), lets any idle
-  unviewed Task conversation shut down cleanly, and removes the Work from the
-  sidebar without abandoning its branch or PR. Press **⌘Z** to undo
-  the most recent **Unattend** or **Complete** batch when focus is not inside a
-  text field, terminal, or web view. Undo Complete reopens the Task's planning
-  state. Loopflow manages its checkout and execution separately.
+  **Pause**, **Complete**, and **Clear**. **Unattend** lets idle, unviewed Task
+  conversations shut down cleanly and leaves branches and PRs intact.
+  Press **⌘Z** outside a text field, terminal, or web view to undo the most
+  recent **Unattend** or **Complete** batch. Undoing **Unattend** restores
+  attendance without changing pages. Undoing **Complete** reopens the Task's
+  planning state. Loopflow manages its checkout and execution separately.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to stage it in the Work's Session composer (or the **Brief** footer
   composer for an Area with zero Sessions). Choose **Open** in the confirmation
@@ -342,7 +352,7 @@ to review changes, read files and follow the workflow beside your conversation.
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
-| **⌘W** | Unattend the current attended Work (routing its checkpoints to any attended parent). On All Work or a Page you aren't attending, close the window. |
+| **⌘W** | Unattend the current Work and open the nearest attended ancestor or **All Work**. On **All Work** or a Page you aren't attending, close the window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |

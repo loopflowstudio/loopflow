@@ -67,3 +67,7 @@ Assumed the released `0.16.1+a9c2ac935` `lf install` passes its environment to `
 ## Compress after review
 
 Keep the hold marker, commands, startup ordering and Doctor results unchanged. Use the existing test environment lock for the released installer's inherited flag. Keep private history separate from real read-only attachments and treat only a completely empty schema as new.
+
+## Compress after discovery fix
+
+Keep the CLI and wire checks distinct. The server permits unfinished Session inventory only, which an operation-wide catalog flag cannot express on its own. Keep the installer lock order, pre-bind shell capture and read-only history initialization order. Use C.2.2 for the public name check and link it from the settings checklist.

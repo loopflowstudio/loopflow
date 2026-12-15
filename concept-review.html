@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: a held Machine, after the ship-review follow-up</title>
+<title>Concept review: a held Machine, after compress and the main sync</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -1050,15 +1050,15 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: a held Machine, after the ship-review follow-up</h1>
+<h1>Concept review: a held Machine, after compress and the main sync</h1>
 
-<p>Area: how a Machine's server starts after an upgrade, for one laptop running Desktop and agents plus one always-on Machine (mini-heart) that the laptop dials over SSH. Task <code data-no-check>a7874d</code>, built review of <code>HEAD</code> (<code>717c290525</code>) against base <code>5c070389a0</code>. Decision pass 1 of this Run.</p>
+<p>Area: how a Machine's server starts after an upgrade, for one laptop running Desktop and agents plus one always-on Machine (mini-heart) that the laptop dials over SSH. Task <code data-no-check>a7874d</code>, built review of <code>HEAD</code> (<code data-no-check>5ee9a0d10e</code>) against base <code data-no-check>a48d252a01</code>. Decision pass 1 of this Run.</p>
 
 <h2>Verdict: advance</h2>
 
-<p>The hold is still one fact with one owner, and the three answers from ship review (1a, 2a, 3b) are in the code. The one new concept since the last review, a private empty history for read-only opens, has a single owner too. <code>plan.md</code> has no <code>## Review targets</code> and none are added. Two findings stay in <code>## Deferred findings</code>. Nothing here needs a person before the PR is reviewed.</p>
+<p>Three commits landed since the last review at <code data-no-check>717c290525</code>: a compress pass, a sync of main (#2188, personal settings fallback) and a one-assertion test fix. None adds or splits a concept. The hold is still one file with one reader, and the mode now has one name. <code>plan.md</code> has no <code>## Review targets</code> and none are added. One small doc gap joins <code>## Deferred findings</code>.</p>
 
-<p>Not run in this pass: any Rust or Python test. Pass notes record the focused tests green at each commit; the gate and CI own the suites. Also still outstanding, and not runnable here: the real-size migrated-copy CLI rehearsal, which belongs to the cutover step.</p>
+<p>Not run in this pass: any Rust or Python test. CI for <code>HEAD</code> is queued; the three runs before it were cancelled by newer pushes, so no CI run has finished on the compressed code. The real-size migrated-copy CLI rehearsal is still outstanding and belongs to the cutover step.</p>
 
 <h2>Domain concepts and where the code holds them</h2>
 
@@ -1066,49 +1066,115 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <thead><tr><th>Domain concept</th><th>In the code at HEAD</th><th>Match?</th></tr></thead>
   <tbody>
     <tr><td>"This Machine's store is unverified"</td><td><code>&lt;LF_HOME&gt;/verification-hold</code>; <code>start_mode(home)</code> is the only reader of presence.</td><td>Match.</td></tr>
-    <tr><td>Every server start honors it</td><td><code>service::run</code> reads the mode once under the admission lock. No starter carries a flag.</td><td>Match.</td></tr>
-    <tr><td>Placing or lifting a hold replaces the server</td><td><code>set_hold</code> and <code>EpochFence::hold</code> stop the server under registration and admission, then write or remove the file.</td><td>Match.</td></tr>
-    <tr><td>Install under a hold</td><td><code>--hold</code> on bare <code>lf install</code> and <code>install promote</code>. <code>Cli::checked</code> now refuses a typed <code>--hold</code> on every other install subcommand, and reads <code>LF_INSTALL_HOLD</code> only for the two that honor it.</td><td>Match. Was the biggest mismatch last pass; closed in <code>727c216f5e</code>.</td></tr>
-    <tr><td>A stopped Machine stays stopped after promotion</td><td><code>refresh_after_promotion</code> probes only a server that answers (<code>listening_server</code>), no longer any leftover socket file.</td><td>Match. Closed in <code>727c216f5e</code>.</td></tr>
-    <tr><td>"There is no history yet"</td><td><code>history::attach</code>: a missing file and a file with no schema are the same state. A writable open initializes it; a read-only open gets a private in-memory schema and the connection is not pooled.</td><td>Match. New this pass; see below.</td></tr>
-    <tr><td>"A verification read"</td><td><code>verification_command</code> (<code>bin/lf.rs:1377</code>), <code>Start::verification_read</code> (<code>service.rs:930</code>), and the runbook's list.</td><td>Split, deny by default in both code lists. Deferred.</td></tr>
-    <tr><td>A person can see the Machine is held</td><td><code>lf machine doctor</code> warning row; every refusal names <code>lf server resume</code>.</td><td>As decided (2a).</td></tr>
+    <tr><td>How a server comes up</td><td><code>StartMode { Normal, Held }</code>, read once in <code>service::run</code> under the admission lock. No starter carries a flag.</td><td>Match. Was <code>ServerStart</code>, a name that read as an event.</td></tr>
+    <tr><td>Hold and resume</td><td><code>lf server hold</code> and <code>lf server resume</code> each call <code>set_start_mode</code>, which stops the server under registration and admission before the file changes.</td><td>Match. Was <code>set_hold(ServerStart::Normal)</code> for resume.</td></tr>
+    <tr><td>Install under a hold</td><td><code>Cli::checked</code> accepts <code>--hold</code> or <code>LF_INSTALL_HOLD</code> on bare <code>lf install</code> and <code>install promote</code>, and refuses a typed <code>--hold</code> anywhere else. One test now covers both the flag and the inherited variable.</td><td>Match.</td></tr>
+    <tr><td>A held Doctor inspects nothing outside the store</td><td><code>doctor::report</code> branches once: not held runs <code>machine_checks</code>, held adds the one warning row.</td><td>Match. Was an early return halfway down the check list.</td></tr>
+    <tr><td>"There is no history yet"</td><td><code>history::uninitialized</code>: the attached file has no schema rows at all. Any table, even a foreign one, is a real schema and its errors stay visible.</td><td>Match. The extra <code>turns</code> table probe is gone.</td></tr>
+    <tr><td>Personal settings while held (from #2188)</td><td><code>Read::ConfigShow</code> reads Work settings through <code>read_existing_registry</code>; the new per-key file fallback adds no store open.</td><td>Match. The runbook's <code>lf config show --json</code> stays a read.</td></tr>
+    <tr><td>"A verification read"</td><td><code>verification_command</code> in <code>bin/lf.rs</code>, <code>Start::verification_read</code> in <code>service.rs</code>, and the runbook's list.</td><td>Split, deny by default in both code lists. Deferred.</td></tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p>None recorded. The Task's three "Done when" lines:</p>
+<p>None recorded. The Task's three "Done when" lines still hold:</p>
 <ul>
-  <li><strong>One supported way to open a migrated store with effects off.</strong> Met: the hold, pinned by <code>held_server_verifies_the_store_across_ordinary_starts</code> and <code>held_server_reads_never_initialize_a_missing_file_or_finish_a_migration</code> in <code>rust/loopflow/tests/served_reads.rs</code>.</li>
-  <li><strong>Install stops before server start, or the runbook replaces it; a test pins which.</strong> Met by the second branch: <code>hold_precedes_same_epoch_advance_and_survives_candidate_failure</code>, plus <code>install_hold_rejects_unsupported_commands_before_dispatch</code>.</li>
-  <li><strong>The runbook says what recovery will do, with counts read on the day.</strong> Met in <code>docs/dev/cutover-verification.md</code>.</li>
+  <li><strong>One supported way to open a migrated store with effects off.</strong> The hold, pinned by the two <code>held_server</code> tests in <code>rust/loopflow/tests/served_reads.rs</code>.</li>
+  <li><strong>Install stops before server start, or the runbook replaces it; a test pins which.</strong> The second branch: <code>hold_precedes_same_epoch_advance_and_survives_candidate_failure</code>, plus <code>install_hold_only_applies_to_updates_and_promotion</code>.</li>
+  <li><strong>The runbook says what recovery will do, with counts read on the day.</strong> <code>docs/dev/cutover-verification.md</code>.</li>
 </ul>
 
-<h2>The biggest mismatch last pass, now closed</h2>
+<h2>The biggest mismatch last pass was a name, now closed</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>At <code data-no-check>9b7183598a</code></h4>
-    <pre>lf install adopt --hold            # migrated, placed no hold, exit 0
-lf install recover-switch --hold   # recovered, placed no hold, exit 0
-lf install server --hold           # started a normal server</pre>
+    <h4>At <code data-no-check>717c290525</code></h4>
+    <pre>enum ServerStart { Normal, Held }
+set_hold(ServerStart::Held)     // lf server hold
+set_hold(ServerStart::Normal)   // lf server resume: "set hold" to not held</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
     <h4>At HEAD</h4>
-    <pre>lf install adopt --hold            # usage error naming the two supported forms
-lf install server --hold           # usage error
-LF_INSTALL_HOLD=1 lf install server  # unchanged: the released shell's children inherit it</pre>
+    <pre>enum StartMode { Normal, Held }
+set_start_mode(StartMode::Held)    // lf server hold
+set_start_mode(StartMode::Normal)  // lf server resume</pre>
   
   </div>
 </div>
 
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/mod.rs:206-228</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server.rs:25-82</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq)]</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>pub enum StartMode {</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    Normal,</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    Held,</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td></td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>/// Presence alone holds the Machine, even if the timestamp is unreadable.</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>pub fn start_mode(home: &amp;Path) -&gt; Result&lt;StartMode&gt; {</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    match fs::symlink_metadata(home.join(HOLD)) {</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        Ok(_) =&gt; Ok(StartMode::Held),</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        Err(error) if error.kind() == io::ErrorKind::NotFound =&gt; Ok(StartMode::Normal),</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        Err(error) =&gt; Err(error).context(&quot;check Machine verification hold&quot;),</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td></td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>#[derive(Debug, serde::Serialize, serde::Deserialize)]</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>struct Hold {</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    held_at: String,</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td></td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>pub fn held_since(home: &amp;Path) -&gt; Result&lt;Option&lt;String&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    if start_mode(home)? == StartMode::Normal {</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>    let hold: Hold = serde_json::from_slice(&amp;fs::read(home.join(HOLD))?)?;</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    Ok(Some(hold.held_at))</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td></td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>/// Change mode with registration and direct starts excluded. A server can</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>/// own admission before its socket is listening, or while draining after unlink.</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>pub fn set_start_mode(mode: StartMode) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    delegate_selected()?;</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    let home = crate::store::lf_home_dir();</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    fs::create_dir_all(&amp;home)?;</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    let mut fence = EpochFence::lock(&amp;home)?;</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    let start = match (start_mode(&amp;home)?, mode) {</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        (StartMode::Held, StartMode::Held) =&gt; return Ok(()),</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        (StartMode::Normal, StartMode::Held) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            let running = fence.was_running()?;</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            fence.hold()?;</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>            running</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        (StartMode::Held, StartMode::Normal) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            fence.stop_server()?;</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            fs::remove_file(home.join(HOLD))?;</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            super::sync_directory(&amp;home)?;</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            true</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        (StartMode::Normal, StartMode::Normal) =&gt; true,</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    if start {</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        drop(fence.admission.take());</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        ensure_locked(&amp;fence.home, &amp;fence.socket)?;</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    Ok(())</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td></td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>pub fn ensure() -&gt; Result&lt;crate::machine::client::Status&gt; {</td></tr>
+</tbody></table></div></div>
+
+<p>One row of that match is worth knowing: <code>(Normal, Normal)</code> starts a server. <code>lf server resume</code> on a stopped Machine that was never held brings it up. That is the recorded Pass 1 choice, not an accident of the rename.</p>
+
+<h3>Where the install flag is decided</h3>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/mod.rs:204-228</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>    /// Reject argument combinations the derive cannot express, as the usage</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>    /// errors they are, before anything runs.</td></tr>
 <tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>    pub fn checked(mut self) -&gt; Result&lt;Self, clap::Error&gt; {</td></tr>
 <tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        if let Some(Commands::Self_ {</td></tr>
 <tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>            cmd: SelfCommand::Install { hold, cmd, .. },</td></tr>
@@ -1134,50 +1200,31 @@ LF_INSTALL_HOLD=1 lf install server  # unchanged: the released shell's children 
 <tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>        }</td></tr>
 </tbody></table></div></div>
 
-<h2>The new concept: history that does not exist yet</h2>
-
-<p>A held read used to be able to fail or create <code>history.db</code> on an isolated home. The rule now lives in one function. A reader never writes the file, and a later writer's schema is seen on the next open because a connection with the stand-in is never returned to the pool.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/history.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/history.rs:432-457</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="432"><td class="lf-ln lf-ln-single">432</td><td>/// Attach the history of the store at `store` to `conn` read-only as</td></tr>
-<tr class="lf-code-row" data-line="433"><td class="lf-ln lf-ln-single">433</td><td>/// `history`, so readers name `history.session_history` and `history.turns`,</td></tr>
-<tr class="lf-code-row" data-line="434"><td class="lf-ln lf-ln-single">434</td><td>/// initializing absent or empty history only on a writable open. Readers</td></tr>
-<tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>/// see an unreachable file as empty and we record the gap.</td></tr>
-<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>pub(crate) fn attach(conn: &amp;Connection, store: &amp;Path) {</td></tr>
-<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>    let attached = (|| -&gt; StoreResult&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>        if history_path(store).exists() {</td></tr>
-<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>            attach_existing(conn, store)?;</td></tr>
-<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>            // SQLite can attach a file before its creator commits the schema.</td></tr>
-<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>            if !uninitialized(conn)? {</td></tr>
-<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>                return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="444"><td class="lf-ln lf-ln-single">444</td><td>            conn.execute_batch(&quot;DETACH history&quot;)?;</td></tr>
-<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="446"><td class="lf-ln lf-ln-single">446</td><td>        if conn.is_readonly(&quot;main&quot;)? {</td></tr>
-<tr class="lf-code-row" data-line="447"><td class="lf-ln lf-ln-single">447</td><td>            attach_empty(conn);</td></tr>
-<tr class="lf-code-row" data-line="448"><td class="lf-ln lf-ln-single">448</td><td>            return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="449"><td class="lf-ln lf-ln-single">449</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="450"><td class="lf-ln lf-ln-single">450</td><td>        open_writer(store)?;</td></tr>
-<tr class="lf-code-row" data-line="451"><td class="lf-ln lf-ln-single">451</td><td>        attach_existing(conn, store)</td></tr>
-<tr class="lf-code-row" data-line="452"><td class="lf-ln lf-ln-single">452</td><td>    })();</td></tr>
-<tr class="lf-code-row" data-line="453"><td class="lf-ln lf-ln-single">453</td><td>    if let Err(error) = attached {</td></tr>
-<tr class="lf-code-row" data-line="454"><td class="lf-ln lf-ln-single">454</td><td>        RecordingGap::default().note(FILE, &amp;error);</td></tr>
-<tr class="lf-code-row" data-line="455"><td class="lf-ln lf-ln-single">455</td><td>        attach_empty(conn);</td></tr>
-<tr class="lf-code-row" data-line="456"><td class="lf-ln lf-ln-single">456</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="457"><td class="lf-ln lf-ln-single">457</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<p>One thing to know when reading it: the pool rule keys on "history is attached read-only", so a connection whose history fell back to the stand-in after an unreachable file also skips the pool. That costs a reopen per request while the gap lasts and nothing else.</p>
-
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. &quot;Verification read&quot; is spelled in three places</span>
+    <span class="lf-decision-title">1. The settings cutover doc and this runbook describe the Machine name separately</span>
+    <span class="lf-decision-rec">Recommended: Leave for the runbook owner</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Separate outcome</em>, a two-line cross-link. <code>docs/dev/cutover-settings.md</code> arrived with the sync and says "The shared runbook owner will reconcile C.1.2 and C.2.2 separately." It and <code>docs/dev/cutover-verification.md</code> agree on the fact: the first normal boot copies <code>machine.public</code> from the file and writes <code>NULL</code> when the key is absent. They differ only in the remedy's timing. The runbook says to fix the file before resume, because a held CLI refuses <code>lf config set</code>. The settings doc gives <code>lf config set --global machine.public</code> for after start. Both work. Neither links the other.</p>
+</div>
+  <div data-choice="f1" data-label="1. The settings cutover doc and this runbook describe the Machine name separately">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">2. &quot;Verification read&quot; is spelled in three places</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome</em>, about 30 lines. <code>Effect::Read</code> covers Git, harness probes and operations that open a writable store, so the catalog has no word for "touches nothing". A <code>held: bool</code> on <code>OperationSpec</code> would move the server list into <code>server/catalog.rs</code>. The CLI list stays, because some commands act before they reach the server. Safe as built.</p>
+  <p><em>Separate outcome</em>, about 30 lines, unchanged from last pass. <code>Effect::Read</code> covers Git, harness probes and operations that open a writable store, so the catalog has no word for "touches nothing". A <code>held: bool</code> on <code>OperationSpec</code> would move the server list into <code>server/catalog.rs</code>. The CLI list stays. Safe as built.</p>
   <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:928-954</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="928"><td class="lf-ln lf-ln-single">928</td><td>    // Effect::Read includes Git, harness probes and writable store opens.</td></tr>
 <tr class="lf-code-row" data-line="929"><td class="lf-ln lf-ln-single">929</td><td>    // Subscriptions and operations outside this set stay off during verification.</td></tr>
@@ -1208,23 +1255,7 @@ LF_INSTALL_HOLD=1 lf install server  # unchanged: the released shell's children 
 <tr class="lf-code-row" data-line="954"><td class="lf-ln lf-ln-single">954</td><td>    }</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="1. &quot;Verification read&quot; is spelled in three places">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. A live Session&#39;s hook gets the held error</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Note, not observed.</em> <code>__context-block</code> and <code>__run</code> exit 1 with the held message. The cutover stops agents first. Before recommending <code>lf server hold</code> on a working Machine, check on a temp home and make hook entry points exit 0.</p>
-</div>
-  <div data-choice="f2" data-label="2. A live Session&#39;s hook gets the held error">
+  <div data-choice="f2" data-label="2. &quot;Verification read&quot; is spelled in three places">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1234,13 +1265,29 @@ LF_INSTALL_HOLD=1 lf install server  # unchanged: the released shell's children 
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Ordinary upgrades still let the old server write during migration</span>
+    <span class="lf-decision-title">3. A live Session&#39;s hook gets the held error</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note, not observed.</em> <code>__context-block</code> and <code>__run</code> exit 1 with the held message. The cutover stops agents first. Before recommending <code>lf server hold</code> on a working Machine, check on a temp home and make hook entry points exit 0.</p>
+</div>
+  <div data-choice="f3" data-label="3. A live Session&#39;s hook gets the held error">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. Ordinary upgrades still let the old server write during migration</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
   <p><em>Separate outcome</em>, owned by <code data-no-check>ed2bc9</code>. The fence arms only on a planning-epoch change. An explicit hold drains the server first, so the cutover is covered.</p>
 </div>
-  <div data-choice="f3" data-label="3. Ordinary upgrades still let the old server write during migration">
+  <div data-choice="f4" data-label="4. Ordinary upgrades still let the old server write during migration">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1251,10 +1298,11 @@ LF_INSTALL_HOLD=1 lf install server  # unchanged: the released shell's children 
 <h3>Still unobserved</h3>
 <ul>
   <li>Desktop against a held server (every <code>Subscribe</code> refused). The runbook keeps it quit and promotion does not reopen it under a hold.</li>
-  <li><code>docs/dev/cutover-writers.md</code> from <code data-no-check>ed2bc9</code> is named by the runbook and absent on this branch. <code>docs/dev/cutover-rollback.md</code> arrived with the sync.</li>
+  <li><code>docs/dev/cutover-writers.md</code> from <code data-no-check>ed2bc9</code> is named by the runbook and absent on this branch.</li>
+  <li>A finished CI run on the compressed code.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a7874d"},"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","base":"5c070389a01a6b579973806c8ae951d1106e8e04","head":"717c290525","path":".lf/scratch/concept-review.html","build_id":"9602e1286fac3819","protocol":{"revision":26,"min_revision":26}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a7874d"},"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","base":"a48d252a01386a2d850cea9131a2508f3126abc8","head":"5ee9a0d10e","path":".lf/scratch/concept-review.html","build_id":"b9e0cd21c55fb415","protocol":{"revision":26,"min_revision":26}}</script>
 <script>
 (function () {
   "use strict";

@@ -945,14 +945,25 @@ pub(super) fn apply_here(
 ) -> Result<PlanApplyResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = channel(store, &request.scope)?;
+    let tracker = if let Some(repository) = request.scope.repository_id() {
+        loopflow_execution::ops::tracker::try_local_tracker(store, Path::new(&repo)).map_err(
+            |lookup| {
+                // Do not send the underlying file contents or path to the spoke.
+                Error::new(
+                    ErrorCode::Unavailable,
+                    format!("the hub could not {lookup} for repository {repository}"),
+                )
+            },
+        )?
+    } else {
+        None
+    };
     let not_taken = store
         .receive_plan_upload(
             &repo,
             request,
             &store::ownership::machine_names(store)?,
-            request.scope.repository_id().and_then(|_| {
-                loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo))
-            }),
+            tracker,
         )
         .map_err(|error| served_store_error(&error, "the hub"))?;
     Ok(PlanApplyResponse {
@@ -1251,6 +1262,8 @@ mod tests {
     use loopflow_storage::work::task::{NewTask, TaskUpdate};
     use rusqlite::Connection;
     use std::path::{Path, PathBuf};
+
+    mod linked_upload;
 
     struct TestHub<'a, F>(&'a SqliteStore, F);
 

@@ -137,10 +137,27 @@ pub fn local_tracker(
     store: &loopflow_storage::sqlite::SqliteStore,
     repo: &Path,
 ) -> Option<TrackerKind> {
-    let tracker = queued_tracker(repo)?;
-    super::plan_hub::carries_tracker(store, &repo.to_string_lossy())
-        .ok()?
-        .then_some(tracker)
+    try_local_tracker(store, repo).ok().flatten()
+}
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum TrackerLookupError {
+    #[error("read tracker settings")]
+    Settings(#[from] crate::error::LoadError),
+    #[error("determine which Machine handles the tracker")]
+    Authority(#[from] anyhow::Error),
+}
+
+/// Upload acceptance needs a definite decision before it can save a receipt.
+pub fn try_local_tracker(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    repo: &Path,
+) -> Result<Option<TrackerKind>, TrackerLookupError> {
+    let Some(tracker) = configured_tracker(repo)? else {
+        return Ok(None);
+    };
+    Ok(super::plan_hub::carries_tracker(store, &repo.to_string_lossy())?.then_some(tracker))
 }
 
 pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {

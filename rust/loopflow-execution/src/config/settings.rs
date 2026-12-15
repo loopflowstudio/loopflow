@@ -171,6 +171,7 @@ impl EffectiveSetting {
 pub struct ResolvedSettings {
     pub config: Config,
     pub settings: BTreeMap<String, EffectiveSetting>,
+    pub(super) invalid_tracker: bool,
 }
 
 impl ResolvedSettings {
@@ -733,16 +734,18 @@ pub(crate) fn filter_file_preferences(
     file: &std::path::Path,
     source: ConfigSource,
     scope: SettingScope,
-) {
+) -> Option<Value> {
     if !value.is_mapping() && !value.is_null() {
         super::reader::warn(file, None, "skipping settings that are not a mapping");
         *value = Value::Mapping(Default::default());
     }
     super::normalize_preferences(value);
+    let planning = value.get("planning").cloned();
     _filter_file_structure(value, &mut Vec::new(), file, source, scope);
-    let Some(root) = value.as_mapping_mut() else {
-        return;
-    };
+    let root = value.as_mapping_mut()?;
+    // Structure filtering removes clears and out-of-scope declarations. Keep
+    // the original tracker for delivery even if preference recovery drops it.
+    let planning = planning.filter(|_| root.contains_key("planning"));
     _validate_or_filter_block(root, Vec::new(), file);
     if let Some(skills) = root.get_mut("skills").and_then(Value::as_mapping_mut) {
         for (skill_key, target) in skills.iter_mut() {
@@ -787,6 +790,7 @@ pub(crate) fn filter_file_preferences(
             }
         }
     }
+    planning
 }
 
 /// Account routing preferences the released lf still reads from personal
@@ -1077,6 +1081,7 @@ pub(crate) fn resolve_with(
             target: SettingTarget::General,
             value: defaults,
         },
+        None,
     ));
     if let Some(skill) = skill {
         candidates.extend(
@@ -1087,6 +1092,7 @@ pub(crate) fn resolve_with(
                     (
                         Position::file(candidate.source, candidate.scope, 0),
                         candidate,
+                        None,
                     )
                 }),
         );
@@ -1130,11 +1136,12 @@ pub(crate) fn resolve_with(
             }
             super::files::remove_leaves(&mut layer.value, &stored);
         }
-        if file_filtered {
-            filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope);
+        let mut planning = if file_filtered {
+            filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope)
         } else {
             super::normalize_preferences(&mut layer.value);
-        }
+            layer.value.get("planning").cloned()
+        };
         if layer.value.is_null() {
             continue;
         }
@@ -1163,6 +1170,7 @@ pub(crate) fn resolve_with(
                     target,
                     value: value.clone(),
                 },
+                planning.take(),
             ));
         }
     }
@@ -1181,11 +1189,17 @@ pub(crate) fn resolve_with(
             (*position == Position::PersonalGlobal) == is_work_locator(&candidate.locator),
         )
     };
-    candidates.sort_by_key(|(position, candidate)| priority(position, candidate));
+    candidates.sort_by_key(|(position, candidate, _)| priority(position, candidate));
     let mut explanations: BTreeMap<String, EffectiveSetting> = BTreeMap::new();
     let mut ranks = BTreeMap::new();
     let mut merged = Value::Mapping(Default::default());
-    for (position, mut candidate) in candidates {
+    let mut invalid_tracker = false;
+    for (position, mut candidate, planning) in candidates {
+        // Like planning itself, each higher declaration replaces the last.
+        if let Some(declaration) = planning {
+            invalid_tracker = candidate.value.get("planning") != Some(&declaration)
+                && serde_yaml_ng::from_value::<super::TrackerConfig>(declaration).is_err();
+        }
         let mut values = std::mem::replace(&mut candidate.value, Value::Null);
         if let Some(map) = values.as_mapping_mut() {
             if let Some(value) = map.get_mut("machine") {
@@ -1367,6 +1381,7 @@ pub(crate) fn resolve_with(
     Ok(ResolvedSettings {
         config,
         settings: explanations,
+        invalid_tracker,
     })
 }
 

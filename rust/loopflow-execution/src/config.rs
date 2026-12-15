@@ -722,9 +722,13 @@ fn selected_wave(
 
 /// The repository's tracker, resolved once per bounded planning hook.
 pub fn load_planning_transport(repo_root: &Path) -> Result<Option<TrackerConfig>, LoadError> {
-    Ok(load_config(Some(repo_root))?
-        .unwrap_or_default()
-        .planning_transport())
+    let settings = resolved(Some(repo_root), None)?;
+    if settings.invalid_tracker {
+        return Err(LoadError::InvalidSetting(
+            "invalid repository tracker settings".into(),
+        ));
+    }
+    Ok(settings.config.planning_transport())
 }
 
 /// A position's declarations with their authoring provenance.

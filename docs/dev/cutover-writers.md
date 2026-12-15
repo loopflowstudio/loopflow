@@ -121,7 +121,9 @@ Wait for exit. Only for a stuck process with no work left to flush, recheck its 
 
 ## 5. Verify the promoted build under the hold
 
-Recheck the schedule and supervisor freeze and repeat `cutover_inventory` immediately after the switch. An automatic restart invalidates the hold. Once C.2.2 starts the candidate server for verification, use the promoted entry in a fresh Bash shell with the same target home and `jq`. Re-establish `store_home`, `domain` and the inventory function.
+Immediately after the switch, verify that schedules and supervisors remain frozen and rerun `cutover_inventory`. An automatic restart invalidates the hold.
+
+The candidate must include verification hold support (#2192). Once C.2.2 starts the candidate server, use the promoted entry in a fresh Bash shell with the same target home and `jq`. Restore `store_home`, `domain` and the inventory function.
 
 Set `expected_socket`, `expected_revision` (protocol), `expected_sha256`, `expected_source` (CLI source revision) and `expected_head` (last migration) from the independent records in step 1. Check the ledger count and last row in C.2.2 against the same record. The candidate including #2191 has 166 rows ending in `fresh_reopened_checkpoint_generation`.
 
@@ -152,7 +154,7 @@ held_instance=$(candidate_instance) &&
   cutover_inventory
 ```
 
-Require the chain to exit zero. While held, Doctor returns after the store check and the `verification-hold` warning. **Use the manual inventory for old binaries and strays.** Require zero old processes or old file holders. Match every remaining target PID, including the lock owner and any SQLite holder, to a verified new executable. If an old writer touched the migrated store, keep work paused and escalate for a data check. Stopping it cannot undo a write.
+Require the chain to exit zero. While held, Doctor returns after the store check and the `verification-hold` warning. **Verify zero old processes and file holders manually.** Match every remaining target PID, including the lock owner and every SQLite holder, to a verified new executable. If an old writer touched the migrated store, keep work paused and escalate for a data check. Stopping it cannot undo a write.
 
 ## 6. Restore only after coordinated approval
 

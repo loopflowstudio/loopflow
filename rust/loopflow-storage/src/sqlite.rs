@@ -98,23 +98,6 @@ pub const SQLITE_WRITE_BUSY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Bytes of write-ahead log kept on disk after a checkpoint resets it.
 const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 
-/// Why an ordinary open refuses a shared store this build is ahead of, and the fix.
-fn unapplied_message(path: &Path, pending: &str) -> String {
-    if super::migration_runner::unmerged_migrations().contains(&pending) {
-        format!(
-            "shared store {} does not have this build's unmerged migration {pending}; \
-             run this build with a private LF_HOME",
-            path.display()
-        )
-    } else {
-        format!(
-            "shared store {} does not have migration {pending} yet; run `lf install` to \
-             finish installing this build",
-            path.display()
-        )
-    }
-}
-
 /// Writers that skip the migration runner still need WAL. An open on an
 /// existing WAL database can stay a read without taking the migration lock.
 fn ensure_wal(conn: &Connection, path: &Path) -> StoreResult<()> {
@@ -354,39 +337,36 @@ fn read_connection(path: &Path) -> StoreResult<Connection> {
     Ok(conn)
 }
 
-fn validate_shared_read_only(
+fn validate_frontier(
     path: &Path,
+    shared: bool,
     build: &super::migration_runner::MigrationBuild,
     conn: &Connection,
 ) -> StoreResult<()> {
-    if let Some(pending) = super::migration_runner::validate_sqlite_schema(build, conn)? {
-        return Err(StoreError::InvalidData(unapplied_message(path, pending)));
-    }
-    Ok(())
-}
-
-fn validate_private_home(
-    path: &Path,
-    build: &super::migration_runner::MigrationBuild,
-    conn: &Connection,
-) -> StoreResult<()> {
-    // A private home holds exactly this build's schema; one changed outside lf
-    // is never repaired.
-    let pending =
-        super::migration_runner::validate_sqlite_schema(build, conn).map_err(|error| {
-            StoreError::InvalidData(format!(
-                "{error}\nDatabase: {}\nA private LF_HOME is disposable: start a fresh one; \
-                 lf will not repair it.",
-                path.display()
-            ))
-        })?;
-    if let Some(pending) = pending {
-        return Err(StoreError::InvalidData(format!(
-            "{} needs migration {pending} before read-only verification",
-            path.display()
-        )));
-    }
-    Ok(())
+    let path = path.display();
+    let message = match super::migration_runner::validate_sqlite_schema(build, conn) {
+        Ok(None) => return Ok(()),
+        Ok(Some(pending)) if !shared => format!(
+            "{path} needs migration {} before read-only verification",
+            pending.version
+        ),
+        Ok(Some(pending)) if pending.merged => format!(
+            "shared store {path} does not have migration {} yet; run `lf install` to \
+             finish installing this build",
+            pending.version
+        ),
+        Ok(Some(pending)) => format!(
+            "shared store {path} does not have this build's unmerged migration {}; \
+             run this build with a private LF_HOME",
+            pending.version
+        ),
+        Err(error) if shared => return Err(error),
+        Err(error) => format!(
+            "{error}\nDatabase: {path}\nA private LF_HOME is disposable: start a fresh one; \
+             lf will not repair it."
+        ),
+    };
+    Err(StoreError::InvalidData(message))
 }
 
 fn require_existing_database(path: &Path, may_apply_migrations: bool) -> StoreResult<bool> {
@@ -745,7 +725,6 @@ impl SqliteStore {
         token_key: token_crypto::TokenKeySource,
     ) -> StoreResult<Self> {
         let existing_database = require_existing_database(path, may_apply_migrations)?;
-        let require_shared = shared_database && !may_apply_migrations;
 
         let pooled = existing_database
             .then(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::Write))
@@ -791,26 +770,23 @@ impl SqliteStore {
             (conn, history, key, true)
         };
 
-        if !require_shared {
+        if may_apply_migrations {
             // Serialize initial migration too: concurrent first opens otherwise
             // contend on BEGIN EXCLUSIVE and can outrun SQLite's busy timeout.
             super::migration_runner::apply_sqlite_with_backup(build, &conn, path, observers)?;
             conn.busy_timeout(busy)?;
         }
         let stamp = stamp_for(&conn, Validation::Current, may_apply_migrations);
-        if require_shared {
-            validate_shared_read_only(path, build, &conn)?;
-            if fresh_conn {
-                ensure_wal(&conn, path)?;
-            }
-        } else if existing_database && !shared_database {
-            validate_private_home(path, build, &conn)?;
-        } else {
-            // A different upgrader may have committed since the migration lock was released.
+        if may_apply_migrations && (shared_database || !existing_database) {
+            // Another upgrader may have committed since the migration lock was released.
             super::migration_runner::check_reader_floor(&conn)?;
+        } else {
+            validate_frontier(path, shared_database, build, &conn)?;
         }
         if may_apply_migrations {
             migrate_plaintext_provider_tokens(&mut conn, token_key)?;
+        } else if fresh_conn {
+            ensure_wal(&conn, path)?;
         }
         if fresh_conn {
             crate::history::attach(&conn, path);
@@ -892,11 +868,7 @@ impl SqliteStore {
             {
                 migrate()?;
             }
-            if shared_database {
-                validate_shared_read_only(path, build, conn)
-            } else {
-                validate_private_home(path, build, conn)
-            }
+            validate_frontier(path, shared_database, build, conn)
         })
     }
 

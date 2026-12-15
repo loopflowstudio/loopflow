@@ -73,7 +73,7 @@ pub fn pending_install_migrations(
     super::migration_runner::pending_install_migrations(&build(), conn)
 }
 
-pub fn validate_sqlite(conn: &rusqlite::Connection) -> StoreResult<Option<&'static str>> {
+pub fn validate_sqlite(conn: &rusqlite::Connection) -> StoreResult<Option<&'static Migration>> {
     super::migration_runner::validate_sqlite(&build(), conn)
 }
 

@@ -425,12 +425,14 @@ fn inspect_store(path: &Path) -> StoreReport {
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(anyhow::Error::from)
-        .and_then(|connection| {
-            latest_applied_migration = migrations::latest_applied_version_sqlite(&connection)?;
+        .and_then(|mut connection| {
+            let snapshot = connection.savepoint()?;
+            latest_applied_migration = migrations::latest_applied_version_sqlite(&snapshot)?;
             // A private home migrates itself on its next open.
-            match migrations::validate_sqlite(&connection)? {
+            match migrations::validate_sqlite(&snapshot)? {
                 Some(pending) if !custom_home_selected() => Err(StoreError::InvalidData(format!(
-                    "selected database is missing {pending}; run `lf install` to finish installing this build"
+                    "selected database is missing {}; run `lf install` to finish installing this build",
+                    pending.version
                 )).into()),
                 _ => Ok(()),
             }

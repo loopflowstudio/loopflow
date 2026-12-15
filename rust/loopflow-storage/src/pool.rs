@@ -355,20 +355,46 @@ fn ledger_fingerprint(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use rusqlite::Connection;
 
     use super::{idle_count, PoolMode};
     use crate::sqlite::{SqliteStore, SQLITE_WRITE_BUSY_TIMEOUT};
     use crate::test_fixture;
-    use crate::token_crypto::TokenCryptoError;
-    use crate::{CredentialType, ProviderToken};
+    use crate::token_crypto::{TokenCryptoError, TokenKeySource};
+    use crate::{CredentialType, ProviderToken, StoreResult};
 
     fn unavailable_key() -> Result<[u8; 32], TokenCryptoError> {
         Err(TokenCryptoError::KeyRetrieval("key unavailable".into()))
     }
 
-    fn fixed_key() -> Result<[u8; 32], TokenCryptoError> {
-        Ok([9u8; 32])
+    fn open_writer(
+        path: &Path,
+        shared: bool,
+        may_apply: bool,
+        key: TokenKeySource,
+    ) -> StoreResult<SqliteStore> {
+        SqliteStore::open_prepared(
+            path,
+            shared,
+            may_apply,
+            SQLITE_WRITE_BUSY_TIMEOUT,
+            &test_fixture::build(),
+            &test_fixture::observers(),
+            key,
+        )
+    }
+
+    fn validated_reader(path: &Path, shared: bool, may_apply: bool) -> StoreResult<SqliteStore> {
+        SqliteStore::open_read_only_validated(
+            path,
+            shared,
+            may_apply,
+            &test_fixture::build(),
+            &test_fixture::observers(),
+            test_fixture::key,
+        )
     }
 
     fn conn_handle(store: &SqliteStore) -> usize {
@@ -382,34 +408,14 @@ mod tests {
     fn sequential_opens_reuse_one_physical_connection() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
-        let build = test_fixture::build();
-        let observers = test_fixture::observers();
 
         // First open creates and migrates the DB, then returns the warm connection to the pool.
-        let first = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let first = open_writer(&path, false, true, test_fixture::key).unwrap();
         let first_handle = conn_handle(&first);
         drop(first);
         assert_eq!(idle_count(&path, PoolMode::Write), 1);
 
-        let second = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let second = open_writer(&path, false, true, test_fixture::key).unwrap();
         assert_eq!(idle_count(&path, PoolMode::Write), 0);
         assert_eq!(
             conn_handle(&second),
@@ -420,19 +426,13 @@ mod tests {
         drop(second);
         assert_eq!(idle_count(&path, PoolMode::Write), 1);
 
-        let ro_first = SqliteStore::open_read_only_validated(
-            &path, false, true, &build, &observers, fixed_key,
-        )
-        .unwrap();
+        let ro_first = validated_reader(&path, false, true).unwrap();
         let ro_handle = conn_handle(&ro_first);
         ro_first.health_check().unwrap();
         drop(ro_first);
         assert_eq!(idle_count(&path, PoolMode::ReadOnly), 1);
 
-        let ro_second = SqliteStore::open_read_only_validated(
-            &path, false, true, &build, &observers, fixed_key,
-        )
-        .unwrap();
+        let ro_second = validated_reader(&path, false, true).unwrap();
         assert_eq!(
             conn_handle(&ro_second),
             ro_handle,
@@ -447,8 +447,6 @@ mod tests {
     fn token_key_is_per_caller_and_never_pooled() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
-        let build = test_fixture::build();
-        let observers = test_fixture::observers();
 
         let token = ProviderToken {
             provider: "linear".into(),
@@ -461,30 +459,12 @@ mod tests {
             credential_type: CredentialType::OAuth,
         };
 
-        let writer = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let writer = open_writer(&path, false, true, test_fixture::key).unwrap();
         let handle = conn_handle(&writer);
         writer.upsert_provider_token(&token).unwrap();
         drop(writer);
 
-        let denied = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            unavailable_key,
-        )
-        .unwrap();
+        let denied = open_writer(&path, false, true, unavailable_key).unwrap();
         assert_eq!(conn_handle(&denied), handle);
         assert!(
             denied.get_provider_token("linear").is_err(),
@@ -492,54 +472,20 @@ mod tests {
         );
         drop(denied);
 
-        let allowed = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let allowed = open_writer(&path, false, true, test_fixture::key).unwrap();
         assert_eq!(conn_handle(&allowed), handle);
         assert_eq!(allowed.get_provider_token("linear").unwrap(), Some(token));
     }
 
     #[test]
     fn ddl_and_data_only_schema_changes_trigger_revalidation_and_refuse_behind_store() {
-        let build = test_fixture::build();
-        let observers = test_fixture::observers();
-
         // 1. Data-only change to `schema_migrations` (no DDL, schema_version unchanged):
         // removing the head migration makes the store behind this binary, which a
         // pooled shared checkout must detect and refuse.
         let dir1 = tempfile::tempdir().unwrap();
         let path1 = dir1.path().join("loopflow.db");
-        drop(
-            SqliteStore::open_prepared(
-                &path1,
-                false,
-                true,
-                SQLITE_WRITE_BUSY_TIMEOUT,
-                &build,
-                &observers,
-                fixed_key,
-            )
-            .unwrap(),
-        );
-        drop(
-            SqliteStore::open_prepared(
-                &path1,
-                true,
-                false,
-                SQLITE_WRITE_BUSY_TIMEOUT,
-                &build,
-                &observers,
-                fixed_key,
-            )
-            .unwrap(),
-        );
+        drop(open_writer(&path1, false, true, test_fixture::key).unwrap());
+        drop(open_writer(&path1, true, false, test_fixture::key).unwrap());
 
         let external = Connection::open(&path1).unwrap();
         let head = crate::migration_runner::latest_known_version();
@@ -548,17 +494,9 @@ mod tests {
             .unwrap();
         drop(external);
 
-        let err = SqliteStore::open_prepared(
-            &path1,
-            true,
-            false,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap_err()
-        .to_string();
+        let err = open_writer(&path1, true, false, test_fixture::key)
+            .unwrap_err()
+            .to_string();
         assert!(
             err.contains(&head),
             "pooled connection must detect data-only migration change and refuse behind store: {err}"
@@ -568,51 +506,22 @@ mod tests {
         // checkout revalidates and keeps working.
         let dir2 = tempfile::tempdir().unwrap();
         let path2 = dir2.path().join("loopflow.db");
-        drop(
-            SqliteStore::open_prepared(
-                &path2,
-                false,
-                true,
-                SQLITE_WRITE_BUSY_TIMEOUT,
-                &build,
-                &observers,
-                fixed_key,
-            )
-            .unwrap(),
-        );
-        let shared = SqliteStore::open_prepared(
-            &path2,
-            true,
-            false,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        drop(open_writer(&path2, false, true, test_fixture::key).unwrap());
+        let shared = open_writer(&path2, true, false, test_fixture::key).unwrap();
         let handle = conn_handle(&shared);
         drop(shared);
 
         let external = Connection::open(&path2).unwrap();
         crate::migration_runner::apply_newer_migration(
-            &observers,
-            &build,
+            &test_fixture::observers(),
+            &test_fixture::build(),
             &external,
             "CREATE TABLE extra_pool_check (id TEXT PRIMARY KEY);",
         )
         .unwrap();
         drop(external);
 
-        let after_ddl = SqliteStore::open_prepared(
-            &path2,
-            true,
-            false,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let after_ddl = open_writer(&path2, true, false, test_fixture::key).unwrap();
         assert_eq!(conn_handle(&after_ddl), handle);
         after_ddl.health_check().unwrap();
     }
@@ -624,7 +533,7 @@ mod tests {
         crate::test_database::copy(&path).unwrap();
         let writer = Connection::open(&path).unwrap();
         crate::instrumentation::enable_request_tracing();
-        let read = || drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
+        let read = || drop(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
         read();
         let (_, idle) = crate::instrumentation::capture(read);
         let rows = writer
@@ -641,23 +550,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
         crate::test_database::copy(&path).unwrap();
-        let validated = || {
-            SqliteStore::open_read_only_validated(
-                &path,
-                true,
-                false,
-                &test_fixture::build(),
-                &test_fixture::observers(),
-                fixed_key,
-            )
-        };
-        drop(validated().unwrap());
+        drop(validated_reader(&path, true, false).unwrap());
         Connection::open(&path)
             .unwrap()
             .execute("CREATE TABLE unexpected (id INTEGER)", [])
             .unwrap();
-        drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
-        let error = validated().unwrap_err().to_string();
+        drop(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
+        let error = validated_reader(&path, true, false)
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("schema differs"), "{error}");
     }
 
@@ -665,23 +566,8 @@ mod tests {
     fn pooled_and_fresh_connections_refuse_a_data_only_break() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
-        let build = test_fixture::build();
-        let observers = test_fixture::observers();
-        let write = |advance| {
-            SqliteStore::open_prepared(
-                &path,
-                true,
-                advance,
-                SQLITE_WRITE_BUSY_TIMEOUT,
-                &build,
-                &observers,
-                fixed_key,
-            )
-        };
-        let read = || SqliteStore::open_read_only(&path, fixed_key);
-        let validated = || {
-            SqliteStore::open_read_only_validated(&path, true, false, &build, &observers, fixed_key)
-        };
+        let write = |advance| open_writer(&path, true, advance, test_fixture::key);
+        let read = || SqliteStore::open_read_only(&path, test_fixture::key);
         drop(write(true).unwrap());
         drop(read().unwrap());
         assert_eq!(idle_count(&path, PoolMode::Write), 1);
@@ -689,8 +575,8 @@ mod tests {
 
         let external = Connection::open(&path).unwrap();
         let newer = crate::migration_runner::apply_newer_migration(
-            &observers,
-            &build,
+            &test_fixture::observers(),
+            &test_fixture::build(),
             &external,
             test_fixture::BREAKING_REWRITE,
         )
@@ -700,7 +586,7 @@ mod tests {
             read().unwrap_err(),
             write(true).unwrap_err(),
             read().unwrap_err(),
-            validated().unwrap_err(),
+            validated_reader(&path, true, false).unwrap_err(),
             crate::sqlite::read_task_branches(&path).unwrap_err(),
         ] {
             let message = err.to_string();
@@ -712,27 +598,26 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_reader_cannot_certify_an_outdated_frontier() {
+    fn plain_reads_do_not_authorize_pending_migrations() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
         let build = test_fixture::build();
-        let observers = test_fixture::observers();
         let conn = Connection::open(&path).unwrap();
-        crate::migration_runner::apply_all_but_head(&observers, &build, &conn).unwrap();
+        crate::migration_runner::apply_all_but_head(&test_fixture::observers(), &build, &conn)
+            .unwrap();
 
-        let validated = |shared, may_apply| {
-            SqliteStore::open_read_only_validated(
-                &path, shared, may_apply, &build, &observers, fixed_key,
-            )
-        };
         let head = crate::migration_runner::latest_known_version();
         for shared in [true, false] {
-            drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
-            let error = validated(shared, false).unwrap_err().to_string();
-            assert!(error.contains(&head), "{error}");
+            drop(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
+            for error in [
+                validated_reader(&path, shared, false).unwrap_err(),
+                open_writer(&path, shared, false, test_fixture::key).unwrap_err(),
+            ] {
+                assert!(error.to_string().contains(&head), "{error}");
+            }
             assert!(crate::migration_runner::requires_migration_sqlite(&build, &conn).unwrap());
         }
-        validated(false, true).unwrap();
+        validated_reader(&path, false, true).unwrap();
         assert_eq!(
             crate::migration_runner::latest_version_sqlite(&build, &conn).unwrap(),
             head
@@ -743,19 +628,8 @@ mod tests {
     fn mid_transaction_and_escaped_conn_are_not_returned_to_pool() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
-        let build = test_fixture::build();
-        let observers = test_fixture::observers();
 
-        let store = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let store = open_writer(&path, false, true, test_fixture::key).unwrap();
         // Leave connection mid-transaction before drop.
         store
             .conn
@@ -770,16 +644,7 @@ mod tests {
             "mid-transaction connection must be closed, not pooled"
         );
 
-        let fresh = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let fresh = open_writer(&path, false, true, test_fixture::key).unwrap();
         assert!(fresh.conn.lock().unwrap().is_autocommit());
         // Escape a clone of `conn` past drop.
         let escaped = fresh.conn.clone();
@@ -799,33 +664,14 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
-        let build = test_fixture::build();
-        let observers = test_fixture::observers();
 
-        let store = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        )
-        .unwrap();
+        let store = open_writer(&path, false, true, test_fixture::key).unwrap();
         drop(store);
         assert_eq!(idle_count(&path, PoolMode::Write), 1);
 
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let opened = SqliteStore::open_prepared(
-            &path,
-            false,
-            true,
-            SQLITE_WRITE_BUSY_TIMEOUT,
-            &build,
-            &observers,
-            fixed_key,
-        );
-        let read_only = SqliteStore::open_read_only(&path, fixed_key);
+        let opened = open_writer(&path, false, true, test_fixture::key);
+        let read_only = SqliteStore::open_read_only(&path, test_fixture::key);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
 
         assert!(

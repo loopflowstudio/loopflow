@@ -20,7 +20,7 @@ uv run python scripts/schema_page.py            # regenerate SCHEMA.md
 
 ## Reader compatibility
 
-On open or revalidation, `lf` checks `schema_migrations.reader_floor` on every migration it does not know. A non-null floor names the migration a build must know to keep using the store. Known rows can contain legacy release numbers, so their floors are ignored.
+On open or revalidation, `lf` checks `schema_migrations.reader_floor` for unknown migrations. Each non-null floor names a migration the build must know. Known rows can contain legacy release numbers, so their floors are ignored.
 
 | Migration marker | Recorded floor |
 |---|---|
@@ -33,4 +33,6 @@ For example, a contract with `-- expand: retire_step6_remnants` can drop `dashbo
 - Mark incompatible data rewrites with `-- breaks: <reason>`. CI detects structural drops only.
 - If a retired member is in `leaving_guard::STILL_READ`, repeat its `-- leaving:` mark when removing the last read and the exception. This restarts staging. Name that migration in the contract or use `-- breaks:` if no such step exists.
 
-The guard runs on read-write, read-only and unmigrated opens, and on pooled checkout after a schema or ledger change. `lf doctor --json` reports refusals in `store.migration_error`. Promotion also rejects a candidate behind the store after an additive upgrade.
+Plain readers, including unmigrated opens, check only reader floors. Pooled readers repeat that check when the ledger changes. Validated readers and writers also check the schema and pending migrations.
+
+`lf doctor --json` reports refusals in `store.migration_error`. Promotion rejects a candidate behind the store even after an additive upgrade.

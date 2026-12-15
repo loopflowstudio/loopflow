@@ -118,9 +118,6 @@ impl MoveReceipt {
     /// a released receiver without `continue_stopped`.
     /// LOO-1233 removes the legacy fallback after released receivers drain.
     pub fn decode(bytes: &[u8]) -> Result<(ArrivalReceipt, Option<bool>)> {
-        if let Ok(reply) = serde_json::from_slice::<Self>(bytes) {
-            return Ok((reply.receipt, Some(reply.continue_stopped)));
-        }
         let wire: Value = serde_json::from_slice(bytes)?;
         if wire
             .as_object()
@@ -542,11 +539,9 @@ fn claim_for(store: &SqliteStore, task: &Task, to: &MachineId) -> Result<TaskOwn
 /// only once its pid is proven to be that recorded Process. Returns the
 /// stopped Graph, if one was running.
 async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedGraph>> {
-    let live_pid = |pid: Option<u32>, birth: Option<i64>| {
-        pid.zip(birth).filter(|&(pid, birth)| {
-            crate::process::os_process::process_identity_evidence(pid, birth)
-                == ProcessIdentityEvidence::Live
-        })
+    let is_live = |pid: u32, birth: i64| {
+        crate::process::os_process::process_identity_evidence(pid, birth)
+            == ProcessIdentityEvidence::Live
     };
     let live = |run: &Execution| {
         crate::process::RecordedProcess::from(run).evidence() == ProcessIdentityEvidence::Live
@@ -570,7 +565,9 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
         })
         .filter(|process| live(process))
         .filter_map(|process| {
-            live_pid(process.pid, process.os_started_at)
+            process
+                .pid
+                .zip(process.os_started_at)
                 .map(|(pid, birth)| (process.id, pid, birth))
         })
         .collect();
@@ -586,7 +583,7 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
                             .unwrap_or_else(|| row.step.clone()),
                     );
                 }
-                if let Some((pid, birth)) = live_pid(carrier.pid, carrier.os_started_at) {
+                if let Some((pid, birth)) = carrier.pid.zip(carrier.os_started_at) {
                     if !processes.iter().any(|(id, existing_pid, existing_birth)| {
                         *id == carrier.id || (*existing_pid == pid && *existing_birth == birth)
                     }) {
@@ -601,9 +598,7 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
     }
     store.append_interrupt(&task.id).await?;
     for &(_, pid, birth) in &processes {
-        if crate::process::os_process::process_identity_evidence(pid, birth)
-            == ProcessIdentityEvidence::Live
-        {
+        if is_live(pid, birth) {
             // SAFETY: the pid was just proven to be the recorded Process.
             unsafe {
                 libc::kill(pid as i32, libc::SIGTERM);
@@ -614,10 +609,7 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
     loop {
         let running: Vec<String> = processes
             .iter()
-            .filter(|&&(_, pid, birth)| {
-                crate::process::os_process::process_identity_evidence(pid, birth)
-                    == ProcessIdentityEvidence::Live
-            })
+            .filter(|&&(_, pid, birth)| is_live(pid, birth))
             .map(|(id, _, _)| id.to_string())
             .collect();
         if running.is_empty() {
@@ -835,7 +827,7 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
             Some(session) => store.session(&session.id).await?,
             None => None,
         };
-        let continue_stopped = continue_stopped_for_duplicate(&store.sqlite, moved_task)?;
+        let continue_stopped = should_continue_stopped(&store.sqlite, moved_task, None)?;
         return Ok(Received {
             session,
             receipt: Some(MoveReceipt {
@@ -868,9 +860,9 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
         }
         None => None,
     };
-    let session_cwd = match (&moved.session, &staged_checkout, &existing_task.worktree) {
-        (Some(_), Some(staged), _) => Some(staged.worktree.clone()),
-        (Some(_), None, Some(worktree)) => Some(worktree.clone()),
+    let session_target = match (&moved.session, &staged_checkout, &existing_task.worktree) {
+        (Some(moved_session), Some(staged), _) => Some((moved_session, staged.worktree.as_path())),
+        (Some(moved_session), None, Some(worktree)) => Some((moved_session, worktree.as_path())),
         (Some(_), None, None) => {
             bail!(
                 "Task {} arrived without a checkout",
@@ -879,35 +871,31 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
         }
         (None, _, _) => None,
     };
-    let placed_provider = match (&moved.session, &moved.history, &session_cwd) {
-        (Some(moved_session), Some(history), Some(cwd)) => {
-            match moved_session.provider.as_deref() {
-                Some(provider) => stage_transcript_files(&store.sqlite, provider, history, cwd)?,
-                None => None,
-            }
-        }
-        _ => None,
+    let placed_provider = match session_target {
+        Some((moved_session, cwd)) => stage_transcript_files(
+            &store.sqlite,
+            moved_session.provider.as_deref(),
+            moved.history.as_ref(),
+            cwd,
+        )?,
+        None => None,
     };
 
     // Phase 2: Idempotent Session admission + provider conversation/log setup.
     // Must precede receipt commit so primary-session conflicts fail cleanly.
-    let session = match (&moved.session, &session_cwd) {
-        (Some(moved_session), Some(cwd)) => {
-            let canonical = crate::repository::discover(cwd)?;
-            let session =
-                admit(store, moved_session, Some(&existing_task), cwd, &canonical).await?;
-            Some(
-                finalize_history(
-                    store,
-                    session,
-                    moved_session.provider.as_deref(),
-                    moved.history.as_ref(),
-                    placed_provider,
-                )
-                .await?,
+    let session = match session_target {
+        Some((moved_session, cwd)) => Some(
+            admit_session(
+                store,
+                moved_session,
+                Some(&existing_task),
+                cwd,
+                moved.history.as_ref(),
+                placed_provider,
             )
-        }
-        _ => None,
+            .await?,
+        ),
+        None => None,
     };
 
     // Phase 3: Single atomic SQLite arrival commit.
@@ -916,18 +904,6 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
         .as_ref()
         .map(crate::store::task_work::saved_graph_record)
         .transpose()?;
-    let checkout_commit = staged_checkout.as_ref().map(|staged| match &staged.commit {
-        crate::ops::task::StagedMovedCheckoutCommit::Place { workspace_slug, pr } => {
-            loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Place {
-                worktree: &staged.worktree,
-                workspace_slug,
-                pr,
-            }
-        }
-        crate::ops::task::StagedMovedCheckoutCommit::Restored => {
-            loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Restored
-        }
-    });
     let current_process = crate::journal::current_lf_process_id();
     let arrival = crate::store::ownership::arrive_moved_task(
         &store.sqlite,
@@ -936,7 +912,9 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
             move_id: &moved_task.move_id,
             from: &moved.from_machine_id,
             ownership_marker: &moved_task.ownership_marker,
-            checkout: checkout_commit,
+            checkout: staged_checkout
+                .as_ref()
+                .map(crate::ops::task::StagedMovedCheckout::commit),
             paused: moved_task.paused.as_ref(),
             auto: moved_task.auto.as_ref(),
             open_at: moved_task.open_at,
@@ -946,19 +924,15 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
         },
     )?;
     if !arrival.already_arrived
-        && matches!(
-            staged_checkout.as_ref().map(|staged| &staged.commit),
-            Some(crate::ops::task::StagedMovedCheckoutCommit::Place { .. })
-        )
+        && staged_checkout
+            .as_ref()
+            .is_some_and(crate::ops::task::StagedMovedCheckout::is_new_placement)
     {
         crate::ops::task_ownership::assert_assignee(&store.sqlite, &main, &moved_task.task_id)
             .await;
     }
-    let continue_stopped = if arrival.already_arrived {
-        continue_stopped_for_duplicate(&store.sqlite, moved_task)?
-    } else {
-        moved_task.paused.is_none() && moved_task.stopped.is_some()
-    };
+    let continue_stopped =
+        should_continue_stopped(&store.sqlite, moved_task, saved_graph.as_ref())?;
     Ok(Received {
         session,
         receipt: Some(MoveReceipt {
@@ -968,22 +942,26 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
     })
 }
 
-fn continue_stopped_for_duplicate(store: &SqliteStore, moved_task: &MovedTask) -> Result<bool> {
+fn should_continue_stopped(
+    store: &SqliteStore,
+    moved_task: &MovedTask,
+    saved_graph: Option<&loopflow_storage::sqlite::task_work::SavedTaskGraphRecord>,
+) -> Result<bool> {
     if moved_task.paused.is_some() || moved_task.stopped.is_none() {
         return Ok(false);
     }
     let Some(graph) = &moved_task.graph else {
         return Ok(false);
     };
-    let here = crate::store::machines::local_machine(store)?.id;
-    let latest_is_this_move = store
-        .task_arrival_on(&moved_task.task_id, &here)?
-        .is_some_and(|latest| latest.move_id == moved_task.move_id);
-    if !latest_is_this_move {
-        return Ok(false);
-    }
-    let saved = crate::store::task_work::saved_graph_record(graph)?;
-    Ok(store.moved_run_awaiting_continuation(&moved_task.task_id, &saved)?)
+    let owned;
+    let saved = match saved_graph {
+        Some(saved) => saved,
+        None => {
+            owned = crate::store::task_work::saved_graph_record(graph)?;
+            &owned
+        }
+    };
+    Ok(store.moved_run_awaiting_continuation(&moved_task.task_id, &moved_task.move_id, saved)?)
 }
 
 async fn receive_session_only(store: &SharedStore, moved: Move) -> Result<Option<LfSession>> {
@@ -999,18 +977,17 @@ async fn receive_session_only(store: &SharedStore, moved: Move) -> Result<Option
     let checkout = checkout.clone();
     let cwd = crate::journal::request::spawn_blocking(move || check_out(&sqlite, &main, &checkout))
         .await??;
-    let placed_provider = match (&moved.history, moved_session.provider.as_deref()) {
-        (Some(history), Some(provider)) => {
-            stage_transcript_files(&store.sqlite, provider, history, &cwd)?
-        }
-        _ => None,
-    };
-    let canonical = crate::repository::discover(&cwd)?;
-    let session = admit(store, moved_session, None, &cwd, &canonical).await?;
-    finalize_history(
-        store,
-        session,
+    let placed_provider = stage_transcript_files(
+        &store.sqlite,
         moved_session.provider.as_deref(),
+        moved.history.as_ref(),
+        &cwd,
+    )?;
+    admit_session(
+        store,
+        moved_session,
+        None,
+        &cwd,
         moved.history.as_ref(),
         placed_provider,
     )
@@ -1020,10 +997,13 @@ async fn receive_session_only(store: &SharedStore, moved: Move) -> Result<Option
 
 fn stage_transcript_files(
     store: &SqliteStore,
-    provider: &str,
-    history: &MovedHistory,
+    provider: Option<&str>,
+    history: Option<&MovedHistory>,
     cwd: &Path,
 ) -> Result<Option<Provider>> {
+    let (Some(provider), Some(history)) = (provider, history) else {
+        return Ok(None);
+    };
     let Some(harness) = HarnessKind::parse(provider) else {
         bail!("unknown provider {provider}");
     };
@@ -1045,14 +1025,17 @@ fn stage_transcript_files(
     }
 }
 
-async fn finalize_history(
+async fn admit_session(
     store: &SharedStore,
-    session: LfSession,
-    provider: Option<&str>,
+    moved_session: &MovedSession,
+    task: Option<&Task>,
+    cwd: &Path,
     history: Option<&MovedHistory>,
     placed_provider: Option<Provider>,
 ) -> Result<LfSession> {
-    let (Some(history), Some(provider)) = (history, provider) else {
+    let canonical = crate::repository::discover(cwd)?;
+    let session = admit(store, moved_session, task, cwd, &canonical).await?;
+    let (Some(history), Some(provider)) = (history, moved_session.provider.as_deref()) else {
         return Ok(session);
     };
     let Some(native) = placed_provider else {

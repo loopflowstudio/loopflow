@@ -4547,24 +4547,25 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
     assert!(plan.remote.session(&session).unwrap().is_none());
     let remote_db =
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
-    for (sql, key) in [
-        (
-            "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
-            task.as_str(),
-        ),
-        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
-        (
-            "SELECT count(*) FROM workspaces WHERE work_id=?1",
-            task.as_str(),
-        ),
-        (
-            "SELECT count(*) FROM agent_sessions WHERE id=?1",
-            session.as_str(),
-        ),
-    ] {
-        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
-        assert_eq!(count, 0, "stranded target row before commit: {sql}");
-    }
+    assert_row_counts(
+        &remote_db,
+        0,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
 
     fs::remove_file(&blocked).unwrap();
     let retried = fixture
@@ -4594,23 +4595,24 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .join("remote/.claude/projects")
         .join(claude_project(&arrived.cwd));
     assert!(project.join(format!("{conversation}.jsonl")).is_file());
-    for (sql, key) in [
-        (
-            "SELECT count(*) FROM work_moves WHERE work_id=?1",
-            task.as_str(),
-        ),
-        (
-            "SELECT count(*) FROM workspaces WHERE work_id=?1",
-            task.as_str(),
-        ),
-        (
-            "SELECT count(*) FROM agent_sessions WHERE id=?1",
-            session.as_str(),
-        ),
-    ] {
-        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
-        assert_eq!(count, 1, "expected single row after retry: {sql}");
-    }
+    assert_row_counts(
+        &remote_db,
+        1,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
 }
 
 /// Mini never took the Task it was sent, and the laptop claims it back: the
@@ -5994,6 +5996,29 @@ fn start_gated_hold_run(
     run
 }
 
+fn assert_row_counts(db: &rusqlite::Connection, expected: i64, checks: &[(&str, &str)]) {
+    for &(sql, key) in checks {
+        let count: i64 = db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(count, expected, "{sql}");
+    }
+}
+
+/// Wrap the remote `lf` shim so `session receive --receipt` commits on mini
+/// then drops its reply; returns `(path, original_script)` to restore transport.
+fn drop_remote_arrival_reply(fixture: &Machines) -> (std::path::PathBuf, String) {
+    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
+    let working = fs::read_to_string(&remote_lf).unwrap();
+    executable(
+        &remote_lf,
+        &working.replacen(
+            "exec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            1,
+        ),
+    );
+    (remote_lf, working)
+}
+
 fn git_worktree_paths(repo: &Path) -> Vec<std::path::PathBuf> {
     git(repo, &["worktree", "list", "--porcelain"])
         .lines()
@@ -6198,31 +6223,29 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
     assert!(plan.remote.session(&session).unwrap().is_none());
     let remote_db = rusqlite::Connection::open(&remote_db_path).unwrap();
-    for (sql, key) in [
-        (
-            "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
-            task.as_str(),
-        ),
-        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
-        (
-            "SELECT count(*) FROM run_attempts WHERE task_id=?1",
-            task.as_str(),
-        ),
-        (
-            "SELECT count(*) FROM workspaces WHERE work_id=?1",
-            task.as_str(),
-        ),
-        (
-            "SELECT count(*) FROM agent_sessions WHERE id=?1",
-            session.as_str(),
-        ),
-    ] {
-        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
-        assert_eq!(
-            count, 0,
-            "expected zero rows after interrupted staging: {sql}"
-        );
-    }
+    assert_row_counts(
+        &remote_db,
+        0,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
     let steer_rows_before: i64 = remote_db
         .query_row("SELECT count(*) FROM steers", [], |row| row.get(0))
         .unwrap();
@@ -6230,16 +6253,7 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
 
     // Step 2: Unblock `.claude`, then drop the arrival reply AFTER target commits receipt.
     fs::remove_file(&blocked).unwrap();
-    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
-    let working = fs::read_to_string(&remote_lf).unwrap();
-    executable(
-        &remote_lf,
-        &working.replacen(
-            "exec ",
-            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
-            1,
-        ),
-    );
+    let (remote_lf, working) = drop_remote_arrival_reply(&fixture);
     let dropped_reply = run_move();
     assert!(!dropped_reply.status.success());
 
@@ -6272,7 +6286,7 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     let arrived_graph = plan.remote.task_graph_record(&task).unwrap().unwrap();
     assert!(
         plan.remote
-            .moved_run_awaiting_continuation(&task, &arrived_graph)
+            .moved_run_awaiting_continuation(&task, &sent.move_id, &arrived_graph)
             .unwrap(),
         "untouched arrived Run should be awaiting single continuation"
     );
@@ -6311,7 +6325,7 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     assert!(
         !plan
             .remote
-            .moved_run_awaiting_continuation(&task, &arrived_graph)
+            .moved_run_awaiting_continuation(&task, &sent.move_id, &arrived_graph)
             .unwrap(),
         "progressed target Run must not be considered awaiting continuation"
     );
@@ -6386,28 +6400,29 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
     assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
 
-    for (sql, key) in [
-        (
-            "SELECT count(*) FROM work_moves WHERE work_id=?1",
-            task.as_str(),
-        ),
-        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
-        (
-            "SELECT count(*) FROM run_attempts WHERE task_id=?1",
-            task.as_str(),
-        ),
-        (
-            "SELECT count(*) FROM workspaces WHERE work_id=?1",
-            task.as_str(),
-        ),
-        (
-            "SELECT count(*) FROM agent_sessions WHERE id=?1",
-            session.as_str(),
-        ),
-    ] {
-        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
-        assert_eq!(count, 1, "expected single row after retry: {sql}");
-    }
+    assert_row_counts(
+        &remote_db,
+        1,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
 
     // Zero re-created pending steers, 1 delivery per steer (3 carried + 1 target breakpoint),
     // zero leaked steers.
@@ -6481,16 +6496,7 @@ fn moved_run_resumes_once_when_lost_reply_preceded_target_progress() {
     let mut run = start_gated_hold_run(&fixture, &task, &gate, &worktree);
 
     // Drop the arrival reply AFTER mini commits the arrival receipt.
-    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
-    let working = fs::read_to_string(&remote_lf).unwrap();
-    executable(
-        &remote_lf,
-        &working.replacen(
-            "exec ",
-            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
-            1,
-        ),
-    );
+    let (remote_lf, working) = drop_remote_arrival_reply(&fixture);
     let move_args = ["task", "move", task.as_str(), "--machine", "mini"];
     let run_move = || {
         fixture
@@ -6553,17 +6559,25 @@ fn moved_run_resumes_once_when_lost_reply_preceded_target_progress() {
     assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
     assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
     assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
-    for sql in [
-        "SELECT count(*) FROM work_moves WHERE work_id=?1",
-        "SELECT count(*) FROM runs WHERE task_id=?1",
-        "SELECT count(*) FROM run_attempts WHERE task_id=?1",
-        "SELECT count(*) FROM workspaces WHERE work_id=?1",
-    ] {
-        let count: i64 = remote_db
-            .query_row(sql, [task.as_str()], |row| row.get(0))
-            .unwrap();
-        assert_eq!(count, 1, "{sql}");
-    }
+    assert_row_counts(
+        &remote_db,
+        1,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+        ],
+    );
 
     // A further replay of the same frozen Move packet returns the original
     // receipt with `continue_stopped: false` and leaves the parked Run untouched.
@@ -6619,16 +6633,7 @@ fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<S
 }
 
 fn first_steps_run(db: &Path, task: &loopflow_execution::durable::TaskId) -> i64 {
-    rusqlite::Connection::open(db)
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM run_steps s
-             JOIN run_attempts g ON g.lf_process_id=s.graph_lf_process_id
-             WHERE g.task_id=?1 AND s.node=0",
-            [task.as_str()],
-            |row| row.get(0),
-        )
-        .unwrap()
+    step_executions(db, task, 0)
 }
 
 /// Whether the hold Graph's `task wait` step (node 1) recorded in `db` is

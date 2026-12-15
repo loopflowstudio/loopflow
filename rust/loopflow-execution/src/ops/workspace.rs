@@ -250,7 +250,7 @@ pub(super) async fn stage_moved_task_checkout(
     source: &remote::TaskSource,
 ) -> OpsResult<(PathBuf, Option<(String, TaskPr)>)> {
     let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
-    if task.worktree.is_none() {
+    let (worktree, branch, base_commit, checkout_rev, placement) = if task.worktree.is_none() {
         let prepared = prepare_new_checkout(
             store,
             main,
@@ -259,52 +259,53 @@ pub(super) async fn stage_moved_task_checkout(
             Some(source),
         )
         .await?;
-        stage_worktree_on_disk(
-            &store.sqlite,
-            &repo,
-            &task.repository_id,
-            &prepared.plan.worktree_path,
-            &prepared.plan.branch,
-            &prepared.plan.base_ref,
-            &prepared.checkout_rev,
-        )?;
-        source.require_checkout_at(&prepared.plan.worktree_path)?;
         let pr = prepared.pr(&task.id);
-        return Ok((
+        (
             prepared.plan.worktree_path,
+            prepared.plan.branch,
+            prepared.plan.base_ref,
+            prepared.checkout_rev,
             Some((prepared.workspace_slug, pr)),
-        ));
-    }
-    let workspace = store
-        .sqlite
-        .live_task_workspace(&task.id, &task.repository_id)
-        .map_err(task_error)?
-        .ok_or_else(|| {
-            task_error(format!(
-                "Task {} has no checkout; place it with `lf checkout {}`",
-                task.id, task.id
-            ))
-        })?;
-    let checkout_rev = recorded_checkout_commit(
-        store,
-        &repo,
-        &task.id,
-        &workspace.branch,
-        &workspace.base_commit,
-        true,
-    )
-    .await?;
+        )
+    } else {
+        let workspace = store
+            .sqlite
+            .live_task_workspace(&task.id, &task.repository_id)
+            .map_err(task_error)?
+            .ok_or_else(|| {
+                task_error(format!(
+                    "Task {} has no checkout; place it with `lf checkout {}`",
+                    task.id, task.id
+                ))
+            })?;
+        let checkout_rev = recorded_checkout_commit(
+            store,
+            &repo,
+            &task.id,
+            &workspace.branch,
+            &workspace.base_commit,
+            true,
+        )
+        .await?;
+        (
+            workspace.path,
+            workspace.branch,
+            workspace.base_commit,
+            checkout_rev,
+            None,
+        )
+    };
     stage_worktree_on_disk(
         &store.sqlite,
         &repo,
         &task.repository_id,
-        &workspace.path,
-        &workspace.branch,
-        &workspace.base_commit,
+        &worktree,
+        &branch,
+        &base_commit,
         &checkout_rev,
     )?;
-    source.require_checkout_at(&workspace.path)?;
-    Ok((workspace.path, None))
+    source.require_checkout_at(&worktree)?;
+    Ok((worktree, placement))
 }
 
 fn stage_worktree_on_disk(

@@ -1306,16 +1306,26 @@ pub fn admitted_checkout(repo: &Path, issue: &str) -> OpsResult<Task> {
 #[derive(Debug)]
 pub(crate) struct StagedMovedCheckout {
     pub(crate) worktree: PathBuf,
-    pub(crate) commit: StagedMovedCheckoutCommit,
+    placement: Option<(String, loopflow_storage::work::task::TaskPr)>,
 }
 
-#[derive(Debug)]
-pub(crate) enum StagedMovedCheckoutCommit {
-    Place {
-        workspace_slug: String,
-        pr: loopflow_storage::work::task::TaskPr,
-    },
-    Restored,
+impl StagedMovedCheckout {
+    pub(crate) fn is_new_placement(&self) -> bool {
+        self.placement.is_some()
+    }
+
+    pub(crate) fn commit(&self) -> loopflow_storage::sqlite::work_moves::MovedCheckoutCommit<'_> {
+        match &self.placement {
+            Some((workspace_slug, pr)) => {
+                loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Place {
+                    worktree: &self.worktree,
+                    workspace_slug,
+                    pr,
+                }
+            }
+            None => loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Restored,
+        }
+    }
 }
 
 /// Validate and stage a moved Task's git worktree on disk without mutating
@@ -1334,13 +1344,12 @@ pub(crate) async fn stage_moved_task_checkout(
         return Err(crate::engine::Error::conflict("Task belongs to another repository").into());
     }
     validate_task_preparation(store, task).await?;
-    let (worktree, placed) =
+    let (worktree, placement) =
         super::workspace::stage_moved_task_checkout(store, main, task, source).await?;
-    let commit = match placed {
-        Some((workspace_slug, pr)) => StagedMovedCheckoutCommit::Place { workspace_slug, pr },
-        None => StagedMovedCheckoutCommit::Restored,
-    };
-    Ok(StagedMovedCheckout { worktree, commit })
+    Ok(StagedMovedCheckout {
+        worktree,
+        placement,
+    })
 }
 
 /// Fetch a Task this Machine has not saved from the repository's tracker.

@@ -235,7 +235,7 @@ impl SqliteStore {
         if let Some(checkout) = arrival.checkout {
             let current =
                 super::children::task_on(&tx, arrival.task)?.ok_or(StoreError::NotFound)?;
-            match checkout {
+            let ready = match checkout {
                 MovedCheckoutCommit::Place {
                     worktree,
                     workspace_slug,
@@ -249,29 +249,24 @@ impl SqliteStore {
                         pr,
                         me,
                     )?;
-                    super::children::insert_task_event_in(
-                        &tx,
-                        arrival.task,
-                        &crate::work::task::TaskEventKind::CheckoutReady {
-                            branch: pr.branch.clone(),
-                            base_commit: pr.base_commit.clone(),
-                        },
-                    )?;
+                    Some((pr.branch.clone(), pr.base_commit.clone()))
                 }
-                MovedCheckoutCommit::Place { .. } | MovedCheckoutCommit::Restored => {
-                    if current.worktree.is_some()
-                        && !super::children::task_checkout_ready_in(&tx, arrival.task)?
-                    {
-                        super::children::insert_task_event_in(
-                            &tx,
-                            arrival.task,
-                            &crate::work::task::TaskEventKind::CheckoutReady {
-                                branch: current.branch,
-                                base_commit: current.base_commit,
-                            },
-                        )?;
-                    }
+                _ if current.worktree.is_some()
+                    && !super::children::task_checkout_ready_in(&tx, arrival.task)? =>
+                {
+                    Some((current.branch, current.base_commit))
                 }
+                _ => None,
+            };
+            if let Some((branch, base_commit)) = ready {
+                super::children::insert_task_event_in(
+                    &tx,
+                    arrival.task,
+                    &crate::work::task::TaskEventKind::CheckoutReady {
+                        branch,
+                        base_commit,
+                    },
+                )?;
             }
         }
         super::task_pause::place_moved_pause_in(&tx, arrival.task, arrival.paused)?;
@@ -297,12 +292,12 @@ impl SqliteStore {
         }))
     }
 
-    /// Whether an already-arrived moved Run on this Machine is still untouched
-    /// where arrival left it, ready for one automatic continuation after a
-    /// lost arrival reply.
+    /// Whether the moved Run from `move_id` on this Machine is still untouched
+    /// where arrival left it, ready for one automatic continuation.
     pub fn moved_run_awaiting_continuation(
         &self,
         task: &TaskId,
+        move_id: &MoveId,
         record: &super::task_work::SavedTaskGraphRecord,
     ) -> StoreResult<bool> {
         let Some(expected_run_start) = record.run_start.as_deref() else {
@@ -311,6 +306,10 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let read = conn.savepoint()?;
         let local = super::task_ownership::local_machine_in(&read)?;
+        if task_arrival_on_in(&read, task, &local)?.is_none_or(|latest| latest.move_id != *move_id)
+        {
+            return Ok(false);
+        }
         let owner = super::task_ownership::ownership_in(&read, task)?
             .owner
             .and_then(|owner| owner.machine.id);
@@ -401,17 +400,7 @@ impl SqliteStore {
         to: &MachineId,
     ) -> StoreResult<Option<ArrivalReceipt>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let receipt = conn
-            .query_row(
-                "SELECT arrival_receipt_json FROM work_moves INDEXED BY work_moves_work
-                 WHERE work_id=?1 AND id=(SELECT max(id) FROM work_moves WHERE work_id=?1)
-                   AND state='arrived' AND to_machine_id=?2",
-                [task.as_str(), to.as_str()],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        receipt.map(|json| decode_receipt(&json)).transpose()
+        task_arrival_on_in(&conn, task, to)
     }
 
     /// The source can still include a new pause until its move is sent.
@@ -444,6 +433,24 @@ impl SqliteStore {
 fn decode_receipt(json: &str) -> StoreResult<ArrivalReceipt> {
     serde_json::from_str(json)
         .map_err(|error| StoreError::InvalidData(format!("arrival receipt: {error}")))
+}
+
+fn task_arrival_on_in(
+    conn: &Connection,
+    task: &TaskId,
+    to: &MachineId,
+) -> StoreResult<Option<ArrivalReceipt>> {
+    let receipt = conn
+        .query_row(
+            "SELECT arrival_receipt_json FROM work_moves INDEXED BY work_moves_work
+             WHERE work_id=?1 AND id=(SELECT max(id) FROM work_moves WHERE work_id=?1)
+               AND state='arrived' AND to_machine_id=?2",
+            [task.as_str(), to.as_str()],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten();
+    receipt.map(|json| decode_receipt(&json)).transpose()
 }
 
 fn receipt_in(conn: &Connection, move_id: &MoveId) -> StoreResult<Option<ArrivalReceipt>> {
@@ -842,7 +849,7 @@ mod tests {
             assert_eq!(restarts, 0);
         }
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
 
         // Replaying the same move_id returns the first receipt and leaves mutated state intact.
@@ -907,7 +914,7 @@ mod tests {
         assert_eq!(carrier.died_at, None);
         assert!(store.local_task_runs().unwrap().is_empty());
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
     }
 
@@ -919,9 +926,10 @@ mod tests {
         let me = ownership(&store, store.task_scope(&task).unwrap());
         let marker = claim_marker(&task, &here, &laptop, &me);
         let graph = sample_graph_record();
+        let move_id = MoveId::new();
         let arrival = super::MovedTaskArrival {
             task: &task,
-            move_id: &MoveId::new(),
+            move_id: &move_id,
             from: &laptop,
             ownership_marker: &marker,
             checkout: None,
@@ -937,14 +945,17 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
+            .unwrap());
+        assert!(!store
+            .moved_run_awaiting_continuation(&task, &MoveId::new(), &graph)
             .unwrap());
 
         // Without run_start, never auto-continues.
         let mut no_start = graph.clone();
         no_start.run_start = None;
         assert!(!store
-            .moved_run_awaiting_continuation(&task, &no_start)
+            .moved_run_awaiting_continuation(&task, &move_id, &no_start)
             .unwrap());
 
         // Paused -> false.
@@ -953,11 +964,11 @@ mod tests {
             .unwrap();
         store.settle_task_pause(&task, false).unwrap();
         assert!(!store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
         store.place_moved_task_pause(&task, None).unwrap();
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
 
         // Running (run_pid set) -> false.
@@ -970,7 +981,7 @@ mod tests {
             .unwrap();
         }
         assert!(!store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
         {
             let conn = store.conn.lock().unwrap();
@@ -981,7 +992,7 @@ mod tests {
             .unwrap();
         }
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
 
         // Attempt recorded for primary run_id (even after exit) -> false.
@@ -996,7 +1007,7 @@ mod tests {
             .unwrap();
         }
         assert!(!store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
         {
             let conn = store.conn.lock().unwrap();
@@ -1007,7 +1018,7 @@ mod tests {
             .unwrap();
         }
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
 
         // Parked at checkpoint -> false.
@@ -1031,13 +1042,13 @@ mod tests {
             )
             .unwrap();
         assert!(!store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
 
         // Restore untouched arrival, then test ended & moved & abandoned.
         store.place_moved_task_graph(&task, &graph, None).unwrap();
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
         let carrier = store
             .task_graph_row(&task)
@@ -1051,12 +1062,12 @@ mod tests {
             .arrive_task_graph(&task, &carrier, crate::sqlite::task_work::END, None)
             .unwrap();
         assert!(!store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
 
         store.place_moved_task_graph(&task, &graph, None).unwrap();
         assert!(store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
         let other = MachineId::new();
         let me = ownership(&store, store.task_scope(&task).unwrap());
@@ -1065,7 +1076,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!store
-            .moved_run_awaiting_continuation(&task, &graph)
+            .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
     }
 }

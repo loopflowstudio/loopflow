@@ -464,7 +464,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
 
     let walk = WorkContextWalk::load(None, &[], &crate::store::lf_home_dir())?;
     let Some(work) = walk.settings_lineage().next() else {
-        return file_declaration(address, key, edit);
+        return file_declaration(&address, key, edit);
     };
     let stored = my_work(Some(work))?;
     if !stored.value.is_null() && !stored.value.is_mapping() {
@@ -480,7 +480,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
             return Ok(stored);
         }
     }
-    let mut file = file_declaration(address, key, edit)?;
+    let mut file = file_declaration(&address, key, edit)?;
     if key == "machine" && (subtree.is_some() || stored.value.is_mapping()) {
         crate::config::placement::expand_shorthand(&mut file.value)?;
     }

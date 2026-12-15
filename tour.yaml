@@ -1,13 +1,23 @@
-at: d796c04d36ff6c5609a3aaaaecb0e45c95bf31b6
+at: c9f9ace4ddf364eed5cc2989219bc880cc80169a
 first:
   - path: docs/dev/cutover-verification.md
-    why: runbook and outcome
+    why: Both Machines must pass before either resumes
   - path: rust/loopflow-execution/src/installation/server.rs
-    why: hold file and start authorization
+    why: How the hold survives server restarts
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Commands and accepted installer flags
+  - path: rust/loopflow/src/lf/commands/install.rs
+    why: Drain the old server before migration
   - path: rust/loopflow/src/server/service.rs
-    why: held server mode
+    why: Workers and requests allowed while held
+  - path: rust/loopflow/src/bin/lf.rs
+    why: Check local commands before dispatch
+  - path: rust/loopflow-storage/src/history.rs
+    why: Read missing history without creating a file
+  - path: rust/loopflow-storage/src/pool.rs
+    why: Reuse readers until history changes identity
+  - path: rust/loopflow-storage/src/sqlite.rs
+    why: Validate before attachment and enforce query-only access
   - path: rust/loopflow/tests/served_reads.rs
-    why: held-server behavior tests
-hide:
-  - path: release/unreleased/
-    why: release note only
+    why: Two held starts and a normal resume
+hide: []

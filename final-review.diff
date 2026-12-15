@@ -1,0 +1,3458 @@
+diff --git a/.lf/qa/server.md b/.lf/qa/server.md
+index 144a90ff30..d92ff0b7f9 100644
+--- a/.lf/qa/server.md
++++ b/.lf/qa/server.md
+@@ -1,21 +1,46 @@
+-Read when the change touches the Machine server, private stores or plan replication.
++Read when the change touches Machine startup, held verification, private stores or plan replication.
+ 
+-# Private Machine & Server QA
++# Private Machine and server QA
+ 
+-Run destructive or branch-server QA against a disposable `LF_HOME` with inherited `LF_*`/`CLAUDE_CODE*` cleared:
++Run in Bash with `jq` from a checkout with a debug build. Copy the binary so a rebuild
++leaves the running process alone. Use a different private home for each walk.
+ 
+ ```bash
+-QA_HOME=$(mktemp -d /tmp/lf-qa.XXXXXX)
+-env -u LF_HOME -u LF_BIN -u LF_SERVER -u CLAUDECODE LF_HOME="$QA_HOME" target/debug/lf server run &
++QA_ROOT=$(mktemp -d /tmp/lf-qa.XXXXXX)
++QA_HOME="$QA_ROOT/machine"
++mkdir "$QA_HOME"
++cp target/debug/lf "$QA_ROOT/lf"
++qa_lf=(env -i HOME="$QA_ROOT" LF_HOME="$QA_HOME" LF_BIN="$QA_ROOT/lf"
++       PATH="$QA_ROOT:/usr/bin:/bin" "$QA_ROOT/lf")
++```
++
++For a fresh store, create Work in a disposable repository. Omit the hold
++command for an ordinary start.
++
++```bash
++git init -q -b main "$QA_ROOT/repo"
++git -C "$QA_ROOT/repo" -c user.name=QA -c user.email=qa@example.invalid commit -qm first --allow-empty
++cd "$QA_ROOT/repo"
++"${qa_lf[@]}" work create --title Orchard
++"${qa_lf[@]}" server hold
++"${qa_lf[@]}" server run &
+ SERVER_PID=$!
++"${qa_lf[@]}" machine doctor
++until "${qa_lf[@]}" server status | jq -e '.ready' >/dev/null; do
++  kill -0 "$SERVER_PID" || break
++  sleep 0.1
++done
++"${qa_lf[@]}" server status
+ ```
+ 
+-- Read the store read-only while the server runs: `sqlite3 "file:$QA_HOME/loopflow.db?mode=ro"`.
+-- Replacing a binary a live server runs on macOS: `rm` the old binary before copying the new one (overwriting in place triggers SIGKILL / exit 137), then restart the private server.
+-- Stop `$SERVER_PID` on teardown and verify no test process remains before deleting `$QA_HOME`.
++Read the store with `sqlite3 -readonly "$QA_HOME/loopflow.db"`.
++Stop with `kill -TERM "$SERVER_PID"` and `wait "$SERVER_PID"`.
++`"${qa_lf[@]}" server resume` starts a detached process. Find its PID by
++the unique `$QA_ROOT/lf server run` command line and stop it too. Verify
++no fixture processes remain before deleting `$QA_ROOT`.
+ 
+-For a first Personal replica cursor, initialize the empty registry with
+-`LF_HOME="$QA_HOME" target/debug/lf machine ls`. Starting the server alone
++On an ordinary private start, run `"${qa_lf[@]}" machine ls` to initialize the
++empty registry for a first Personal replica cursor. Starting the server alone
+ leaves the registry absent. Use only a disposable store since selecting a
+ carrier can replace the saved hub. Follow the handshake in
+ [`served-launches.md`](served-launches.md) with client kind `machine` and
+diff --git a/docs/dev/cutover-rollback.md b/docs/dev/cutover-rollback.md
+index 79078305de..e582f02c18 100644
+--- a/docs/dev/cutover-rollback.md
++++ b/docs/dev/cutover-rollback.md
+@@ -113,9 +113,14 @@ its sidecars have open handles. Do not delete locks or sidecars yourself.
+ 
+ ## During the switch
+ 
+-Keep refresh disabled and unloaded until both bundles are retired.
+-`lf install` attempts to load refresh **after** switching builds and
+-**before** scheduling cleanup. If launchd rejects the disabled job, expect
++Keep refresh disabled and unloaded until both bundles are retired. Use
++[the staged candidate under a hold](cutover-verification.md#2-install-under-a-hold).
++During verification, `lf machine doctor` should report `store` as `ok` and
++`verification-hold` as `warn`. Check processes manually while held. A ready
++server can still be held.
++
++A stream update with `lf install` attempts to load refresh **after** switching
++builds and **before** scheduling cleanup. If launchd rejects the disabled job, expect
+ `could not load the com.loopflow.refresh schedule` and a possible nonzero
+ exit. The switch has already happened at that point. Cleanup may still have
+ the old definition. Leave it unloaded.
+@@ -219,7 +224,9 @@ you retry the held migration.
+ Only retire after the target cutover passes on **both** Machines.
+ 
+ - [ ] `lf --version` and `lf server status` confirm the expected build and a ready server.
+-- [ ] `lf machine doctor --json` passes with matching migrations and no store or lock errors.
++- [ ] After resume, `lf machine doctor --json` shows matching migrations, no
++      `verification-hold` row, no store or lock errors, and `ok` for `store`,
++      `lf-binaries` and `strays`.
+ - [ ] Existing Work and Sessions read cleanly, and Runs behave normally.
+ - [ ] Peer exchange is healthy and no rollback or displaced data is still needed.
+ 
+diff --git a/docs/dev/cutover-settings.md b/docs/dev/cutover-settings.md
+index 6b9bc26998..2da74e735a 100644
+--- a/docs/dev/cutover-settings.md
++++ b/docs/dev/cutover-settings.md
+@@ -7,17 +7,15 @@ clears it. See [Which value wins](../config.md#which-value-wins).
+ An edit with `--global` records only the edited portable key on `My Work`.
+ The file stays intact. The cutover copies no personal file contents or
+ `forward.env` entries into Work settings, Hub sync or a migration journal.
+-The shared runbook owner will reconcile C.1.2 and C.2.2 separately.
+ 
+ ## Step 6 checks
+ 
+ - For an unedited portable key, `lf config get --global <key> --json` should
+   report the personal file path. Use `lf config explain <key>` to see what
+   wins in the checkout.
+-- Check the public Machine name after server start. `store::copy_public_name`
+-  copies `machine.public` into `machines.public_name` and sets it to `NULL`
+-  when absent. To restore a name previously held only in SQLite, run
+-  `lf config set --global machine.public <name>`.
++- [Preserve the public Machine name](cutover-verification.md#preserve-machinespublic_name)
++  before resume. After resume, check the name and use
++  `lf config set --global machine.public <name>` to correct it if needed.
+ - Two Machines can keep different file values for the same key. Once the
+   Hub syncs an edit on `My Work`, the new value takes effect on both.
+   A synced clear suppresses that key in both files, even if the values differ.
+diff --git a/docs/dev/cutover-verification.md b/docs/dev/cutover-verification.md
+new file mode 100644
+index 0000000000..f4282a422d
+--- /dev/null
++++ b/docs/dev/cutover-verification.md
+@@ -0,0 +1,491 @@
++# Cutover verification
++
++Use this procedure for C.2.2 on **both Machines**. Keep them held until
++both pass. `lf server resume` starts recovery and external work immediately.
++
++## Before switching either Machine
++
++Use the reviewed checkout for [Step 6](reference-cutover.md) on each
++Machine. Stop on a failed check, an unexpected writer or missing evidence,
++including either checklist or the rollback tool. Work in an independent
++Bash shell with the default account home, `sqlite3`, `jq`, `shasum` and
++Python 3. Keep output private.
++
++1. Record the original installation, server digest, socket, loaded jobs
++   and schedule settings **before** stopping anything. Use the
++   [pre-cutover checklist](cutover-rollback.md#pre-cutover-checklist)
++   and the [writer checklist](cutover-writers.md) (C.2.1).
++2. Freeze launches, drain both Machines and complete the pre-switch writer
++   checks. The released `0.16.1+a9c2ac935` can write a store ahead of its
++   catalog and ignores the hold. Keep old writers, Loopflow Desktop,
++   scheduled updates and cleanup stopped throughout verification.
++3. With both Machines stopped, follow the rollback checklist to snapshot
++   and verify both bundles using `scripts/cutover_rollback.py`. Save both
++   paths. The automatic migration clone omits `history.db` and can disappear
++   at settlement. On failure, keep both Machines stopped or held and use
++   the [paired restore procedure](cutover-rollback.md#rollback-procedure).
++
++## How a verification hold works
++
++A Machine home is held whenever `<LF_HOME>/verification-hold` exists beside
++`loopflow.db`. The hold survives a reboot.
++
++Every candidate start honors the hold, including starts by `launchd`,
++`systemd`, `lf install server`, Loopflow Desktop or a peer's `lf server connect`.
++The server binds only the local Unix socket (mode `0600`). It opens the
++store and existing history read-only. If history is absent or empty,
++reads use an empty schema in memory. Both rehearsal Machines had history,
++so unexpected missing or empty history stops this cutover even if reads pass.
++The held server skips the workers in step 4 as well as terminal adoption,
++login-shell capture, transcript watching and outbound SSH.
++
++The server admits status, diagnostics and one-shot verification reads.
++Writes, subscriptions, peer requests, plan sync and harness discovery
++return `Unavailable` and name `lf server resume`. The hold does not block
++installers, older binaries or direct SQLite writers.
++
++On a build that supports it, `lf install --hold` places the hold before
++advancing the store. A failure after that point leaves it in place.
++`lf server hold` can hold an already installed build. It replaces a running
++server and leaves a stopped one stopped. `lf server resume` removes the
++hold and starts normal service in either case.
++
++## 1. Pre-cutover checks and day-of counts
++
++Run these checks on each stopped Machine before promoting the candidate.
++
++### Preserve `machines.public_name`
++
++The first normal boot copies `machine.public` from `~/.lf/config.yaml` into
++`machines.public_name`. A missing key clears the SQLite value. Check both
++before cutover. See [Personal settings cutover](cutover-settings.md) for
++the other Step 6 checks.
++
++```bash
++sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" \
++  "SELECT id, public_name FROM machines WHERE is_local = 1;"
++```
++
++Inspect the `machine.public` key in the file locally. Preserve the intended
++name there before resume. A held CLI refuses `lf config set`.
++
++### Read day-of counts
++
++Record these counts on each Machine right after quiescing and before installing,
++then repeat on the held store. An unfinished Run, open Session or recorded
++PID alone proves neither liveness nor eligibility for restart. Compare with
++the process inventory. The populations overlap.
++
++```bash
++sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" <<'SQL'
++.headers on
++.mode column
++SELECT 'unfinished_primary_runs' AS metric, count(*) AS n
++  FROM primary_runs WHERE ended_at IS NULL
++UNION ALL
++SELECT 'runs_with_recorded_pid', count(*) FROM runs WHERE run_pid IS NOT NULL
++UNION ALL
++SELECT 'primary_runs_with_carrier_pid', count(*)
++  FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
++UNION ALL
++SELECT 'open_run_attempts', count(*) FROM run_attempts WHERE ended_at IS NULL
++UNION ALL
++SELECT 'open_step_processes', count(*) FROM run_steps
++  WHERE ended_at IS NULL AND lf_process_id IS NOT NULL
++UNION ALL
++SELECT 'waiting_checkpoints', count(*)
++  FROM run_steps s JOIN primary_runs r USING (run_id)
++  WHERE s.stop_kind = 'checkpoint' AND s.ended_at IS NULL
++UNION ALL
++SELECT 'open_sessions', count(*)
++  FROM agent_sessions WHERE completed_at IS NULL
++UNION ALL
++SELECT 'open_session_agents', count(*)
++  FROM agent_sessions
++  WHERE agent_process_id IS NOT NULL AND agent_pid IS NOT NULL AND agent_ended_at IS NULL
++UNION ALL
++SELECT 'open_held_terminals', count(*)
++  FROM held_terminals WHERE ended_at IS NULL
++UNION ALL
++SELECT 'pending_tracker_actions', count(*)
++  FROM tracker_actions WHERE phase IN ('queued', 'sent')
++UNION ALL
++SELECT 'plan_unsent', count(*)
++  FROM plan_unsent;
++SQL
++
++sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/history.db" "PRAGMA user_version;"
++```
++
++### Reference counts from the 2026-12-14 Step 5E rehearsal
++
++At 11:40 the Machines were still active. These observations came from
++copies booted **without a hold**, with network and signals restricted.
++A dash means no measurement was recorded.
++
++| Metric | Laptop (rehearsal) | `mini-heart` (rehearsal) |
++|---|---:|---:|
++| Ledger before → after | 158 → 165 | 158 → 165 |
++| Migration wall time (debug build, incl. backup clone) | 8.8 s | 0.45 s |
++| `history.db` `PRAGMA user_version` before boot | 7 | 6 (upgraded to 7 on first normal boot) |
++| Unfinished primary Runs (snapshot) | 33 | 6 |
++| Runs naming a carrier PID (snapshot) | 70 | — |
++| Waiting checkpoints (snapshot) | 4 | 4 |
++| Session agents ended in first 95 s (Sessions completed) | 9 (8 completed) | 8 (2 completed) |
++| Held terminals ended in first 95 s of normal boot | 49 | 6 |
++| Runs marked died in first 95 s of normal boot | 2 (restart attempts fired) | 2 |
++| Pending `tracker_actions` attempted in first 95 s | — | 722 |
++| `usage_daily_rollups` / `plan_changes` added | +1,943 / +1,943 | +100 / +100 |
++| `plan_unsent` before → after first 95 s | 1,687 → 4,148 | — |
++
++## 2. Install under a hold
++
++Start from a settled installation. A held promotion refuses an unfinished
++switch because recovery could run a different build. Keep the verified
++candidate files available until both Machines pass verification.
++
++**Do not run the old `lf install` for this cutover.** At `a9c2ac935`, stable
++and preview choose a stream release and use the script embedded in the old
++CLI. Dev selects a main build. Neither pins the reviewed candidate.
++`LF_INSTALL_HOLD=1` alone cannot select a build or make an old candidate
++honor the hold.
++
++Set `CANDIDATE` to the absolute path of the verified standalone CLI. On macOS
++set `CANDIDATE_APP` to the staged Loopflow.app from the same build and
++`APP_TARGET` to the existing Loopflow.app destination. Check the staged
++files against the approved artifact digests. Read the protocol revision
++from the staged CLI and keep this shell open through verification. Use that
++revision for both the status check and the subscription probe.
++
++```bash
++set -eu
++set -o pipefail
++: "${CANDIDATE:?}"
++CLI_TARGET="$HOME/.local/bin/lf"
++test -z "${LF_HOME:-}"
++test -z "${LF_BIN:-}"
++test "$(command -v lf)" = "$CLI_TARGET"
++test -x "$CANDIDATE"
++test -x "$CLI_TARGET"
++revision=$("$CANDIDATE" server describe --json | jq -er '."x-revision"')
++set -- install promote --hold --cli-target "$CLI_TARGET" --sync-skills
++expected_server="$CANDIDATE"
++if [ "$(uname -s)" = Darwin ]; then
++  : "${CANDIDATE_APP:?}" "${APP_TARGET:?}"
++  expected_server="$CANDIDATE_APP/Contents/MacOS/lf"
++  set -- "$@" --app-source "$CANDIDATE_APP" --app-target "$APP_TARGET"
++fi
++digest=$(shasum -a 256 "$expected_server" | awk '{print $1}')
++test -n "$digest"
++"$CANDIDATE" "$@"
++test -f "$HOME/.lf/verification-hold"
++test "$(command -v lf)" = "$CLI_TARGET"
++lf machine doctor
++```
++
++Expect `store` to report `ok` and `verification-hold` to report `warn` with
++the start time. If promotion fails, keep older binaries stopped and follow
++the [paired restore procedure](cutover-rollback.md#rollback-procedure).
++Never resume a partially promoted installation.
++
++## 3. Held verification pass (C.2.2)
++
++### Record the baseline and confirm the held server
++
++Immediately after promotion, repeat the writer inventory and check the
++schedule freeze. Keep the rollback bundle and both databases intact.
++Record a baseline before requesting a start. Include nonempty WAL files
++because a committed change can leave the main file untouched. Shared
++memory (`-shm`) is transient.
++
++```bash
++store_hashes() {
++  for db in "$HOME/.lf/loopflow.db" "$HOME/.lf/history.db"; do
++    shasum -a 256 "$db" || return 1
++    if [ -s "$db-wal" ]; then
++      shasum -a 256 "$db-wal" || return 1
++    fi
++  done
++}
++baseline=$(store_hashes)
++lf server status
++```
++
++The promotion drains the old server. If the selected server is down, run
++`lf install server` under the hold. Check the socket against the recorded
++target and the digest and protocol against the **staged** candidate.
++
++```bash
++instance=$(lf server status | jq -er --arg sha "$digest" --argjson rev "$revision" '
++  select(.ready and .error == null and .revision == $rev and .executable_sha256 == $sha)
++  | .instance')
++lf machine doctor --json | jq -e '
++  select(
++    any(.checks[]; .name == "verification-hold" and .status == "warn") and
++    any(.checks[]; .name == "store" and .status == "ok") and
++    (.store | .migration_error == null and .latest_known_migration != null and
++      .latest_applied_migration == .latest_known_migration))
++  | .store'
++```
++
++A held server can report `ready`. Confirm the hold with Doctor and the
++subscription probe below. Match Doctor's `store.database_path` and
++`store.build_source_revision` to the approved home and revision.
++
++Complete the [held writer checks](cutover-writers.md#5-verify-the-promoted-build-under-the-hold)
++on both Machines. Held Doctor reports only `store` and `verification-hold`.
++Use `cutover_inventory` to match every process and open database handle to
++the approved build. Keep the writer checklist shell for the resume checks.
++
++### Store integrity, ledger frontier, and current-table checks
++
++Require `ok` from each integrity check, zero foreign key violations and zero
++bad rows below. The reviewed candidate has **166 migrations** ending at
++`fresh_reopened_checkpoint_generation`. The 165 entries in the rehearsal
++table predate the checkpoint fix. Match the last entry to Doctor's known
++and applied migrations, including the row ID tie-breaker. History must
++retain its day-of version.
++
++```bash
++sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" <<'SQL'
++PRAGMA integrity_check;
++PRAGMA foreign_key_check;
++
++SELECT count(*) AS applied_count,
++       (SELECT version FROM schema_migrations ORDER BY applied_at DESC, rowid DESC LIMIT 1) AS frontier
++  FROM schema_migrations;
++
++-- Walk back from each root and final successor. A cycle or missing target
++-- leaves Work unreachable, including self-links.
++WITH RECURSIVE
++  rooted(id) AS (
++    SELECT id FROM tasks WHERE parent_task_id IS NULL
++    UNION ALL SELECT t.id FROM tasks t JOIN rooted r ON t.parent_task_id = r.id
++  ),
++  resolved(id) AS (
++    SELECT id FROM tasks WHERE superseded_by_id IS NULL
++    UNION ALL SELECT t.id FROM tasks t JOIN resolved r ON t.superseded_by_id = r.id
++  )
++SELECT 'broken_parent_paths' AS check_name,
++       (SELECT count(*) FROM tasks) - (SELECT count(*) FROM rooted) AS bad
++UNION ALL
++SELECT 'broken_successor_paths',
++       (SELECT count(*) FROM tasks) - (SELECT count(*) FROM resolved)
++UNION ALL
++SELECT 'duplicate_standing_primary_runs', count(*)
++  FROM (SELECT task_id FROM primary_runs
++        GROUP BY task_id HAVING count(*) > 1)
++UNION ALL
++-- work_create_receipt_kind migration rewrote task.create -> work.create (expect 0).
++SELECT 'unmigrated_task_create_receipts', count(*)
++  FROM creation_receipts WHERE kind = 'task.create';
++SQL
++
++sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/history.db" <<'SQL'
++PRAGMA integrity_check;
++PRAGMA foreign_key_check;
++PRAGMA user_version;
++SQL
++```
++
++### Compare deliveries and receipts to the snapshot
++
++Repeat the counts in step 1. `tracker_actions` is the active queue. The
++five older tables below record earlier deliveries. Compare any remaining
++rows to the snapshot. For creation intents, only unbound tasks needed the
++retirement timestamp.
++
++```bash
++sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" <<'SQL'
++.headers on
++.mode column
++SELECT 'task_creation_intents' AS table_name, count(*) AS pending
++  FROM task_creation_intents i JOIN tasks t ON t.id = i.task_id
++  WHERE t.external_issue_id IS NULL AND i.export_json IS NOT NULL
++    AND i.export_observed_at IS NOT 9007199254740991
++UNION ALL
++SELECT 'task_changes', count(*)
++  FROM task_changes WHERE acknowledged = 0 AND conflict_json IS NULL
++UNION ALL
++SELECT 'project_changes', count(*)
++  FROM project_changes WHERE acknowledged = 0 AND conflict_json IS NULL
++UNION ALL
++SELECT 'task_state_deliveries', count(*)
++  FROM task_state_deliveries WHERE settled = 0
++UNION ALL
++SELECT 'task_comment_deliveries', count(*)
++  FROM task_comment_deliveries WHERE acknowledged = 0;
++SQL
++```
++
++Set `bundle` to this Machine's verified pre-cutover rollback bundle. Compare
++both directions so a dropped row cannot hide behind an insertion. This
++checks the receipt rewrite, Work edges, rebuilt shell table and delivery
++payloads without printing their contents.
++
++```bash
++python3 - "${bundle:?}/members/lf_home/loopflow.db" <<'COMPARE'
++import sqlite3, sys
++from pathlib import Path
++
++current = Path.home() / ".lf/loopflow.db"
++before = Path(sys.argv[1])
++db = sqlite3.connect(current.as_uri() + "?mode=ro", uri=True)
++db.execute("ATTACH DATABASE ? AS old", (before.as_uri() + "?mode=ro&immutable=1",))
++db.execute("PRAGMA query_only=ON")
++db.execute("BEGIN")
++for table in ("tracker_actions", "task_creation_intents", "task_changes",
++              "project_changes", "task_state_deliveries", "task_comment_deliveries",
++              "desktop_shells", "tasks", "creation_receipts"):
++    columns = "id,parent_task_id,superseded_by_id" if table == "tasks" else "*"
++    expected = columns
++    if table == "creation_receipts":
++        expected = '''request_id, CASE kind WHEN 'task.create' THEN 'work.create' ELSE kind END,
++                      fingerprint,run,task_id,session_id,artifact_key,milestone,
++                      result,launch,created_at,updated_at'''
++    old = f"SELECT {expected} FROM old.{table}"
++    new = f"SELECT {columns} FROM main.{table}"
++    for left, right in ((old, new), (new, old)):
++        if db.execute(f"{left} EXCEPT {right} LIMIT 1").fetchone() is not None:
++            sys.exit(f"Unexpected change in {table}")
++db.close()
++print("Snapshot comparison passed")
++COMPARE
++```
++
++### Candidate protocol read checks
++
++Run these commands from a Git checkout. Machine state and ready query the
++server. Some commands, including doctor and Work lists, read the store directly.
++
++```bash
++lf server status
++lf machine doctor --json
++lf work ls --json > /dev/null
++lf machine state --json
++lf ready --json > /dev/null
++lf session ls --json > /dev/null
++lf worktree ls --json > /dev/null
++lf config show --json > /dev/null
++```
++
++Expect `lf machine state --json` to report each registered remote peer
++unreachable with reason `"held for store verification"`. Check the process
++inventory for unexpected SSH activity.
++
++### Confirm the hold without writing
++
++Ask for a subscription to a read. A held server refuses it with `unavailable`
++and names `lf server resume`. The probe closes immediately on any other answer.
++Stop verification if it fails.
++
++```bash
++python3 - "$revision" "$digest" <<'PYTHON'
++import json, socket, subprocess, sys
++revision, digest = int(sys.argv[1]), sys.argv[2]
++status = json.loads(subprocess.check_output(["lf", "server", "status"]))
++with socket.socket(socket.AF_UNIX) as sock:
++    sock.settimeout(5)
++    sock.connect(status["socket"])
++    lines = sock.makefile("rb")
++    def ask(**frame):
++        sock.sendall(json.dumps(frame).encode() + b"\n")
++        return json.loads(lines.readline())
++    welcome = ask(type="hello", revision=revision, min_revision=revision,
++                  client=dict(kind="cli", platform=sys.platform, name="verify", version="1"))
++    if (welcome.get("type"), welcome.get("revision"), welcome.get("executable_sha256")) != ("welcome", revision, digest):
++        raise SystemExit("Unexpected server")
++    reply = ask(type="subscribe", id="check", resume=None,
++                operation=dict(kind="machines.state", status=None))
++    if reply.get("code") != "unavailable" or "lf server resume" not in reply.get("message", ""):
++        raise SystemExit("Verification hold not confirmed")
++PYTHON
++```
++
++### Repeat across a restart
++
++Use `cutover_inventory` to identify the held server.
++Send `SIGTERM` to the verified PID, wait for its exit and confirm the old
++socket is gone or a new held instance owns it. If the supervisor has not
++restarted it, run `lf install server`. Save `previous=$instance`, repeat
++the status and Doctor checks (without resetting `baseline`), and require
++`test "$instance" != "$previous"`. Repeat the subscription probe and reads,
++then stop that instance the same way. Compare the hashes with the baseline.
++
++```bash
++after=$(store_hashes)
++test "$baseline" = "$after"
++```
++
++Any discrepancy stops the cutover. Leave the hold in place.
++
++## 4. What the first normal boot does after `lf server resume`
++
++> [!WARNING]
++> **The rollback window ends at the first resume.** While both Machines
++> are held and other writers excluded, follow the paired rollback procedure
++> to restore both. As soon as one resumes, workers can change both databases
++> and send tracker or Hub requests before the server reports readiness.
++> Restoring local files cannot undo remote effects.
++
++The workers in [server startup](../../rust/loopflow/src/server/service.rs)
++run concurrently. Compare their effects to the recorded counts.
++
++- **Retention** checks recorded process identities. It ends dead Run attempts
++  and step processes, clears dead primary carrier PIDs and records
++  `run_died_at`. It ends dead Session agents and completes their unmoved
++  headless Sessions. An interactive Session can stay open after its agent
++  exits. Recovery also stops orphaned headless providers. The terminal
++  registry adopts live holders and settles missing or ended terminals.
++- **Run recovery** can restart a dead carrier even with auto off. The Run
++  must have no execution still open, an eligible unfinished Task claimed
++  here, a local checkout, and no outstanding limit wait. A cleanly stopped
++  carrier clears its PID without recording a death. A parked checkpoint
++  stays parked. Use the answer command from `lf ready`. Eligible limit
++  waits restart once due. Death recovery can try immediately, then backs
++  off from one minute to 30 minutes, up to five starts without progress.
++- **Conversation recovery** can restart a down interactive primary Session
++  for attended manual Work claimed and checked out here. Idle-stopped,
++  deliberately quit and exhausted Sessions stay down.
++- **Maintenance** moves legacy history, prunes old observations after 90
++  days, prunes files and runs bounded `PRAGMA optimize`. The first writable
++  history open can upgrade version 6 to 7 and add the `turns_usage` index.
++  The server copies `machine.public` to the local Machine row.
++- **External work** can start right away. Tracker polling and delivery can
++  change `tracker_actions` and `planning_scope_checks.attempted_at`. Hub
++  sync refreshes `usage_daily_rollups`, can add `plan_changes` and
++  `plan_unsent`, and exchanges pages over SSH. Browser pages and configured
++  mobile access can start listening.
++
++## 5. Go-live
++
++Wait for approval after **both** Machines have passed step 3 and the
++writer checklist's held checks.
++Keep scheduled jobs frozen until
++[both bundles are retired](cutover-rollback.md#verification-and-retire).
++
++**Resume the Hub first, then the spoke.** Run these checks on each Machine
++before moving on. A still-held spoke refuses peer reads with `Unavailable`.
++
++```bash
++lf server resume
++lf server status
++lf machine doctor
++```
++
++Run the [post-resume writer checks](cutover-writers.md#6-restore-only-after-coordinated-approval).
++Confirm the server instance changed and still reports the staged digest
++and revision. Require Doctor to exit 0 with no `verification-hold` row and
++`ok` for `store`, `lf-binaries` and `strays`. Warnings alone can leave the
++exit code at 0.
++
++Once both Machines have resumed, verify convergence.
++
++```bash
++lf machine state --json
++lf ready
++```
++
++Confirm both Machines are reachable and Hub sync completes without protocol
++errors. Launch Loopflow Desktop and verify the Work list, a live Session
++and `lf server status --diagnostics --json`.
+diff --git a/docs/dev/reference-cutover.md b/docs/dev/reference-cutover.md
+index d2dd46f2e1..8627e893e7 100644
+--- a/docs/dev/reference-cutover.md
++++ b/docs/dev/reference-cutover.md
+@@ -1,9 +1,14 @@
+ # Cutover status
+ 
+-See [Architecture Reference](reference.md) for live ownership tables, active shims, and retired vocabulary (`scripts/check_architecture.py`). Track open cutover Tasks in Linear rather than in permanent docs.
+-
+-See [Cutover rollback point](cutover-rollback.md) to snapshot both stores and the installed build before cutover, restore them together, or retire the bundle after verification.
++Before switching either Machine, [snapshot both stores and the installed
++build](cutover-rollback.md#pre-cutover-checklist). Follow [Cutover
++verification](cutover-verification.md) to check both migrated stores before
++recovery, tracker sends and Hub sync start. If verification fails, [restore
++both Machines](cutover-rollback.md#rollback-procedure) before either resumes.
++After a successful cutover, [verify and retire the bundles](cutover-rollback.md#verification-and-retire).
+ 
+ See [Personal settings cutover](cutover-settings.md) for the Step 6 checks and the decision to skip the bulk import.
+ 
+ For Step 6, [exclude all `0.16.1+a9c2ac935` writers](cutover-writers.md).
++
++See [Architecture Reference](reference.md) for live ownership tables, active shims, and retired vocabulary (`scripts/check_architecture.py`). Track open cutover Tasks in Linear rather than in permanent docs.
+diff --git a/docs/lf-reference.md b/docs/lf-reference.md
+index 5e11fc20ad..4f4b666838 100644
+--- a/docs/lf-reference.md
++++ b/docs/lf-reference.md
+@@ -236,6 +236,7 @@ Configure the Machine's repository portfolio with
+ ```bash
+ lf server status                             # local server readiness (JSON)
+ lf server status --diagnostics [--json]      # live server threads, SQLite opens, spawns, and held facts
++lf server hold | resume                      # hold a Machine for read-only store verification, or resume normal service
+ lf server mobile [--status | --off]          # configure private phone access over Tailscale
+ lf config                                    # interactive Skill→Agent routing & spend matrix
+ lf config show|get|set|unset|explain|catalog|user
+diff --git a/docs/server.md b/docs/server.md
+index 6db171ef4b..98b243bf85 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -12,7 +12,9 @@ no manual daemon setup or Tailscale configuration needed for local use.
+ `lf server status` is read-only: it reports readiness, the socket path, and the
+ running build as JSON without installing or modifying anything. `ready` means
+ the server answers at a protocol revision this `lf` speaks, whichever build is
+-asking; `executable_sha256` names the server's own executable.
++asking. `executable_sha256` names the server's own executable. A server
++[held for verification](#hold-a-machine-for-store-verification) can report
++`ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
+ 
+ Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
+ servers together. Protocol revision 36 requires an exact match
+@@ -31,6 +33,7 @@ Each operation lists its permitted callers (`x-callers`), visibility
+ | Check Desktop's connection to Loopflow | `lf server status` |
+ | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
+ | Install or update Loopflow and its server | `lf install` |
++| Hold a Machine for read-only store verification | `lf install --hold`, `lf server hold`, `lf server resume` |
+ 
+ Machine commands choose **where work runs**. The server opens a Task's files,
+ changes, shells and Sessions on the Machine that owns it. It keeps idle SSH
+@@ -570,6 +573,30 @@ started for that home also close their PTYs and exit when the directory is
+ removed; holders in an existing home still outlive server restarts and
+ `lf install`.
+ 
++### Hold a Machine for store verification
++
++Start from a settled installation and stop older builds. For an exact
++candidate, follow [Cutover verification](dev/cutover-verification.md).
++For an update on the current stream, use a build that supports `--hold`.
++
++```bash
++lf install --hold       # stop the server and place the hold before migration
++lf machine doctor       # check the store and hold
++lf install server       # start the selected build under the hold
++lf server status        # check the protocol revision and executable digest
++```
++
++Only `lf install` and `lf install promote` accept `--hold`. To hold the
++installed build without updating, run `lf server hold`.
++While `<LF_HOME>/verification-hold` exists, every start of a supporting
++build serves only local verification reads and diagnostics. This includes
++supervisor restarts, agent launches and starts through `lf server connect`.
++A held promotion leaves Desktop closed. If promotion fails, keep the hold
++in place and older builds stopped.
++
++After verification, `lf server resume` starts recovery, retention, tracker
++delivery, Hub sync and peer access immediately.
++
+ ## Runtime diagnostics
+ 
+ ```bash
+diff --git a/python/tests/test_shell_installer.py b/python/tests/test_shell_installer.py
+index 98b3d0812e..7d9ca12fa4 100644
+--- a/python/tests/test_shell_installer.py
++++ b/python/tests/test_shell_installer.py
+@@ -625,3 +625,79 @@ def test_replacement_at_the_same_frontier_names_both_builds(
+     assert result.returncode == 0, result.stderr
+     assert f"replacing 0.16.10+abc (build abc on v0.16.0) with {candidate}" in result.stdout
+     assert entry.read_text().startswith("#!/bin/sh\nprintf '%s\\n' \"$*\"")
++
++
++@pytest.mark.parametrize("args", [["--hold"], []])
++def test_hold_reaches_the_downloaded_candidate_before_recovery(
++    args: list[str], installer: Path, env: dict[str, str], tmp_path: Path
++) -> None:
++    if not args:
++        env["LF_INSTALL_HOLD"] = "1"
++    # Only run a fixture copy with fake downloads, CLI and supervisor commands.
++    script = tmp_path / "installer"
++    script.write_bytes(installer.read_bytes())
++    result = _run(script, ["--version", "9.9.9", *args], env)
++    assert result.returncode == 0, result.stderr
++    calls = (tmp_path / "candidate.log").read_text().splitlines()
++    assert "install recover-switch" not in calls
++    assert [call for call in calls if call.startswith("install promote")] == [
++        f"install promote --cli-target {tmp_path}/dest/lf --hold --sync-skills"
++    ]
++
++
++@pytest.mark.parametrize("system", ["Darwin", "Linux"])
++def test_cutover_uses_the_staged_candidate_and_matching_server(
++    system: str, env: dict[str, str], tmp_path: Path
++) -> None:
++    import hashlib
++
++    runbook = (REPO_ROOT / "docs/dev/cutover-verification.md").read_text()
++    step = runbook.split("## 2. Install under a hold")[1].split("```bash\n")[1].split("```")[0]
++    target = Path(env["HOME"]) / ".local/bin/lf"
++    target.parent.mkdir(parents=True)
++    target.write_text("#!/bin/sh\nexit 64\n")  # The old CLI must never choose the build.
++    target.chmod(0o755)
++    app = tmp_path / "Staged App/Loopflow.app"
++    helper = app / "Contents/MacOS/lf"
++    helper.parent.mkdir(parents=True)
++    helper.write_text('#!/bin/sh\ntest "$*" = "machine doctor"\n')
++    helper.chmod(0o755)
++    candidate = tmp_path / "Staged CLI"
++    candidate.write_text(
++        """#!/bin/sh
++set -eu
++case "$*" in
++    'server describe --json') echo '{"x-revision":1234}' ;;
++    'machine doctor') exit 0 ;;
++    'install promote '*)
++        printf '%s\\n' "$@" > "$LFTEST_PROMOTE_LOG"
++        mkdir -p "$HOME/.lf"
++        touch "$HOME/.lf/verification-hold"
++        if [ "$(uname -s)" = Darwin ]; then
++            cp "$CANDIDATE_APP/Contents/MacOS/lf" "$CLI_TARGET"
++        else
++            cp "$0" "$CLI_TARGET"
++        fi ;;
++    *) exit 65 ;;
++esac
++"""
++    )
++    candidate.chmod(0o755)
++    destination = tmp_path / "Applications/Loopflow.app"
++    env.update(
++        LFTEST_UNAME_SYSTEM=system,
++        PATH=f"{target.parent}:{env['PATH']}",
++        CANDIDATE=str(candidate),
++        CLI_TARGET=str(target),
++        CANDIDATE_APP=str(app),
++        APP_TARGET=str(destination),
++    )
++    script = tmp_path / "cutover"
++    script.write_text(step + '\nprintf "%s %s" "$revision" "$digest"\n')
++    result = subprocess.run(["bash", str(script)], capture_output=True, text=True, env=env)
++    assert result.returncode == 0, result.stderr
++    args = ["install", "promote", "--hold", "--cli-target", str(target), "--sync-skills"]
++    if system == "Darwin":
++        args.extend(["--app-source", str(app), "--app-target", str(destination)])
++    assert (tmp_path / "promote.log").read_text().splitlines() == args
++    assert result.stdout == f"1234 {hashlib.sha256(target.read_bytes()).hexdigest()}"
+diff --git a/release/README.md b/release/README.md
+index d542f60563..74f244250a 100644
+--- a/release/README.md
++++ b/release/README.md
+@@ -240,6 +240,13 @@ A planning protocol change stops the Machine server before migration and holds
+ both Machine locks until the candidate is selected. Additive updates restart
+ the server after migration. See [server updates and recovery](../docs/server.md#updates-and-disabled-background-access).
+ 
++For a main Machine with a settled installation, `lf install --hold` or
++`install.sh --hold` (also `LF_INSTALL_HOLD=1`) stops the previous server
++before migration and keeps Desktop closed. A candidate must support the
++flag. For an exact build, follow [Cutover verification](../docs/dev/cutover-verification.md).
++Start the selected server with `lf install server` for local checks. Only
++`lf server resume` ends the hold.
++
+ Installation schedules `lf install` daily with launchd or cron, keeping any
+ existing cadence. On Linux without crontab, installation reports that updates
+ and cleanup are unscheduled.
+diff --git a/release/install.sh b/release/install.sh
+index ec3068d40c..712b894bcb 100755
+--- a/release/install.sh
++++ b/release/install.sh
+@@ -153,9 +153,10 @@ main() {
+   version=""
+   channel=""
+   cli_only="${LF_INSTALL_CLI_ONLY:-0}"
++  hold="${LF_INSTALL_HOLD:-0}"
+ 
+   usage() {
+-    echo "Usage: install.sh [--channel stable|preview] [--version <X>] [--cli-only] [VERSION]" >&2
++    echo "Usage: install.sh [--channel stable|preview] [--version <X>] [--cli-only] [--hold] [VERSION]" >&2
+   }
+ 
+   while [ $# -gt 0 ]; do
+@@ -186,6 +187,7 @@ main() {
+         ;;
+       --channel=*) channel="${1#--channel=}"; shift ;;
+       --cli-only) cli_only="1"; shift ;;
++      --hold) hold=1; shift ;;
+       -*) echo "Unknown option: $1" >&2; usage; exit 1 ;;
+       *) version="$1"; shift ;;
+     esac
+@@ -210,6 +212,14 @@ main() {
+   else
+     : "${home:?Set HOME to the installation home}"
+   fi
++  case "$hold" in
++    0|1) ;;
++    *) echo "LF_INSTALL_HOLD must be 0 or 1" >&2; exit 1 ;;
++  esac
++  if [ "$hold" = 1 ] && [ -n "$private_bin" ]; then
++    echo "Private installs only copy the CLI. Use lf server hold in the selected Home." >&2
++    exit 1
++  fi
+   stream_config="$lf_home/config.yaml"
+   install_dir="$(resolve_install_dir)"
+ 
+@@ -395,11 +405,15 @@ promote_candidate() {
+   check_candidate
+   # Published older candidates require a receipt id and recover during promotion.
+   # New candidates can finish that switch before destination discovery as well.
+-  if ! "$src" install recover-switch --help | grep -q '^Usage:.*--switch'; then
++  if [ "$hold" = 0 ] && ! "$src" install recover-switch --help | grep -q '^Usage:.*--switch'; then
+     "$src" install recover-switch
+   fi
+   report_replacement
+   set -- install promote --cli-target "$dst"
++  if [ "$hold" = 1 ]; then
++    # An older candidate must reject the flag before it can migrate the store.
++    set -- "$@" --hold
++  fi
+   existing_app=$(linked_app)
+   applications_dir="${LF_APPLICATIONS_DIR:-${existing_app%/Loopflow.app}}"
+   applications_dir="${applications_dir:-/Applications}"
+diff --git a/release/unreleased/store-verification.md b/release/unreleased/store-verification.md
+new file mode 100644
+index 0000000000..3ef7e5770c
+--- /dev/null
++++ b/release/unreleased/store-verification.md
+@@ -0,0 +1,7 @@
++For a coordinated store upgrade, stop older writers and take a paired
++backup of `loopflow.db` and `history.db` on each Machine. Follow the
++[cutover verification procedure](https://github.com/loopflowstudio/loopflow/blob/main/docs/dev/cutover-verification.md)
++to promote the reviewed candidate with `--hold`. Older builds ignore the
++hold. Keep Loopflow Desktop closed until verification passes on both
++Machines. Run `lf server resume` on each to start recovery, tracker
++delivery and Hub sync.
+diff --git a/rust/loopflow-execution/src/installation/server.rs b/rust/loopflow-execution/src/installation/server.rs
+index 1174538dd5..5c1fee84d7 100644
+--- a/rust/loopflow-execution/src/installation/server.rs
++++ b/rust/loopflow-execution/src/installation/server.rs
+@@ -18,24 +18,89 @@ mod linux;
+ #[cfg(target_os = "linux")]
+ use linux::SupervisorJob;
+ 
++const HOLD: &str = "verification-hold";
++pub const HELD: &str =
++    "This Machine is held for store verification. Run `lf server resume` to start it.";
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum StartMode {
++    Normal,
++    Held,
++}
++
++/// Presence alone holds the Machine, even if the timestamp is unreadable.
++pub fn start_mode(home: &Path) -> Result<StartMode> {
++    match fs::symlink_metadata(home.join(HOLD)) {
++        Ok(_) => Ok(StartMode::Held),
++        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StartMode::Normal),
++        Err(error) => Err(error).context("check Machine verification hold"),
++    }
++}
++
++#[derive(Debug, serde::Serialize, serde::Deserialize)]
++struct Hold {
++    held_at: String,
++}
++
++pub fn held_since(home: &Path) -> Result<Option<String>> {
++    if start_mode(home)? == StartMode::Normal {
++        return Ok(None);
++    }
++    let hold: Hold = serde_json::from_slice(&fs::read(home.join(HOLD))?)?;
++    Ok(Some(hold.held_at))
++}
++
++/// Change mode with registration and direct starts excluded. A server can
++/// own admission before its socket is listening, or while draining after unlink.
++pub fn set_start_mode(mode: StartMode) -> Result<()> {
++    delegate_selected()?;
++    let home = crate::store::lf_home_dir();
++    fs::create_dir_all(&home)?;
++    let mut fence = EpochFence::lock(&home)?;
++    let start = match (start_mode(&home)?, mode) {
++        (StartMode::Held, StartMode::Held) => return Ok(()),
++        (StartMode::Normal, StartMode::Held) => {
++            let running = fence.was_running()?;
++            fence.hold()?;
++            running
++        }
++        (StartMode::Held, StartMode::Normal) => {
++            fence.stop_server()?;
++            fs::remove_file(home.join(HOLD))?;
++            super::sync_directory(&home)?;
++            true
++        }
++        (StartMode::Normal, StartMode::Normal) => true,
++    };
++    if start {
++        drop(fence.admission.take());
++        ensure_locked(&fence.home, &fence.socket)?;
++    }
++    Ok(())
++}
++
+ pub fn ensure() -> Result<crate::machine::client::Status> {
+     let home = crate::store::lf_home_dir();
+     fs::create_dir_all(&home).with_context(|| format!("create Machine home {}", home.display()))?;
+     let home = home.canonicalize()?;
+     let socket = crate::machine::socket_path_at(&home)?;
+     let _lock = install_lock(&socket)?;
++    ensure_locked(&home, &socket)
++}
++
++fn ensure_locked(home: &Path, socket: &Path) -> Result<crate::machine::client::Status> {
+     // A server that answers is ready for every client; only this command
+     // also asks that it be the selected installation, replacing one left
+     // running by the build before a promotion.
+     let selected = super::file_sha256(&std::env::current_exe()?)?;
+     super::authorize_server_start(&selected)?;
+-    let before = crate::machine::client::status_at(&socket)?;
++    let before = crate::machine::client::status_at(socket)?;
+     if ready_at_build(&before, &selected) {
+         return Ok(before);
+     }
+     let executable = crate::os_process::resolve_lf_binary()?;
+-    register(&home, &executable, before.listening)?;
+-    wait_until_ready(&socket, &selected)
++    register(home, &executable, before.listening)?;
++    wait_until_ready(socket, &selected)
+ }
+ 
+ fn ready_at_build(status: &crate::machine::client::Status, sha256: &str) -> bool {
+@@ -173,8 +238,25 @@ impl EpochFence {
+         Ok(self.prior_server.is_some() || !self.running_supervisors()?.is_empty())
+     }
+ 
++    /// Drain an existing normal server, then keep every subsequent start held.
++    /// A promotion keeps this fence until the candidate owns the store.
++    pub fn hold(&mut self) -> Result<()> {
++        self.stop_server()?;
++        if start_mode(&self.home)? == StartMode::Held {
++            return Ok(());
++        }
++        let held_at = time::OffsetDateTime::now_utc()
++            .format(&time::format_description::well_known::Rfc3339)?;
++        let mut bytes = serde_json::to_vec(&Hold { held_at })?;
++        bytes.push(b'\n');
++        crate::config::files::atomic_write(&self.home.join(HOLD), &bytes)
++    }
++
+     /// Stop supervised and detached servers, then hold admission until selection commits.
+     pub fn stop_server(&mut self) -> Result<()> {
++        if self.admission.is_some() {
++            return Ok(());
++        }
+         let admission = open_lock(&self.socket.with_extension("lock"))?;
+         let mut processes: Vec<_> = self.prior_server.take().into_iter().collect();
+         processes.extend(serving_process(&self.socket)?);
+diff --git a/rust/loopflow-execution/src/store/mod.rs b/rust/loopflow-execution/src/store/mod.rs
+index dd634bda85..a3c3998f49 100644
+--- a/rust/loopflow-execution/src/store/mod.rs
++++ b/rust/loopflow-execution/src/store/mod.rs
+@@ -701,7 +701,7 @@ pub async fn open_store(cfg: &StorageConfig) -> StoreResult<Store> {
+ 
+ /// Open for reading only, borrowing a validated read-only connection from the
+ /// process pool without opening a separate write connection.
+-pub(crate) fn open_read_only_store(cfg: &StorageConfig) -> StoreResult<Store> {
++pub fn open_read_only_store(cfg: &StorageConfig) -> StoreResult<Store> {
+     let StorageConfig::Sqlite { path } = cfg;
+     Ok(Store {
+         sqlite: crate::store::opening::open_read_only_validated(path)?,
+diff --git a/rust/loopflow-execution/src/store/opening.rs b/rust/loopflow-execution/src/store/opening.rs
+index ba0d00cd55..3e0f2c2476 100644
+--- a/rust/loopflow-execution/src/store/opening.rs
++++ b/rust/loopflow-execution/src/store/opening.rs
+@@ -18,14 +18,17 @@ pub fn open_sqlite(path: &Path) -> StoreResult<SqliteStore> {
+ /// Open for reading only with the same frontier checks as [`open_sqlite`].
+ pub fn open_read_only_validated(path: &Path) -> StoreResult<SqliteStore> {
+     let home = super::machine_home_dir();
+-    let may_apply =
+-        super::may_apply_migrations(path, &home, FrontierAdvance::Forbidden).map_err(|error| {
+-            StoreError::InvalidData(format!("resolve migration authority: {error}"))
+-        })?;
+     let shared =
+         super::same_database_file(path, &home.join(".lf/loopflow.db")).map_err(|error| {
+             StoreError::InvalidData(format!("resolve shared store identity: {error}"))
+         })?;
++    // A private home normally migrates on first read. Verification must
++    // leave even a missing or partially migrated database alone.
++    use crate::installation::server::{start_mode, StartMode};
++    let may_apply = !shared
++        && start_mode(path.parent().expect("database has a directory"))
++            .map_err(|error| StoreError::InvalidData(error.to_string()))?
++            == StartMode::Normal;
+     SqliteStore::open_read_only_validated(
+         path,
+         shared,
+diff --git a/rust/loopflow-storage/src/history.rs b/rust/loopflow-storage/src/history.rs
+index 505b37ac0d..67b305b8d7 100644
+--- a/rust/loopflow-storage/src/history.rs
++++ b/rust/loopflow-storage/src/history.rs
+@@ -17,8 +17,6 @@ use crate::pool::{ValidatedStamp, Validation};
+ use crate::{RecordingGap, StoreResult};
+ 
+ const FILE: &str = "history.db";
+-/// The schema store connections attach the file as.
+-const ALIAS: &str = "history";
+ const VERSION: i64 = 7;
+ 
+ /// The file's schema. A new version creates what it lacks without rewriting
+@@ -265,6 +263,26 @@ pub struct HistoryFile {
+     pub(crate) usage_reader: Mutex<Option<HistoryReader>>,
+ }
+ 
++/// Device and inode identify the same file across ordinary writes.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub(crate) struct FileId(u64, u64);
++
++impl FileId {
++    pub(crate) fn read(path: &Path) -> std::io::Result<Self> {
++        use std::os::unix::fs::MetadataExt;
++        let meta = path.metadata()?;
++        Ok(Self(meta.dev(), meta.ino()))
++    }
++}
++
++pub(crate) fn file_id(store: &Path) -> std::io::Result<Option<FileId>> {
++    match FileId::read(&history_path(store)) {
++        Ok(id) => Ok(Some(id)),
++        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
++        Err(error) => Err(error),
++    }
++}
++
+ #[derive(Debug, Default)]
+ pub(crate) struct RollupState {
+     pub(crate) published: Option<FileStamp>,
+@@ -273,7 +291,7 @@ pub(crate) struct RollupState {
+ 
+ #[derive(Debug)]
+ pub(crate) struct HistoryReader {
+-    history_id: Option<(u64, u64)>,
++    history_id: Option<FileId>,
+     conn: Connection,
+     validated: Option<ValidatedStamp>,
+ }
+@@ -283,10 +301,7 @@ pub(crate) fn reader<'a>(
+     slot: &'a mut Option<HistoryReader>,
+     path: &Path,
+ ) -> StoreResult<&'a mut Connection> {
+-    use std::os::unix::fs::MetadataExt;
+-    let history_id = std::fs::metadata(history_path(path))
+-        .ok()
+-        .map(|meta| (meta.dev(), meta.ino()));
++    let history_id = file_id(path).ok().flatten();
+     if slot
+         .as_ref()
+         .is_none_or(|held| held.history_id != history_id)
+@@ -430,13 +445,23 @@ fn commit<T>(
+ 
+ /// Attach the history of the store at `store` to `conn` read-only as
+ /// `history`, so readers name `history.session_history` and `history.turns`,
+-/// making a missing file and its schema first. A file a store cannot reach is
+-/// a recording gap, never a failed open: readers then see it empty.
++/// initializing absent or empty history only on a writable open. Readers
++/// see an unreachable file as empty and we record the gap.
+ pub(crate) fn attach(conn: &Connection, store: &Path) {
+     let attached = (|| -> StoreResult<()> {
+-        if !history_path(store).exists() {
+-            open_writer(store)?;
++        if history_path(store).exists() {
++            attach_existing(conn, store)?;
++            // SQLite can attach a file before its creator commits the schema.
++            if !uninitialized(conn)? {
++                return Ok(());
++            }
++            conn.execute_batch("DETACH history")?;
++        }
++        if conn.is_readonly("main")? {
++            attach_empty(conn);
++            return Ok(());
+         }
++        open_writer(store)?;
+         attach_existing(conn, store)
+     })();
+     if let Err(error) = attached {
+@@ -449,12 +474,20 @@ pub(crate) fn attach(conn: &Connection, store: &Path) {
+ /// missing or unreadable one. Never create a file or attach an empty substitute.
+ pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()> {
+     conn.execute(
+-        &format!("ATTACH ?1 AS {ALIAS}"),
++        "ATTACH ?1 AS history",
+         [read_only_uri(&history_path(store))],
+     )?;
+     Ok(())
+ }
+ 
++/// A new file can be attached without any tables. Keep a partial or
++/// incompatible schema visible so a read error isn't mistaken for no data.
++pub(crate) fn uninitialized(conn: &Connection) -> StoreResult<bool> {
++    Ok(!conn
++        .prepare_cached("SELECT 1 FROM history.sqlite_schema LIMIT 1")?
++        .exists([])?)
++}
++
+ /// The generation of the attached file, absent on pre-v6 history.
+ pub(crate) fn generation(conn: &Connection) -> StoreResult<Option<String>> {
+     let version: i64 = conn.query_row("PRAGMA history.user_version", [], |row| row.get(0))?;
+@@ -479,18 +512,12 @@ pub(crate) fn upgrade_existing(store: &Path) -> StoreResult<()> {
+ /// An empty in-memory history, for a store without a file beside which to
+ /// keep it.
+ pub(crate) fn attach_empty(conn: &Connection) {
+-    // A read-only store connection is `query_only`; its empty history is not
+-    // a write to anything the person keeps.
+-    let attached = (|| -> StoreResult<()> {
+-        let query_only: bool = conn.pragma_query_value(None, "query_only", |row| row.get(0))?;
+-        conn.execute_batch(&format!(
+-            "PRAGMA query_only=OFF; ATTACH ':memory:' AS {ALIAS}; {} PRAGMA query_only={};",
+-            schema(&format!("{ALIAS}.")),
+-            if query_only { "ON" } else { "OFF" },
+-        ))?;
+-        Ok(())
+-    })();
+-    if let Err(error) = attached {
++    // A plain ':memory:' attachment inherits SQLITE_OPEN_READ_ONLY from
++    // main. Explicit memory mode lets us build just this private schema.
++    if let Err(error) = conn.execute_batch(&format!(
++        "ATTACH 'file::memory:?mode=memory' AS history; {}",
++        schema("history."),
++    )) {
+         RecordingGap::default().note(&format!("empty {FILE}"), &error);
+     }
+ }
+@@ -566,7 +593,7 @@ mod tests {
+ 
+     use super::history_path;
+     use crate::sqlite::SqliteStore;
+-    use rusqlite::Connection;
++    use rusqlite::{Connection, OptionalExtension};
+ 
+     fn append(store: &SqliteStore, receipt: &str) -> Option<i64> {
+         store.write_history("session history", |tx| {
+@@ -582,6 +609,67 @@ mod tests {
+         })
+     }
+ 
++    #[test]
++    fn readers_follow_history_through_initialization_replacement_and_removal() {
++        use crate::test_fixture;
++
++        const INSERT: &str =
++            "INSERT INTO turns(session_id,provider_thread,provider_turn,input_tokens)
++             VALUES('s','chat','first',?1)";
++        let home = tempfile::tempdir().unwrap();
++        let path = home.path().join("loopflow.db");
++        crate::test_database::copy(&path).unwrap();
++        let history = history_path(&path);
++        let read = |expected: Option<u64>| {
++            let check = |store: SqliteStore| {
++                assert_eq!(store.session_usage("s").unwrap().input_tokens, expected);
++                let conn = store.conn.lock().unwrap();
++                let tokens: Option<u64> = conn
++                    .query_row("SELECT input_tokens FROM history.turns", [], |r| r.get(0))
++                    .optional()
++                    .unwrap();
++                assert_eq!(tokens, expected);
++                if expected.is_some() {
++                    assert!(conn.is_readonly("history").unwrap());
++                }
++                assert!(conn.execute("DELETE FROM history.turns", []).is_err());
++                assert!(conn.execute("CREATE TEMP TABLE probe(x)", []).is_err());
++            };
++            check(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
++            let validated = SqliteStore::open_read_only_validated(
++                &path,
++                true,
++                false,
++                &test_fixture::build(),
++                &test_fixture::observers(),
++                test_fixture::key,
++            );
++            check(validated.unwrap());
++        };
++        let initialize = |file: &std::path::Path, tokens: i64| {
++            let conn = Connection::open(file).unwrap();
++            super::upgrade(&conn).unwrap();
++            conn.execute(INSERT, [tokens]).unwrap();
++        };
++
++        std::fs::write(&history, []).unwrap();
++        read(None);
++        assert_eq!(std::fs::metadata(&history).unwrap().len(), 0);
++        initialize(&history, 12);
++        read(Some(12));
++        let replacement = home.path().join("replacement.db");
++        initialize(&replacement, 34);
++        std::fs::rename(replacement, &history).unwrap();
++        read(Some(34));
++        std::fs::remove_file(&history).unwrap();
++        read(None);
++        assert!(!history.exists());
++
++        let writer = test_fixture::open(&path).unwrap();
++        writer.execute_history(INSERT, [56]).unwrap();
++        read(Some(56));
++    }
++
+     #[test]
+     fn history_is_written_while_the_store_write_lock_is_held() {
+         let home = tempfile::tempdir().unwrap();
+diff --git a/rust/loopflow-storage/src/pool.rs b/rust/loopflow-storage/src/pool.rs
+index 21a5f0376b..067af74a3b 100644
+--- a/rust/loopflow-storage/src/pool.rs
++++ b/rust/loopflow-storage/src/pool.rs
+@@ -1,5 +1,5 @@
+ //! Process-wide SQLite connection pool keyed by database identity `(canonical
+-//! path, dev, ino)` and access mode (`Write` vs `ReadOnly`).
++//! path, dev, ino)`, history file identity and access mode (`Write` vs `ReadOnly`).
+ //!
+ //! Pooled entries carry `(Connection, Arc<HistoryFile>, Option<ValidatedStamp>)`
+ //! and never `token_key`, which callers supply per hand-out. `PoolLease::drop`
+@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex};
+ 
+ use rusqlite::Connection;
+ 
+-use crate::history::HistoryFile;
++use crate::history::{self, FileId, HistoryFile};
+ 
+ /// Prepared statement LRU cache size per pooled connection (rusqlite default is 16).
+ pub(crate) const STATEMENT_CACHE_CAPACITY: usize = 256;
+@@ -39,47 +39,40 @@ impl PoolMode {
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+ pub(crate) struct PoolKey {
+-    pub(crate) path: PathBuf,
+-    pub(crate) dev: u64,
+-    pub(crate) ino: u64,
+-    pub(crate) mode: PoolMode,
++    path: PathBuf,
++    store_id: FileId,
++    pub(crate) history_id: Option<FileId>,
++    mode: PoolMode,
+ }
+ 
+ impl PoolKey {
+     pub(crate) fn for_path(path: &Path, mode: PoolMode) -> Option<Self> {
+         let canonical = std::fs::canonicalize(path).ok()?;
+-        let metadata = std::fs::metadata(&canonical).ok()?;
+-        #[cfg(unix)]
+-        let (dev, ino) = {
+-            use std::os::unix::fs::MetadataExt;
+-            (metadata.dev(), metadata.ino())
+-        };
+-        #[cfg(not(unix))]
+-        let (dev, ino) = (0, 0);
++        let store_id = FileId::read(&canonical).ok()?;
+         #[cfg(unix)]
+         if !is_accessible(&canonical, mode) {
+             // Drop any idle pooled connections for this inode so SQLite flushes
+             // its per-inode `pUnused` fd list instead of reusing an open fd on
+             // the fresh open fallback.
+-            evict_inode(&canonical, dev, ino);
++            evict_inode(&canonical, store_id);
+             return None;
+         }
+         Some(Self {
+             path: canonical,
+-            dev,
+-            ino,
++            store_id,
++            history_id: history::file_id(path).ok()?,
+             mode,
+         })
+     }
+ }
+ 
+ #[cfg(unix)]
+-fn evict_inode(path: &Path, dev: u64, ino: u64) {
++fn evict_inode(path: &Path, store_id: FileId) {
+     let evicted = {
+         let Ok(mut pool) = POOL.lock() else {
+             return;
+         };
+-        pool.evict_inode(path, dev, ino)
++        pool.evict_inode(path, store_id)
+     };
+     drop(evicted);
+ }
+@@ -172,6 +165,13 @@ impl Drop for PoolLease {
+         if !conn.is_autocommit() {
+             return;
+         }
++        // Only cache a private schema while the file is absent. An existing
++        // empty file can gain tables without changing its inode.
++        match (self.key.history_id, conn.is_readonly("history")) {
++            (Some(_), Ok(true)) => {}
++            (None, Ok(false)) if self.key.mode == PoolMode::ReadOnly => {}
++            _ => return,
++        }
+         // Skip pooling if the database file was removed or replaced on disk.
+         if PoolKey::for_path(&self.key.path, self.key.mode).as_ref() != Some(&self.key) {
+             return;
+@@ -241,11 +241,11 @@ impl PoolState {
+     }
+ 
+     #[cfg(unix)]
+-    fn evict_inode(&mut self, path: &Path, dev: u64, ino: u64) -> Vec<PooledConn> {
++    fn evict_inode(&mut self, path: &Path, store_id: FileId) -> Vec<PooledConn> {
+         let keys: Vec<PoolKey> = self
+             .buckets
+             .keys()
+-            .filter(|key| key.path == path && key.dev == dev && key.ino == ino)
++            .filter(|key| key.path == path && key.store_id == store_id)
+             .cloned()
+             .collect();
+         let mut evicted = Vec::new();
+diff --git a/rust/loopflow-storage/src/sqlite.rs b/rust/loopflow-storage/src/sqlite.rs
+index d750e421a3..d71de8b802 100644
+--- a/rust/loopflow-storage/src/sqlite.rs
++++ b/rust/loopflow-storage/src/sqlite.rs
+@@ -333,7 +333,7 @@ pub(crate) fn read_connection(path: &Path) -> StoreResult<Connection> {
+     conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
+     crate::instrumentation::record_connection_open();
+     crate::instrumentation::observe_sqlite(&conn);
+-    conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
++    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
+     Ok(conn)
+ }
+ 
+@@ -449,6 +449,7 @@ fn copy_test_store(path: &Path) -> StoreResult<()> {
+ /// Open a registry read-only without migrating it.
+ fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
+     let conn = read_connection(path)?;
++    conn.pragma_update(None, "query_only", true)?;
+     super::migration_runner::check_reader_floor(&conn)?;
+     Ok(conn)
+ }
+@@ -748,7 +749,7 @@ impl SqliteStore {
+             .flatten()
+             .and_then(|key| crate::pool::take(&key).map(|conn| (key, conn)));
+ 
+-        let (mut conn, history, key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
++        let (mut conn, history, mut key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
+             crate::instrumentation::rearm_sqlite(&pooled.conn);
+             pooled.conn.busy_timeout(busy)?;
+             if let Some(stamp) = &mut pooled.validated {
+@@ -807,6 +808,10 @@ impl SqliteStore {
+         }
+         if fresh_conn {
+             crate::history::attach(&conn, path);
++            // The first writable open may have just created history.db.
++            if let Some(key) = key.as_mut().filter(|key| key.history_id.is_none()) {
++                key.history_id = crate::history::file_id(path).ok().flatten();
++            }
+         }
+         Ok(Self::with_pooled(conn, token_key, history, key, stamp))
+     }
+@@ -840,10 +845,14 @@ impl SqliteStore {
+             None => (read_connection(path)?, None, None),
+         };
+         validate_read_connection(&conn, &mut validated, required, validate)?;
+-        let history = history.unwrap_or_else(|| {
++        let history = if let Some(history) = history {
++            history
++        } else {
++            // A missing history needs its private schema before query_only.
+             crate::history::attach(&conn, path);
++            conn.pragma_update(None, "query_only", true)?;
+             crate::history::HistoryFile::beside(Some(path))
+-        });
++        };
+         Ok(Self::with_pooled(conn, token_key, history, key, validated))
+     }
+ 
+diff --git a/rust/loopflow-storage/src/sqlite/usage_rollups.rs b/rust/loopflow-storage/src/sqlite/usage_rollups.rs
+index 840b52eec6..42ef155722 100644
+--- a/rust/loopflow-storage/src/sqlite/usage_rollups.rs
++++ b/rust/loopflow-storage/src/sqlite/usage_rollups.rs
+@@ -552,6 +552,9 @@ impl SqliteStore {
+         let usage = self.usage_snapshot(&path, |snapshot| {
+             optional_history(|| {
+                 attach_history(snapshot, &path)?;
++                if crate::history::uninitialized(snapshot)? {
++                    return Ok(TokenUsage::UNREPORTED);
++                }
+                 let sql =
+                     format!("SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1");
+                 Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
+@@ -718,6 +721,9 @@ mod tests {
+             let _ = std::fs::remove_file(format!("{}{suffix}", history.display()));
+         }
+         assert_eq!(store.session_usage("fixture").unwrap(), unreported);
++        std::fs::write(&history, []).unwrap();
++        assert_eq!(store.session_usage("fixture").unwrap(), unreported);
++        assert_eq!(std::fs::metadata(history).unwrap().len(), 0);
+     }
+ 
+     fn days() -> (Date, Date) {
+diff --git a/rust/loopflow/src/bin/lf.rs b/rust/loopflow/src/bin/lf.rs
+index 1319f2932d..773187654a 100644
+--- a/rust/loopflow/src/bin/lf.rs
++++ b/rust/loopflow/src/bin/lf.rs
+@@ -10,7 +10,7 @@ use tracing_subscriber::EnvFilter;
+ 
+ use loopflow::lf::commands::mutation::{selected_task_repository, task_edit_update};
+ use loopflow::lf::commands::read::Read;
+-use loopflow::lf::{Cli, Commands, SkillCommand, TaskCommand};
++use loopflow::lf::{Cli, Commands, ConfigCommand, SkillCommand, TaskCommand};
+ use loopflow_execution::context_block::ContextMoment;
+ use loopflow_execution::definition::DefinitionKind;
+ use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
+@@ -1373,6 +1373,55 @@ fn checkout_task(directory: &Path, wave: Option<&str>) -> anyhow::Result<Option<
+     }
+ }
+ 
++// Some CLI commands admit a Process, reconnect a repository, or execute
++// locally before they reach server admission. Check before those paths too.
++fn verification_command(cli: &Cli) -> bool {
++    use loopflow::lf::{
++        MachineCommand, SelfCommand, ServerCommand, SessionCommand, WorktreeCommand,
++    };
++    match &cli.command {
++        Some(
++            Commands::Server {
++                cmd:
++                    ServerCommand::Hold
++                    | ServerCommand::Resume
++                    | ServerCommand::Run
++                    | ServerCommand::Connect
++                    | ServerCommand::Status { .. }
++                    | ServerCommand::Describe { .. },
++            }
++            | Commands::Self_ {
++                cmd: SelfCommand::Install { .. },
++            }
++            | Commands::Help { .. }
++            | Commands::Machine {
++                cmd:
++                    MachineCommand::Doctor {
++                        planning: false,
++                        prune: false,
++                        retention: false,
++                    }
++                    | MachineCommand::State { subscribe: false },
++            }
++            | Commands::Ready { subscribe: false }
++            | Commands::Config {
++                cmd: Some(ConfigCommand::Show { .. }),
++                ..
++            }
++            | Commands::Worktree {
++                cmd: WorktreeCommand::Ls { sync: false },
++            },
++        ) => true,
++        Some(Commands::Task {
++            cmd: TaskCommand::List(args),
++        }) => !args.subscribe,
++        Some(Commands::Session {
++            cmd: SessionCommand::List(args),
++        }) => !args.subscribe && !args.finished && args.work.is_none(),
++        _ => false,
++    }
++}
++
+ fn run() -> anyhow::Result<()> {
+     loopflow_execution::installation::dispatch_entry_gate(
+         &loopflow_execution::installation::ArtifactRole::Cli,
+@@ -1436,10 +1485,13 @@ fn run() -> anyhow::Result<()> {
+         repository.is_none() || remote_repo.is_none(),
+         "select one destination repository"
+     );
++    use loopflow_execution::installation::server::{start_mode, StartMode, HELD};
++    let held = start_mode(&loopflow_execution::store::lf_home_dir())? == StartMode::Held;
+     let mut local_address = None;
+     if let Some((machine, command)) =
+         loopflow::lf::navigation::machine_invocation(&raw_args).map_err(usage_exit)?
+     {
++        anyhow::ensure!(!held, HELD);
+         anyhow::ensure!(
+             std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_none(),
+             "an addressed Machine command cannot select a second Machine"
+@@ -1476,97 +1528,12 @@ fn run() -> anyhow::Result<()> {
+         }
+     }
+     let _local_address = local_address;
+-    let select_repository = |cli: &mut Cli| {
+-        cli.repository.clone_from(&repository);
+-        cli.remote_repo.clone_from(&remote_repo);
+-    };
+-    if let Ok(normalized) = loopflow::lf::navigation::normalize_args(raw_args.clone()) {
+-        if let Ok(mut cli) = Cli::try_parse_from(reorder_args(normalized)).and_then(Cli::checked) {
+-            select_repository(&mut cli);
+-            match &cli.command {
+-                Some(Commands::Config { cmd: None, matrix }) => {
+-                    let _settings = loopflow_execution::config::settings::select_invocation(
+-                        cli.setting_values()?,
+-                    );
+-                    return loopflow::lf::commands::config::matrix(
+-                        &configuration_directory(&cli)?,
+-                        cli.work.as_deref(),
+-                        matrix,
+-                        cli.json,
+-                    );
+-                }
+-                Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration() => {
+-                    let _settings = loopflow_execution::config::settings::select_invocation(
+-                        cli.setting_values()?,
+-                    );
+-                    if !cmd.changes_work() {
+-                        journal::mark_effect_free_read();
+-                    }
+-                    let repo = configuration_directory(&cli)?;
+-                    return loopflow::lf::commands::config::declaration(
+-                        cmd,
+-                        &repo,
+-                        cli.wave.as_deref(),
+-                        cli.work.as_deref(),
+-                        cli.json,
+-                    );
+-                }
+-                Some(Commands::Config {
+-                    cmd: Some(loopflow::lf::ConfigCommand::Catalog {}),
+-                    ..
+-                }) => {
+-                    journal::mark_effect_free_read();
+-                    return loopflow::lf::commands::config::catalog(cli.json);
+-                }
+-                Some(Commands::Config {
+-                    cmd:
+-                        Some(loopflow::lf::ConfigCommand::Show {
+-                            skill,
+-                            graph,
+-                            step,
+-                            output,
+-                        }),
+-                    ..
+-                }) => {
+-                    journal::mark_effect_free_read();
+-                    let _settings = loopflow_execution::config::settings::select_invocation(
+-                        cli.setting_values()?,
+-                    );
+-                    let repo = configuration_directory(&cli)?;
+-                    return loopflow::lf::commands::config::show(
+-                        &repo,
+-                        &cli,
+-                        skill.as_deref(),
+-                        graph.as_deref(),
+-                        step.as_deref(),
+-                        output,
+-                    );
+-                }
+-                _ => {}
+-            }
+-        }
+-    }
+-    // Keep presentation in the initiating CLI, outside both the execution
+-    // transport (which execs its relay) and remote Machine dispatch.
+-    if raw_args.iter().any(|arg| arg == "--open") {
+-        if let Ok(normalized) = loopflow::lf::navigation::normalize_args(raw_args.clone()) {
+-            if let Ok(cli) = Cli::try_parse_from(reorder_args(normalized)).and_then(Cli::checked) {
+-                if let Some(open) = task_run_open_args(&cli) {
+-                    return run_task_and_open(
+-                        &raw_args,
+-                        open,
+-                        repository.as_ref(),
+-                        remote_repo.as_deref(),
+-                    );
+-                }
+-            }
+-        }
+-    }
+     // Reorder args so flags can appear after the skill name
+-    let normalized = loopflow::lf::navigation::normalize_args(raw_args).map_err(usage_exit)?;
++    let normalized =
++        loopflow::lf::navigation::normalize_args(raw_args.clone()).map_err(usage_exit)?;
+     let mut args = reorder_args(normalized);
+ 
+-    let mut cli = match Cli::try_parse_from(args.clone()).and_then(Cli::checked) {
++    let mut cli = match Cli::try_parse_from(&args).and_then(Cli::checked) {
+         Ok(cli) => cli,
+         // A hook an earlier lf installed may name a value this build removed;
+         // it must not fail its turn (Claude reads exit 2 at Stop as "keep working").
+@@ -1583,6 +1550,10 @@ fn run() -> anyhow::Result<()> {
+         }
+         Err(error) => return Err(usage_exit(error).into()),
+     };
++    if held {
++        anyhow::ensure!(verification_command(&cli), HELD);
++        journal::mark_effect_free_read();
++    }
+     if let Some(Commands::Repo {
+         cmd: Some(loopflow::lf::RepoCommand::Reconcile(repair)),
+         ..
+@@ -1598,6 +1569,10 @@ fn run() -> anyhow::Result<()> {
+         );
+         return repair.run(cli.cwd.as_deref());
+     }
++    // Keep presentation in the initiating CLI, outside the execution transport.
++    if let Some(open) = task_run_open_args(&cli) {
++        return run_task_and_open(&raw_args, open, repository.as_ref(), remote_repo.as_deref());
++    }
+     if let Some(Commands::Step(step)) = &mut cli.command {
+         args = reorder_args(
+             loopflow::lf::navigation::normalize_args(
+@@ -1638,7 +1613,49 @@ fn run() -> anyhow::Result<()> {
+             },
+         });
+     }
+-    select_repository(&mut cli);
++    cli.repository = repository;
++    cli.remote_repo = remote_repo;
++    if let Some(Commands::Config { cmd, matrix }) = &cli.command {
++        use loopflow::lf::commands::config;
++        match cmd {
++            Some(ConfigCommand::User {}) => {}
++            Some(ConfigCommand::Catalog {}) => {
++                journal::mark_effect_free_read();
++                return config::catalog(cli.json);
++            }
++            _ => {
++                let _settings =
++                    loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
++                if cmd.as_ref().is_some_and(|command| !command.changes_work()) {
++                    journal::mark_effect_free_read();
++                }
++                let repo = configuration_directory(&cli)?;
++                return match cmd {
++                    None => config::matrix(&repo, cli.work.as_deref(), matrix, cli.json),
++                    Some(ConfigCommand::Show {
++                        skill,
++                        graph,
++                        step,
++                        output,
++                    }) => config::show(
++                        &repo,
++                        &cli,
++                        skill.as_deref(),
++                        graph.as_deref(),
++                        step.as_deref(),
++                        output,
++                    ),
++                    Some(command) => config::declaration(
++                        command,
++                        &repo,
++                        cli.wave.as_deref(),
++                        cli.work.as_deref(),
++                        cli.json,
++                    ),
++                };
++            }
++        }
++    }
+     // Read an ephemeral Flow at the caller before --ws or the Run
+     // carrier changes directories. The typed request carries YAML, not a path.
+     if let Some(Commands::Task {
+@@ -1693,15 +1710,7 @@ fn run() -> anyhow::Result<()> {
+     }
+     if cli.agent.is_some()
+         && !cli.may_launch_agent()
+-        && !matches!(
+-            cli.command,
+-            Some(
+-                Commands::Config {
+-                    cmd: None | Some(loopflow::lf::ConfigCommand::Show { .. }),
+-                    ..
+-                } | Commands::Open(_)
+-            )
+-        )
++        && !matches!(cli.command, Some(Commands::Open(_)))
+     {
+         eprintln!("This command does not start an agent; --agent has no effect.");
+     }
+@@ -1846,7 +1855,7 @@ fn run() -> anyhow::Result<()> {
+             )
+         )
+         || matches!(&cli.command, Some(Commands::Session { .. }));
+-    if reads_work && !cli.explain && !reads_task_checkout(&cli) {
++    if !held && reads_work && !cli.explain && !reads_task_checkout(&cli) {
+         loopflow_execution::repository::location::reconnect_current()?;
+     }
+     loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
+@@ -1932,6 +1941,7 @@ fn run() -> anyhow::Result<()> {
+                 dev,
+                 preview,
+                 stable,
++                hold,
+                 cmd,
+             },
+     }) = &cli.command
+@@ -1944,7 +1954,7 @@ fn run() -> anyhow::Result<()> {
+         ]
+         .into_iter()
+         .find_map(|(chosen, stream)| chosen.then_some(stream));
+-        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), cli.json);
++        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), *hold, cli.json);
+     }
+ 
+     {
+@@ -2665,27 +2675,6 @@ fn dispatch_here(
+             json,
+         );
+     }
+-    if let Some(Commands::Config { cmd, matrix }) = &cli.command {
+-        if cmd.is_none() {
+-            return loopflow::lf::commands::config::matrix(
+-                &configuration_directory(&cli)?,
+-                cli.work.as_deref(),
+-                matrix,
+-                cli.json,
+-            );
+-        }
+-        if let Some(cmd) = cmd.as_ref().filter(|cmd| cmd.is_declaration()) {
+-            return in_directory_runtime(args, |repo| {
+-                loopflow::lf::commands::config::declaration(
+-                    cmd,
+-                    repo,
+-                    cli.wave.as_deref(),
+-                    cli.work.as_deref(),
+-                    cli.json,
+-                )
+-            });
+-        }
+-    }
+     // Task run/checkout own preparation above; ordinary invocations bind existing
+     // Work. Admit this Process at the directory reached, even if binding fails.
+     let mut _work_declaration = None;
+@@ -2833,38 +2822,11 @@ fn execute_command(
+         Some(Commands::Open(_) | Commands::Page { .. } | Commands::Usage(_)) => {
+             unreachable!("Open, page, and usage dispatch precede Work preparation")
+         }
+-        Some(Commands::Config { cmd: Some(cmd), .. }) => match cmd {
+-            loopflow::lf::ConfigCommand::Catalog {} => {
+-                loopflow::lf::commands::config::catalog(json)
+-            }
+-            loopflow::lf::ConfigCommand::Show {
+-                skill,
+-                graph,
+-                step,
+-                output,
+-            } => in_directory_runtime(args, |repo| {
+-                loopflow::lf::commands::config::show(
+-                    repo,
+-                    cli,
+-                    skill.as_deref(),
+-                    graph.as_deref(),
+-                    step.as_deref(),
+-                    output,
+-                )
+-            }),
+-            loopflow::lf::ConfigCommand::User {} => {
+-                loopflow::lf::commands::config::print_user(json)
+-            }
+-            loopflow::lf::ConfigCommand::Get { .. }
+-            | loopflow::lf::ConfigCommand::Set { .. }
+-            | loopflow::lf::ConfigCommand::Unset { .. }
+-            | loopflow::lf::ConfigCommand::Explain { .. } => {
+-                unreachable!("settings dispatch precedes Work binding")
+-            }
+-        },
+-        Some(Commands::Config { cmd: None, .. }) => {
+-            unreachable!("matrix dispatch precedes Work binding")
+-        }
++        Some(Commands::Config {
++            cmd: Some(ConfigCommand::User {}),
++            ..
++        }) => loopflow::lf::commands::config::print_user(json),
++        Some(Commands::Config { .. }) => unreachable!("settings dispatch precedes Work binding"),
+         Some(Commands::ContextBlock {
+             delivery,
+             moment,
+diff --git a/rust/loopflow/src/lf/commands/doctor.rs b/rust/loopflow/src/lf/commands/doctor.rs
+index 77c6ecfe22..dcd9baa407 100644
+--- a/rust/loopflow/src/lf/commands/doctor.rs
++++ b/rust/loopflow/src/lf/commands/doctor.rs
+@@ -5,6 +5,7 @@ use std::path::Path;
+ 
+ use anyhow::{anyhow, Result};
+ 
++use loopflow_execution::installation::server::{start_mode, StartMode};
+ use loopflow_execution::output::Colors;
+ use loopflow_execution::process::diagnosis::{Check, Status};
+ use loopflow_execution::process::OsProcess;
+@@ -58,29 +59,43 @@ pub fn report() -> Result<DoctorReport> {
+         Some(error) => Check::fail("store", error.clone()),
+         None => Check::ok("store", "selected database is compatible with this build"),
+     }];
+-    // Binary freshness remains useful when the store cannot open.
+-    checks.extend(check_installation(&database_path));
+-    checks.push(check_history(
+-        &database_path,
+-        time::OffsetDateTime::now_utc().unix_timestamp(),
+-    ));
++    let home = loopflow_execution::store::lf_home_dir();
++    // Held verification must skip external diagnostics, including Git and process inspection.
++    match loopflow_execution::installation::server::held_since(&home) {
++        Ok(None) => checks.extend(machine_checks(&database_path, &home)),
++        Ok(Some(since)) => checks.push(Check::warn(
++            "verification-hold",
++            format!("Machine is held for store verification since {since}. Run `lf server resume` to start effects"),
++        )),
++        Err(error) => checks.push(Check::fail(
++            "verification-hold",
++            format!("Cannot read verification hold: {error:#}"),
++        )),
++    }
++    Ok(DoctorReport {
++        store: store_report,
++        checks,
++    })
++}
++
++fn machine_checks(database_path: &Path, home: &Path) -> Vec<Check> {
++    let now = time::OffsetDateTime::now_utc().unix_timestamp();
++    let mut checks = check_installation(database_path);
++    checks.push(check_history(database_path, now));
+     checks.push(check_running_binaries());
+-    checks.push(check_strays(&database_path));
++    checks.push(check_strays(database_path));
+     checks.push(check_binary_freshness());
+     checks.push(check_contention(
+         &loopflow_execution::diagnostic_log::log_path(),
+-        time::OffsetDateTime::now_utc().unix_timestamp() - CONTENTION_WINDOW_SECONDS,
++        now - CONTENTION_WINDOW_SECONDS,
+     ));
+     checks.push(loopflow_execution::desktop_exits::check());
+     checks.push(check_ptys());
+     checks.push(loopflow_execution::disk::doctor_check(
+-        &loopflow_execution::store::lf_home_dir(),
++        home,
+         dirs::home_dir().as_deref(),
+     ));
+-    Ok(DoctorReport {
+-        store: store_report,
+-        checks,
+-    })
++    checks
+ }
+ 
+ const RUNNING: &str = "lf-binaries";
+@@ -428,14 +443,23 @@ fn inspect_store(path: &Path) -> StoreReport {
+         .and_then(|mut connection| {
+             let snapshot = connection.savepoint()?;
+             latest_applied_migration = migrations::latest_applied_version_sqlite(&snapshot)?;
+-            // A private home migrates itself on its next open.
+-            match migrations::validate_sqlite(&snapshot)? {
+-                Some(pending) if !custom_home_selected() => Err(StoreError::InvalidData(format!(
++            let Some(pending) = migrations::validate_sqlite(&snapshot)? else {
++                return Ok(());
++            };
++            let home = path.parent().expect("database has a directory");
++            if start_mode(home)? == StartMode::Held {
++                anyhow::bail!(
++                    "selected database needs migration {} before read-only verification",
++                    pending.version
++                );
++            }
++            if !custom_home_selected() {
++                return Err(StoreError::InvalidData(format!(
+                     "selected database is missing {}; run `lf install` to finish installing this build",
+                     pending.version
+-                )).into()),
+-                _ => Ok(()),
++                )).into());
+             }
++            Ok(())
+         });
+         validation.err().map(|error| error.to_string())
+     } else {
+diff --git a/rust/loopflow/src/lf/commands/install.rs b/rust/loopflow/src/lf/commands/install.rs
+index 666e9b34c8..1a6c543ec3 100644
+--- a/rust/loopflow/src/lf/commands/install.rs
++++ b/rust/loopflow/src/lf/commands/install.rs
+@@ -46,10 +46,20 @@ mod published;
+ pub(crate) use published::rental_cli;
+ pub use published::Stream;
+ 
+-pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>, json: bool) -> Result<()> {
++pub fn run(
++    stream: Option<Stream>,
++    command: Option<&InstallCommand>,
++    hold: bool,
++    json: bool,
++) -> Result<()> {
+     let private_bin = select_private_bin()?;
++    if hold && private_bin.is_some() {
++        anyhow::bail!(
++            "private installs only copy the CLI. Use `lf server hold` in the selected Home"
++        );
++    }
+     let Some(command) = command else {
+-        return published::install(stream, private_bin.as_deref());
++        return published::install(stream, private_bin.as_deref(), hold);
+     };
+     let private = private_bin.is_some();
+     match command {
+@@ -97,6 +107,7 @@ pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>, json: bool)
+             },
+             *sync_skills,
+             *preview,
++            hold,
+         ),
+     }
+ }
+@@ -2026,6 +2037,10 @@ fn resume_switch_app(receipt: &loopflow_execution::installation::SwitchReceipt)
+     if !receipt.app_was_running {
+         return Ok(());
+     }
++    let home = switch_home(&receipt.target.store)?;
++    if installation::server::start_mode(home)? == installation::server::StartMode::Held {
++        return Ok(());
++    }
+     let app = receipt
+         .activation
+         .app
+@@ -2382,19 +2397,35 @@ fn advance_fenced_store(
+     }
+ }
+ 
++fn switch_home(store: &Path) -> Result<&Path> {
++    store.parent().context("switch store has no Machine home")
++}
++
+ fn lock_switch_server(store: &Path) -> Result<EpochFence> {
+-    EpochFence::lock(store.parent().context("switch store has no Machine home")?)
++    EpochFence::lock(switch_home(store)?)
+ }
+ 
+-fn plan_switch_fence(receipt: &mut SwitchReceipt) -> Result<Option<EpochFence>> {
+-    let Some(target_planning_epoch) = installation::pending_planning_epoch(&receipt.target.store)?
+-    else {
+-        return Ok(None);
++fn hold_installation(store: &Path) -> Result<EpochFence> {
++    let mut fence = lock_switch_server(store)?;
++    fence.hold()?;
++    eprintln!("Machine held for verification. Run `lf server resume` after verification.");
++    Ok(fence)
++}
++
++fn plan_switch_fence(receipt: &mut SwitchReceipt, hold: bool) -> Result<Option<EpochFence>> {
++    let store = &receipt.target.store;
++    let held = hold.then(|| hold_installation(store)).transpose()?;
++    let Some(target_planning_epoch) = installation::pending_planning_epoch(store)? else {
++        return Ok(held);
++    };
++    let fence = match held {
++        Some(fence) => fence,
++        None => lock_switch_server(store)?,
+     };
+-    let fence = lock_switch_server(&receipt.target.store)?;
+     receipt.server_fence = Some(ServerFence {
+         target_planning_epoch,
+-        was_running: fence.was_running()?,
++        // Never restore an older executable that may ignore the marker.
++        was_running: !hold && fence.was_running()?,
+     });
+     receipt.recovery_owner = installation::RecoveryOwner::Candidate;
+     Ok(Some(fence))
+@@ -2603,6 +2634,28 @@ fn advance_switch_store(root: &Path, receipt: &mut SwitchReceipt, verdict: &Verd
+     }
+ }
+ 
++fn advance_installation(
++    root: &Path,
++    switch: &mut SwitchReceipt,
++    hold: bool,
++    in_place: bool,
++    verdict: &Verdict,
++) -> Result<Option<EpochFence>> {
++    let fence = plan_switch_fence(switch, hold)?;
++    installation::write_switch(root, switch)?;
++    if !in_place {
++        if let Err(error) = quiesce_switch_app(root, switch) {
++            return Err(restore_after_error(root, switch, fence, error));
++        }
++    }
++    if switch.server_fence.is_some() {
++        let fence = fence.context("planning epoch change requires a server fence")?;
++        return advance_fenced_store(root, switch, fence, fenced_switch_verdict).map(Some);
++    }
++    advance_switch_store(root, switch, verdict)?;
++    Ok(fence)
++}
++
+ fn fenced_switch_verdict(receipt: &SwitchReceipt) -> Result<Verdict> {
+     let preview = build_preview(&receipt.target.store);
+     if let Verdict::Reject { reasons } = &preview.verdict {
+@@ -2936,6 +2989,7 @@ fn promote_from_installation(
+     artifacts: PromotionArtifacts<'_>,
+     candidate_binary: &Path,
+     preview_only: bool,
++    hold: bool,
+ ) -> Result<Option<PromotedBuild>> {
+     let lock = loopflow_execution::promotion_lock::acquire_exclusive()
+         .context("acquire the exclusive promotion lock")?;
+@@ -2946,7 +3000,7 @@ fn promote_from_installation(
+         loopflow_execution::installation::InstallationState::Settled(active) => Some(*active),
+         loopflow_execution::installation::InstallationState::Switching(receipt) => {
+             return Err(anyhow!(
+-                "install switch {} became active while waiting for the promotion lock; rerun promotion to recover it",
++                "install switch {} is unfinished. Recover that switch before starting a new promotion",
+                 receipt.id
+             ))
+         }
+@@ -3020,6 +3074,10 @@ fn promote_from_installation(
+                 &store_path,
+             )?
+         {
++            // A matching executable can still be serving in normal mode.
++            if hold {
++                hold_installation(&store_path)?;
++            }
+             if let Some(app) = artifacts.app_target {
+                 converge_release_app(app);
+             }
+@@ -3091,26 +3149,8 @@ fn promote_from_installation(
+         disposable_store_owned: false,
+         server_fence: None,
+     };
+-    let fence = plan_switch_fence(&mut switch)?;
+-    loopflow_execution::installation::write_switch(&root, &switch)?;
+     let in_place = artifacts.app_source.is_some() && artifacts.app_source == artifacts.app_target;
+-    if !in_place {
+-        if let Err(error) = quiesce_switch_app(&root, &mut switch) {
+-            return Err(restore_after_error(&root, &switch, fence, error));
+-        }
+-    }
+-    let fence = match fence {
+-        Some(fence) => Some(advance_fenced_store(
+-            &root,
+-            &mut switch,
+-            fence,
+-            fenced_switch_verdict,
+-        )?),
+-        None => {
+-            advance_switch_store(&root, &mut switch, &preview.verdict)?;
+-            None
+-        }
+-    };
++    let fence = advance_installation(&root, &mut switch, hold, in_place, &preview.verdict)?;
+     activate_switch_targets(&root, &mut switch, prepared.staged_app.as_deref())?;
+     finish_switch(
+         &root,
+@@ -3162,23 +3202,22 @@ fn include_installed_app<'a>(
+ }
+ 
+ fn refresh_after_promotion() -> Result<()> {
+-    let socket = loopflow_execution::machine::socket_path_at(
+-        store::production_database_path()
+-            .parent()
+-            .expect("the production database has a Machine home"),
+-    )?;
+-    if !socket.exists() {
+-        return Ok(());
++    let database = store::production_database_path();
++    if let Some(socket) = listening_server(switch_home(&database)?)? {
++        probe_promoted_server(&socket, None)?;
+     }
+-    probe_promoted_server(&socket, None)
++    Ok(())
++}
++
++fn listening_server(home: &Path) -> Result<Option<PathBuf>> {
++    use loopflow_execution::machine::{client::status_at, socket_path_at};
++
++    let socket = socket_path_at(home)?;
++    Ok(status_at(&socket)?.listening.then_some(socket))
+ }
+ 
+ fn start_fenced_server(receipt: &SwitchReceipt) -> Result<()> {
+-    let home = receipt
+-        .target
+-        .store
+-        .parent()
+-        .context("switch store has no Machine home")?;
++    let home = switch_home(&receipt.target.store)?;
+     let socket = loopflow_execution::machine::socket_path_at(home)?;
+     let expected = if receipt.activation.app.is_some() {
+         receipt
+@@ -3232,11 +3271,20 @@ fn verify_promoted_server(
+     Ok(())
+ }
+ 
+-fn promote(artifacts: PromotionArtifacts<'_>, sync_skills: bool, preview_only: bool) -> Result<()> {
+-    recover_switch(None)?;
++fn promote(
++    artifacts: PromotionArtifacts<'_>,
++    sync_skills: bool,
++    preview_only: bool,
++    hold: bool,
++) -> Result<()> {
++    // An unrelated interrupted switch can advance a different candidate before
++    // this one is validated. A held promotion requires a settled installation.
++    if !hold {
++        recover_switch(None)?;
++    }
+     let current = fs::canonicalize(std::env::current_exe()?)?;
+     let app_target = artifacts.app_target;
+-    let promoted = promote_from_installation(artifacts, &current, preview_only)?;
++    let promoted = promote_from_installation(artifacts, &current, preview_only, hold)?;
+     if !preview_only && !promoted.as_ref().is_some_and(|build| build.fenced) {
+         if let Err(error) = refresh_after_promotion() {
+             eprintln!("warning: installed Loopflow server is unavailable ({error:#}); `lf server status` reports readiness");
+diff --git a/rust/loopflow/src/lf/commands/install/epoch_fence_tests.rs b/rust/loopflow/src/lf/commands/install/epoch_fence_tests.rs
+index f3e6b7050c..90423212cd 100644
+--- a/rust/loopflow/src/lf/commands/install/epoch_fence_tests.rs
++++ b/rust/loopflow/src/lf/commands/install/epoch_fence_tests.rs
+@@ -227,7 +227,7 @@ impl Rehearsal {
+     }
+ 
+     fn stage(&mut self) -> Option<EpochFence> {
+-        let fence = plan_switch_fence(&mut self.receipt).unwrap();
++        let fence = plan_switch_fence(&mut self.receipt, false).unwrap();
+         installation::write_switch(&self.root, &self.receipt).unwrap();
+         fence
+     }
+@@ -423,3 +423,60 @@ fn recovery_after_sqlite_commit_never_restores_the_old_selection() {
+     )
+     .unwrap();
+ }
++
++#[test]
++fn promotion_refresh_requires_a_listening_server() {
++    let fixture = Rehearsal::new("workspace_shell_ownership");
++    let home = fixture.home.path();
++    let old = fixture.start(&fixture.receipt.coordinator.sha256);
++    assert_eq!(
++        listening_server(home).unwrap().as_ref(),
++        Some(&fixture.socket)
++    );
++    drop(old);
++    assert!(fixture.socket.exists());
++    assert_eq!(listening_server(home).unwrap(), None);
++}
++
++#[test]
++fn hold_precedes_same_epoch_advance_and_survives_candidate_failure() {
++    let mut fixture = Rehearsal::new("workspace_shell_ownership");
++    let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
++    let home = fixture.home.path();
++    let switch = &mut fixture.receipt;
++    let candidate = &switch.candidate.path;
++    fs::write(
++        candidate,
++        r#"#!/bin/sh
++set -eu
++cd "$(dirname "$0")/.."
++test "$1 $2" = "install advance-switch"
++test -s verification-hold
++test ! -S "$(cat socket)"
++touch observed-hold
++exit 23
++"#,
++    )
++    .unwrap();
++    fs::set_permissions(candidate, fs::Permissions::from_mode(0o755)).unwrap();
++    switch.candidate = ArtifactIdentity::capture(ArtifactRole::Cli, candidate).unwrap();
++    switch.target.artifact_set.artifacts[0] = switch.candidate.clone();
++    switch.target.artifact_set.content_sha256 =
++        installation::artifact_set_sha256(&switch.candidate.path, None, None).unwrap();
++    switch.target_published_fallback = Some(switch.target.artifact_set.clone());
++
++    let error = advance_installation(
++        &fixture.root,
++        switch,
++        true,
++        false,
++        &Verdict::PromoteAndMigrate,
++    )
++    .unwrap_err();
++    assert!(home.join("observed-hold").exists(), "{error:#}");
++    assert!(error.to_string().contains("23"), "{error:#}");
++    assert_eq!(old.0.wait().unwrap().signal(), Some(libc::SIGTERM));
++    assert!(switch.server_fence.is_none());
++    assert!(installation::server::held_since(home).unwrap().is_some());
++    assert!(!fixture.socket.exists());
++}
+diff --git a/rust/loopflow/src/lf/commands/install/published.rs b/rust/loopflow/src/lf/commands/install/published.rs
+index 8032bb9f4a..c16912edad 100644
+--- a/rust/loopflow/src/lf/commands/install/published.rs
++++ b/rust/loopflow/src/lf/commands/install/published.rs
+@@ -52,23 +52,27 @@ impl Stream {
+ 
+ /// Install the newest build on `switch`, recording it as this Machine's
+ /// stream, or on the recorded stream (`stable` when none is recorded).
+-pub(super) fn install(switch: Option<Stream>, private_bin: Option<&Path>) -> Result<()> {
++pub(super) fn install(
++    switch: Option<Stream>,
++    private_bin: Option<&Path>,
++    hold: bool,
++) -> Result<()> {
+     let home = loopflow_execution::store::lf_home_dir();
+     let stream = match switch {
+         Some(stream) => stream,
+         None => recorded_stream(&home)?.unwrap_or(Stream::Stable),
+     };
+     let private = private_bin.is_some();
+-    if !private {
++    if !private && !hold {
+         super::recover_switch(None)?;
+     }
+     let directory = install_dir(private_bin)?;
+     eprintln!("Checking the {} stream…", stream.as_str());
+     let updated = if stream == Stream::Dev {
+-        main_build(&directory, private)?;
++        main_build(&directory, private, hold)?;
+         true
+     } else {
+-        install_release(stream, &directory, private)?
++        install_release(stream, &directory, private, hold)?
+     };
+     if switch.is_some() {
+         record_stream(&home, stream)?;
+@@ -166,7 +170,7 @@ fn stream_release(client: &Client, stream: Stream) -> Result<String> {
+ }
+ 
+ /// Returns whether the selected release was installed or repaired.
+-fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bool> {
++fn install_release(stream: Stream, directory: &Path, private: bool, hold: bool) -> Result<bool> {
+     let client = http_client()?;
+     let tag = stream_release(&client, stream)?;
+     let stream = stream.as_str();
+@@ -179,6 +183,9 @@ fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bo
+     if let Some(version) =
+         kept_release_version(installed.as_deref().unwrap_or(&cli), &tag, private)?
+     {
++        if hold {
++            super::hold_installation(&loopflow_execution::store::production_database_path())?;
++        }
+         println!("{stream} {tag} is not newer than the installed {version}; keeping it");
+         return Ok(false);
+     }
+@@ -194,7 +201,7 @@ fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bo
+     if is_current(directory, &tag, app.as_deref()) {
+         // Matching files can still have an interrupted receipt or a stale gate.
+         // Let the same promotion owner reconcile them before reporting success.
+-        promote_build(&cli, directory, app.as_deref().map(|app| (app, app)))?;
++        promote_build(&cli, directory, app.as_deref().map(|app| (app, app)), hold)?;
+         println!("{stream} {tag} is already installed.");
+         return Ok(true);
+     }
+@@ -205,6 +212,7 @@ fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bo
+         temporary.path(),
+         &tag,
+         RELEASE_INSTALLER,
++        hold,
+     )?;
+     println!("{stream}: {tag}\ninstalled: {}", cli.display());
+     Ok(true)
+@@ -233,6 +241,7 @@ pub(super) fn adopt() -> Result<()> {
+         },
+         true,
+         false,
++        false,
+     )?;
+     schedule(None)
+ }
+@@ -320,7 +329,7 @@ fn record_stream(home: &Path, stream: Stream) -> Result<()> {
+ /// Install the package CI built for the newest green main commit, with its
+ /// Loopflow.app on a Mac. GitHub keeps those artifacts behind authentication,
+ /// so this uses the `gh` login.
+-fn main_build(directory: &Path, private: bool) -> Result<()> {
++fn main_build(directory: &Path, private: bool, hold: bool) -> Result<()> {
+     let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
+         .ok_or_else(|| anyhow!("no main package is built for this platform"))?;
+     let (run, revision) = main_run(None)?;
+@@ -338,7 +347,12 @@ fn main_build(directory: &Path, private: bool) -> Result<()> {
+         .map(|_| DiskImage::download(run, temporary.path()))
+         .transpose()?;
+     let source = image.as_ref().map(DiskImage::app);
+-    promote_build(&candidate, directory, source.as_deref().zip(app.as_deref()))?;
++    promote_build(
++        &candidate,
++        directory,
++        source.as_deref().zip(app.as_deref()),
++        hold,
++    )?;
+     println!(
+         "main: {revision}\ninstalled: {}",
+         directory.join("lf").display()
+@@ -420,13 +434,21 @@ fn unpack_cli(directory: &Path, name: &str) -> Result<PathBuf> {
+     Ok(directory.join("lf"))
+ }
+ 
+-fn promote_build(candidate: &Path, directory: &Path, app: Option<(&Path, &Path)>) -> Result<()> {
++fn promote_build(
++    candidate: &Path,
++    directory: &Path,
++    app: Option<(&Path, &Path)>,
++    hold: bool,
++) -> Result<()> {
+     let mut promote = Command::new(candidate);
+     super::isolate_candidate_command(&mut promote);
+     promote
+         .args(["install", "promote", "--cli-target"])
+         .arg(directory.join("lf"))
+         .arg("--sync-skills");
++    if hold {
++        promote.arg("--hold");
++    }
+     if let Some((source, target)) = app {
+         promote
+             .arg("--app-source")
+@@ -698,6 +720,7 @@ fn run_release_installer(
+     temporary: &Path,
+     tag: &str,
+     installer: &[u8],
++    hold: bool,
+ ) -> Result<()> {
+     // The invoking lf supplies the store check even when installing an older release.
+     // The script verifies the package assets against the selected release's manifest.
+@@ -715,6 +738,9 @@ fn run_release_installer(
+             app.parent().context("app destination has no parent")?,
+         );
+     }
++    if hold {
++        command.arg("--hold");
++    }
+     let status = command.status().context("start the published installer")?;
+     if !status.success() {
+         bail!(
+@@ -1291,12 +1317,20 @@ mod tests {
+         assert!(super::app_destination(&temp.path().join("lf")).is_none());
+         let payload =
+             b"#!/bin/sh\nprintf '%s' \"$LF_INSTALL_CLI_ONLY\" > \"$LF_INSTALL_DIR/mode\"\n";
+-        run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload).unwrap();
++        run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload, false).unwrap();
+         assert_eq!(fs::read_to_string(temp.path().join("mode")).unwrap(), "1");
+         fs::create_dir(temp.path().join("Loopflow.app")).unwrap();
+         let app = super::app_destination(&temp.path().join("lf"));
+         assert!(app.is_some());
+-        run_release_installer(temp.path(), app.as_deref(), temp.path(), "v9.9.9", payload).unwrap();
++        run_release_installer(
++            temp.path(),
++            app.as_deref(),
++            temp.path(),
++            "v9.9.9",
++            payload,
++            false,
++        )
++        .unwrap();
+         assert_eq!(fs::read_to_string(temp.path().join("mode")).unwrap(), "0");
+     }
+ 
+@@ -1367,6 +1401,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
+                     temp.path(),
+                     "v9.9.9",
+                     payload,
++                    false,
+                 )
+                 .unwrap();
+                 assert_eq!(fs::read_to_string(&helper).unwrap(), "updated");
+@@ -1407,7 +1442,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
+         let cli = temp.path().join("lf");
+         fs::write(&cli, "#!/bin/sh\nexit 23\n").unwrap();
+         fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+-        let error = super::promote_build(&cli, temp.path(), None).unwrap_err();
++        let error = super::promote_build(&cli, temp.path(), None, false).unwrap_err();
+         assert!(error.to_string().contains("installation promotion failed"));
+     }
+ 
+@@ -1599,12 +1634,31 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
+         assert!(home.path().join("loaded").exists());
+     }
+ 
++    #[test]
++    fn hold_reaches_release_and_dev_candidates() {
++        let temp = tempfile::tempdir().unwrap();
++        let dir = temp.path();
++        let payload = b"#!/bin/sh\ntest \"$*\" = '--version v9.9.9 --hold'\n";
++        run_release_installer(dir, None, dir, "v9.9.9", payload, true).unwrap();
++
++        let cli = dir.join("candidate");
++        fs::write(
++            &cli,
++            r#"#!/bin/sh
++test "$1 $2" = "install promote" && test "$6" = "--hold"
++"#,
++        )
++        .unwrap();
++        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
++        super::promote_build(&cli, dir, None, true).unwrap();
++    }
++
+     #[test]
+     fn installer_receives_the_pinned_release() {
+         let temp = tempfile::tempdir().unwrap();
+         let payload = b"#!/bin/sh\nprintf '%s' \"$2\" > \"$LF_INSTALL_DIR/installed\"\n";
+         let tag = release_tag("/loopflowstudio/loopflow/releases/tag/v9.9.9").unwrap();
+-        run_release_installer(temp.path(), None, temp.path(), &tag, payload).unwrap();
++        run_release_installer(temp.path(), None, temp.path(), &tag, payload, false).unwrap();
+         assert_eq!(
+             fs::read_to_string(temp.path().join("installed")).unwrap(),
+             "v9.9.9"
+@@ -1778,8 +1832,8 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
+     fn failed_installer_remains_a_failure() {
+         let temp = tempfile::tempdir().unwrap();
+         let payload = b"#!/bin/sh\nexit 23\n";
+-        let error =
+-            run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload).unwrap_err();
++        let error = run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload, false)
++            .unwrap_err();
+         assert!(error.to_string().contains("published installation failed"));
+     }
+ 
+diff --git a/rust/loopflow/src/lf/commands/server.rs b/rust/loopflow/src/lf/commands/server.rs
+index be77ebd22e..91ce089a41 100644
+--- a/rust/loopflow/src/lf/commands/server.rs
++++ b/rust/loopflow/src/lf/commands/server.rs
+@@ -95,7 +95,10 @@ pub(super) fn print_subscription(
+ }
+ 
+ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
++    use loopflow_execution::installation::server::{self, StartMode};
+     match command {
++        ServerCommand::Hold => server::set_start_mode(StartMode::Held),
++        ServerCommand::Resume => server::set_start_mode(StartMode::Normal),
+         ServerCommand::Receipt {
+             request_id,
+             task,
+diff --git a/rust/loopflow/src/lf/commands/session.rs b/rust/loopflow/src/lf/commands/session.rs
+index 870b6873d4..1cbcdf1cdf 100644
+--- a/rust/loopflow/src/lf/commands/session.rs
++++ b/rust/loopflow/src/lf/commands/session.rs
+@@ -13,7 +13,7 @@ use loopflow_execution::ops::session::{
+     SessionState,
+ };
+ use loopflow_execution::session_record::SessionTitleSource;
+-use loopflow_execution::store::{open_store, storage_config_from_env, Store};
++use loopflow_execution::store::{open_read_only_store, open_store, storage_config_from_env, Store};
+ 
+ /// Run a `lf session` command. Opening a conversation whose input starts fresh
+ /// returns its launch, which the caller runs in this process.
+@@ -631,10 +631,23 @@ pub fn list_sessions(args: &SessionListArgs, json: bool) -> anyhow::Result<()> {
+         let _transcripts = loopflow_execution::transcript::watch::watch(&observations);
+         return subscribe_list(filter, loopflow_execution::read_stream::Transport::Stdio).map(drop);
+     }
+-    loopflow_execution::runtime::block_on(async {
+-        let store = open_shared_store().await?;
+-        list(&store, json, &filter).await
+-    })
++    if json || filter.after.is_some() {
++        let answer = loopflow_execution::read_stream::selected_answer(&read_once(&filter)?)?;
++        println!("{}", serde_json::to_string_pretty(&answer)?);
++        return Ok(());
++    }
++    let store = Arc::new(open_read_only_store(&storage_config_from_env()?)?);
++    let sessions = loopflow_execution::runtime::block_on(loopflow_execution::ops::session::list(
++        &store, &filter,
++    ))?;
++    // Sessions copied from given-back Machines are history, never available here.
++    let copied = if filter.available || filter.orphan {
++        Vec::new()
++    } else {
++        copied_sessions(&store, &filter)?
++    };
++    print_sessions(sessions, copied);
++    Ok(())
+ }
+ 
+ /// `lf session list`'s selection: the repository containing `directory`
+@@ -807,10 +820,8 @@ pub(crate) fn bound(id: &str, task: &str, preview: bool) -> anyhow::Result<Sessi
+ pub(crate) fn read_once(
+     filter: &loopflow_execution::session::SessionFilter,
+ ) -> anyhow::Result<serde_json::Value> {
+-    loopflow_execution::runtime::block_on(async {
+-        let store = open_shared_store().await?;
+-        read_list(&store, filter).await
+-    })
++    let store = Arc::new(open_read_only_store(&storage_config_from_env()?)?);
++    loopflow_execution::runtime::block_on(read_list(&store, filter))
+ }
+ 
+ /// What `lf session list --json` prints: a page with `--page`, else every
+@@ -851,31 +862,6 @@ async fn read_list(
+     )?)
+ }
+ 
+-async fn list(
+-    store: &Arc<Store>,
+-    json: bool,
+-    filter: &loopflow_execution::session::SessionFilter,
+-) -> anyhow::Result<()> {
+-    if json || filter.after.is_some() {
+-        println!(
+-            "{}",
+-            serde_json::to_string_pretty(&loopflow_execution::read_stream::selected_answer(
+-                &read_list(store, filter).await?
+-            )?)?
+-        );
+-        return Ok(());
+-    }
+-    let sessions = loopflow_execution::ops::session::list(store, filter).await?;
+-    // Sessions copied from given-back Machines are history, never available here.
+-    let copied = if filter.available || filter.orphan {
+-        Vec::new()
+-    } else {
+-        copied_sessions(store, filter)?
+-    };
+-    print_sessions(sessions, copied);
+-    Ok(())
+-}
+-
+ /// `lf session list --task <task>` for a Task another Machine runs, from that
+ /// Machine's server, opening with this Machine's `lf open`. `false` when the
+ /// Task runs here.
+diff --git a/rust/loopflow/src/lf/mod.rs b/rust/loopflow/src/lf/mod.rs
+index 714076b564..5a4765d3f8 100644
+--- a/rust/loopflow/src/lf/mod.rs
++++ b/rust/loopflow/src/lf/mod.rs
+@@ -204,6 +204,28 @@ impl Cli {
+     /// Reject argument combinations the derive cannot express, as the usage
+     /// errors they are, before anything runs.
+     pub fn checked(mut self) -> Result<Self, clap::Error> {
++        if let Some(Commands::Self_ {
++            cmd: SelfCommand::Install { hold, cmd, .. },
++        }) = &mut self.command
++        {
++            if matches!(cmd, None | Some(InstallCommand::Promote { .. })) {
++                // Released installers pass the hold through the environment.
++                // Their other subprocesses (preflight, server, schedule) inherit it too.
++                if let Some(value) = std::env::var_os("LF_INSTALL_HOLD").filter(|_| !*hold) {
++                    use clap::builder::{BoolishValueParser, TypedValueParser};
++                    *hold = BoolishValueParser::new().parse_ref(
++                        &clap::Command::new("lf install"),
++                        None,
++                        &value,
++                    )?;
++                }
++            } else if *hold {
++                return Err(clap::Error::raw(
++                    clap::error::ErrorKind::ArgumentConflict,
++                    "--hold is only supported by `lf install` and `lf install promote`",
++                ));
++            }
++        }
+         if let Some(Commands::Run(_)) = &self.command {
+             let Some(Commands::Run(args)) = self.command.take() else {
+                 unreachable!("matched the Run command");
+@@ -1210,6 +1232,10 @@ pub enum ServerCommand {
+     /// needed; another Machine runs it over SSH to reach the server.
+     #[command(hide = true)]
+     Connect,
++    /// Hold this Machine for read-only store verification across server starts.
++    Hold,
++    /// End the verification hold and start normal service, including recovery and sync.
++    Resume,
+     /// Report local readiness without registering or starting anything.
+     Status {
+         /// Read the running server's counters instead: threads, SQLite opens, spawns, held facts
+@@ -2466,6 +2492,9 @@ pub enum SelfCommand {
+ A stream whose build cannot open this Machine's store keeps the installed lf until it can."
+     )]
+     Install {
++        /// Hold the Machine for verification before migration until `lf server resume`
++        #[arg(long, global = true)]
++        hold: bool,
+         /// Follow the newest green main build (needs `gh` auth)
+         #[arg(long, group = "stream")]
+         dev: bool,
+@@ -3293,6 +3322,64 @@ mod tests {
+         assert_eq!(remote, ["server", "status"]);
+     }
+ 
++    #[test]
++    fn install_hold_only_applies_to_updates_and_promotion() {
++        let _lock = loopflow_execution::journal::test_env_lock();
++        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_INSTALL_HOLD"]);
++        let parse = |args: &[&str]| -> Result<_, clap::Error> {
++            let args = ["lf", "self", "install"]
++                .into_iter()
++                .chain(args.iter().copied());
++            let cli = Cli::try_parse_from(args).unwrap().checked()?;
++            let Some(Commands::Self_ {
++                cmd: SelfCommand::Install { hold, cmd, .. },
++            }) = cli.command
++            else {
++                panic!("expected install")
++            };
++            Ok((hold, cmd))
++        };
++
++        assert!(matches!(parse(&[]), Ok((false, None))));
++        assert!(matches!(parse(&["--hold"]), Ok((true, None))));
++        assert!(matches!(
++            parse(&["promote", "--hold", "--cli-target", "/old/lf"]),
++            Ok((true, Some(InstallCommand::Promote { .. })))
++        ));
++
++        // a9c2ac935 forwards the environment to every installer subprocess.
++        std::env::set_var("LF_INSTALL_HOLD", "1");
++        assert!(matches!(parse(&[]), Ok((true, None))));
++        assert!(matches!(
++            parse(&["promote", "--cli-target", "/old/lf", "--sync-skills"]),
++            Ok((
++                true,
++                Some(InstallCommand::Promote {
++                    sync_skills: true,
++                    ..
++                })
++            ))
++        ));
++        for command in [
++            &["server"][..],
++            &["preflight"],
++            &["schedule"],
++            &["adopt"],
++            &["recover-switch"],
++            &["advance-switch", "--switch", "fixture"],
++        ] {
++            assert!(matches!(parse(command), Ok((false, Some(_)))));
++            for args in [
++                [&["--hold"], command].concat(),
++                [command, &["--hold"]].concat(),
++            ] {
++                let error = parse(&args).unwrap_err();
++                assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
++                assert!(error.to_string().contains("--hold"));
++            }
++        }
++    }
++
+     #[test]
+     fn install_exposes_refresh_and_schedule_but_hides_transaction_commands() {
+         let mut command = Cli::command();
+@@ -3317,6 +3404,7 @@ mod tests {
+                     dev: false,
+                     preview: false,
+                     stable: false,
++                    hold: false,
+                     cmd: None
+                 }
+             })
+@@ -3336,6 +3424,7 @@ mod tests {
+                     dev: false,
+                     preview: true,
+                     stable: false,
++                    hold: false,
+                     cmd: None
+                 }
+             })
+diff --git a/rust/loopflow/src/server/machines.rs b/rust/loopflow/src/server/machines.rs
+index 97043bc7b3..a713e82081 100644
+--- a/rust/loopflow/src/server/machines.rs
++++ b/rust/loopflow/src/server/machines.rs
+@@ -55,17 +55,26 @@ pub(super) fn roster() -> Result<Roster> {
+ }
+ 
+ pub(crate) fn read_offline(status: Option<&[WorkExecutionStatus]>) -> Result<Value> {
+-    observe::Cache::shared().read_once(|| read(status, &PeerPool::default(), HashMap::new))
++    use loopflow_execution::installation::server::{start_mode, StartMode};
++    let pool = (start_mode(&store::lf_home_dir())? == StartMode::Normal).then(PeerPool::default);
++    observe::Cache::shared().read_once(|| read(status, pool.as_ref(), HashMap::new))
+ }
+ 
+ pub(super) fn read(
+     status: Option<&[WorkExecutionStatus]>,
+-    pool: &PeerPool,
++    pool: Option<&PeerPool>,
+     held: impl FnOnce() -> HashMap<String, MachineState>,
+ ) -> Result<Value> {
+     let Roster { local, peers } = roster()?;
+     let source = Read::MachineStateGet { status: None };
+     let (state, answers) = std::thread::scope(|scope| {
++        let Some(pool) = pool else {
++            let answers = peers
++                .iter()
++                .map(|_| Err(anyhow::anyhow!("held for store verification")))
++                .collect();
++            return (loopflow_execution::ops::machine_state::machine(), answers);
++        };
+         let source = &source;
+         let reads = peers
+             .iter()
+diff --git a/rust/loopflow/src/server/service.rs b/rust/loopflow/src/server/service.rs
+index 2dc6e6a48e..98da7aed8e 100644
+--- a/rust/loopflow/src/server/service.rs
++++ b/rust/loopflow/src/server/service.rs
+@@ -37,6 +37,7 @@ use super::wire::{
+ };
+ use crate::lf::commands::read::Read;
+ use loopflow_execution::engine::{Error, ErrorCode};
++use loopflow_execution::installation::server::{start_mode, StartMode, HELD};
+ use loopflow_execution::machine::client::PeerScope;
+ use loopflow_execution::transport::registry::Registry;
+ use loopflow_model::durable::{Machine, RepositoryId};
+@@ -144,6 +145,7 @@ pub(super) struct LocalAuthority {
+ 
+ /// State shared by every carrier for one running server.
+ pub(super) struct Server {
++    mode: StartMode,
+     instance: Arc<str>,
+     executable_sha256: String,
+     pub(super) identity: Identity,
+@@ -160,6 +162,7 @@ pub(super) struct Server {
+ 
+ impl Server {
+     fn new(
++        mode: StartMode,
+         instance: Arc<str>,
+         executable_sha256: String,
+         terminals: Option<Arc<Registry>>,
+@@ -169,6 +172,7 @@ impl Server {
+             ..Default::default()
+         });
+         Arc::new(Self {
++            mode,
+             instance,
+             executable_sha256,
+             subscriptions: Arc::new(Subscriptions::new(hosted.clone())),
+@@ -186,7 +190,12 @@ impl Server {
+ 
+     #[cfg(test)]
+     pub(super) fn fixture() -> Arc<Self> {
+-        Self::new("incarnation".into(), "fixture".into(), None)
++        Self::new(
++            StartMode::Normal,
++            "incarnation".into(),
++            "fixture".into(),
++            None,
++        )
+     }
+ }
+ 
+@@ -355,9 +364,12 @@ pub(super) async fn run(
+     // Check under the admission lock, before touching the socket or store.
+     loopflow_execution::installation::authorize_server_start(&executable_sha256)?;
+     loopflow_storage::instrumentation::enable_request_tracing();
+-    let observations = loopflow_execution::observe::Cache::shared();
+-    let _transcripts = loopflow_execution::transcript::watch::watch(&observations);
+-    let environment = loopflow_execution::os_process::MachineEnvironment::snapshot();
++    let mode = start_mode(&home)?;
++    let normal = mode == StartMode::Normal;
++    let _transcripts = normal.then(|| {
++        loopflow_execution::transcript::watch::watch(&loopflow_execution::observe::Cache::shared())
++    });
++    let environment = normal.then(loopflow_execution::os_process::MachineEnvironment::snapshot);
+     if path.exists() {
+         std::fs::remove_file(&path)?;
+     }
+@@ -365,54 +377,69 @@ pub(super) async fn run(
+     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
+     let (remote_control, remote_requests) = mpsc::channel(8);
+-    let (loopback_server, loopback_handle) = match super::loopback::Loopback::bind(&path).await {
+-        Ok((server, handle)) => (Some(server), Ok(handle)),
+-        Err(error) => {
+-            tracing::warn!(%error, "Browser review pages are unavailable");
+-            (None, Err(format!("{error:#}")))
+-        }
+-    };
+-    super::maintenance::start();
+-    // Covers a hand-edited file, and a `config set` that ran before the store existed.
+-    if let Err(error) = loopflow_execution::store::copy_public_name() {
+-        tracing::warn!(%error, "machine.public was not copied into the store");
+-    }
+-    tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(
+-        None,
+-    ));
+-    // Held terminals keep running in their holders whether or not this server
+-    // can host them; without a registry their views wait for the next server.
+-    let terminals = match Registry::open(&executable_sha256, environment) {
+-        Ok(terminals) => Some(terminals),
+-        Err(error) => {
+-            tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
+-            None
++    let (server, loopback, plan) = if let Some(environment) = environment {
++        let loopback = super::loopback::Loopback::bind(&path)
++            .await
++            .inspect_err(|error| tracing::warn!(%error, "Browser review pages are unavailable"))
++            .map_err(|error| format!("{error:#}"));
++        super::maintenance::start();
++        // Covers a hand-edited file, and a `config set` that ran before the store existed.
++        if let Err(error) = loopflow_execution::store::copy_public_name() {
++            tracing::warn!(%error, "machine.public was not copied into the store");
+         }
++        tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(
++            None,
++        ));
++        // Held terminals keep running in their holders whether or not this server
++        // can host them; without a registry their views wait for the next server.
++        let terminals = Registry::open(&executable_sha256, environment)
++            .inspect_err(|error| {
++                tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
++            })
++            .ok();
++        super::recovery::start(terminals.clone());
++        let server = Server::new(mode, instance.clone(), executable_sha256, terminals);
++        let plan = super::plan_sync::start(server.stop.clone())
++            .inspect_err(
++                |error| tracing::warn!(%error, "plan synchronization worker did not start"),
++            )
++            .ok();
++        (server, loopback, plan)
++    } else {
++        let server = Server::new(mode, instance.clone(), executable_sha256, None);
++        (server, Err(HELD.to_owned()), None)
+     };
+-    super::recovery::start(terminals.clone());
+-    let server = Server::new(instance.clone(), executable_sha256, terminals);
+-    let plan = match super::plan_sync::start(server.stop.clone()) {
+-        Ok(handle) => Some(handle),
+-        Err(error) => {
+-            tracing::warn!(%error, "plan synchronization worker did not start");
+-            None
+-        }
++    let (loopback_server, loopback_handle) = match loopback {
++        Ok((listener, handle)) => (Some(listener), Ok(handle)),
++        Err(error) => (None, Err(error)),
+     };
+     let local_authority = LocalAuthority {
+         remote: remote_control,
+         plan: plan.clone(),
+         loopback: loopback_handle,
+     };
+-    tokio::spawn(server.identity.clone().read_until_known(|| {
++    tokio::spawn(server.identity.clone().read_until_known(move || {
+         loopflow_execution::journal::request::isolate(|| {
+-            let machine = loopflow_execution::runtime::block_on(
+-                loopflow_execution::machine::connection::local_machine(),
+-            )?;
++            let machine = match mode {
++                StartMode::Normal => loopflow_execution::runtime::block_on(
++                    loopflow_execution::machine::connection::local_machine(),
++                )?,
++                StartMode::Held => {
++                    let store = loopflow_execution::store::read_existing_registry()?
++                        .context("Machine registry is unavailable")?;
++                    loopflow_execution::store::machines::local_machine(&store.sqlite)?
++                }
++            };
+             Ok(serde_json::to_value(machine)?)
+         })
+     }));
+-    let remote =
+-        super::remote::manage(super::mobile::configured(), remote_requests, server.clone());
++    let remote = async {
++        if !normal {
++            server.stop.cancelled().await;
++            return Ok(());
++        }
++        super::remote::manage(super::mobile::configured(), remote_requests, server.clone()).await
++    };
+     tokio::pin!(remote);
+     let client_activity = Arc::new(Notify::new());
+     let lifetime = {
+@@ -440,7 +467,7 @@ pub(super) async fn run(
+             }
+         }
+     };
+-    tracing::info!(%instance, socket = %path.display(), "Loopflow server ready");
++    tracing::info!(%instance, ?mode, socket = %path.display(), "Loopflow server ready");
+     let reason = tokio::select! {
+         biased;
+         _ = terminate.recv() => {
+@@ -892,6 +919,34 @@ impl Start {
+             Self::Subscribe(read, ..) => catalog::of(read),
+         }
+     }
++
++    // Effect::Read includes Git, harness probes and writable store opens.
++    // Subscriptions and operations outside this set stay off during verification.
++    fn verification_read(&self) -> bool {
++        match self {
++            Start::Request(
++                Operation::Read(query)
++                | Operation::Measured(super::wire::MeasuredOperation::Read { query }),
++                _,
++            ) => matches!(
++                query,
++                Read::WorkList { .. }
++                    | Read::MachinesState { .. }
++                    | Read::MachineStateGet { .. }
++                    | Read::MachineDoctor {}
++                    | Read::WorkspaceList { .. }
++                    | Read::SessionInventory {
++                        finished: false,
++                        ..
++                    }
++                    | Read::ConfigShow { .. }
++                    | Read::ConfigCatalog {} // install's promoted-server probe
++                    | Read::ServerStatus {}
++            ),
++            Start::Request(Operation::Server(ServerOperation::ServerDiagnostics {}), _) => true,
++            _ => false,
++        }
++    }
+ }
+ 
+ /// Where a connection's operations run.
+@@ -900,7 +955,7 @@ enum Origin {
+     /// A client on this Machine: a write for Work another Machine runs is
+     /// sent there.
+     Local {
+-        peers: Arc<PeerPool>,
++        peers: Option<Arc<PeerPool>>,
+         subscriptions: Arc<Subscriptions>,
+     },
+     /// Operations arriving from another Machine are never forwarded.
+@@ -992,6 +1047,8 @@ pub(super) async fn session<C: Carrier>(
+         sessions,
+         ..
+     } = listed.server;
++    let held = listed.server.mode == StartMode::Held;
++    let peers = (!held).then_some(&listed.server.peers);
+     let terminals = &hosted.terminals;
+     let _session = sessions.token();
+     let outgoing = listed.outbox.clone();
+@@ -1199,11 +1256,15 @@ pub(super) async fn session<C: Carrier>(
+             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
+             continue;
+         }
++        if held && (listed.machine || !start.verification_read()) {
++            send(lines, &error(Some(id), ErrorCode::Unavailable, HELD)).await?;
++            continue;
++        }
+         let origin = if listed.machine {
+             Origin::Peer(scope)
+         } else {
+             Origin::Local {
+-                peers: listed.server.peers.clone(),
++                peers: peers.cloned(),
+                 subscriptions: subscriptions.clone(),
+             }
+         };
+@@ -2316,8 +2377,12 @@ async fn operate(
+                             steering,
+                             idempotency_key.as_deref(),
+                             |machine, sender, write| {
+-                                let mut response =
+-                                    peers.save(machine, sender, write, idempotency_key.clone())?;
++                                let mut response = peers.as_ref().context(HELD)?.save(
++                                    machine,
++                                    sender,
++                                    write,
++                                    idempotency_key.clone(),
++                                )?;
+                                 *owner = response.revisions.take();
+                                 Ok(response)
+                             },
+@@ -2414,7 +2479,7 @@ async fn place_server_operation(
+         return Ok(Placement::Here(operation));
+     }
+     let (peers, repository) = match origin {
+-        Origin::Local { peers, .. } => (Some(peers.clone()), None),
++        Origin::Local { peers, .. } => (peers.clone(), None),
+         Origin::Peer(PeerScope::Repository(repo)) => (None, Some(repo.clone())),
+         Origin::Peer(PeerScope::Sender(sender)) => (None, Some(sender.repository.clone())),
+         Origin::Peer(PeerScope::Resident) => (None, None),
+@@ -2658,8 +2723,9 @@ async fn served(
+                                 peers,
+                                 subscriptions,
+                             } => {
++                                let pool = peers.as_deref();
+                                 if let Read::MachinesState { status } = &query {
+-                                    super::machines::read(status.as_deref(), &peers, || {
++                                    super::machines::read(status.as_deref(), pool, || {
+                                         subscriptions.held_machines()
+                                     })
+                                 } else {
+@@ -2667,7 +2733,7 @@ async fn served(
+                                         Some(&hosted),
+                                         &|| requester.strong_count() == 0,
+                                         |machine, repository, read| {
+-                                            peers.query(
++                                            pool.context(HELD)?.query(
+                                                 machine,
+                                                 repository,
+                                                 read,
+diff --git a/rust/loopflow/src/server/subscriptions.rs b/rust/loopflow/src/server/subscriptions.rs
+index 79dd112100..f07c58c2b8 100644
+--- a/rust/loopflow/src/server/subscriptions.rs
++++ b/rust/loopflow/src/server/subscriptions.rs
+@@ -1505,7 +1505,9 @@ while IFS= read -r ignored; do :; done"#,
+ 
+                 let held = registry.clone();
+                 let once = tokio::task::spawn_blocking(move || {
+-                    super::super::machines::read(None, &Default::default(), || held.held_machines())
++                    super::super::machines::read(None, Some(&Default::default()), || {
++                        held.held_machines()
++                    })
+                 })
+                 .await
+                 .unwrap()
+diff --git a/rust/loopflow/tests/cli_discovery.rs b/rust/loopflow/tests/cli_discovery.rs
+index 276ed48429..b9f8d481d4 100644
+--- a/rust/loopflow/tests/cli_discovery.rs
++++ b/rust/loopflow/tests/cli_discovery.rs
+@@ -1456,14 +1456,10 @@ fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
+         assert!(!root.iter().any(|row| row["command"] == name));
+     }
+     let tree = loopflow::lf::navigation::command_tree();
+-    assert!(
+-        loopflow::lf::navigation::resolve_child(&tree, "holder", &[])
+-            .unwrap()
+-            .is_some()
+-    );
+-    assert!(loopflow::lf::navigation::resolve_child(&tree, "hol", &[])
+-        .unwrap()
+-        .is_none());
++    let resolve = |name| loopflow::lf::navigation::resolve_child(&tree, name, &[]).unwrap();
++    assert_eq!(resolve("holder").unwrap(), ["holder"]);
++    assert!(resolve("holde").is_none());
++    assert_eq!(resolve("hol").unwrap(), ["server", "hold"]);
+     let server_schema: serde_json::Value =
+         serde_json::from_slice(&read(&["server", "describe", "--json"])).unwrap();
+     assert!(server_schema["$defs"]["RunStep"].is_object());
+diff --git a/rust/loopflow/tests/isolated_lf.rs b/rust/loopflow/tests/isolated_lf.rs
+index df2667180a..aab0a445a3 100644
+--- a/rust/loopflow/tests/isolated_lf.rs
++++ b/rust/loopflow/tests/isolated_lf.rs
+@@ -8,18 +8,21 @@ pub fn isolated_lf(
+     home: &Path,
+     args: &[impl AsRef<std::ffi::OsStr>],
+ ) -> std::process::Child {
+-    std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
++    isolated_command(repo, home).args(args).spawn().unwrap()
++}
++
++pub fn isolated_command(repo: &Path, home: &Path) -> std::process::Command {
++    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_lf"));
++    command
+         .env_clear()
+         .env("HOME", home)
+         .env("LF_HOME", home)
+         .env("PATH", "/usr/bin:/bin")
+         .current_dir(repo)
+-        .args(args)
+         .stdin(std::process::Stdio::piped())
+         .stdout(std::process::Stdio::piped())
+-        .stderr(std::process::Stdio::piped())
+-        .spawn()
+-        .unwrap()
++        .stderr(std::process::Stdio::piped());
++    command
+ }
+ 
+ /// What `lf <args>` prints. `doctor` prints its report before exiting 1 on a
+diff --git a/rust/loopflow/tests/served_reads.rs b/rust/loopflow/tests/served_reads.rs
+index f9df78c694..11e5af486e 100644
+--- a/rust/loopflow/tests/served_reads.rs
++++ b/rust/loopflow/tests/served_reads.rs
+@@ -3672,3 +3672,376 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
+         0
+     );
+ }
++
++// A cold SSH relay goes through ensure(), just like install server.
++fn verification_relay(repo: &Path, home: &Path) -> std::process::Command {
++    use std::os::unix::fs::PermissionsExt;
++
++    let tool = |name: &str, script: &str| {
++        let path = home.join(name);
++        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
++        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
++        path
++    };
++    let launcher = tool(
++        "launch",
++        &format!(
++            "echo $$ > \"$LF_HOME/pid\"\nexec '{}' \"$@\"",
++            env!("CARGO_BIN_EXE_lf")
++        ),
++    );
++    // The login shell receives HOME but no LF_* variables.
++    let probe = tool("ssh", "touch \"$HOME/unexpected-probe\"; exit 1");
++    let mut command = isolated_lf::isolated_command(repo, home);
++    command
++        .args(["server", "connect"])
++        .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
++        .env("SHELL", probe)
++        .env("LF_BIN", launcher);
++    command
++}
++
++fn check_held_peer(command: &mut std::process::Command) {
++    use loopflow::lf::commands::read::Read;
++    use loopflow::server::wire::{MIN_REVISION, REVISION};
++    use std::io::Write as _;
++
++    let mut relay = command.spawn().unwrap();
++    let input = relay.stdin.as_mut().unwrap();
++    let mut output = BufReader::new(relay.stdout.take().unwrap()).lines();
++    let mut ask = |frame: Value| -> Value {
++        writeln!(input, "{frame}").unwrap();
++        serde_json::from_str(&output.next().unwrap().unwrap()).unwrap()
++    };
++    let welcome = ask(serde_json::json!({
++        "type": "hello", "revision": REVISION, "min_revision": MIN_REVISION,
++        "client": {"kind": "machine", "platform": "test", "name": "peer", "version": "1"}
++    }));
++    assert_eq!(welcome["type"], "welcome", "{welcome}");
++    let answer = ask(serde_json::json!({
++        "type": "peer_read", "id": "p",
++        "operation": Read::MachineStateGet { status: None },
++        "repository": loopflow_model::durable::RepositoryId::new()
++    }));
++    assert_eq!(answer["code"], "unavailable", "{answer}");
++    assert!(answer["message"]
++        .as_str()
++        .unwrap()
++        .contains("lf server resume"));
++    assert!(relay.wait().unwrap().success());
++}
++
++fn check_held_requests(
++    repo: &Path,
++    peer: &loopflow_model::durable::MachineId,
++    rename: loopflow::server::wire::Operation,
++) {
++    use loopflow::lf::commands::read::Read;
++    use loopflow::server::wire::{Operation, ServerOperation};
++    use loopflow_execution::machine::client::Connection;
++
++    let mut client = Connection::open().unwrap();
++    for query in [
++        Read::ConfigCatalog {},
++        Read::MachineDoctor {},
++        Read::MachineStateGet { status: None },
++        Read::WorkList {
++            root: None,
++            depth: None,
++            include_ended: false,
++        },
++        Read::MachinesState { status: None },
++        Read::WorkspaceList {
++            work_id: None,
++            machine: None,
++        },
++        Read::SessionInventory {
++            work_id: None,
++            machine: None,
++            headless: false,
++            finished: false,
++            since: None,
++            after: None,
++            limit: 100,
++        },
++        Read::ConfigShow {
++            directory: repo.to_owned(),
++            skill: None,
++            flow: None,
++            step: None,
++        },
++    ] {
++        client
++            .query(&query)
++            .unwrap_or_else(|error| panic!("{query:?}: {error:#}"));
++    }
++    for operation in [
++        rename,
++        Operation::Server(ServerOperation::PlanSync { directory: None }),
++        Operation::Read(Read::HarnessCatalog {
++            work_id: None,
++            machine: None,
++            refresh: true,
++        }),
++        Operation::Read(Read::WorkspaceList {
++            work_id: None,
++            machine: Some(peer.clone()),
++        }),
++    ] {
++        let error = client.request(operation).unwrap_err();
++        assert!(error.to_string().contains("lf server resume"), "{error:#}");
++    }
++    let error = client
++        .subscribe(Read::MachinesState { status: None })
++        .unwrap_err();
++    assert!(error.to_string().contains("lf server resume"), "{error:#}");
++}
++
++#[test]
++fn held_server_verifies_the_store_across_ordinary_starts() {
++    use loopflow::lf::commands::write::Write;
++    use loopflow::server::wire::{Operation, REVISION};
++    use loopflow_execution::installation::server::EpochFence;
++    use loopflow_execution::machine::client::{status, Connection};
++    use loopflow_model::durable::MachineId;
++    use std::os::unix::fs::PermissionsExt;
++
++    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
++    let home = home.path();
++    let _env = EnvGuard::with_home(&[], Some(home));
++    std::env::set_var("LF_HOME", home);
++    let repo = TestRepo::new();
++    let repo = repo.path();
++    let cli = |args: &[&str]| read(repo, home, args, None);
++    let db = home.join("loopflow.db");
++    let history = home.join("history.db");
++    let session = "session_00000000000040008000000000000000";
++    let work = repository_work(home, repo);
++    let peer = MachineId::new();
++    {
++        let store = loopflow_execution::store::open_sqlite(&db).unwrap();
++        loopflow_execution::store::machines::add_machine(&store, &peer, "offline.invalid", "Mini")
++            .unwrap();
++        store.test_session(
++            session,
++            &loopflow_storage::session_record::new_artifact_key(),
++        );
++        let conn = rusqlite::Connection::open(&db).unwrap();
++        conn.execute_batch(
++            "UPDATE machines SET public_name='preserve' WHERE is_local=1;
++             INSERT INTO held_terminals(id,holder_build,created_at)
++             VALUES('00000000-0000-4000-8000-000000000004','fixture',1);",
++        )
++        .unwrap();
++        conn.execute(
++            r#"INSERT INTO runs(task_id,graph,step,updated_at,run_pid,run_os_started_at,run_start,lf_process_id)
++               VALUES(?1,'{"name":"verify","steps":[]}','start',1,2147483647,456,'{"index":0}',?2)"#,
++            rusqlite::params![work.as_str(), loopflow_model::id::LfProcessId::new()],
++        ).unwrap();
++        conn.execute(r#"INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
++             VALUES('edit',?1,'task_title','field','{"field":"task_title","value":"Pending"}','queued','linear')"#,
++             [work.as_str()]).unwrap();
++        rusqlite::Connection::open(&history)
++            .unwrap()
++            .execute_batch("DROP INDEX IF EXISTS turns_usage; PRAGMA user_version=6;")
++            .unwrap();
++    }
++    // Keep the same read-only connections so data_version catches commits
++    // even in WAL files and even if later writes undo them.
++    let monitors = [&db, &history].map(|path| {
++        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
++            .unwrap()
++    });
++    let versions = || {
++        monitors.each_ref().map(|conn| {
++            conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
++                .unwrap()
++        })
++    };
++    let before = versions();
++    let bytes = fs::read(&history).unwrap();
++    struct Stop<'a>(&'a Path);
++    impl Drop for Stop<'_> {
++        fn drop(&mut self) {
++            EpochFence::lock(self.0).unwrap().stop_server().unwrap();
++        }
++    }
++    let _stop = Stop(home);
++    cli(&["server", "hold"]);
++    assert!(!status().unwrap().listening);
++    {
++        let store = loopflow_execution::store::opening::open_read_only_validated(&db).unwrap();
++        let conn = store.conn.lock().unwrap();
++        assert!(conn.is_readonly("history").unwrap());
++        let version: i64 = conn
++            .query_row("PRAGMA history.user_version", [], |row| row.get(0))
++            .unwrap();
++        assert_eq!(version, 6);
++    }
++    let rename = || {
++        Operation::Write(Write::SessionRename {
++            session_id: session.into(),
++            work_id: None,
++            machine: None,
++            name: "Verified".into(),
++        })
++    };
++    let mut relay = verification_relay(repo, home);
++    let mut last = None;
++    for _ in 0..2 {
++        check_held_peer(&mut relay);
++        let running = status().unwrap();
++        assert!(running.ready);
++        assert_ne!(last, running.instance);
++        last = running.instance;
++        assert_eq!(running.revision, Some(REVISION));
++        assert_eq!(
++            fs::metadata(&running.socket).unwrap().permissions().mode() & 0o777,
++            0o600
++        );
++        assert!(!running.socket.with_file_name("held.sock").exists());
++        check_held_requests(repo, &peer, rename());
++        let verify = |args: &[&str]| {
++            let result: Value = serde_json::from_str(&cli(args)).unwrap();
++            assert_eq!(versions(), before, "{args:?}");
++            result
++        };
++        verify(&["server", "status"]);
++        let doctor = verify(&["machine", "doctor", "--json"]);
++        assert_eq!(doctor["checks"][0]["status"], "ok", "{doctor}");
++        assert_eq!(doctor["checks"][1]["name"], "verification-hold");
++        assert_eq!(doctor["checks"][1]["status"], "warn");
++        verify(&["work", "ls", "--json"]);
++        let machines = verify(&["machine", "state", "--json"]);
++        assert_eq!(machines[0]["reading"]["kind"], "live", "{machines}");
++        assert_eq!(
++            machines[1]["reading"]["reason"], "held for store verification",
++            "{machines}"
++        );
++        verify(&["ready", "--json"]);
++        verify(&["session", "ls", "--json"]);
++        verify(&["worktree", "ls", "--json"]);
++        verify(&["config", "show", "--json"]);
++        let rejected = isolated_lf(repo, home, &["work", "create", "should-fail"])
++            .wait_with_output()
++            .unwrap();
++        assert!(!rejected.status.success());
++        assert!(String::from_utf8_lossy(&rejected.stderr).contains("lf server resume"));
++        let pid = fs::read_to_string(home.join("pid")).unwrap();
++        assert!(std::process::Command::new("/bin/kill")
++            .args(["-TERM", pid.trim()])
++            .status()
++            .unwrap()
++            .success());
++        let lock = fs::File::open(running.socket.with_extension("lock")).unwrap();
++        fs2::FileExt::lock_exclusive(&lock).unwrap();
++        assert!(!running.socket.exists());
++        assert!(!home.join("unexpected-probe").exists());
++        assert_eq!(versions(), before);
++        assert_eq!(fs::read(&history).unwrap(), bytes);
++    }
++    // Keep the normal boot isolated from recovery and outbound delivery.
++    rusqlite::Connection::open(&db)
++        .unwrap()
++        .execute_batch("DELETE FROM runs; DELETE FROM tracker_actions;")
++        .unwrap();
++    cli(&["server", "resume"]);
++    assert!(!home.join("verification-hold").exists());
++    assert_ne!(status().unwrap().instance, last);
++    Connection::open().unwrap().request(rename()).unwrap();
++    let normal = status().unwrap().instance;
++    cli(&["server", "resume"]);
++    assert_eq!(status().unwrap().instance, normal);
++    cli(&["server", "hold"]);
++    let held = status().unwrap().instance;
++    assert_ne!(held, normal);
++    cli(&["server", "hold"]);
++    assert_eq!(status().unwrap().instance, held);
++    assert!(Connection::open().unwrap().request(rename()).is_err());
++}
++
++#[test]
++fn held_server_reads_never_initialize_a_missing_file_or_finish_a_migration() {
++    use loopflow_execution::installation::server::{start_mode, StartMode};
++    use loopflow_execution::store::{migrations, opening::open_read_only_validated};
++
++    let home = tempfile::tempdir().unwrap();
++    let _env = EnvGuard::with_home(&[], Some(home.path()));
++    std::env::set_var("LF_HOME", home.path());
++    let path = home.path().join("loopflow.db");
++    fs::write(home.path().join("verification-hold"), "incomplete").unwrap();
++    assert_eq!(start_mode(home.path()).unwrap(), StartMode::Held);
++    assert!(open_read_only_validated(&path).is_err());
++    assert!(!path.exists());
++
++    let conn = rusqlite::Connection::open(&path).unwrap();
++    migrations::apply_before_migration(&conn, "unify_work_tree");
++    let before = migrations::latest_applied_version_sqlite(&conn).unwrap();
++    assert!(open_read_only_validated(&path).is_err());
++    fs::remove_file(home.path().join("verification-hold")).unwrap();
++    let doctor = || {
++        let report = read(
++            home.path(),
++            home.path(),
++            &["machine", "doctor", "--json"],
++            None,
++        );
++        serde_json::from_str::<Value>(&report).unwrap()
++    };
++    // An ordinary private home can migrate on first read. A held one cannot.
++    let normal = doctor();
++    assert_eq!(normal["checks"][0]["status"], "ok", "{normal}");
++    read(home.path(), home.path(), &["server", "hold"], None);
++    let held = doctor();
++    assert_eq!(held["checks"][0]["status"], "fail", "{held}");
++    assert!(
++        held["store"]["migration_error"]
++            .as_str()
++            .unwrap()
++            .contains("unify_work_tree"),
++        "{held}"
++    );
++    assert_eq!(held["checks"][1]["status"], "warn");
++    assert_eq!(
++        migrations::latest_applied_version_sqlite(&conn).unwrap(),
++        before
++    );
++    assert!(!home.path().join("history.db").exists());
++}
++
++#[test]
++fn work_reads_with_absent_or_empty_history() {
++    let repo = TestRepo::new();
++    for empty in [false, true] {
++        let home = tempfile::tempdir().unwrap();
++        let home = home.path();
++        let history = home.join("history.db");
++        let cli = |args: &[&str]| read(repo.path(), home, args, None);
++        if empty {
++            fs::write(&history, []).unwrap();
++        }
++        cli(&["work", "create", "--title", "Probe history", "--json"]);
++        assert!(cli(&["work", "ls", "--json"]).contains("Probe history"));
++        fs::remove_file(&history).unwrap();
++        if empty {
++            fs::write(&history, []).unwrap();
++        }
++        let check_work = || {
++            assert!(cli(&["work", "ls", "--json"]).contains("Probe history"));
++            if empty {
++                assert!(fs::read(&history).unwrap().is_empty());
++            } else {
++                assert!(!history.exists());
++            }
++        };
++        check_work();
++
++        // Ordinary Machine and Session reads can initialize history.
++        // Under the hold they must leave even an empty file untouched.
++        cli(&["server", "hold"]);
++        let machines: Value = serde_json::from_str(&cli(&["machine", "state", "--json"])).unwrap();
++        assert_eq!(machines[0]["reading"]["kind"], "live", "{machines}");
++        cli(&["session", "ls", "--json"]);
++        check_work();
++    }
++}

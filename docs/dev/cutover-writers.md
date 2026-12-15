@@ -2,7 +2,7 @@
 
 Temporary input for C.2.1 of the Step 6 runbook. Delete this file and its [cutover index](reference-cutover.md) link when LOO-1279 completes.
 
-**Stop every old launcher and writer before the switch. Keep automatic relaunches and schedules frozen until both Machines pass coordinated held verification (a7874d) and resume is approved.**
+**Stop every old launcher and writer before the switch.** Keep automatic relaunches frozen through coordinated verification (a7874d) and explicit resume approval. Keep scheduled updates disabled until both [rollback bundles are retired](cutover-rollback.md#verification-and-retire).
 
 On each Machine, use an independent Bash shell outside Loopflow Desktop and managed Sessions. Keep arguments, crontabs and diagnostic output private. A failed check, unknown PID or unexpected restart blocks the switch.
 
@@ -10,7 +10,9 @@ The [released build](https://github.com/loopflowstudio/loopflow/blob/a9c2ac935/r
 
 ## 1. Freeze launches and identify the target
 
-Pause incoming work, remote clients, logins, scripts, timers and automatic relaunches. Let active Runs and agents finish or pause them while their owner still runs. Record the target home, CLI source revision, **candidate protocol revision** and server executable SHA-256 from the approved candidate before switching. Read `"x-revision"` from `"$CANDIDATE" server describe --json` on the staged CLI. Hash the staged server (`Loopflow.app/Contents/MacOS/lf` on macOS, the standalone CLI on Linux) and compare with the approved artifact digest. Never take expected values from the live server.
+Pause incoming work, remote clients, logins, scripts, timers and automatic relaunches. Let active Runs and agents finish or pause them while their owner still runs. Record the target home, CLI source revision, migration count and last migration from the approved build record before switching.
+
+Read the **candidate protocol revision** from `"x-revision"` in `"$CANDIDATE" server describe --json` on the staged CLI (36 for #2193). Hash the staged server (`Loopflow.app/Contents/MacOS/lf` on macOS, the standalone CLI on Linux) and record its SHA-256 after comparing it with the approved artifact digest. Never take expected values from the live server.
 
 ```bash
 store_home=${LF_HOME:-"$HOME/.lf"}
@@ -119,7 +121,9 @@ Wait for exit. Only for a stuck process with no work left to flush, recheck its 
 
 ## 5. Verify the promoted build under the hold
 
-Recheck the schedule and supervisor freeze and repeat `cutover_inventory` immediately after the switch. An automatic restart invalidates the hold. Once C.2.2 starts the candidate server for verification, use the promoted entry in a fresh Bash shell with the same target home and `jq`. Re-establish `store_home`, `domain` and the inventory function. Set `expected_socket`, `expected_revision` (protocol), `expected_sha256` and `expected_source` (CLI source revision) from the independent records in step 1.
+Recheck the schedule and supervisor freeze and repeat `cutover_inventory` immediately after the switch. An automatic restart invalidates the hold. Once C.2.2 starts the candidate server for verification, use the promoted entry in a fresh Bash shell with the same target home and `jq`. Re-establish `store_home`, `domain` and the inventory function.
+
+Set `expected_socket`, `expected_revision` (protocol), `expected_sha256`, `expected_source` (CLI source revision) and `expected_head` (last migration) from the independent records in step 1. Check the ledger count and last row in C.2.2 against the same record. The candidate including #2191 has 166 rows ending in `fresh_reopened_checkpoint_generation`.
 
 ```bash
 type -a lf
@@ -133,12 +137,12 @@ candidate_instance() {
 }
 cutover_doctor() {
   lf machine doctor --json | jq -e --arg phase "$1" \
-    --arg db "$store_home/loopflow.db" --arg source "$expected_source" '
+    --arg db "$store_home/loopflow.db" --arg source "$expected_source" --arg head "$expected_head" '
     def status($name): [.checks[] | select(.name == $name) | .status];
     select(status("store") == ["ok"] and
            (.store | .database_path == $db and .build_source_revision == $source and
             has("migration_error") and .migration_error == null and
-            .latest_known_migration != null and .latest_applied_migration == .latest_known_migration))
+            $head != "" and .latest_known_migration == $head and .latest_applied_migration == $head))
     | select(if $phase == "held" then status("verification-hold") == ["warn"]
              else $phase == "resumed" and status("verification-hold") == [] and
                   status("lf-binaries") == ["ok"] and status("strays") == ["ok"] end)'
@@ -161,7 +165,7 @@ resumed_instance=$(candidate_instance) &&
   cutover_inventory
 ```
 
-Stop on any failure, unknown PID or old writer. Restore supervisors, automatic relaunches and schedules at their prior cadence only when both Machines pass and the rollback checklist permits restoration.
+Stop on any failure, unknown PID or old writer. Restore supervisors, automatic relaunches and schedules at their prior cadence only when both Machines pass and the [rollback checklist](cutover-rollback.md#verification-and-retire) permits restoration. On macOS re-enable a previously enabled refresh label as directed there before restoring its schedule.
 
 - For the standard refresh and cleanup pair, run `lf install schedule "$frequency"` with the saved `weekly`, `daily`, `hourly` or `5min` value. For custom or partially disabled schedules, restore only the previously active jobs with the promoted entry.
 - On macOS check each loaded label and its arguments with `launchctl print "$domain/$label"`. On Linux compare `crontab -l` with the private backup, remove obsolete commented entries with `crontab -e` and preserve concurrent edits. Restart any previously active custom timer with `systemctl --user start "$timer"` after verifying its service command.

@@ -1,8 +1,8 @@
-Let `lf repo tracker` reach zero unsent edits before upgrading, then upgrade
-your hub Machine and spokes together. Plan sync bumps to Hub protocol v3 to add
-the Personal channel (`My Work`, Org Areas, global portable settings, and daily
-usage rollups) and key-level `work_settings` records; mixed v2/v3 peers refuse
-exchange with no partial writes.
+Before upgrading, verify the original hub on every spoke and finish syncing
+all edits, including settings removals. Upgrade the hub and spokes together.
+Hub protocol v3 adds the Personal channel (`My Work`, Org Areas, global
+portable settings and daily usage rollups) and key-level `work_settings`
+records. Mixed v2/v3 peers refuse exchange with no partial writes.
 
 Configuration now resolves strictly by tree position: Work settings down to the
 repository sit above `.lf/config.yaml`, which now sits above Org Areas and

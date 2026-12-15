@@ -35,14 +35,18 @@ pub enum SteerOwner {
     Task(loopflow_model::durable::TaskId),
 }
 
-/// A person's Task steer that no Session has read; a move carries it so the
-/// Task reads it where it arrives. `(source, revision)` names it on both sides.
+/// Unread direction carried by a moving Task. The Work owns the steer on
+/// both Machines, even when its repository has a different checkout path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingSteer {
+    pub work_id: loopflow_model::id::WorkId,
     pub source: String,
     pub revision: String,
     pub author: loopflow_model::durable::Author,
     pub text: String,
+    // Older receivers require "delivery" and would ignore work_id, silently
+    // promoting ancestor direction to a Task steer. Fail closed there.
+    #[serde(rename = "delivery_mode")]
     pub delivery: SteerDeliveryMode,
 }
 

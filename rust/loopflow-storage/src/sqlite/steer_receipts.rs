@@ -1,7 +1,7 @@
 //! A keyed send and its instruction share one commit. The saved receipt is
 //! already safe to return if the writer dies while reading delivery.
-use loopflow_model::durable::{MachineRef, RepositoryId};
-use loopflow_model::id::SteerId;
+use loopflow_model::durable::{MachineId, MachineRef, RepositoryId};
+use loopflow_model::id::{SteerId, WorkId};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -24,8 +24,27 @@ pub struct SteerAnswer {
     pub comment_id: Option<String>,
 }
 
+/// The gateway retains only the address. The caller supplies the exact
+/// matching body again, and the current registry supplies the SSH route.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SteerDispatch {
+    pub destination: MachineId,
+    pub repository: RepositoryId,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub task: Option<TaskDispatch>,
+}
+
+/// An unpinned Task uses its canonical Work ID and names its owner in the reply.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskDispatch {
+    pub work: WorkId,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub label: Option<String>,
+}
+
 #[derive(Debug)]
 pub enum SteerRecord {
+    Dispatch(SteerDispatch),
     Saved(SteerAnswer),
     Complete(SteerAnswer),
 }
@@ -128,6 +147,7 @@ fn record_in(
         ));
     }
     Ok(Some(match milestone.as_str() {
+        "dispatch" => SteerRecord::Dispatch(serde_json::from_str(&result)?),
         "saved" => SteerRecord::Saved(serde_json::from_str(&result)?),
         "complete" => SteerRecord::Complete(serde_json::from_str(&result)?),
         _ => return Err(StoreError::InvalidData("unrecognized steer receipt".into())),
@@ -145,6 +165,21 @@ impl SqliteStore {
         record_in(&conn, &slot(key), request)
     }
 
+    /// Compete with a local save for the same slot before sending any bytes.
+    pub fn reserve_steer(
+        &self,
+        request: &SteerRequest,
+        dispatch: &SteerDispatch,
+    ) -> StoreResult<()> {
+        let result = serde_json::to_value(dispatch)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        request.require_new(&tx)?;
+        creation::insert_in(&tx, &request.0, None, None, None, "dispatch", Some(&result))?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Freeze the first publishable answer. An interrupted writer and a
     /// recovering connection may race, but both must return the same receipt.
     pub fn complete_steer(
@@ -158,7 +193,7 @@ impl SqliteStore {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "UPDATE creation_receipts SET milestone='complete', result=?1, updated_at=unixepoch()
-             WHERE request_id=?2 AND kind=?3 AND fingerprint=?4 AND milestone='saved'",
+             WHERE request_id=?2 AND kind=?3 AND fingerprint=?4 AND milestone IN ('saved','dispatch')",
             params![result, identity.request_id, KIND, identity.fingerprint],
         )?;
         let winner = if changed == 1 {
@@ -181,6 +216,59 @@ mod tests {
     use super::*;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
     use loopflow_model::durable::TaskId;
+
+    #[test]
+    fn a_local_save_and_peer_dispatch_compete_for_one_steer() {
+        use crate::steer::{ScopeAddress, SteerDeliveryMode, SteerMessage};
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("store.db");
+        let local = crate::test_fixture::open(&path).unwrap();
+        let gateway = crate::test_fixture::open(&path).unwrap();
+        let dispatch = SteerDispatch {
+            destination: MachineId::new(),
+            repository: RepositoryId::new(),
+            task: None,
+        };
+        let session = "session_00000000000040008000000000000000";
+        local.test_session(session, &crate::session_record::new_artifact_key());
+        let request = SteerRequest::new("race", &session, None);
+        let start = std::sync::Barrier::new(2);
+        let (saved, sent) = std::thread::scope(|threads| {
+            let write = threads.spawn(|| {
+                start.wait();
+                local.save_scope_steer(
+                    ScopeAddress::Session(session),
+                    "Alex",
+                    SteerMessage {
+                        text: "One instruction",
+                        delivery: SteerDeliveryMode::Immediate,
+                        request: Some(&request),
+                    },
+                )
+            });
+            start.wait();
+            let sent = gateway.reserve_steer(&request, &dispatch);
+            (write.join().unwrap(), sent)
+        });
+        let winner = gateway
+            .steer_record("race", Some(&request))
+            .unwrap()
+            .unwrap();
+        match (saved, sent, winner) {
+            (Ok(steer), Err(StoreError::Stale(_)), SteerRecord::Saved(answer)) => {
+                assert_eq!(answer.receipt.steer_id, steer.id)
+            }
+            (Err(StoreError::Stale(_)), Ok(()), SteerRecord::Dispatch(pin)) => {
+                assert_eq!(pin.destination, dispatch.destination);
+                assert!(local
+                    .session_steers(session, 0, 2)
+                    .unwrap()
+                    .items
+                    .is_empty());
+            }
+            result => panic!("expected one winner: {result:?}"),
+        }
+    }
 
     #[test]
     fn steer_receipt_commits_with_comment_event_and_direction() {

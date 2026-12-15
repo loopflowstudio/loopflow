@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::{Condvar, LazyLock, Mutex};
 
-use crate::lf::commands::write::{Write, WriteKey};
+use crate::lf::commands::write::{Write, WriteContext, WriteKey};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::store::sqlite::SqliteStore;
 use loopflow_storage::sqlite::command_answers::CommandAnswer;
@@ -84,22 +84,32 @@ impl Remembered {
         store: &SqliteStore,
         record: SteerRecord,
         result: Option<serde_json::Value>,
+        owner: Option<&Revisions>,
     ) -> Result<SteerAnswer, Error> {
-        let mut saved = match record {
+        let receipt = result
+            .map(serde_json::from_value::<loopflow_storage::steer::SteerReceipt>)
+            .transpose()
+            .map_err(|error| Error::outcome_unknown(&error.into()))?;
+        let saved = match record {
             SteerRecord::Complete(answer) => return Ok(answer),
-            SteerRecord::Saved(saved) => saved,
-        };
-        if let Some(result) = result {
-            let receipt: loopflow_storage::steer::SteerReceipt = serde_json::from_value(result)
-                .map_err(|error| Error::outcome_unknown(&error.into()))?;
-            if saved.receipt.steer_id != receipt.steer_id {
-                return Err(Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    "steer receipt does not match its save",
-                ));
+            SteerRecord::Dispatch(_) => SteerAnswer {
+                receipt: receipt.ok_or_else(unconfirmed)?,
+                planning: owner
+                    .and_then(|revisions| revisions.0.get(Revisions::PLANNING))
+                    .copied()
+                    .ok_or_else(unconfirmed)?,
+                comment_id: None,
+            },
+            SteerRecord::Saved(mut saved) => {
+                if let Some(receipt) = receipt {
+                    if saved.receipt.steer_id != receipt.steer_id {
+                        return Err(unconfirmed());
+                    }
+                    saved.receipt = receipt;
+                }
+                saved
             }
-            saved.receipt = receipt;
-        }
+        };
         let request = self
             .key
             .steer
@@ -109,6 +119,13 @@ impl Remembered {
             .complete_steer(request, saved)
             .map_err(|error| Error::outcome_unknown(&error.into()))
     }
+}
+
+fn unconfirmed() -> Error {
+    Error::new(
+        ErrorCode::OutcomeUnknown,
+        "cannot confirm the steer receipt",
+    )
 }
 
 fn conflict() -> Error {
@@ -152,10 +169,10 @@ impl Drop for Running {
 pub(super) fn write(
     remembered: Option<&Remembered>,
     measured: bool,
-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value, Error>,
+    run: impl FnOnce(&mut WriteContext<'_>) -> Result<serde_json::Value, Error>,
 ) -> Answer {
     let _running = remembered.map(|remembered| Running::claim(&remembered.key.raw));
-    let mut store = match open() {
+    let store = match open() {
         Ok(store) => store,
         Err(error) if remembered.is_some() => return Answer::read(Err(error)),
         Err(_) => None,
@@ -166,7 +183,10 @@ pub(super) fn write(
             Err(error) => return Answer::read(Err(error)),
         };
         match store.command_answer(&remembered.key.raw) {
-            Ok(Some(stored)) if record.is_none() || stored.outcome.is_ok() => {
+            Ok(Some(stored))
+                if matches!(record, None | Some(SteerRecord::Dispatch(_)))
+                    || stored.outcome.is_ok() =>
+            {
                 // A pre-upgrade answer has only the operation hash. Peer
                 // permissions have already been checked on this request.
                 let legacy = record.is_none() && stored.fingerprint == remembered.fingerprint;
@@ -197,16 +217,26 @@ pub(super) fn write(
             .ok()
     };
     let before = store.as_ref().and_then(planning);
-    let mut owner = None;
+    let mut context = WriteContext {
+        key: remembered.map(|answer| &answer.key),
+        store,
+        ..Default::default()
+    };
     let mut cacheable = true;
     let result = super::service::measured_result(measured, || {
         let (remembered, record, receipt) = match (remembered, previous) {
-            (Some(remembered), Some(record)) => (remembered, record, None),
-            _ => {
-                let result = run(&mut owner);
+            (
+                Some(remembered),
+                Some(record @ (SteerRecord::Saved(_) | SteerRecord::Complete(_))),
+            ) => (remembered, record, None),
+            (_, pending) => {
+                if let Some(SteerRecord::Dispatch(dispatch)) = pending {
+                    context.dispatch = Some(dispatch);
+                }
+                let result = run(&mut context);
                 // A write can create the store it ran against.
-                if store.is_none() {
-                    store = open().ok().flatten();
+                if context.store.is_none() {
+                    context.store = open().ok().flatten();
                 }
                 let Some(remembered) = remembered.filter(|answer| answer.key.steer.is_some())
                 else {
@@ -215,11 +245,8 @@ pub(super) fn write(
                 if matches!(&result, Err(error) if error.code == ErrorCode::OutcomeUnknown) {
                     return result;
                 }
-                let Some(store) = &store else {
-                    return Err(Error::new(
-                        ErrorCode::OutcomeUnknown,
-                        "cannot confirm the steer receipt",
-                    ));
+                let Some(store) = &context.store else {
+                    return Err(unconfirmed());
                 };
                 // Another process can have won admission between the initial
                 // lookup and the local transaction. Adopt its answer.
@@ -227,21 +254,37 @@ pub(super) fn write(
                     .record(store)
                     .inspect_err(|_| cacheable = false)?
                 else {
-                    return result;
+                    return Err(result.err().unwrap_or_else(unconfirmed));
                 };
+                if matches!(record, SteerRecord::Dispatch(_)) {
+                    // Another process reserved the route before our local save.
+                    // Only the connection that sent the request can report a refusal.
+                    if context.dispatch.is_none() {
+                        return Err(unconfirmed());
+                    }
+                    if result.is_err() {
+                        return result;
+                    }
+                }
                 (remembered, record, result.ok())
             }
         };
         let saved = remembered.finish(
-            store.as_ref().expect("a store supplied the receipt"),
+            context
+                .store
+                .as_ref()
+                .expect("a store supplied the receipt"),
             record,
             receipt,
+            context.owner.as_ref(),
         )?;
-        owner = Some(Revisions::planning(saved.planning));
+        context.owner = Some(Revisions::planning(saved.planning));
         Ok(serde_json::to_value(saved.receipt).expect("a steer receipt serializes"))
     });
-    let revisions = match owner {
+    let store = context.store;
+    let revisions = match context.owner {
         Some(revisions) => revisions.into_fence(),
+        None if context.dispatch.is_some() => None,
         None => store
             .as_ref()
             .and_then(planning)
@@ -431,8 +474,9 @@ mod tests {
     fn a_repeat_keeps_only_the_owners_planning_revision() {
         let (_home, other) = store();
         let request = || Some(Remembered::new("forwarded".into(), &"work.attend"));
-        let first = write(request().as_ref(), false, |owner| {
-            *owner = Some(serde_json::from_value(json!({"planning": 81, "sessions": 42})).unwrap());
+        let first = write(request().as_ref(), false, |context| {
+            context.owner =
+                Some(serde_json::from_value(json!({"planning": 81, "sessions": 42})).unwrap());
             Ok(Value::Null)
         });
         assert_eq!(first.revisions, Some(Revisions::planning(81)));
@@ -584,7 +628,10 @@ mod gap {
             let receipt = change
                 .run_with(
                     SteerDeliveryContext::Offline,
-                    Some(&request.key),
+                    &mut WriteContext {
+                        key: Some(&request.key),
+                        ..Default::default()
+                    },
                     |_, _, _| panic!("local only"),
                 )
                 .unwrap();
@@ -637,9 +684,14 @@ mod gap {
         let send = |key| {
             serde_json::to_value(
                 change
-                    .run_with(SteerDeliveryContext::Offline, Some(key), |_, _, _| {
-                        panic!("local only")
-                    })
+                    .run_with(
+                        SteerDeliveryContext::Offline,
+                        &mut WriteContext {
+                            key: Some(key),
+                            ..Default::default()
+                        },
+                        |_, _, _| panic!("local only"),
+                    )
                     .unwrap(),
             )
             .unwrap()
@@ -661,7 +713,7 @@ mod gap {
         let lost = write(Some(&remembered), false, |_| {
             let receipt = send(&remembered.key);
             let record = remembered.record(&store)?.unwrap();
-            original = Some(remembered.finish(&store, record, Some(receipt))?);
+            original = Some(remembered.finish(&store, record, Some(receipt), None)?);
             Err(Error::new(
                 ErrorCode::OutcomeUnknown,
                 "interrupted before command_answers",

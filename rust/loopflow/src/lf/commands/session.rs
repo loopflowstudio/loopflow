@@ -283,7 +283,9 @@ pub fn steer(
             let unknown = || format!("{issue} names no Session and no Task");
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
-            let receipt = super::write::steer_task(&repo, issue, wave, direction, None, None)?;
+            let receipt = super::write::steer_task(
+                &repo, issue, wave, direction, super::write::SteerSource::Local, None, &mut Default::default(),
+            )?;
             match json {
                 true => println!("{}", serde_json::to_string(&receipt)?),
                 false => println!("{}", receipt.delivery.sentence),

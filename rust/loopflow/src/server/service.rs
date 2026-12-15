@@ -36,11 +36,11 @@ use super::wire::{
     MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
 };
 use crate::lf::commands::read::Read;
+use crate::lf::commands::write::WriteContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::PeerScope;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_model::revisions::Revisions;
 
 /// How long a connection has to send its first message.
 const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -2314,7 +2314,6 @@ async fn operate(
                     _ => None,
                 };
                 let remembered = remembered.map(|answer| answer.bind(&change, peer));
-                let key = remembered.as_ref().map(|answer| &answer.key);
                 effect(
                     target,
                     remembered.as_ref(),
@@ -2322,19 +2321,16 @@ async fn operate(
                     &instance,
                     &trace_id,
                     measured,
-                    |owner| {
+                    |context| {
                         let steering = hosted.steering();
                         Ok(serde_json::to_value(match origin {
                             Origin::Local { peers, .. } => {
-                                change.run_with(steering, key, |machine, sender, write| {
-                                    let mut response =
-                                        peers.save(machine, sender, write, idempotency_key)?;
-                                    *owner = response.revisions.take();
-                                    Ok(response)
+                                change.run_with(steering, context, |machine, sender, write| {
+                                    peers.save(machine, sender, write, idempotency_key)
                                 })?
                             }
                             Origin::Peer(PeerScope::Sender(sender)) => {
-                                change.run_here(&sender, steering, key)?
+                                change.run_here(&sender, steering, context)?
                             }
                             Origin::Peer(PeerScope::Resident) => change.run_resident(steering)?,
                             Origin::Peer(PeerScope::Repository(_)) => {
@@ -3119,13 +3115,13 @@ fn effect(
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
     measured: bool,
-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value>,
+    run: impl FnOnce(&mut WriteContext<'_>) -> Result<serde_json::Value>,
 ) -> Answer {
-    super::answers::write(remembered, measured, |owner| {
+    super::answers::write(remembered, measured, |context| {
         let mut diagnostics = Vec::new();
         let result = loopflow_execution::journal::request::run(trace_id, &target, || {
             loopflow_execution::journal::request::answer_first(|| {
-                loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(owner))
+                loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(context))
             })
         });
         for line in String::from_utf8_lossy(&diagnostics).lines() {

@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdout};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
-use super::catalog::{self, Effect, PeerPipe};
+use super::catalog::{self, Effect, PeerPipe, Replay};
 use super::service::lock;
 use super::wire::{
     ClientMessage, Hello, ServerMessage, ServerOperation, MACHINE_CLIENT, MAX_MESSAGE,
@@ -104,14 +104,21 @@ impl PeerPool {
         change: &Write,
         idempotency_key: Option<String>,
     ) -> Result<Response> {
+        // The welcome verifies identity, not durable steer support. A lost
+        // reply needs an explicit retry unless the operation itself is safe.
+        let repeatable = match catalog::of(change).replay {
+            Replay::Body => true,
+            Replay::IdempotencyKey => {
+                idempotency_key.is_some() && matches!(change, Write::WorkAttend { .. })
+            }
+            Replay::Never => false,
+        };
         self.request(
             machine,
             PeerScope::write(sender),
             change,
             idempotency_key,
-            // No write is `Replay::Never`: a keyed one gets its first answer
-            // again, and a `Body` one is judged by its own identity.
-            Exchange::Write { repeatable: true },
+            Exchange::Write { repeatable },
             &mut |_| {},
         )
     }
@@ -579,6 +586,49 @@ done"#,
             }
         }
         assert_eq!(pipe(&attend), warm);
+    }
+
+    #[test]
+    fn a_lost_pooled_reply_only_repeats_a_durable_write_once() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let machine = machine();
+        let attempts = bin.path().join("attempts");
+        let _path = peer_script(
+            bin.path(),
+            Some(&machine.id),
+            &format!(
+                r#"IFS= read -r request && echo sent >> "{}""#,
+                attempts.display()
+            ),
+        );
+        let pool = PeerPool::default();
+        for (kind, key, count) in [
+            ("work.attend", None, 1),
+            ("work.attend", Some("attend"), 2),
+            ("session.rename", Some("rename"), 1),
+            ("workspace.file.save", None, 2),
+            ("steer.send", Some("steer"), 1),
+            ("steer.send", None, 1),
+        ] {
+            std::fs::write(&attempts, "").unwrap();
+            let error = pool
+                .save(
+                    &machine,
+                    Some(sender()),
+                    &write_fixture(kind),
+                    key.map(str::to_owned),
+                )
+                .unwrap_err()
+                .downcast::<Error>()
+                .unwrap();
+            assert_eq!(error.code, ErrorCode::OutcomeUnknown, "{kind}");
+            assert_eq!(
+                std::fs::read_to_string(&attempts).unwrap().lines().count(),
+                count,
+                "{kind}"
+            );
+        }
     }
 
     #[test]

@@ -506,10 +506,11 @@ excluded from Git across the clone.
 Completing or abandoning Work closes any waiting stop, ends its live
 primary Run, and clears `attended` on its Machine, so its waiting checkpoints
 leave `lf ready` (`machines.state` with `status: ["waiting"]`) immediately.
-Reopening restores a paused Run by opening a fresh waiting step with a new
-`run_step_id`, so a delayed reply naming the pre-completion step returns
-`conflict`. A Workspace or Session can still keep it in `machine.state` /
-`machines.state`. When `lf work abandon` removes the checkout, it retires the
+Reopening a paused Run creates a waiting step with a new `run_step_id` and
+the Work's next `generation`. A reply to an interrupted step returns `conflict`.
+A replay of an earlier answer returns `already_answered`. A Workspace or
+Session can still keep the Work in `machine.state` or `machines.state`.
+When `lf work abandon` removes the checkout, it retires the
 Workspace at once.
 
 ```text
@@ -528,13 +529,14 @@ mini: unreachable (Connection refused)
 
 $ lf run show run_00000000000000000000000000000012
 feature ended.
-  1. explore (Succeeded)  session_9f2a…
-  2. ship-review (Interrupted)
+  1. explore (Succeeded) · Session session_9f2a… · exit 0
+  2. ship-review (Interrupted) · step_18a2… · generation 1
 ```
 
 `run.show`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
-once a newer primary Run supersedes it, and surface each step's stored `session_id`,
-`exit_code`, and `error` (plain and `--json`). Named Projects completed only by their
+once a newer primary Run supersedes it. Run detail also includes each step's
+`session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
+step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
 ## Updates and disabled background access

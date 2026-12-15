@@ -301,13 +301,10 @@ lf run <ID> --generation <n>                 # only the stop you reviewed, as `l
 lf run <run-id>@<n> --decision iterate       # a loop's next move: advance, iterate or blocked
 ```
 
-Per-Run monotonic `stop_generation` makes `(run_id, generation)` unique across
-multiple checkpoints in one Run. Without a fence, `lf run` continues the
-current stop and records the answer; scripts and buttons that must not act on
-a later stop pass `--generation <n>` or `<run-id>@<n>`. A second fenced reply
-reads the winning answer and advances nothing. A fenced `lf run` routes to the
-Machine running the Work. On a primary checkpoint, `--reason` goes with the
-unfenced form; a fenced one refuses it and names `lf steer <ID>`.
+Plain `lf run <ID>` continues the current stop. To answer only the checkpoint
+you reviewed, use `<ID> --generation <n>` for a Work or `<run-id>@<n>` for
+one Run. These replies route to the Machine running the Work. To give direction
+on a primary Run, use `--reason` with the unfenced form or `lf steer <ID>`.
 
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
@@ -327,21 +324,41 @@ reads or answers the stop.
 - Unattending Work (`lf unattend <ID>`) also makes any idle, unviewed Task
   conversation eligible for clean dormant shutdown once its turn settles.
 - Attending a child redirects any waiting checkpoint to you in `lf ready` and
-  notifications immediately. `addressee` controls routing rather than locking
-  who may advance the stop; atomic `(run_step_id, generation)` CAS guarantees
-  only one reply advances the Run.
+  notifications immediately. The addressee determines who gets the notice.
+  It doesn't restrict who can answer.
 
-Replies check `(run_id, generation)` atomically so two clients racing on
-the same checkpoint cannot advance the Run twice: one receives `accepted` and
-advances the cursor; the other receives `already_answered` with the winning
-`answer` (`answered_at`, `answered_value`, `answered_from` naming the Machine
-that answered, and `answered_by`). In `run.show`, each `RunStep.stop` is typed
-(`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`). In Run detail
-and `machine.state`, a `Checkpoint` carries `run_id`, `work_id`, and a nullable
-`answer`. Completing or abandoning Work
-closes any waiting stop (`Interrupted` in `lf run show`); reopening opens a
-fresh waiting step with a new `run_step_id`, so a delayed reply from before
-completion returns `conflict`.
+**Which checkpoint a reply reaches.** Each Machine counts generations across
+all primary Runs of a Work, including replaced Flows. Completing or abandoning
+Work interrupts the waiting step. Reopening it creates a new step ID at the
+next generation.
+
+```console
+$ lf work abandon LOO-12                # closes waiting checkpoint at generation 2
+$ lf work reopen LOO-12                 # restores the checkpoint at generation 3
+$ lf run LOO-12 --generation 1          # generation 1 was already answered earlier
+Already answered continue.
+$ lf run LOO-12 --generation 2          # generation 2 closed when LOO-12 was abandoned
+Error: Checkpoint step_0000… no longer waits
+$ lf run LOO-12 --generation 3          # advances only the reopened checkpoint
+Answered continue.
+```
+
+Replies check `(run_step_id, generation)` atomically. If two clients answer
+the same checkpoint, one gets `accepted` and advances the Run. The other gets
+`already_answered` with the winning answer (`answered_at`, `answered_value`,
+`answered_from` naming the Machine, and `answered_by`).
+
+`lf run show <run-id>` prints each checkpoint's step ID, generation, and
+recorded answer. In `run.show`, a `RunStep.stop` is a `checkpoint` or an
+`external_wait`. In Run detail and `machine.state`, a `Checkpoint` carries
+`run_id`, `work_id`, and a nullable `answer`.
+
+Older stores keep existing step IDs, generations, and receipts. If a generation
+matches multiple checkpoints in the named Run or Work, `lf run` stops and
+prints an inspection command. If one match still waits, it also prints
+`lf run <step-id> --generation <n>` (equivalently, `lf run <step-id>@<n>`).
+For another Machine, the inspection command includes `--machine <machine-id>`
+and the reply includes `--work <work-id>`.
 
 Before building `.lf/scratch/ship-review.html`, `ship-review` fixes small,
 clear improvements on the branch (such as a release-note typo or missed

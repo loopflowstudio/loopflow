@@ -8,7 +8,7 @@ def block(prefix):
 fixture=max(Path('target/debug/build').glob('loopflow-storage-*/out/test-store.db'),key=lambda p:p.stat().st_mtime)
 cat=sqlite3.connect(fixture.absolute().as_uri()+'?mode=ro',uri=True)
 catalog=cat.execute('select version,applied_at,checksum from schema_migrations order by applied_at,rowid').fetchall()
-assert len(catalog)==165 and catalog[157][0]=='pre_5c_run_session_history_hygiene'
+assert len(catalog)==166 and catalog[157][0]=='pre_5c_run_session_history_hygiene'
 assert set(subprocess.check_output(['git','ls-tree','-r','--name-only','a9c2ac935','rust/loopflow-storage/src/migrations'],text=True).splitlines())=={f'rust/loopflow-storage/src/migrations/{n}.sql' for n,i,h in catalog[:158]}
 with tempfile.TemporaryDirectory() as tmp:
     home=Path(tmp)
@@ -42,12 +42,12 @@ with tempfile.TemporaryDirectory() as tmp:
             db.execute('vacuum into ?', (str(snapshot),))
             print('released 158:',shell(block('public_name FROM machines')),shell(block('unfinished_primary_runs')))
     db.commit()
-    assert db.execute('select count(*) from schema_migrations').fetchone()==(165,)
+    assert db.execute('select count(*) from schema_migrations').fetchone()==(166,)
     counts=shell(block('unfinished_primary_runs'))
     print('candidate:',counts)
     assert re.search(r'pending_tracker_actions\s+1',counts)
     print(shell(block('broken_parent_paths')))
-    assert shell(block('broken_parent_paths')).strip().splitlines()==['ok','165|workspace_shell_ownership','broken_parent_paths|0','broken_successor_paths|0','duplicate_standing_primary_runs|0','unmigrated_task_create_receipts|0','ok','6']
+    assert shell(block('broken_parent_paths')).strip().splitlines()==['ok','166|fresh_reopened_checkpoint_generation','broken_parent_paths|0','broken_successor_paths|0','duplicate_standing_primary_runs|0','unmigrated_task_create_receipts|0','ok','6']
     print(shell(block('task_creation_intents\' AS table_name')))
     print(shell(block('COMPARE')))
     print('query plan',db.execute("explain query plan select count(*) from tracker_actions where phase in ('queued','sent')").fetchall())

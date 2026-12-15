@@ -1,0 +1,24 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 53.84s
+     Running tests/served_reads.rs (target/debug/deps/served_reads-cc7db667fcb82bb7)
+
+running 1 test
+test work_reads_with_absent_or_empty_history ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 16.84s
+
+     Running tests/work_admission_vertical_slice.rs (target/debug/deps/work_admission_vertical_slice-bda6c3b72cd11191)
+
+running 1 test
+test served_work_show_matches_the_cli_without_local_history ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 1.44s
+

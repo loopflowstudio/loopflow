@@ -56,3 +56,10 @@ Assumed the released `0.16.1+a9c2ac935` `lf install` passes its environment to `
 
 - Keep CLI and wire admission separate. Local commands can execute before dispatch and the wire exposes operations the CLI never sends. Parse once so the CLI checks exactly the command it runs.
 - Keep the marker format, one-shot read set and installation handoff unchanged. Leave the deferred policy for other install subcommands to review.
+
+## Ship review follow-up
+
+- Q1a and Q2a keep the persistent marker and Doctor warning. Q3b rejects a typed --hold before dispatch on every unsupported subcommand. The old installer passes LF_INSTALL_HOLD to all children, so only update and promote consume it. Preserve the preflight, schedule and bootstrap handoff.
+- After sync to 5c070389a0 the rollback checklist and script are present. The ed2bc9 writer checklist is still a required checkout path. Use its manual inventory while held, then check lf-binaries and strays after resume. Use the staged x-revision for all protocol checks (35 on this base, 36 on #2193).
+- On an isolated home, normal machine state and session ls can initialize history. Work ls leaves it alone. The held CLI must leave it absent or empty through all three commands.
+- A missing file and a database with no schema can both represent new history. Preserve real schema errors on partial databases. A reader must see later initialization on the next open. Only the private stand-in accepts schema writes before query_only is enabled.

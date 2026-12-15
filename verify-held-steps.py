@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as d:
                 time.sleep(0.1)
             else:raise RuntimeError("held server did not answer")
             store=json.loads(shell(block('instance=$(lf server status')+'\ntest "$instance" = "'+status['instance']+'"'))
-            assert store['latest_applied_migration']=='workspace_shell_ownership'
+            assert store['latest_applied_migration']=='fresh_reopened_checkpoint_generation'
             assert last!=status['instance']
             last=status['instance']
             shell(block("<<'PYTHON'"))

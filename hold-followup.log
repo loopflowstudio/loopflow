@@ -1,0 +1,48 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-definitions)
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-storage)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+warning: `loopflow` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized] target(s) in 5m 01s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-f4c4df8d7aec9f26)
+
+running 3 tests
+test lf::commands::install::epoch_fence_tests::promotion_refresh_requires_a_listening_server ... ok
+test lf::commands::install::published::tests::install_hold_accepts_the_released_handoff_and_explicit_candidate ... 
+running 1 test
+test lf::commands::install::published::tests::install_hold_accepts_the_released_handoff_and_explicit_candidate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 678 filtered out; finished in 0.01s
+
+ok
+test lf::commands::install::published::tests::install_hold_rejects_unsupported_commands_before_dispatch ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 676 filtered out; finished in 33.67s
+
+     Running tests/served_reads.rs (target/debug/deps/served_reads-cc7db667fcb82bb7)
+
+running 3 tests
+test held_server_reads_never_initialize_a_missing_file_or_finish_a_migration ... ok
+test held_server_verifies_the_store_across_ordinary_starts ... ok
+test work_reads_with_absent_or_empty_history ... FAILED
+
+failures:
+
+---- work_reads_with_absent_or_empty_history stdout ----
+
+thread 'work_reads_with_absent_or_empty_history' (128018075) panicked at rust/loopflow/tests/served_reads.rs:3994:17:
+assertion failed: !history.exists()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    work_reads_with_absent_or_empty_history
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out; finished in 66.28s
+
+error: test failed, to rerun pass `-p loopflow --test served_reads`

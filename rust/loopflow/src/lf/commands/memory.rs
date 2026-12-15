@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
+use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::ops::{memory, planning_sync, work};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::repository::location::ensure_repository;
@@ -298,17 +299,30 @@ async fn save(
 
 /// Machine operations carry a checkout, including those sent over native links.
 pub(crate) fn write_repository(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
-    const UNREGISTERED: &str = "No Work is registered in this checkout. Run `lf memory add --repository <text>` here first.";
+    let unregistered = || {
+        Error::new(
+            ErrorCode::NotFound,
+            "No Work is registered in this checkout. Run `lf memory add --repository <text>` here, then reload the page.",
+        )
+    };
     let path = loopflow_execution::repository::containing(directory)?
-        .context("Memory changes require a repository checkout")?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::Invalid,
+                "Memory changes require a repository checkout",
+            )
+        })?
         .to_string();
     loopflow_execution::runtime::block_on(async {
         let store = Arc::new(
             loopflow_execution::store::open_existing_store()
                 .await?
-                .context(UNREGISTERED)?,
+                .ok_or_else(unregistered)?,
         );
-        let id = store.sqlite.repository_id(&path)?.context(UNREGISTERED)?;
+        let id = store
+            .sqlite
+            .repository_id(&path)?
+            .ok_or_else(unregistered)?;
         let scope = Scope::Repository(MemoryRepository {
             path: &path,
             id: &id,

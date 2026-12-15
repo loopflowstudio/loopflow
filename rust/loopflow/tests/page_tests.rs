@@ -236,9 +236,14 @@ async fn repository_page_memory() {
     let mut missing_message = None;
     for (action, expected) in refused {
         let reply = send(&action).await;
-        let ServerMessage::Error { message, .. } = reply else {
+        let ServerMessage::Error { code, message, .. } = reply else {
             panic!("{action}: {reply:?}")
         };
+        assert_ne!(
+            code,
+            loopflow_execution::engine::ErrorCode::OutcomeUnknown,
+            "{action}"
+        );
         assert!(message.contains(expected), "{action}: {message}");
         if expected == missing {
             let normalized = message.replace(action["id"].as_str().unwrap(), "<id>");

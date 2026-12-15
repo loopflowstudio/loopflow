@@ -5796,7 +5796,7 @@ mod tests {
             )
             .await;
             assert!(
-                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("lf memory add")),
+                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, message, .. } if message.contains("lf memory add")),
                 "{reply:?}"
             );
             assert_eq!(store.repository_id(path).unwrap(), None);

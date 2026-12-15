@@ -458,8 +458,9 @@ pending until delivery is recorded.
   holds delivery until the Session has yielded with no open tool calls.
   Antigravity shows the steer inline in the conversation.
 - **Preview and retraction.** Each steer targets one Session or one Work.
-  A Task steer reaches that Task's Sessions. A Wave or repository steer flows
-  down its subtree on the Machine where it is saved.
+  A Task steer reaches that Task's Sessions.
+  [Wave and repository steers](#wave-and-repository-direction-across-tasks-and-machines)
+  reach descendant Tasks and follow them when they move.
   `steer.preview` runs the same resolver as delivery on that Machine — for a
   Task running on another Machine, it asks that Machine directly, and an
   unreachable Machine is an error (`unavailable`), never an empty list. An
@@ -551,6 +552,44 @@ lf -b steer <session> "now add the migration test"
 
 On a running Session this saves the steer and returns immediately. Only a
 worker’s own Flow can continue its finished step this way.
+
+### Wave and repository direction across Tasks and Machines
+
+Suppose the billing Wave contains two Tasks, invoices (LOO-12) and refunds
+(LOO-13). Steer both, then move invoices before its next turn.
+
+```bash
+lf --work billing steer "invoices before refunds"
+lf work move LOO-12 --to mini
+```
+
+The invoices Session reads the steer on `mini` at its next boundary. Refunds
+can still read it on the original Machine. To check pending delivery, run
+`lf --machine mini session steers <session-id>` with the invoices Session ID.
+
+Each Task already under the Wave or repository gets its own copy. Running
+Sessions can each read it. Later workers skip what an earlier worker on the
+same Task read. Interactive conversations track their reads separately.
+
+A move carries unread direction from the Task, every ancestor Wave and the
+repository. A steer stays behind once any Session of the moving Task reads
+it. For example, if the conversation read it, the next worker on `mini`
+won’t receive it through the move. Retracted steers and private Session
+steers (`lf steer <session>`) also stay behind.
+
+- **Scope.** Wave and repository steers reach another Machine only when a
+  descendant carries them there. Other descendants there can read them too.
+  They never start stopped Sessions or wake idle chats.
+- **Retries.** Each Machine keeps its own steer IDs and receipts. The original
+  source, revision and delivery mode survive the move. Retrying adds no copies,
+  but a Task that returns home can still read the original there.
+- **Incomplete plans.** If `mini` lacks a Wave or its link to the Task, `lf`
+  warns and skips that Wave steer. The move continues. A Task added to
+  `mini` after a steer arrived can miss it if another Task already read it.
+
+Upgrade both Machines before moving pending steers. Older senders carry only
+direct Task steers. If an older receiver rejects the move, upgrade it and
+retry the same move.
 
 ## Name, bind, and Desktop reconnect
 

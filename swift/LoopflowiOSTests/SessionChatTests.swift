@@ -12,8 +12,91 @@ import XCTest
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testFindEarlierHistoryAndFollowAHandoffInLongChat() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let model = SessionChatModel()
+            // A tall reply after each target gives the bottom of the viewport a known key.
+            let detail = (1...48).map { "Revision \($0) kept its changes." }.joined(separator: "\n\n")
+            let messages = (0...100).map { number in
+                let body = switch number {
+                case 8: "The first retry kept the draft."
+                case 9, 49: detail
+                default: "Checking revision \(number)"
+                }
+                return ChatItem(key: .init(sourceGen: "test", recordLocator: String(number), partOrdinal: 0),
+                                content: .message(body: ChatText(body)))
+            }
+            func show(_ range: ClosedRange<Int>) {
+                let turn = ChatTurn(key: range.lowerBound == 0 ? messages[0].key : nil,
+                                    conversation: .init(harness: "codex", agentSessionID: "history"),
+                                    state: .running, items: Array(messages[range]))
+                model.apply(.available(ChatTranscript(source: .read, hasOlder: range.lowerBound > 0, turns: [turn])))
+            }
+            show(20...99)
+            let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+                loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openReference: { _ in })
+            let chat = SessionChatView(model: model, actions: actions)
+                .background(theme.palette.surface)
+                .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
+                .environment(\.palette, theme.palette)
+            try await capture(chat, name: "chat-history-\(theme.name)") { window in
+                @MainActor func transcript(in view: UIView) -> UIScrollView? {
+                    if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height {
+                        return scroll
+                    }
+                    return view.subviews.lazy.compactMap { transcript(in: $0) }.first
+                }
+                let scroll = try XCTUnwrap(transcript(in: window))
+                @MainActor func atBottom() -> Bool {
+                    abs(scroll.bounds.maxY - scroll.contentSize.height - scroll.adjustedContentInset.bottom) < 1
+                }
+                try await Self.until { atBottom() && model.lastVisibleKey == messages[99].key }
+
+                let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(messages[48].key))
+                let data = try JSONSerialization.data(withJSONObject: [
+                    "from": ["id": "desktop", "device": "Mac"], "last_read_key": key, "handed_off_at": 1796507000000,
+                ])
+                model.applyReadingHandoff(try JSONDecoder().decode(SessionReadingHandoff.self, from: data), follow: true)
+                try await Self.until {
+                    !atBottom() && model.lastSeenKey == messages[48].key && model.lastVisibleKey == messages[49].key
+                }
+                XCTAssertFalse(model.isFollowingLatest)
+
+                model.jumpToLatest()
+                try await Self.until { atBottom() }
+                show(20...100)
+                try await Self.until { atBottom() && model.lastVisibleKey == messages[100].key }
+                XCTAssertTrue(model.isFollowingLatest)
+
+                try chat.inspect().find(button: "Load earlier").tap()
+                let fullHeight = scroll.bounds.height
+                model.openFind()
+                model.queryFind("retry")
+                try await Self.until {
+                    model.find?.current?.key == messages[8].key && model.lastVisibleKey == messages[9].key
+                }
+                model.closeFind()
+                // Inspect the passage once the keyboard has left the transcript.
+                try await Self.until {
+                    guard let presented = scroll.layer.presentation()?.bounds else { return false }
+                    return abs(presented.height - fullHeight) < 1 && abs(presented.minY - scroll.bounds.minY) < 1
+                        && model.lastVisibleKey == messages[9].key
+                }
+                XCTAssertFalse(model.isFollowingLatest)
+            }
+        }
+    }
+
     func testMobileHomeChatAndCompanion() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        // Start the Simulator's WebKit processes while capturing the native scenes.
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let browser = WKWebView(frame: .zero, configuration: configuration)
+        browser.loadHTMLString("", baseURL: nil)
+        defer { browser.stopLoading() }
+
         for (scene, theme, size) in [
             ("waiting", ThemeDefinition.light, DynamicTypeSize.large),
             ("work", .dark, .large), ("chat", .light, .large), ("brief", .dark, .large),
@@ -40,9 +123,12 @@ final class SessionChatTests: XCTestCase {
             try await capture(view, name: "mobile-" + scene, width: 375) { window in
                 if scene == "pages" {
                     try await Self.until {
-                        guard let page = self.webView(in: window), !page.isLoading else { return false }
-                        return (try? await page.evaluateJavaScript("document.querySelector('h1')?.textContent") as? String) == "Draft recovery"
+                        guard let page = self.webView(in: window) else { return false }
+                        return page.url != nil && !page.isLoading
                     }
+                    let page = try XCTUnwrap(self.webView(in: window))
+                    let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
+                    XCTAssertEqual(heading as? String, "Draft recovery")
                     let reads = await fixture.server.fileReads
                     XCTAssertEqual(reads, ["study.html"])
                 }
@@ -553,16 +639,17 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNoThrow(try workspace.inspect().find(button: "Use terminal here"))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
 
-        try await ViewHosting.host(workspace.environment(\.scenePhase, .active)) {
+        do {
+            ViewHosting.host(view: workspace.environment(\.scenePhase, .active))
+            defer { ViewHosting.expel() }
             let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
             try await Self.until { stream.isLive }
             XCTAssertNoThrow(try workspace.inspect().find(text: "Live from mini"))
             XCTAssertNoThrow(try workspace.inspect().find(button: "Send"))
             try await Self.until { stream.model.canHandoffReading }
             try workspace.inspect().find(button: "Continue on Mac").tap()
-            try await Self.until {
-                (try? workspace.inspect().find(text: "Reading position saved for Mac. This Session keeps running here.")) != nil
-            }
+            try await Self.until { stream.model.continuityNotice != nil }
+            XCTAssertNoThrow(try workspace.inspect().find(text: "Reading position saved for Mac. This Session keeps running here."))
             let handoffs = await fixture.server.readingHandoffs
             XCTAssertEqual(handoffs.count, 1)
             let handoff = try XCTUnwrap(handoffs.first)
@@ -733,11 +820,12 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
-    private static func until(for limit: Duration = .seconds(5), _ condition: () async -> Bool) async throws {
+    private static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
+                              _ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + limit
         while await !condition() {
             guard ContinuousClock.now < deadline else {
-                throw RegistryQueryError("Expected the Machine reading to arrive")
+                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
             }
             try await Task.sleep(for: .milliseconds(10))
         }

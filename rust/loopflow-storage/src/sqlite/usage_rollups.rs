@@ -171,10 +171,19 @@ fn history_key(row: &Row<'_>, machine: &MachineId) -> rusqlite::Result<RollupKey
 }
 
 fn derive(
-    conn: &Connection,
+    conn: &mut Connection,
+    path: &Path,
     machine: &MachineId,
-) -> StoreResult<HashMap<RollupKey, UsageRollupState>> {
-    let mut query = conn.prepare(&format!(
+) -> StoreResult<(String, HashMap<RollupKey, UsageRollupState>)> {
+    attach_history(conn, path)?;
+    if crate::history::generation(conn)?.is_none() {
+        crate::history::upgrade_existing(path)?;
+    }
+    let snapshot = conn.savepoint()?;
+    let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
+        StoreError::InvalidData("history upgrade did not establish a generation".into())
+    })?;
+    let mut query = snapshot.prepare(&format!(
         "SELECT {HISTORY_KEY},{HISTORY_COUNTS}
          FROM {HISTORY_SOURCE}
          GROUP BY 1,2,3,4 HAVING day IS NOT NULL"
@@ -189,7 +198,7 @@ fn derive(
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         add(result.entry(key).or_default(), &state);
     }
-    Ok(result)
+    Ok((generation, result))
 }
 
 fn add(total: &mut UsageRollupState, state: &UsageRollupState) {
@@ -246,33 +255,29 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(());
         };
-        // Unchanged history is the steady state: skip the snapshot connection.
-        let stamp = self.history.stamp();
-        if stamp
-            .as_ref()
-            .is_some_and(|stamp| self.history.rolled_up_at(stamp))
-        {
+        // A Personal cursor can race the sync worker. Serialize snapshots in
+        // publication order, without holding the planning connection to scan.
+        let mut rollups = self.history.rollups.lock().expect("rollups poisoned");
+        let stamp = crate::history::FileStamp::read(&path);
+        if rollups.published.as_ref() == Some(&stamp) {
             return Ok(());
         }
+        let machine = self.saved_local_machine()?.id;
+        let reader = crate::history::reader(&mut rollups.reader, &path)?;
+        if let Some((generation, current)) = optional_history(|| derive(reader, &path, &machine))? {
+            self.publish_rollups(&machine, &generation, current)?;
+            rollups.published = Some(stamp);
+        }
+        Ok(())
+    }
+
+    fn publish_rollups(
+        &self,
+        machine: &MachineId,
+        generation: &str,
+        mut current: HashMap<RollupKey, UsageRollupState>,
+    ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let machine = super::durable::map_local_machine(&conn)?.id;
-        let mut source = super::open_unmigrated(&path)?;
-        let Some((generation, mut current)) = optional_history(|| {
-            attach_history(&source, &path)?;
-            if crate::history::generation(&source)?.is_none() {
-                crate::history::upgrade_existing(&path)?;
-            }
-            let snapshot = source.savepoint()?;
-            let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
-                StoreError::InvalidData("history upgrade did not establish a generation".into())
-            })?;
-            Ok((generation, derive(&snapshot, &machine)?))
-        })?
-        else {
-            return Ok(());
-        };
-        drop(source);
-        let matched = |stamp| self.history.mark_rolled_up(stamp);
         let mut changed = Vec::new();
         let mut stamps = Vec::new();
         {
@@ -282,8 +287,8 @@ impl SqliteStore {
             ))?;
             let mut stored = query.query([machine.as_str()])?;
             while let Some(row) = stored.next()? {
-                let key = bucket_key(row, &machine)?;
-                let covered = row.get_ref(4)?.as_str().ok() == Some(generation.as_str());
+                let key = bucket_key(row, machine)?;
+                let covered = row.get_ref(4)?.as_str().ok() == Some(generation);
                 let next = match current.remove(&key) {
                     Some(next) => next,
                     None if covered => UsageRollupState::default(),
@@ -297,12 +302,11 @@ impl SqliteStore {
             }
         }
         if changed.is_empty() && current.is_empty() && stamps.is_empty() {
-            matched(stamp);
             return Ok(());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for (key, state) in changed.into_iter().chain(current) {
-            save(&tx, &key, &state, WriteOrigin::Local, Some(&generation))?;
+            save(&tx, &key, &state, WriteOrigin::Local, Some(generation))?;
         }
         if !stamps.is_empty() {
             let mut stamp = tx.prepare_cached(&format!(
@@ -315,7 +319,6 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
-        matched(stamp);
         Ok(())
     }
 }
@@ -511,6 +514,20 @@ fn usage_window(scope: Option<&WorkId>) -> String {
 }
 
 impl SqliteStore {
+    fn usage_snapshot<T>(
+        &self,
+        path: &Path,
+        read: impl FnOnce(&Connection) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        let mut slot = self
+            .history
+            .usage_reader
+            .lock()
+            .expect("usage reader poisoned");
+        let snapshot = crate::history::reader(&mut slot, path)?.savepoint()?;
+        read(&snapshot)
+    }
+
     /// Spend under any Work ID, including My Work and Org Areas that are
     /// outside repository-relative selectors.
     pub fn work_spend(&self, id: &WorkId) -> StoreResult<WorkSpend> {
@@ -519,13 +536,11 @@ impl SqliteStore {
                 machines: Vec::new(),
             });
         };
-        self.history
-            .with_spend_reader(&path, super::open_unmigrated, |conn| {
-                let snapshot = conn.savepoint()?;
-                Ok(WorkSpend {
-                    machines: subtree_spend(&snapshot, &path, id)?,
-                })
+        self.usage_snapshot(&path, |snapshot| {
+            Ok(WorkSpend {
+                machines: subtree_spend(snapshot, &path, id)?,
             })
+        })
     }
 
     /// A Session's reported usage from history.db. Every count is null when
@@ -534,18 +549,14 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(TokenUsage::UNREPORTED);
         };
-        let usage = self
-            .history
-            .with_spend_reader(&path, super::open_unmigrated, |conn| {
-                let snapshot = conn.savepoint()?;
-                optional_history(|| {
-                    attach_history(&snapshot, &path)?;
-                    let sql = format!(
-                        "SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1"
-                    );
-                    Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
-                })
-            })?;
+        let usage = self.usage_snapshot(&path, |snapshot| {
+            optional_history(|| {
+                attach_history(snapshot, &path)?;
+                let sql =
+                    format!("SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1");
+                Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
+            })
+        })?;
         Ok(usage.unwrap_or(TokenUsage::UNREPORTED))
     }
 }
@@ -645,6 +656,7 @@ fn usage_report_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instrumentation::thread_opens;
     use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
     use crate::sqlite::plan_carriers::MachineNames;
     use loopflow_model::plan::{PlanField, PlanRecordKind, SyncScope};
@@ -740,6 +752,7 @@ mod tests {
         crate::test_fixture::repository(&store, REPO);
         turn(&store, "free", None, None);
         store.refresh_local_usage_rollups().unwrap();
+        let opened = thread_opens();
         let rollups = |store: &SqliteStore| -> i64 {
             let conn = store.conn.lock().unwrap();
             conn.query_row(
@@ -769,6 +782,166 @@ mod tests {
             2,
             "a history write re-derives every bucket"
         );
+        assert_eq!(
+            thread_opens(),
+            opened,
+            "refresh reuses its reader across writes"
+        );
+    }
+
+    #[test]
+    fn overlapping_refreshes_keep_new_counts_and_new_buckets_in_the_same_generation() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::sync::mpsc;
+
+        let root = tempfile::tempdir().unwrap();
+        let background = open(root.path(), "machine");
+        let cursor = open(root.path(), "machine");
+        turn(&background, "first", None, Some(0.5));
+
+        // Pause after deriving the older snapshot, before reading stored buckets
+        // or taking a SQLite write lock that would exclude the cursor.
+        let (derived, paused) = mpsc::channel();
+        let (resume, wait) = mpsc::channel::<()>();
+        let mut once = Some(derived);
+        background
+            .conn
+            .lock()
+            .unwrap()
+            .authorizer(Some(move |ctx: AuthContext<'_>| {
+                if matches!(
+                    ctx.action,
+                    AuthAction::Read {
+                        table_name: TABLE,
+                        ..
+                    }
+                ) {
+                    if let Some(derived) = once.take() {
+                        derived.send(()).unwrap();
+                        let _ = wait.recv();
+                    }
+                }
+                Authorization::Allow
+            }))
+            .unwrap();
+
+        std::thread::scope(|scope| {
+            scope.spawn(move || background.refresh_local_usage_rollups().unwrap());
+            paused.recv().unwrap();
+            turn(&cursor, "second", None, Some(0.25));
+            turn(&cursor, "new agent", None, None);
+            assert_eq!(
+                cursor.session_usage("fixture").unwrap().input_tokens,
+                Some(36)
+            );
+
+            // If the cursor can overtake the background scan, force that order.
+            // Otherwise let the older publication finish before the cursor's.
+            let can_overtake = cursor.history.rollups.try_lock().is_ok();
+            let hold_background = can_overtake.then_some(resume);
+            cursor.refresh_local_usage_rollups().unwrap();
+            drop(hold_background);
+        });
+        let conn = cursor.conn.lock().unwrap();
+        let mut query = conn
+            .prepare("SELECT turn_count, cost_usd FROM usage_daily_rollups ORDER BY cost_usd")
+            .unwrap();
+        let buckets = query
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, Option<f64>>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(buckets, [(1, None), (2, Some(0.75))]);
+    }
+
+    #[test]
+    fn interactive_usage_reads_have_a_reader_independent_of_rollup_scans() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        let foreground = open(root.path(), "machine");
+        let work = WorkId::personal_root();
+        turn(&store, "first", Some(work.as_str()), Some(0.5));
+        store.refresh_local_usage_rollups().unwrap();
+        let opened = thread_opens();
+        assert_eq!(
+            foreground.session_usage("fixture").unwrap().cost_usd,
+            Some(0.5)
+        );
+        assert_eq!(
+            thread_opens(),
+            opened + 1,
+            "session usage gets its own reader"
+        );
+
+        turn(&store, "second", Some(work.as_str()), Some(0.25));
+        assert_eq!(store.work_cost(&work).unwrap(), Some(0.75));
+        foreground.refresh_local_usage_rollups().unwrap();
+        assert_eq!(
+            thread_opens(),
+            opened + 1,
+            "both readers stay warm across stores"
+        );
+    }
+
+    #[test]
+    fn both_history_readers_stay_query_only_on_reuse_and_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        let path = store.path().unwrap();
+        let history = store.history.clone();
+        drop(store);
+
+        let check = || {
+            let check_reader = |slot: &mut Option<crate::history::HistoryReader>| {
+                let conn = crate::history::reader(slot, &path).unwrap();
+                assert!(conn.is_readonly(rusqlite::MAIN_DB).unwrap());
+                let error = conn.execute("CREATE TEMP TABLE probe(x)", []).unwrap_err();
+                assert_eq!(error.sqlite_error_code(), Some(ErrorCode::ReadOnly));
+            };
+            check_reader(&mut history.rollups.lock().unwrap().reader);
+            check_reader(&mut history.usage_reader.lock().unwrap());
+        };
+        check();
+        let opened = thread_opens();
+        check();
+        assert_eq!(thread_opens(), opened);
+        std::fs::remove_file(crate::history::history_path(&path)).unwrap();
+        check();
+        assert_eq!(thread_opens(), opened + 2);
+    }
+
+    #[test]
+    fn cached_usage_readers_refuse_a_breaking_migration_without_reopening() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        turn(&store, "before", None, Some(0.5));
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(store.session_usage("fixture").unwrap().cost_usd, Some(0.5));
+        let opened = thread_opens();
+
+        let writer = Connection::open(store.path().unwrap()).unwrap();
+        let newer = crate::migration_runner::apply_newer_migration(
+            &crate::test_fixture::observers(),
+            &crate::test_fixture::build(),
+            &writer,
+            crate::test_fixture::BREAKING_REWRITE,
+        )
+        .unwrap();
+        turn(&store, "after", None, Some(0.25));
+
+        for error in [
+            store.session_usage("fixture").unwrap_err(),
+            store.refresh_local_usage_rollups().unwrap_err(),
+        ] {
+            let message = error.to_string();
+            assert!(
+                message.contains(&newer) && message.contains("lf install"),
+                "{message}"
+            );
+        }
+        assert_eq!(thread_opens(), opened);
     }
 
     #[test]
@@ -1075,9 +1248,13 @@ mod tests {
         let repo = crate::test_fixture::repository(&store, REPO);
         let path = store.path().unwrap();
         let history_path = crate::history::history_path(&path);
-        // Seed without opening the process-shared history writer. A live
-        // WAL writer would prevent the fixture switching to rollback mode.
+        // Switch to rollback mode before the first shared reader attaches.
+        drop(store);
         let mut history = Connection::open(&history_path).unwrap();
+        history
+            .execute_batch("PRAGMA journal_mode=DELETE;")
+            .unwrap();
+        let store = open(root.path(), "machine");
         history
             .execute(
                 "INSERT INTO turns(session_id,provider_thread,provider_turn,repository,started_at,cost_usd)
@@ -1087,11 +1264,10 @@ mod tests {
             .unwrap();
         store.refresh_local_usage_rollups().unwrap();
         let sequence = store.plan_change_sequence().unwrap();
-        drop(store);
+        // Move the stamp so the refresh attempts a read under the lock.
         history
-            .execute_batch("PRAGMA journal_mode=DELETE;")
+            .execute("UPDATE turns SET cost_usd=2.0", [])
             .unwrap();
-        let store = open(root.path(), "machine");
         let held = history
             .transaction_with_behavior(TransactionBehavior::Exclusive)
             .unwrap();
@@ -1118,6 +1294,11 @@ mod tests {
         drop(history);
         std::fs::remove_file(history_path).unwrap();
         assert_no_empty_writes(&store, || store.refresh_local_usage_rollups().unwrap());
+        let opened = thread_opens();
+        for _ in 0..3 {
+            store.refresh_local_usage_rollups().unwrap();
+        }
+        assert_eq!(thread_opens(), opened, "history is still missing");
         assert_eq!(store.plan_change_sequence().unwrap(), sequence);
     }
 
@@ -1163,13 +1344,20 @@ mod tests {
             spoke.refresh_local_usage_rollups().unwrap();
             bootstrap(&spoke, &hub);
             assert_eq!(sync(&spoke), 2);
+            assert_eq!(spoke.work_cost(&work).unwrap(), Some(3.0));
 
             drop(spoke);
             std::fs::remove_file(history).unwrap();
             let spoke = open(root.path(), "spoke");
             let history_conn = crate::history::open_writer(&path).unwrap();
             let sequence = spoke.plan_change_sequence().unwrap();
+            let opened = thread_opens();
             assert_no_empty_writes(&spoke, || spoke.refresh_local_usage_rollups().unwrap());
+            assert_eq!(
+                thread_opens(),
+                opened + 1,
+                "reopen for the new history file"
+            );
             assert_eq!(spoke.plan_change_sequence().unwrap(), sequence);
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(3.0));
 
@@ -1178,6 +1366,7 @@ mod tests {
             let combined_cost = if same_day { 2.5 } else { 3.5 };
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             spoke.refresh_local_usage_rollups().unwrap();
+            assert_eq!(thread_opens(), opened + 2, "one replacement reader per job");
             assert_eq!(sync(&spoke), 1, "no retraction for uncovered keys");
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             let (from, before) = days();

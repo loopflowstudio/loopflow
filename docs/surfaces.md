@@ -187,10 +187,21 @@ to review changes, read files and follow the workflow beside your conversation.
   state. Collapsed parents roll up the highest-priority descendant dot and show
   a subtle marker when they contain the active Work. Hover any dot for the full
   status sentence and Machine. Navigate the tree with `↑`/`↓`/`←`/`→`/`Return`/`Space`
-  or prefix type-ahead. Visit any Work to inspect it, click **Attend** to attend
-  it in the sidebar, or hover its row and click **×** to unattend it (under an
-  attended parent, checkpoints route back to that parent). The sidebar footer
-  holds a quiet Settings button (**⌘,**).
+  or prefix type-ahead. The sidebar footer holds Settings (**⌘,**).
+- **Attend and Unattend.** Click **Attend** to add Work to your sidebar.
+  Press **⌘W** on an attended page or hover its row and click **×** to stop
+  attending it. The row can still appear if it groups attended children or
+  matches a status filter.
+
+  Unattending the current Work opens the nearest attended ancestor or
+  **All Work**. If you attend both **platform** and **wire-server** above,
+  **⌘W** on **wire-server** opens **platform**. Press **⌘[** to return to
+  your draft without attending **wire-server** again.
+
+  If the Machine refuses, Desktop restores attendance unless another window
+  already stopped attending that Work. Desktop reopens the previous page
+  unless you selected another page or reselected **All Work**.
+  See [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
   that exact set: every unended Work across live reports in `waiting` state (an
   unanswered checkpoint addressed to you or a blocked PR landing, matching
@@ -248,13 +259,12 @@ to review changes, read files and follow the workflow beside your conversation.
   direction.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
   to select a range in the sidebar. A quiet bottom bar offers **Unattend**,
-  **Pause**, **Complete**, and **Clear**. **Unattend** stops attending each
-  selected Work on its Machine (`work.attend(attended: false)`), lets any idle
-  unviewed Task conversation shut down cleanly, and removes the Work from the
-  sidebar without abandoning its branch or PR. Press **⌘Z** to undo
-  the most recent **Unattend** or **Complete** batch when focus is not inside a
-  text field, terminal, or web view. Undo Complete reopens the Task's planning
-  state. Loopflow manages its checkout and execution separately.
+  **Pause**, **Complete**, and **Clear**. **Unattend** lets idle, unviewed Task
+  conversations shut down cleanly and leaves branches and PRs intact.
+  Press **⌘Z** outside a text field, terminal, or web view to undo the most
+  recent **Unattend** or **Complete** batch. Undoing **Unattend** restores
+  attendance without changing pages. Undoing **Complete** reopens the Task's
+  planning state. Loopflow manages its checkout and execution separately.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to stage it in the Work's Session composer (or the **Brief** footer
   composer for an Area with zero Sessions). Choose **Open** in the confirmation
@@ -341,8 +351,8 @@ to review changes, read files and follow the workflow beside your conversation.
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
-| **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
-| **⌘W** | Unattend the current attended Work (routing its checkpoints to any attended parent). On All Work or a Page you aren't attending, close the window. |
+| **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden. The count includes **My Work** when its row is hidden above its children. |
+| **⌘W** | Unattend the current Work and open the nearest attended ancestor or **All Work**. On **All Work** or a Page you aren't attending, close the window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |
@@ -384,13 +394,15 @@ pointer or scrolling dismisses the hint immediately.
   Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding
   while following latest pauses auto-follow instead of snapping back down, and
-  **Load more** continues the text from where its button sat. Switching between
-  Chat and TUI syncs your reading place in both directions: scrolling up in Chat
-  and switching to TUI scrolls TUI to the matching passage in recent scrollback,
-  and scrolling elsewhere in TUI and returning to Chat lands on that turn (or
-  returns to your exact Chat offset if you stayed put). Focusing or switching to
-  a scrolled-up TUI leaves it where you left it instead of snapping to the
-  bottom. Each Session remembers its reading place locally across Desktop
+  **Load more** continues the text from where its button sat.
+- Scroll up to a reply in **Chat** and press **⌘⇧G**. **TUI** looks for
+  that passage in recent scrollback. Press **⌘⇧G** again without scrolling
+  to return to the same spot. If a collapsed diff or another layout change
+  moved the text, Chat returns to the last message you saw.
+  Scroll elsewhere in TUI to open the matching turn in Chat, or scroll
+  to the bottom to follow the latest reply. Switching back to a scrolled-up
+  TUI or focusing it keeps your place.
+- Each Session remembers its reading place locally across Desktop
   restarts (a newer Mac–iPhone handoff still takes precedence; if the saved item
   has aged past the loaded tail, Chat opens detached with **Latest**). Primary
   Desktop windows open each Session back in **Chat**; repository windows also

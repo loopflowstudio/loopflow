@@ -43,6 +43,99 @@ const CODEX_NATIVE: &str = concat!(
 );
 
 #[test]
+fn tab_indented_skill_entry_keeps_sibling_routes() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let path = home.path().join("config.yaml");
+    let mut graph = String::new();
+    let models = [
+        "codex:one",
+        "claude:two",
+        "pi:fixture/three",
+        "codex:four",
+        "claude:five",
+    ];
+    let mut routes = Vec::new();
+    for i in 0..45 {
+        let name = format!("route-{i:02}");
+        repo.create_file(&format!(".lf/skills/{name}.md"), "Inspect this route.");
+        graph.push_str(&format!("- {name}\n"));
+        let agents = [0, 1, 2].map(|offset| models[(i + offset) % models.len()]);
+        routes.push((name, agents));
+    }
+    repo.create_file(".lf/flows/routes.yaml", &graph);
+
+    for broken in [None, Some(0), Some(22)] {
+        let mut text = String::from("skills:\n");
+        for (i, (name, agents)) in routes.iter().enumerate() {
+            let indent = if broken == Some(i) { "\t" } else { "    " };
+            text.push_str(&format!(
+                "  {name}:\n{indent}agents: [{}]\n",
+                agents.join(", ")
+            ));
+        }
+        text.push_str("context: {docs: ['keep\tthis.md']}\n");
+        fs::write(&path, &text).unwrap();
+        let output = success(command(
+            repo.path(),
+            home.path(),
+            &["config", "show", "--graph", "routes", "--json"],
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        let steps: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(steps.len(), routes.len());
+        for (i, (name, agents)) in routes.iter().enumerate() {
+            assert_eq!(steps[i]["skill"], name.as_str());
+            if broken == Some(i) {
+                continue;
+            }
+            let settings = &steps[i]["settings"];
+            assert_eq!(
+                settings["agent"]["value"], agents[0],
+                "{name} with {broken:?}"
+            );
+            assert_eq!(
+                settings["agents"]["value"],
+                serde_json::json!(agents),
+                "{name}"
+            );
+            assert_eq!(
+                settings["context.docs"]["value"],
+                serde_json::json!(["keep\tthis.md"])
+            );
+        }
+
+        let warnings = String::from_utf8(output.stderr).unwrap();
+        let Some(i) = broken else {
+            assert!(warnings.is_empty(), "{warnings}");
+            continue;
+        };
+        let line = 3 + 2 * i;
+        assert!(
+            warnings.contains(&format!(
+                "{}:{line}: skipping malformed YAML entry with invalid tab indentation",
+                path.display()
+            )),
+            "{warnings}"
+        );
+        assert!(!models.iter().any(|model| warnings.contains(model)));
+        assert!(!warnings.contains("this.md"));
+
+        let edit = command(
+            repo.path(),
+            home.path(),
+            &["config", "set", "--global", "machine.public", "studio"],
+        )
+        .output()
+        .unwrap();
+        assert!(!edit.status.success());
+        assert!(String::from_utf8_lossy(&edit.stderr).contains(&format!("line {line} column 1")));
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+}
+
+#[test]
 fn bad_config_lines_do_not_stop_skill_and_flow_settings_reads() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

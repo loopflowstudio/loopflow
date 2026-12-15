@@ -11,13 +11,15 @@ uv run python scripts/loopflow-dev.py screenshots --catalog
 
 The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. The Settings capture opens Appearance, which can render without a configuration server. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
 
-Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build.
+Use `--skip-build` to reuse the Swift test build. If the full capture exceeds the test time limit, run once per theme with `--themes "$theme" --output ".lf/scratch/screenshots/$theme"` for `Loopflow Dark`, `Loopflow Light` and `Terracotta`. Each directory has its own manifest.
 
 Open `.lf/scratch/screenshots/catalog/index.html` to compare healthy and two-low-disk-Machine Work windows at both sizes, with the sidebar expanded and collapsed. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 
-A state with no fixture (selection bar, empty sidebar) or a check against real Runs: write a throwaway test in `swift/LoopflowTests/`, run it with `scripts/test_desktop.sh --filter <suite>`, then delete it. `WorkCLIFixture` plus `LocalServerFixture` and `LiveWorkTransport` put a real `lf` behind `WorkStore`; command-only Flows (`.lf/qa/runs-and-checkpoints.md`) make checkpoints and failures with no provider.
+For an uncovered state, write a throwaway test in `swift/LoopflowTests/`, run it with `scripts/test_desktop.sh --filter <suite>`, then delete it. For synthetic Work navigation, mount `WorkWindowSnapshotFixture`’s page and deck in an unseen window as in `OffscreenSnapshotHarnessTests.renderMounted`. Use `host.pressAX` to drive controls. After a write, wait for the next button to be enabled before pressing it. `waitForAX` only checks that it exists.
+
+For real Runs, `WorkCLIFixture` plus `LocalServerFixture` and `LiveWorkTransport` put a real `lf` behind `WorkStore`. Command-only Flows (`.lf/qa/runs-and-checkpoints.md`) make checkpoints and failures with no provider.
 
 To render a view against a private server (for example, a populated Settings scope or Telemetry), pass its Home and `lf` as `QA_HOME`/`QA_BIN` and `setenv` them to `LF_HOME`/`LF_BIN` inside the throwaway test: `test_network.py` strips every `LF_*`, so the test otherwise reaches the installed `lf` and the live server.
 

@@ -1,0 +1,80 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[1/7] Write swift-version--58304C5D6DBC2206.txt
+[2/6] Linking LoopflowMac
+[3/6] Applying LoopflowMac
+[5/8] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/8] Compiling LoopflowTests TerminalRepliesTests.swift
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (13.83s)
+Test Suite 'Selected tests' started at 2026-12-15 14:53:14.695.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 14:53:14.695.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 14:53:14.696.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 14:53:14.696.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite TerminalRepliesTests started.
+◇ Suite SessionTranscriptStreamTests started.
+◇ Suite MobileControlConnectionTests started.
+◇ Test unreadableAndMismatchedFilesBlockSendingUntilReadSucceeds() started.
+◇ Test forgetDuringAWriteStopsLateCallbacksFromRestoringTheFile() started.
+◇ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() started.
+◇ Test onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() started.
+◇ Test coldRestoreAndDismissAreLocalToTheWorkAndPairing() started.
+◇ Test failedWriterLeavesAllUncoveredRepliesAndNeverDrainsTheQueue() started.
+◇ Test backpressureRestoresOnlyTheRejectedDraft(byteLimit:) started.
+◇ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "redeem" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument byteLimit → true to backpressureRestoresOnlyTheRejectedDraft(byteLimit:) started.
+◇ Test case passing 1 argument next → "expired_again" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument byteLimit → false to backpressureRestoresOnlyTheRejectedDraft(byteLimit:) started.
+◇ Test case passing 1 argument next → "closed" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "ended" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+✔ Test coldRestoreAndDismissAreLocalToTheWorkAndPairing() passed after 0.006 seconds.
+✔ Test unreadableAndMismatchedFilesBlockSendingUntilReadSucceeds() passed after 0.021 seconds.
+✔ Test failedWriterLeavesAllUncoveredRepliesAndNeverDrainsTheQueue() passed after 0.022 seconds.
+✔ Test forgetDuringAWriteStopsLateCallbacksFromRestoringTheFile() passed after 0.023 seconds.
+✔ Test backpressureRestoresOnlyTheRejectedDraft(byteLimit:) with 2 test cases passed after 0.026 seconds.
+✔ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) with 4 test cases passed after 0.028 seconds.
+✔ Suite MobileControlConnectionTests passed after 0.028 seconds.
+✔ Test onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() passed after 0.032 seconds.
+✔ Suite TerminalRepliesTests passed after 0.032 seconds.
+✔ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() passed after 0.406 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 0.406 seconds.
+✔ Test run with 8 tests in 3 suites passed after 0.406 seconds.

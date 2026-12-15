@@ -15,3 +15,7 @@
 ## Pass 1
 
 - Count the server’s one-day retry window from the first dispatch using the continuous clock. A successful successor supersedes a revisionless preview even if that preview’s refresh still waits. A refusal leaves the earlier preview intact for its own refresh.
+
+## Pass 2
+
+- The active Run is still on code. Build through the terminal controller and its admission result here. Bind the fields and show local recovery in the mobile flow. Keep per-Work terminal records on the paired RemoteMobileClient so both the existing TaskFeed and links can use the same owner, including offline. Keep the Chat draft paths unchanged.

@@ -1,0 +1,19 @@
+Monitoring boot status for Q7a-Terminal (6F75DAEA-1C53-4073-BA80-FB1CFEF5C6CE).
+Booting device...
+[2026-12-15 22:52:32 +0000] Status=0, isTerminal=NO, Elapsed=00:00.
+	Booting
+
+[2026-12-15 22:52:33 +0000] Status=2, isTerminal=NO, Elapsed=00:00.
+	Waiting on Data Migration
+		Reason:(null)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-15 22:52:34 +0000] Status=4, isTerminal=NO, Elapsed=00:01.
+	Waiting on System App
+
+[2026-12-15 22:52:35 +0000] Status=4, isTerminal=NO, Elapsed=00:02.
+	Waiting on System App
+
+[2026-12-15 22:52:36 +0000] Status=4294967295, isTerminal=YES, Elapsed=00:03.
+	Finished
+

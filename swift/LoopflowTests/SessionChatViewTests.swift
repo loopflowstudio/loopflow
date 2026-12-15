@@ -81,6 +81,195 @@ struct SessionChatViewTests {
         #expect(!model.isFollowingLatest)
     }
 
+    private func visibleMessage(_ text: String, in scroll: NSScrollView) -> NSTextField? {
+        let clip = scroll.contentView
+        return descendants(clip, NSTextField.self).first {
+            $0.stringValue == text && !$0.visibleRect.isEmpty && clip.bounds.intersects($0.convert($0.bounds, to: clip))
+        }
+    }
+
+    fileprivate struct ChatMount: View {
+        @Observable final class Mode {
+            var showingChat = false
+        }
+
+        let mode: Mode
+        let model: SessionChatModel
+        let actions: SessionChatActions
+
+        var body: some View {
+            VStack {
+                if mode.showingChat { SessionChatView(model: model, actions: actions) }
+                else { Color.clear }
+            }
+        }
+    }
+
+    @Test func loadedChatRemount() throws {
+        let model = SessionChatModel()
+        let items = (0..<80).map { index in
+            ChatItem(key: .init(sourceGen: "desktop-benchmark", recordLocator: "\(index)", partOrdinal: 0),
+                     content: .message(body: ChatText("Transcript row \(index)")))
+        }
+        let turn = ChatTurn(key: items.first?.key, conversation: .init(harness: "codex", agentSessionID: "session_work_fixture"),
+                            state: .ended, items: items)
+        let mode = ChatMount.Mode()
+        let window = host(ChatMount(mode: mode, model: model, actions: actions()))
+        defer { window.contentView = nil }
+        _ = window.measureFrame { model.apply(.available(ChatTranscript(source: .read, turns: [turn]))) }
+        for mount in 1...2 {
+            model.lastVisibleKey = nil
+            _ = window.measureFrame { mode.showingChat = true }
+            let scroll = try #require(model.transcriptScroll.scrollView(in: window))
+            #expect(visibleMessage("Transcript row 79", in: scroll) != nil)
+            #expect(model.lastVisibleKey == items.last?.key, "Mount \(mount)")
+            #expect(descendants(window.contentView, NSTextView.self).contains {
+                SessionChatModel.isComposerResponder($0) && $0.isEditable && !$0.visibleRect.isEmpty
+            })
+            _ = window.measureFrame { mode.showingChat = false }
+            #expect(model.transcriptScroll.scrollView(in: window) == nil)
+        }
+    }
+
+    @Test func failedDiffRefreshKeepsThePreviousCardUntilRetry() async throws {
+        let model = SessionChatModel()
+        let original = turn([item(1, .message(body: ChatText("First change")))])
+        let newer = turn([item(2, .message(body: ChatText("Next change")))])
+        let diff = try turnDiffInterval(at: 10, turn: original.key)
+        let next = try turnDiffInterval(at: 20, turn: newer.key, reason: "Missing checkout")
+        var reads = 0
+        let actions = actions(readTurnDiffs: {
+            reads += 1
+            if reads == 1 { return [diff] }
+            if reads == 2 { throw URLError(.notConnectedToInternet) }
+            return [diff, next]
+        })
+        model.apply(.available(ChatTranscript(source: .read, turns: [original])))
+        let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
+        defer { window.contentView = nil }
+        let label = ChatTurnDiffCard.summary(diff)
+        try await settle(window, "original checkout changes") { element(label, in: window) != nil }
+        model.apply(.available(ChatTranscript(source: .read, turns: [original, newer])))
+        let retry = "Retry checkout snapshots"
+        try await settle(window, "failed checkout refresh") { element(retry, in: window) != nil }
+        #expect(element(label, in: window) != nil)
+        try press(retry, in: window)
+        try await settle(window, "both snapshots after retry") {
+            element(label, in: window) != nil && element(ChatTurnDiffCard.summary(next), in: window) != nil
+                && element(retry, in: window) == nil
+        }
+    }
+
+    @Test func findAndFocusReturnFromInsideAnExpandedDiff() async throws {
+        let model = SessionChatModel()
+        var saved: ChatItemKey?
+        model.restoreReadingPlace(nil, savedAt: .distantPast) { saved = $0 }
+        let passage = "A unique passage before the patch"
+        let rows = (0..<80).map { index in
+            let detail = index.isMultiple(of: 4) ? "\n\nMore context" : ""
+            return item(index, .message(body: ChatText(index == 10 ? passage : "Message \(index)\(detail)")))
+        }
+        let interval = try turnDiffInterval(at: 10, turn: rows[10].key)
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        let actions = actions(readTurnDiffs: { [interval] }, readPatch: { _, _ in
+            let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,80 @@\n"
+                + (1...80).map { "+let value\($0) = \($0)\n" }.joined()
+            let data = try JSONSerialization.data(withJSONObject: [
+                "base_commit": "base", "head_commit": "head", "identifier": "LOO-1", "work_id": "task_1",
+                "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
+            ])
+            return try JSONDecoder().decode(TaskDiffSnapshot.self, from: data)
+        })
+        let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
+        defer { window.contentView = nil }
+        try await settle(window, "the tail") { model.lastVisibleKey == rows.last?.key }
+        let scroll = try #require(model.transcriptScroll.scrollView(in: window))
+        func findPassage() async throws {
+            model.openFind()
+            model.queryFind(passage)
+            try await settle(window, "Find scrolls to the passage above the patch") {
+                model.find?.current?.key == rows[10].key && visibleMessage(passage, in: scroll) != nil
+            }
+            model.closeFind()
+        }
+        try await findPassage()
+        let label = ChatTurnDiffCard.summary(interval)
+        try await settle(window, "checkout changes below the passage") { element(label, in: window) != nil }
+        try press(label, in: window)
+        try await settle(window, "expanded patch below the passage") {
+            element("main.swift", in: window) != nil && model.lastVisibleKey == rows[10].key
+        }
+        func scrollIntoPatch() async throws {
+            try #require(model.scrollTranscript(for: .pageDown, in: window))
+            try await settle(window, "only the expanded patch in the viewport", showing: {
+                "clip \(scroll.contentView.bounds), visible \(String(describing: model.lastVisibleKey)), saved \(String(describing: saved))"
+            }) {
+                visibleMessage(passage, in: scroll) == nil && model.lastVisibleKey == nil
+            }
+            #expect(saved == rows[10].key)
+        }
+        try await scrollIntoPatch()
+        try await findPassage()
+        try await settle(window, "passage visible again") { model.lastVisibleKey == rows[10].key }
+        try await scrollIntoPatch()
+        model.focusTurn(-1)
+        model.focusTurn(10 - (rows.count - 1))
+        try await settle(window, "keyboard focus returns to the passage") {
+            model.focusedTurn == rows[10].key && visibleMessage(passage, in: scroll) != nil
+                && model.lastVisibleKey == rows[10].key
+        }
+        try await scrollIntoPatch()
+        model.saveChatViewport()
+        window.contentView = nil
+        model.enteredTerminal(offset: 12, atBottom: false)
+        model.returnToChat(offset: 12, atBottom: false) { nil }
+        let restored = host(SessionChatView(model: model, actions: actions, session: endedSession))
+        defer { restored.contentView = nil }
+        try await settle(restored, "reading passage after the expanded patch collapses") {
+            guard let reader = model.transcriptScroll.scrollView(in: restored) else { return false }
+            return visibleMessage(passage, in: reader) != nil && model.lastSeenKey == rows[10].key
+        }
+    }
+
+    @Test func growingReplyFollowsLatestAndLeavesADetachedReaderInPlace() async throws {
+        let model = SessionChatModel()
+        let previous = (0..<48).map { item($0, .message(body: ChatText("Earlier message \($0)"))) }
+        func update(_ paragraphs: Int, hasOlder: Bool) {
+            let text = (1...paragraphs).map { "Streaming paragraph \($0)" }.joined(separator: "\n\n")
+            let reply = item(48, .message(body: ChatText(text)))
+            let history = hasOlder ? Array(previous.dropFirst(12)) : previous
+            model.apply(.available(ChatTranscript(source: .read, hasOlder: hasOlder,
+                                                  turns: [turn(history), turn([reply], state: .running)])))
+        }
+        update(1, hasOlder: true)
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        let scroll = try #require(model.transcriptScroll.scrollView(in: window))
+        try await settle(window, "first paragraph") { visibleMessage("Streaming paragraph 1", in: scroll) != nil }
+        update(10, hasOlder: true)
+        try await settle(window, "same-key growth follows the last paragraph") {
+            visibleMessage("Streaming paragraph 10", in: scroll) != nil
+        }
+        try #require(model.scrollTranscript(for: .pageUp, in: window))
+        try await settle(window, "detached from the streaming reply") {
+            previous.contains { $0.key == model.lastVisibleKey }
+        }
+        let clip = scroll.contentView
+        let anchor = try #require(descendants(clip, NSTextField.self).first {
+            $0.stringValue.hasPrefix("Earlier message") && clip.bounds.contains($0.convert($0.bounds, to: clip))
+        })
+        let passage = anchor.stringValue
+        _ = window.measureFrame { update(18, hasOlder: true) }
+        #expect(visibleMessage(passage, in: scroll) != nil)
+        _ = window.measureFrame { update(18, hasOlder: false) }
+        #expect(visibleMessage(passage, in: scroll) != nil)
+        #expect(!model.isFollowingLatest)
+        model.jumpToLatest()
+        try await settle(window, "Latest after older history and streaming growth") {
+            visibleMessage("Streaming paragraph 18", in: scroll) != nil && model.lastVisibleKey == model.latestKey
+        }
+    }
+
     @Test func terminalRoundTripRestoresTheExactChatOffset() async throws {
         let model = SessionChatModel()
         var readingPlace: ChatItemKey?
@@ -1344,7 +1533,14 @@ struct SessionChatViewTests {
                  state: state, items: items)
     }
 
+    private var endedSession: TranscriptSession {
+        TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: .init(rawValue: 100),
+                          harness: "codex", model: nil, modelSwitch: nil)
+    }
+
     private func actions(
+        readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
+        readPatch: ChatTurnDiffCard.ReadPatch? = nil,
         loadEarlier: @escaping () -> Void = {},
         loadMore: @escaping (ChatItemKey) -> Void = { _ in },
         retry: @escaping () -> Void = {},
@@ -1361,6 +1557,7 @@ struct SessionChatViewTests {
         SessionChatActions(steer: steer,
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
                            openTerminal: openTerminal, openReference: openReference,
+                           readTurnDiffs: readTurnDiffs, readPatch: readPatch,
                            completions: completions, attachImage: attachImage, runShell: runShell)
     }
 }

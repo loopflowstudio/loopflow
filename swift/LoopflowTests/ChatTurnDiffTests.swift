@@ -18,12 +18,12 @@ struct ChatTurnDiffTests {
             .init(key: second.key, conversation: conversation, state: .ended, items: [second],
                   startedAt: "1970-01-01T00:00:30Z"),
         ])
-        let beforeWindow = try interval(at: 5)
-        let betweenTurns = try interval(at: 20, reason: "Missing checkout")
-        let joined = try interval(at: 35, turn: first.key)
-        let later = try interval(at: 45)
+        let beforeWindow = try turnDiffInterval(at: 5)
+        let betweenTurns = try turnDiffInterval(at: 20, reason: "Missing checkout")
+        let joined = try turnDiffInterval(at: 35, turn: first.key)
+        let later = try turnDiffInterval(at: 45)
         let placed = try timeline.placing(
-            [later, joined, beforeWindow, betweenTurns, joined, interval(at: 2, turn: older.key), interval(at: 50, files: 0)],
+            [later, joined, beforeWindow, betweenTurns, joined, turnDiffInterval(at: 2, turn: older.key), turnDiffInterval(at: 50, files: 0)],
             hasOlder: true
         )
         #expect(placed[nil] == nil)
@@ -113,14 +113,14 @@ struct ChatTurnDiffTests {
     private func key(_ text: String) -> ChatItemKey {
         .init(sourceGen: "source", recordLocator: text, partOrdinal: 0)
     }
+}
 
-    private func interval(at time: Int, turn: ChatItemKey? = nil, files: Int = 1, reason: String? = nil) throws -> SessionTurnDiff {
-        let turnData = try JSONEncoder().encode(turn)
-        let reasonData = try JSONEncoder().encode(reason)
-        return try JSONDecoder().decode(SessionTurnDiff.self, from: Data("""
-        {"before_oid":"base","after_oid":"head","recorded_at":\(time),"files":\(files),"added":1,"removed":1,
-        "missed_reason":\(String(decoding: reasonData, as: UTF8.self)),
-        "turn":\(String(decoding: turnData, as: UTF8.self))}
-        """.utf8))
-    }
+func turnDiffInterval(at time: Int, turn: ChatItemKey? = nil, files: Int = 1, reason: String? = nil) throws -> SessionTurnDiff {
+    let turnData = try JSONEncoder().encode(turn)
+    let reasonData = try JSONEncoder().encode(reason)
+    return try JSONDecoder().decode(SessionTurnDiff.self, from: Data("""
+    {"before_oid":"base","after_oid":"head","recorded_at":\(time),"files":\(files),"added":1,"removed":1,
+    "missed_reason":\(String(decoding: reasonData, as: UTF8.self)),
+    "turn":\(String(decoding: turnData, as: UTF8.self))}
+    """.utf8))
 }

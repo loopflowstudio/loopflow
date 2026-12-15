@@ -169,7 +169,7 @@ public struct SessionChatView: View {
     @Environment(\.dismissGhostHint) private var dismissGhostHint
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
-    @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
+    @State private var position = ScrollPosition(idType: ChatTimelineTarget.self)
     @State private var visible = ChatVisibleRows()
     @State private var turnDiffs: [SessionTurnDiff] = []
     @State private var turnDiffFailure: String?
@@ -257,11 +257,11 @@ public struct SessionChatView: View {
         .onChange(of: model.find?.current) { _, match in
             guard let match else { return }
             model.setFollowingLatest(false)
-            position.scrollTo(id: match.row, anchor: .center)
+            position.scrollTo(id: ChatTimelineTarget.row(match.row), anchor: .center)
         }
         .onChange(of: model.focusedTurn) { _, key in
             guard let key, let row = model.timeline.anchor(for: key), !visible.rows.contains(row.id) else { return }
-            position.scrollTo(id: row.id, anchor: .center)
+            position.scrollTo(id: ChatTimelineTarget.row(row.id), anchor: .center)
         }
         .onChange(of: model.latestJump) {
             position.scrollTo(edge: .bottom)
@@ -383,12 +383,9 @@ public struct SessionChatView: View {
         }
     }
 
-    private func diffCards(_ intervals: [SessionTurnDiff]) -> some View {
-        ForEach(intervals, id: \.self) { interval in
-            ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch, fork: actions.forkTurn, comments: actions.reviewComments,
-                             model: model, canNote: showsComposer && session?.isEndedHeadless != true,
-                             willToggleDisclosure: willToggleDisclosure)
-        }
+    private var pageCard: ((String) -> ChatPageCard)? {
+        guard let comments = actions.reviewComments, let read = actions.readPage, let open = actions.openPage else { return nil }
+        return { ChatPageCard(path: $0, comments: comments, read: read, open: open) }
     }
 
     private func willToggleDisclosure(_ wasExpanded: Bool) {
@@ -399,32 +396,42 @@ public struct SessionChatView: View {
     private func timeline(hasOlder: Bool) -> some View {
         // A remounted lazy stack reports its visible rows after laying out its
         // document. Wait for that before comparing its size to the saved one.
-        let target = model.chatViewport != nil && visible.rows.isEmpty ? nil : model.continuityScrollTarget
+        let target = model.chatViewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
         let timeline = model.timeline
-        let intervals = timeline.placing(turnDiffs, hasOlder: hasOlder)
+        let pageCard = pageCard
+        let targets = timeline.scrollTargets(turnDiffs, hasOlder: hasOlder, includePages: pageCard != nil)
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
             let citeShortcut = commands.first { $0.id == "chat-cite" }?.keys
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasOlder { loadEarlier }
-                if model.timeline.turns.isEmpty, let digest = model.catchUpDigest, digest.activity == .outsideWindow {
+                if timeline.turns.isEmpty, let digest = model.catchUpDigest, digest.activity == .outsideWindow {
                     ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
                 }
-                diffCards(intervals[nil] ?? [])
-                ForEach(timeline.rows) { row in
-                    ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
-                                        referencePrefixes: referencePrefixes, loadMore: loadMore,
-                                        willToggleDisclosure: willToggleDisclosure, model: model, hover: turnHover,
-                                        copyShortcut: copyShortcut, citeShortcut: citeShortcut,
-                                        workItemVisibility: visible.updateWorkItemVisibility)
-                        .id(row.id)
-                    if let comments = actions.reviewComments, let read = actions.readPage, let open = actions.openPage {
-                        ForEach(model.timeline.reviewPages[row.id] ?? [], id: \.self) { path in
-                            ChatPageCard(path: path, comments: comments, read: read, open: open)
+                // A constant child count lets the lazy stack start at the bottom
+                // without evaluating every earlier message to locate the tail.
+                ForEach(targets, id: \.self) { target in
+                    VStack(alignment: .leading, spacing: 0) {
+                        switch target {
+                        case .row(let id):
+                            if let index = timeline.indexByID[id] {
+                                let row = timeline.rows[index]
+                                ChatTimelineRowView(row: row, turn: timeline.turns[row.turnIndex],
+                                                    referencePrefixes: referencePrefixes, loadMore: loadMore,
+                                                    willToggleDisclosure: willToggleDisclosure, model: model, hover: turnHover,
+                                                    copyShortcut: copyShortcut, citeShortcut: citeShortcut,
+                                                    workItemVisibility: visible.updateWorkItemVisibility)
+                            }
+                        case .page(let path):
+                            pageCard?(path)
+                        case .diff(let interval):
+                            ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,
+                                             fork: actions.forkTurn, comments: actions.reviewComments, model: model,
+                                             canNote: showsComposer && session?.isEndedHeadless != true,
+                                             willToggleDisclosure: willToggleDisclosure)
                         }
                     }
-                    diffCards(intervals[row.id] ?? [])
                 }
                 if link == .connected, let turnDiffFailure {
                     Text("Could not read checkout snapshots. \(turnDiffFailure)")
@@ -451,8 +458,8 @@ public struct SessionChatView: View {
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position, anchor: .top)
-        .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {
-            visible.rows = Set($0)
+        .onScrollTargetVisibilityChange(idType: ChatTimelineTarget.self, threshold: 0.01) {
+            visible.targets = $0
         }
         .task(id: target) {
             // The rule and its target are installed by the same view update.
@@ -470,7 +477,7 @@ public struct SessionChatView: View {
             case .item: .bottom
             default: .top
             }
-            position.scrollTo(id: target, anchor: anchor)
+            position.scrollTo(id: ChatTimelineTarget.row(target), anchor: anchor)
         }
         .onScrollPhaseChange { _, phase, context in
             let scrolling = phase.isScrolling && phase != .tracking
@@ -517,7 +524,7 @@ public struct SessionChatView: View {
         }
         .overlay(alignment: .topLeading) {
             ChatReadingOverlay(model: model, visible: visible, hasOlder: hasOlder, loadEarlier: loadEarlierPage,
-                               revealPrompt: { position.scrollTo(id: $0, anchor: .top) })
+                               revealPrompt: { position.scrollTo(id: ChatTimelineTarget.row($0), anchor: .top) })
         }
         .overlay(alignment: .bottomTrailing) {
             if let label = model.latestLabel {
@@ -547,7 +554,7 @@ public struct SessionChatView: View {
     private func jumpToQuote(_ key: ChatItemKey) {
         guard model.canJumpToQuote(key) else { return }
         model.setFollowingLatest(false)
-        position.scrollTo(id: ChatTimelineProjection.Row.ID.item(key), anchor: .center)
+        position.scrollTo(id: ChatTimelineTarget.row(.item(key)), anchor: .center)
         if !reduceMotion && model.reading.failure == nil { model.flashQuote(key) }
     }
 
@@ -657,9 +664,39 @@ public struct SessionChatView: View {
     }
 }
 
+enum ChatTimelineTarget: Hashable {
+    case row(ChatTimelineProjection.Row.ID)
+    case page(String)
+    case diff(SessionTurnDiff)
+}
+
+extension ChatTimelineProjection {
+    func scrollTargets(_ diffs: [SessionTurnDiff], hasOlder: Bool, includePages: Bool) -> [ChatTimelineTarget] {
+        let intervals = placing(diffs, hasOlder: hasOlder)
+        var targets: [ChatTimelineTarget] = []
+        targets.reserveCapacity(rows.count + diffs.count)
+        for diff in intervals[nil] ?? [] { targets.append(.diff(diff)) }
+        for row in rows {
+            let id = row.id
+            targets.append(.row(id))
+            if includePages, let pages = reviewPages[id] {
+                for path in pages { targets.append(.page(path)) }
+            }
+            for diff in intervals[id] ?? [] { targets.append(.diff(diff)) }
+        }
+        return targets
+    }
+}
+
 @MainActor @Observable
 private final class ChatVisibleRows {
-    var rows: Set<ChatTimelineProjection.Row.ID> = []
+    var targets: [ChatTimelineTarget] = []
+    var rows: [ChatTimelineProjection.Row.ID] {
+        targets.compactMap {
+            if case .row(let id) = $0 { return id }
+            return nil
+        }
+    }
     private var workItems: Set<ChatItemKey> = []
 
     func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
@@ -697,7 +734,7 @@ private struct ChatReadingOverlay: View {
     }
 
     @ViewBuilder
-    private func answering(rows: Set<ChatTimelineProjection.Row.ID>) -> some View {
+    private func answering(rows: [ChatTimelineProjection.Row.ID]) -> some View {
         if let first = rows.compactMap({ model.timeline.indexByID[$0] }).min() {
             let turn = model.timeline.turns[model.timeline.rows[first].turnIndex]
             if let prompt = turn.answeringPrompt,

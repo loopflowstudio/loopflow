@@ -72,9 +72,9 @@ struct ChatCheckpointTests {
             default: .notFound
             }
         }
-        #expect(!reply.needsReadback && sends == 1 && model.draft == "Unsent")
+        #expect(reply.needsReadback == (state == "waiting") && sends == 1 && model.draft == "Unsent")
         if state == "waiting" {
-            #expect(reply.state == .ready && model.openReadyCheckpoint(target) == checkpoint)
+            #expect(reply.state == .unconfirmed(option.value) && model.openReadyCheckpoint(target) == checkpoint)
         } else if state == "answered" {
             guard case .recorded(let recorded) = reply.state else {
                 Issue.record("The phone didn't show the recorded answer")

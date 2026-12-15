@@ -47,9 +47,11 @@ struct SessionTranscriptCache: Sendable {
     enum File {
         case chat(String)
         case terminal(String)
+        case checkpoints
 
         var name: String {
             switch self {
+            case .checkpoints: "checkpoints.json"
             case .chat(let session): component(session) + ".json"
             case .terminal(let work): "terminal-" + component(work) + ".json"
             }

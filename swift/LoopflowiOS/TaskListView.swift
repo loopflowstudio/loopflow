@@ -21,6 +21,7 @@ final class TaskFeed {
     /// The app's one Notice.
     let notices: NoticeCenter
     let sessionChats: SessionChats
+    let ready: MobileReadyFeed
     var filter = WorkStatusFilter.all {
         didSet {
             guard filter != oldValue else { return }
@@ -47,6 +48,7 @@ final class TaskFeed {
         saved = SavedReadings(machine: client.savedMachine.machineID)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
                                         describe: machineConnectionMessage, transportReportsLink: true)
+        ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
     var repositories: [RepositoryTasks] { tasks.value?.repositories ?? [] }
@@ -216,6 +218,7 @@ final class TaskFeed {
 
     /// Removes what this Machine's readings left on the phone.
     func forget() throws {
+        ready.invalidate()
         client.invalidateTerminalReplies()
         pendingChanges.invalidate()
         stop()

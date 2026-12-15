@@ -202,9 +202,7 @@ public final class SessionChatModel {
 
     func openReadyCheckpoint(_ target: WaitingStop?) -> Checkpoint? {
         guard let target else { return nil }
-        if let reply = checkpointReply {
-            if reply.isPending || (target.id == reply.target.id && reply.state != .ready) { return nil }
-        }
+        if let reply = checkpointReply, target.id == reply.target.id, !reply.canSubmit { return nil }
         guard acceptsSubmission, target.checkpoint.addressee == .person, target.checkpoint.answer == nil else { return nil }
         return target.checkpoint
     }
@@ -212,8 +210,13 @@ public final class SessionChatModel {
     func answerReadyCheckpoint(_ target: WaitingStop, option: CheckpointOption, connected: Bool,
                                using submit: CheckpointReply.Submit) async {
         guard connected, lastReadSucceeded, awaitingFirstLive == nil, openReadyCheckpoint(target) != nil else { return }
-        let reply = CheckpointReply(target: target)
-        checkpointReply = reply
+        let reply: CheckpointReply
+        if let existing = checkpointReply, existing.target.id == target.id {
+            reply = existing
+        } else {
+            reply = CheckpointReply(target: target)
+            checkpointReply = reply
+        }
         checkpointNotices.dismiss()
         await reply.submit(option.value, notices: checkpointNotices, reply: submit)
     }

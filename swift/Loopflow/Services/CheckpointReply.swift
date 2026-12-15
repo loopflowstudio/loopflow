@@ -2,9 +2,10 @@ import Foundation
 import Observation
 
 /// The exact waiting checkpoint and the Machine that reported it.
-public struct WaitingStop: Identifiable, Sendable {
+public struct WaitingStop: Identifiable, Codable, Sendable {
     public struct ID: Hashable, Sendable {
         public let machine: String
+        public let work: WorkId
         public let runStepId: RunStepId
         public let generation: UInt64
     }
@@ -12,7 +13,7 @@ public struct WaitingStop: Identifiable, Sendable {
     public let machine: String
     public let work: WorkId
     public let checkpoint: Checkpoint
-    public var id: ID { ID(machine: machine, runStepId: checkpoint.runStepId, generation: checkpoint.generation) }
+    public var id: ID { ID(machine: machine, work: work, runStepId: checkpoint.runStepId, generation: checkpoint.generation) }
 
     public init(machine: String, work: WorkId, checkpoint: Checkpoint) {
         self.machine = machine
@@ -51,6 +52,14 @@ public final class CheckpointReply {
     private let noticeKey = "checkpoint-status-\(UUID().uuidString)"
     public private(set) var isChecking = false
 
+    private var requestID: String?
+    private var stillWaiting = false
+
+    /// A waiting read permits a new choice, but the previous write could still commit.
+    public var canSubmit: Bool {
+        state == .ready || (needsReadback && stillWaiting && !isChecking)
+    }
+
     public var isPending: Bool {
         switch state {
         case .held, .sending, .unconfirmed: true
@@ -67,21 +76,57 @@ public final class CheckpointReply {
         self.target = target
     }
 
+    public convenience init(target: WaitingStop, unconfirmed value: String) {
+        self.init(target: target)
+        state = .unconfirmed(value)
+    }
+
+    /// Readback must not have to wait for a stalled write callback.
+    public func lostConfirmation() {
+        if case .sending(let value) = state { state = .unconfirmed(value) }
+    }
+
     public func submit(_ value: String, connected: Bool = true, notices: NoticeCenter, reply: Submit) async {
-        guard state == .ready, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
+        guard canSubmit, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
         guard connected else {
-            state = .held(value)
+            if state == .ready { state = .held(value) }
             return
         }
+        let previous = state
+        let id = UUID().uuidString
+        requestID = id
+        stillWaiting = false
         state = .sending(value)
         do {
-            state = .submitted(try await reply(value, target, UUID().uuidString))
-        } catch let error as ServerError where error.mayHaveHappened {
-            state = .unconfirmed(value)
+            let result = try await reply(value, target, id)
+            guard isPending else { return }
+            switch result {
+            case .accepted(let answer), .alreadyAnswered(let answer):
+                try validate(answer)
+            }
+            state = .submitted(result)
+            notices.clear(key: noticeKey)
         } catch {
-            state = .ready
-            notices.post(Notice(error.localizedDescription))
+            guard isPending, requestID == id else { return }
+            if let refusal = error as? ServerError, refusal.code != nil, !refusal.mayHaveHappened {
+                state = previous
+                stillWaiting = needsReadback
+                notices.post(Notice(refusal.message))
+            } else {
+                lostConfirmation()
+            }
         }
+    }
+
+    private func validate(_ answer: CheckpointAnswer) throws {
+        guard answer.runStepId == target.id.runStepId, answer.generation == target.id.generation else {
+            throw RegistryQueryError("The Machine returned an answer for a different checkpoint.")
+        }
+    }
+
+    public func invalidate() {
+        requestID = nil
+        state = .ready
     }
 
     public func cancelHeldAnswer() {
@@ -95,24 +140,24 @@ public final class CheckpointReply {
     }
 
     public func checkStatus(notices: NoticeCenter, read: Read) async {
-        guard needsReadback, !isChecking else { return }
+        guard !Task.isCancelled, needsReadback, !isChecking else { return }
         isChecking = true
         defer { isChecking = false }
         do {
             let outcome = try await read(target)
-            guard !Task.isCancelled else { return }
-            if case .answered(let answer) = outcome,
-               answer.runStepId != target.checkpoint.runStepId || answer.generation != target.checkpoint.generation {
-                throw RegistryQueryError("The Machine returned an answer for a different checkpoint.")
-            }
-            state = switch outcome {
-            case .waiting: .ready
-            case .answered(let answer): .recorded(answer)
-            case .stale, .notFound: .noLongerWaiting
+            guard !Task.isCancelled, needsReadback else { return }
+            switch outcome {
+            case .waiting:
+                stillWaiting = true
+            case .answered(let answer):
+                try validate(answer)
+                state = .recorded(answer)
+            case .stale, .notFound:
+                state = .noLongerWaiting
             }
             notices.clear(key: noticeKey)
         } catch {
-            if !Task.isCancelled { notices.post(Notice(error.localizedDescription, key: noticeKey)) }
+            if !Task.isCancelled, needsReadback { notices.post(Notice(error.localizedDescription, key: noticeKey)) }
         }
     }
 
@@ -127,7 +172,7 @@ public final class CheckpointReply {
         case .ready: nil
         case .held(let heldValue): "Held for generation \(target.checkpoint.generation) until Machine answers · \(label(heldValue))"
         case .sending(let value): "Sending · \(label(value))"
-        case .submitted(.accepted(let answer)): "Answered · \(label(answer.answeredValue))"
+        case .submitted(.accepted(let answer)): "Answered · \(winner(answer))"
         case .submitted(.alreadyAnswered(let answer)): "Already answered · \(winner(answer))"
         case .unconfirmed(let value): "Reply unconfirmed · \(label(value))"
         case .recorded(let answer): "Recorded answer · \(winner(answer))"

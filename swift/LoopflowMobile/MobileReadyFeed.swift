@@ -13,9 +13,168 @@ public final class MobileReadyFeed {
 
     @ObservationIgnored private var active: UUID?
 
-    public init() {}
+    private struct Entry {
+        let reply: CheckpointReply
+        // Keep the original question and choice on disk until the result is seen.
+        var choice: String?
+    }
+
+    private struct Saved: Codable {
+        struct Attempt: Codable {
+            let target: WaitingStop
+            let value: String
+        }
+        let machineID: String
+        let attempts: [Attempt]
+    }
+
+    private let cache: SessionTranscriptCache
+    private let notices: NoticeCenter
+    private let connected: @MainActor () -> Bool
+    private let submit: CheckpointReply.Submit
+    private let read: CheckpointReply.Read
+    private var entries: [Entry] = []
+    public var receipts: [CheckpointReply] { entries.map(\.reply) }
+    public private(set) var warning: String?
+    private var restored = false
+    private var invalidated = false
+    @ObservationIgnored private var awaitingReport = true
+    @ObservationIgnored private var checks: [WaitingStop.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var recheck: Set<WaitingStop.ID> = []
+
+    public convenience init(client: RemoteMobileClient, changes: PendingChanges, notices: NoticeCenter) {
+        self.init(cache: SessionTranscriptCache(machineID: client.savedMachine.machineID), notices: notices,
+                  connected: { changes.link == .connected }, submit: client.reply, read: client.checkpointOutcome)
+    }
+
+    init(cache: SessionTranscriptCache, notices: NoticeCenter, connected: @escaping @MainActor () -> Bool,
+         submit: @escaping CheckpointReply.Submit, read: @escaping CheckpointReply.Read) {
+        self.cache = cache
+        self.notices = notices
+        self.connected = connected
+        self.submit = submit
+        self.read = read
+        retryStorage()
+    }
+
+    public func retryStorage() {
+        guard !invalidated else { return }
+        if restored {
+            save(entries)
+            return
+        }
+        do {
+            if let saved = try cache.load(Saved.self, file: .checkpoints) {
+                var ids = Set<WaitingStop.ID>()
+                guard saved.machineID == cache.machineID else { throw RegistryQueryError("Different Machine.") }
+                entries = try saved.attempts.map { attempt in
+                    let target = attempt.target
+                    let stop = target.checkpoint
+                    guard ids.insert(target.id).inserted, stop.workId == nil || stop.workId == target.work,
+                          stop.answer == nil, stop.addressee == .person,
+                          stop.options.contains(where: { $0.value == attempt.value }) else {
+                        throw RegistryQueryError("Invalid saved checkpoint.")
+                    }
+                    return Entry(reply: CheckpointReply(target: target, unconfirmed: attempt.value), choice: attempt.value)
+                }
+            }
+            restored = true
+            warning = nil
+            if !awaitingReport { checkPending() }
+        } catch {
+            warning = "Couldn’t read saved checkpoint replies. Retry before answering."
+        }
+    }
+
+    @discardableResult
+    private func save(_ next: [Entry]) -> Bool {
+        let attempts = next.compactMap { entry in
+            entry.choice.map { Saved.Attempt(target: entry.reply.target, value: $0) }
+        }
+        do {
+            try cache.save(Saved(machineID: cache.machineID, attempts: attempts), file: .checkpoints)
+            warning = nil
+            return true
+        } catch {
+            warning = "Couldn’t save checkpoint replies on this phone. Retry to save changes."
+            return false
+        }
+    }
+
+    /// A new tap needs the current options, even when we have a saved copy of this stop.
+    public func answer(_ value: String, at target: WaitingStop) async {
+        guard canReply(to: target), target.checkpoint.options.contains(where: { $0.value == value }) else { return }
+        let reply = receipt(for: target) ?? CheckpointReply(target: target)
+        var next = entries.filter { $0.reply !== reply }
+        next.append(Entry(reply: reply, choice: value))
+        guard save(next) else { return }
+        entries = next
+        await reply.submit(value, notices: notices, reply: submit)
+        guard let index = entries.firstIndex(where: { $0.reply === reply }) else { return }
+        switch reply.state {
+        case .ready:
+            entries.remove(at: index)
+            save(entries)
+        case .unconfirmed(let choice):
+            // A refusal of a second choice cannot retire the earlier attempt.
+            if entries[index].choice != choice {
+                entries[index].choice = choice
+                save(entries)
+            }
+            checkStatus(reply)
+        default:
+            break
+        }
+    }
+
+    public func receipt(for target: WaitingStop) -> CheckpointReply? {
+        entries.first { $0.reply.target.id == target.id }?.reply
+    }
+
+    public func presented(_ reply: CheckpointReply) {
+        guard !reply.isPending, let index = entries.firstIndex(where: { $0.reply === reply }),
+              entries[index].choice != nil else { return }
+        entries[index].choice = nil
+        save(entries)
+    }
+
+    public func dismiss(_ reply: CheckpointReply) {
+        guard !reply.isPending else { return }
+        presented(reply)
+        entries.removeAll { $0.reply === reply }
+    }
+
+    public func checkPending() {
+        for entry in entries { checkStatus(entry.reply) }
+    }
+
+    public func checkStatus(_ reply: CheckpointReply) {
+        guard connected(), reply.needsReadback, receipt(for: reply.target) === reply else { return }
+        let id = reply.target.id
+        guard checks[id] == nil else { return }
+        checks[id] = Task { [weak self, read, notices] in
+            await reply.checkStatus(notices: notices, read: read)
+            guard let self else { return }
+            checks[id] = nil
+            if recheck.remove(id) != nil { checkStatus(reply) }
+        }
+    }
+
+    public func invalidate() {
+        invalidated = true
+        active = nil
+        for task in checks.values { task.cancel() }
+        checks.removeAll()
+        recheck.removeAll()
+        for entry in entries { entry.reply.invalidate() }
+        entries.removeAll()
+        reports.removeAll()
+        titles.removeAll()
+        warning = nil
+    }
 
     public func follow(_ client: RemoteMobileClient) async {
+        guard !invalidated, client.savedMachine.machineID == cache.machineID else { return }
         let id = UUID()
         active = id
         failure = nil
@@ -62,32 +221,56 @@ public final class MobileReadyFeed {
     }
 
     func apply(_ rows: [MachineReading<MachineState>]) {
-        reports = MachineReport.merge(rows, holding: reports)
+        guard !invalidated else { return }
+        let previous = reports
+        reports = MachineReport.merge(rows, holding: previous)
         loaded = true
         failure = nil
+        for entry in entries where entry.reply.isPending {
+            let reply = entry.reply
+            let target = reply.target
+            let before = previous[target.machine]
+            let after = reports[target.machine]
+            let departed = Self.contains(target, in: before) && !Self.contains(target, in: after)
+            let returned = before?.stateReach.isLive != true && after?.stateReach.isLive == true
+            guard awaitingReport || departed || returned else { continue }
+            reply.lostConfirmation()
+            // A read started before departure can still return waiting.
+            if reply.isChecking { recheck.insert(target.id) }
+            else { checkStatus(reply) }
+        }
+        awaitingReport = false
     }
 
     public func markCached() {
+        awaitingReport = true
+        for entry in entries { entry.reply.lostConfirmation() }
         for id in reports.keys where reports[id]?.stateReach.isLive == true {
             reports[id]?.stateReach = .cached(at: nil)
         }
     }
 
     public func canReply(to target: WaitingStop) -> Bool {
-        readyTargets(for: target.work, on: target.machine).contains { $0.id == target.id }
+        guard restored, !invalidated, connected(), Self.contains(target, in: reports[target.machine]) else { return false }
+        guard let reply = receipt(for: target) else { return true }
+        return reply.canSubmit && reply.target.checkpoint == target.checkpoint
+    }
+
+    private static func contains(_ target: WaitingStop, in report: MachineReport?) -> Bool {
+        targets(for: target.work, on: target.machine, in: report).contains { $0.checkpoint == target.checkpoint }
     }
 
     public func readyTarget(for work: WorkId) -> WaitingStop? {
         for machine in reports.keys.sorted() {
-            if let target = readyTargets(for: work, on: machine).first { return target }
+            if let target = Self.targets(for: work, on: machine, in: reports[machine]).first { return target }
         }
         return nil
     }
 
-    private func readyTargets(for work: WorkId, on machine: String) -> [WaitingStop] {
-        guard let report = reports[machine], report.stateReach.isLive,
+    private static func targets(for work: WorkId, on machine: String, in report: MachineReport?) -> [WaitingStop] {
+        guard let report, report.stateReach.isLive,
               let execution = report.state?.works.first(where: { $0.workId == work })
         else { return [] }
-        return execution.waitingStops(on: machine)
+        return execution.waitingStops(on: machine).filter { $0.checkpoint.workId == nil || $0.checkpoint.workId == work }
     }
 }

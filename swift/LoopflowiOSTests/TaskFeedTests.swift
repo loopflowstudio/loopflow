@@ -215,6 +215,11 @@ actor HeldServer: ServerCarrier {
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "mark":
             if let id, let kind = listReaders[id] { listReading(id, kind: kind, answers: json["mark"]) }
+        case "request" where kind == "run.answer":
+            XCTAssertTrue(json["idempotency_key"] is NSNull)
+            answer(id, result: NSNull()) // The phone cannot decode the outcome.
+        case "request" where kind == "checkpoint.get":
+            answer(id, result: ["kind": "waiting"])
         case "request" where kind == "session.reading.handoff" && supportsContinuity:
             readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: try emptyContinuity(for: operation))
@@ -369,6 +374,40 @@ final class TaskFeedTests: XCTestCase {
             guard ContinuousClock.now < deadline else { return XCTFail("condition did not hold in time") }
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    func testStoppedFeedRestoresProtectedCheckpointUntilForget() async throws {
+        let id = "HOME_\(UUID().uuidString.lowercased())"
+        let server = try HeldServer(machineID: id, run: "waiting")
+        let client = server.client()
+        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        defer { try? feed.forget() }
+        let watch = Task { await feed.ready.follow(client) }
+        let work = WorkId(HeldServer.task(1))
+        try await until { feed.ready.readyTarget(for: work) != nil }
+        let target = try XCTUnwrap(feed.ready.readyTarget(for: work))
+        await feed.ready.answer("continue", at: target)
+        try await until { feed.ready.receipt(for: target)?.canSubmit == true }
+        watch.cancel()
+        await watch.value
+        feed.stop()
+        XCTAssertEqual(feed.ready.receipt(for: target)?.state, .unconfirmed("continue"))
+        XCTAssertFalse(feed.ready.canReply(to: target))
+
+        let directory = SessionTranscriptCache(machineID: id).draftDirectory
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        #if !targetEnvironment(simulator)
+        // Simulator omits the protection attribute even for explicitly protected files.
+        let file = directory.appending(path: SessionTranscriptCache.File.checkpoints.name)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
+        #endif
+        feed.ready.invalidate()
+        let reopened = TaskFeed(client: client, notices: NoticeCenter())
+        XCTAssertEqual(reopened.ready.receipt(for: target)?.state, .unconfirmed("continue"))
+        try reopened.forget()
+        XCTAssertTrue(reopened.ready.receipts.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {

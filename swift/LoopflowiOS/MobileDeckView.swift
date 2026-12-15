@@ -26,7 +26,7 @@ struct MobileDeckView: View {
     let onForget: () -> Void
     let onChangeAddress: () -> Void
     @State private var feed: TaskFeed
-    @State private var ready = MobileReadyFeed()
+    private var ready: MobileReadyFeed { feed.ready }
     @State private(set) var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
     @State private var connectionRetry = 0

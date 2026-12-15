@@ -340,12 +340,11 @@ picker to remove its saved choice and see the inherited value. A picker shows
 
 ### YAML syntax errors
 
-Personal and local YAML files (`~/.lf/config.yaml`, `.lf/config.local.yaml`, and
-legacy Wave config files) are read best-effort so one malformed entry —
-including a tab-indented line — does not drop sibling routes.
+When reading personal, local or legacy Wave settings, Loopflow skips malformed
+entries and warns on stderr with the file and line number. It leaves the file
+untouched and omits setting values from the warning.
 
-For example, if `~/.lf/config.yaml` indents one Skill's `agents:` line with a
-literal tab:
+In this example, `<tab>` stands for a literal tab in `~/.lf/config.yaml`.
 
 ```text
 skills:
@@ -355,33 +354,20 @@ skills:
     agents: [codex, claude]
 ```
 
-Reading settings skips the tab-indented entry and leaves the file untouched.
-Warnings on stderr identify the file and line without printing configured
-values. This excerpt shows that `implement` keeps its primary agent and fallback
-order.
+`lf config show --skill implement` reports `config.yaml:3: skipping malformed
+YAML entry with invalid tab indentation`. The `implement` Skill keeps Codex
+first and Claude as its fallback. Other valid settings under `design` would
+survive too. Here `design` has no settings left, so it inherits its route.
 
-```text
-$ lf config show --skill implement
-warning: /Users/you/.lf/config.yaml:3: skipping malformed YAML entry with invalid tab indentation
-warning: /Users/you/.lf/config.yaml:2: skipping skills.design: settings must be a mapping
+Use spaces for indentation. A tab on a block header can make the next lines
+look like its children. Loopflow skips them with the header to avoid assigning
+settings to the wrong Skill. If the header comes first, this can skip the
+whole block. Valid tabs in quoted strings, flow collections and block scalar
+bodies keep their YAML meaning.
 
-implement
-
-  Agents and context
-  SETTING  VALUE               FROM
-  agent    codex, then claude  Personal global · skill implement
-```
-
-- Valid keys beside a broken `agents:` line survive. A Skill left without
-  valid settings falls back to lower layers.
-- A tab on a block header can make the next line's owner ambiguous. Loopflow
-  skips apparent children with the header to avoid assigning their settings
-  to the previous Skill.
-- Valid YAML tabs inside quoted strings, flow collections, or block scalar
-  bodies parse normally without warnings.
-- Repository defaults in `.lf/config.yaml` and file-backed edits
-  (`lf config set` / `lf config unset` on `--local` or Machine-local `--global`
-  keys) parse strictly and fail rather than rewriting a malformed file.
+Repository defaults in `.lf/config.yaml` and edits to YAML files require valid
+YAML. Fix syntax errors before using `lf config set` or `lf config unset` on
+a file-backed setting.
 
 ## Which value wins
 

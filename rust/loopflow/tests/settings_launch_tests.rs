@@ -61,16 +61,17 @@ fn tab_indented_skill_entry_keeps_sibling_routes() {
         let name = format!("route-{i:02}");
         repo.create_file(&format!(".lf/skills/{name}.md"), "Inspect this route.");
         graph.push_str(&format!("- {name}\n"));
-        routes.push([0, 1, 2].map(|offset| models[(i + offset) % models.len()]));
+        let agents = [0, 1, 2].map(|offset| models[(i + offset) % models.len()]);
+        routes.push((name, agents));
     }
     repo.create_file(".lf/flows/routes.yaml", &graph);
 
     for broken in [None, Some(0), Some(22)] {
         let mut text = String::from("skills:\n");
-        for (i, agents) in routes.iter().enumerate() {
+        for (i, (name, agents)) in routes.iter().enumerate() {
             let indent = if broken == Some(i) { "\t" } else { "    " };
             text.push_str(&format!(
-                "  route-{i:02}:\n{indent}agents: [{}]\n",
+                "  {name}:\n{indent}agents: [{}]\n",
                 agents.join(", ")
             ));
         }
@@ -84,20 +85,20 @@ fn tab_indented_skill_entry_keeps_sibling_routes() {
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         let steps: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(steps.len(), routes.len());
-        for (i, agents) in routes.iter().enumerate() {
-            assert_eq!(steps[i]["skill"], format!("route-{i:02}"));
+        for (i, (name, agents)) in routes.iter().enumerate() {
+            assert_eq!(steps[i]["skill"], name.as_str());
             if broken == Some(i) {
                 continue;
             }
             let settings = &steps[i]["settings"];
             assert_eq!(
                 settings["agent"]["value"], agents[0],
-                "route-{i:02} with {broken:?}"
+                "{name} with {broken:?}"
             );
             assert_eq!(
                 settings["agents"]["value"],
                 serde_json::json!(agents),
-                "route-{i:02}"
+                "{name}"
             );
             assert_eq!(
                 settings["context.docs"]["value"],

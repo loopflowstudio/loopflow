@@ -1,4 +1,5 @@
 //! Best-effort file reads. Setters keep using the strict parser before writing.
+use std::ops::Range;
 use std::path::Path;
 
 use serde_yaml_ng::{Mapping, Value};
@@ -7,75 +8,70 @@ use yaml_edit::{ParseErrorKind, YamlFile, YamlNode};
 pub fn parse(text: &str, path: &Path) -> Mapping {
     let (mapping, _, skips) = _parse(text);
     for skip in skips {
-        warn(path, Some(skip.line), skip.reason);
+        warn(path, Some(skip.lines.start + 1), skip.reason);
     }
     mapping
 }
 
 #[derive(Debug, PartialEq)]
 struct Skip {
-    line: usize,
+    lines: Range<usize>,
     reason: &'static str,
 }
 
 fn _parse(text: &str) -> (Mapping, String, Vec<Skip>) {
-    let mut lines: Vec<_> = text.split('\n').collect();
+    let mut source = text.to_owned();
     let mut skips = Vec::new();
-    loop {
-        let source = lines.join("\n");
+    let mapping = loop {
         let error = match serde_yaml_ng::from_str::<Value>(&source) {
-            Ok(Value::Null) => return (Mapping::new(), source, skips),
-            Ok(Value::Mapping(value)) => return (value, source, skips),
+            Ok(Value::Mapping(mapping)) => break mapping,
+            Ok(Value::Null) => break Mapping::new(),
             Ok(_) => {
                 skips.push(Skip {
-                    line: 1,
+                    lines: 0..source.lines().count(),
                     reason: "skipping content that is not a configuration mapping",
                 });
-                return (Mapping::new(), source, skips);
+                break Mapping::new();
             }
             Err(error) => error,
         };
-        // yaml-edit counts a tab as one byte of indentation. Its tree can put
-        // unrelated keys in the same mapping and report a spurious duplicate.
-        let (start, end, reason) = if let Some(start) = _tab_indentation_line(&lines, &error) {
-            let end = _tab_entry_end(&lines, start);
-            let reason = if end == start + 1 {
+        let mut lines: Vec<_> = source.split('\n').collect();
+        let Some(skip) = _malformed_entry(&source, &lines, &error) else {
+            break Mapping::new();
+        };
+        lines[skip.lines.clone()].fill("");
+        source = lines.join("\n");
+        skips.push(skip);
+    };
+    (mapping, source, skips)
+}
+
+fn _malformed_entry(source: &str, lines: &[&str], error: &serde_yaml_ng::Error) -> Option<Skip> {
+    // yaml-edit counts a tab as one byte of indentation. Its tree can put
+    // unrelated keys in the same mapping and report a spurious duplicate.
+    if let Some(lines) = _tab_entry(lines, error) {
+        return Some(Skip {
+            reason: if lines.len() == 1 {
                 "skipping malformed YAML entry with invalid tab indentation"
             } else {
                 "skipping malformed YAML entry with invalid tab indentation and its indented contents"
-            };
-            (start, end, reason)
-        } else {
-            let Some(start) = _malformed_line(&source, &lines, &error) else {
-                return (Mapping::new(), source, skips);
-            };
-            let indentation = _indent(lines[start]);
-            let end = (start + 1..lines.len())
-                .find(|&i| _meaningful(lines[i]) && _indent(lines[i]) <= indentation)
-                .unwrap_or(lines.len());
-            (
-                start,
-                end,
-                "skipping malformed YAML entry and its indented contents",
-            )
-        };
-        skips.push(Skip {
-            line: start + 1,
-            reason,
+            },
+            lines,
         });
-        lines[start..end].fill("");
     }
+    let start = _malformed_line(source, lines, error)?;
+    let indentation = _indent(lines[start]);
+    let end = (start + 1..lines.len())
+        .find(|&i| _meaningful(lines[i]) && _indent(lines[i]) <= indentation)
+        .unwrap_or(lines.len());
+    Some(Skip {
+        lines: start..end,
+        reason: "skipping malformed YAML entry and its indented contents",
+    })
 }
 
 fn _leading_whitespace(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
-}
-
-fn _tab_indentation_line(lines: &[&str], error: &serde_yaml_ng::Error) -> Option<usize> {
-    let location = error.location()?;
-    let index = location.line() - 1;
-    let indent = _leading_whitespace(lines.get(index)?);
-    (indent.as_bytes().get(location.column() - 1) == Some(&b'\t')).then_some(index)
 }
 
 fn _last_token(line: &str) -> &str {
@@ -106,8 +102,9 @@ fn _tab_floor(previous: &[&str], spaces_before_tab: usize) -> usize {
         .iter()
         .rev()
         .copied()
-        .filter(|line| _meaningful(line) && !_leading_whitespace(line).contains('\t'));
-    let Some(prev) = ancestors.next() else {
+        .filter(|line| _meaningful(line) && !_leading_whitespace(line).contains('\t'))
+        .peekable();
+    let Some(prev) = ancestors.peek() else {
         return 0;
     };
     let header = _last_token(prev);
@@ -116,24 +113,25 @@ fn _tab_floor(previous: &[&str], spaces_before_tab: usize) -> usize {
     }
     // Follow the open indentation levels back to the shallowest one
     // beyond the known spaces. A tab has no fixed width in YAML.
-    std::iter::once(prev)
-        .chain(ancestors)
+    ancestors
         .map(_indent)
         .take_while(|&depth| depth > spaces_before_tab)
         .min()
         .unwrap_or(0)
 }
 
-fn _tab_entry_end(lines: &[&str], start: usize) -> usize {
-    let line = lines[start];
-    if !_meaningful(line) || _single_line_entry(line) {
-        return start + 1;
-    }
+fn _tab_entry(lines: &[&str], error: &serde_yaml_ng::Error) -> Option<Range<usize>> {
+    let location = error.location()?;
+    let start = location.line() - 1;
+    let line = *lines.get(start)?;
     let prefix = _leading_whitespace(line);
-    let floor = _tab_floor(
-        &lines[..start],
-        prefix.find('\t').expect("tab in indentation"),
-    );
+    if prefix.as_bytes().get(location.column() - 1) != Some(&b'\t') {
+        return None;
+    }
+    if !_meaningful(line) || _single_line_entry(line) {
+        return Some(start..start + 1);
+    }
+    let floor = _tab_floor(&lines[..start], prefix.find('\t')?);
     let mut tab_children = false;
     let mut first_child = None;
     let mut end = start + 1;
@@ -153,7 +151,7 @@ fn _tab_entry_end(lines: &[&str], start: usize) -> usize {
             }
             // YAML permits a sequence at the same depth as its owning key.
             // The next mapping key at that depth belongs to the parent.
-            let item = line[indent.len()..].split_whitespace().next() == Some("-");
+            let item = line.split_whitespace().next() == Some("-");
             let (depth, sequence) = *first_child.get_or_insert((indent.len(), item));
             if indent.len() < depth || (indent.len() == depth && sequence && !item) {
                 break;
@@ -161,36 +159,25 @@ fn _tab_entry_end(lines: &[&str], start: usize) -> usize {
         }
         end = i + 1;
     }
-    end
+    Some(start..end)
 }
 
 fn _malformed_line(source: &str, lines: &[&str], error: &serde_yaml_ng::Error) -> Option<usize> {
     let parsed = YamlFile::parse(source);
-    let root = parsed.tree().document().and_then(|doc| doc.as_mapping());
+    let Some(map) = parsed.tree().document().and_then(|doc| doc.as_mapping()) else {
+        return lines.iter().position(|line| _meaningful(line));
+    };
+    let node = YamlNode::Mapping(map);
     let diagnostic = parsed.positioned_errors().first();
-    let offset = root.as_ref().and_then(|map| {
-        let node = YamlNode::Mapping(map.clone());
-        _duplicate(&node).or_else(|| diagnostic.and_then(|error| _malformed_start(&node, error)))
-    });
-    let line = root
-        .is_none()
-        .then(|| {
-            lines
-                .iter()
-                .position(|line| _meaningful(line))
-                .map(|index| index + 1)
-        })
-        .flatten()
-        .or_else(|| {
-            offset
-                .map(|offset| yaml_edit::byte_offset_to_line_column(source, offset).line)
-                .or_else(|| diagnostic.map(|error| error.start_position(source).line))
-                .or_else(|| error.location().map(|location| location.line()))
-        })
+    let line = _duplicate(&node)
+        .or_else(|| diagnostic.and_then(|error| _malformed_start(&node, error)))
+        .map(|offset| yaml_edit::byte_offset_to_line_column(source, offset).line)
+        .or_else(|| diagnostic.map(|error| error.start_position(source).line))
+        .or_else(|| error.location().map(|location| location.line()))
         .unwrap_or(1);
-    (0..line.min(lines.len()))
-        .rev()
-        .find(|&i| _meaningful(lines[i]))
+    lines[..line.min(lines.len())]
+        .iter()
+        .rposition(|line| _meaningful(line))
 }
 
 fn _meaningful(line: &str) -> bool {
@@ -310,59 +297,52 @@ mod tests {
     use serde_yaml_ng::Value;
     use std::path::Path;
 
-    fn assert_tab_skip(text: &str, expected: &str, line: usize, children: bool) {
-        let (mapping, _, skips) = super::_parse(text);
+    fn assert_tab_skip(before: &str, broken: &str, after: &str) {
+        let text = format!("{before}{broken}{after}");
+        let (mapping, _, skips) = super::_parse(&text);
         assert_eq!(
             Value::Mapping(mapping),
-            serde_yaml_ng::from_str::<Value>(expected).unwrap(),
+            serde_yaml_ng::from_str::<Value>(&format!("{before}{after}")).unwrap(),
             "{text}"
         );
-        let reason = if children {
-            "skipping malformed YAML entry with invalid tab indentation and its indented contents"
-        } else {
+        let start = before.lines().count();
+        let lines = start..start + broken.lines().count();
+        let reason = if lines.len() == 1 {
             "skipping malformed YAML entry with invalid tab indentation"
+        } else {
+            "skipping malformed YAML entry with invalid tab indentation and its indented contents"
         };
-        assert_eq!(skips, [super::Skip { line, reason }], "{text}");
+        assert_eq!(skips, [super::Skip { lines, reason }], "{text}");
     }
 
     #[test]
     fn tab_recovery_removes_only_the_offending_entry_at_each_depth() {
-        for width in [2, 4] {
-            let indent = " ".repeat(width);
-            for parents in [&["skills"][..], &["graphs", "code", "steps"]] {
-                let mut prefix = String::new();
-                for (depth, key) in parents.iter().enumerate() {
-                    prefix.push_str(&format!("{}{key}:\n", indent.repeat(depth)));
-                }
-                let key = indent.repeat(parents.len());
+        for indent in ["  ", "    "] {
+            let graph = format!("graphs:\n{indent}code:\n{indent}{indent}steps:\n");
+            for (parent, depth) in [("skills:\n", 1), (graph.as_str(), 3)] {
+                let key = indent.repeat(depth);
                 let child = format!("{key}{indent}");
-                let entry =
-                    |i| format!("{key}route-{i:02}:\n{child}agents: [codex:{i}, claude:{i}]\n");
-                for i in [0, 22, 44] {
-                    let before = prefix.clone() + &(0..i).map(entry).collect::<String>();
-                    let after = (i + 1..45).map(entry).collect::<String>() + "agents: [pi]\n";
-                    let line = before.lines().count() + 1;
-                    let header = format!("{key}route-{i:02}:\n");
-                    let value = format!("agents: [codex:{i}, claude:{i}]\n");
+                let first = format!("{key}qa:\n{child}agents: [codex]\n");
+                let last = format!("{key}design:\n{child}agents: [claude]\n");
+                for (left, right) in [("", last.as_str()), (&first, &last), (&first, "")] {
+                    let before = format!("{parent}{left}");
+                    let after = format!("{right}agents: [pi]\n");
                     assert_tab_skip(
-                        &format!("{before}{header}\t{value}{after}"),
-                        &format!("{before}{header}{after}"),
-                        line + 1,
-                        false,
+                        &format!("{before}{key}broken:\n"),
+                        "\tagents: [codex, claude]\n",
+                        &after,
                     );
-                    for nested in [&child[..], "\t\t"] {
+                    for nested in [child.as_str(), "\t\t"] {
                         assert_tab_skip(
-                            &format!("{before}\troute-{i:02}:\n{nested}{value}{after}"),
-                            &format!("{before}{after}"),
-                            line,
-                            true,
+                            &before,
+                            &format!("\tbroken:\n{nested}agents: [codex, claude]\n"),
+                            &after,
                         );
                     }
                     assert_tab_skip(
-                        &format!("{before}\t# comment\n{}{after}", entry(i)),
-                        &format!("{before}{}{after}", entry(i)),
-                        line,
-                        false,
+                        &before,
+                        "\t# comment\n",
+                        &format!("{key}keep:\n{child}agent: codex\n{after}"),
                     );
                 }
             }
@@ -373,40 +353,29 @@ mod tests {
     fn tab_recovery_keeps_settings_in_the_same_skill_and_sequence() {
         let before = "skills:\n  qa:\n    chrome: true\n";
         let after = "    yolo: false\n  design:\n    agent: claude:opus\n";
-        for (bad, children) in [
-            ("  \tagents: [codex, claude]\n", false),
-            ("\tland: null # inherit\n", false),
-            ("\tagents:\n    - codex\n    - claude\n", true),
-            ("\tagents:\n      - codex\n      - claude\n", true),
-            ("\tmessage: >- # folded\n      text\n", true),
-            ("\tagents: [\n      codex, claude]\n", true),
+        for broken in [
+            "  \tagents: [codex, claude]\n",
+            "\tland: null # inherit\n",
+            "\tagents:\n    - codex\n    - claude\n",
+            "\tagents:\n      - codex\n      - claude\n",
+            "\tmessage: >- # folded\n      text\n",
+            "\tagents: [\n      codex, claude]\n",
         ] {
-            assert_tab_skip(
-                &format!("{before}{bad}{after}"),
-                &format!("{before}{after}"),
-                4,
-                children,
-            );
+            assert_tab_skip(before, broken, after);
         }
-        let before = "skills:\n  qa:\n    agents:\n      - codex\n";
-        let after = "      - claude\n";
         assert_tab_skip(
-            &format!("{before}\t- pi\n{after}"),
-            &format!("{before}{after}"),
-            5,
-            false,
+            "skills:\n  qa:\n    agents:\n      - codex\n",
+            "\t- pi\n",
+            "      - claude\n",
         );
     }
 
     #[test]
     fn ambiguous_tab_header_never_transfers_settings_to_the_previous_skill() {
-        let before = "skills:\n  qa:\n    chrome: true\n";
-        let after = "  design:\n    agent: claude:opus\n";
         assert_tab_skip(
-            &format!("{before}\tbroken:\n    agents: [codex, claude]\n{after}"),
-            &format!("{before}{after}"),
-            4,
-            true,
+            "skills:\n  qa:\n    chrome: true\n",
+            "\tbroken:\n    agents: [codex, claude]\n",
+            "  design:\n    agent: claude:opus\n",
         );
     }
 
@@ -419,7 +388,7 @@ mod tests {
             Value::Mapping(mapping),
             serde_yaml_ng::from_str::<Value>(text).unwrap()
         );
-        assert_tab_skip(&format!("{text}\tbroken: secret\n"), text, 9, false);
+        assert_tab_skip(text, "\tbroken: secret\n", "");
     }
 
     #[test]

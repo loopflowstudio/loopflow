@@ -264,14 +264,40 @@ pub struct HistoryFile {
     state: Mutex<WriterState>,
     /// What `history.db` looked like when usage rollups last matched it.
     rolled_up: Mutex<Option<FileStamp>>,
-    /// One read-only connection to the store for spend and rollups, with this
-    /// history attached; reopened when the file at that path is replaced.
-    reader: Mutex<Option<(Option<FileId>, Connection)>>,
+    /// A rollup scans all turns. Keep its lock out of Session and Work reads.
+    pub(crate) rollup_reader: HistoryReader,
+    pub(crate) usage_reader: HistoryReader,
 }
 
 /// Device and inode of `history.db`: replacing the file changes it, writing
 /// to the file does not.
-pub(crate) type FileId = (u64, u64);
+type FileId = (u64, u64);
+
+/// A lazy read-only connection to the store. Reopen it when the attached
+/// history file disappears, appears or is replaced.
+#[derive(Debug, Default)]
+pub(crate) struct HistoryReader {
+    slot: Mutex<Option<(Option<FileId>, Connection)>>,
+}
+
+impl HistoryReader {
+    pub(crate) fn read<T>(
+        &self,
+        path: &Path,
+        read: impl FnOnce(&mut Connection) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        use std::os::unix::fs::MetadataExt;
+        let mut slot = self.slot.lock().expect("history reader poisoned");
+        let id = std::fs::metadata(history_path(path))
+            .ok()
+            .map(|meta| (meta.dev(), meta.ino()));
+        if slot.as_ref().is_none_or(|(held, _)| *held != id) {
+            *slot = Some((id, crate::sqlite::open_unmigrated(path)?));
+        }
+        let (_, conn) = slot.as_mut().expect("history reader just opened");
+        read(conn)
+    }
+}
 
 /// Modification time and length of `history.db` and its WAL: any writer, in
 /// any process, moves one of them.
@@ -297,27 +323,6 @@ impl HistoryFile {
         Some(FileStamp([read(&history), read(&wal)]))
     }
 
-    /// Run `read` on this process's pooled read-only connection to the
-    /// store at `path`, opening it (and re-opening after the history file is
-    /// replaced) on demand.
-    pub(crate) fn with_reader<T>(
-        &self,
-        path: &Path,
-        open: impl FnOnce(&Path) -> StoreResult<Connection>,
-        read: impl FnOnce(&mut Connection) -> StoreResult<T>,
-    ) -> StoreResult<T> {
-        use std::os::unix::fs::MetadataExt;
-        let mut slot = self.reader.lock().expect("history reader poisoned");
-        let id = std::fs::metadata(history_path(path))
-            .ok()
-            .map(|meta| (meta.dev(), meta.ino()));
-        if slot.as_ref().is_none_or(|(held, _)| *held != id) {
-            *slot = Some((id, open(path)?));
-        }
-        let (_, conn) = slot.as_mut().expect("history reader just opened");
-        read(conn)
-    }
-
     /// Whether usage rollups already matched `stamp`.
     pub(crate) fn rolled_up_at(&self, stamp: &FileStamp) -> bool {
         self.rolled_up
@@ -340,7 +345,8 @@ impl HistoryFile {
                 store: store.map(Path::to_path_buf),
                 state: Mutex::default(),
                 rolled_up: Mutex::default(),
-                reader: Mutex::default(),
+                rollup_reader: HistoryReader::default(),
+                usage_reader: HistoryReader::default(),
             })
         };
         let Some(store) = store else {

@@ -255,23 +255,19 @@ impl SqliteStore {
             return Ok(());
         }
         let machine = self.saved_local_machine()?.id;
-        let reading = self
-            .history
-            .with_reader(&path, super::open_unmigrated, |source| {
-                optional_history(|| {
-                    attach_history(source, &path)?;
-                    if crate::history::generation(source)?.is_none() {
-                        crate::history::upgrade_existing(&path)?;
-                    }
-                    let snapshot = source.savepoint()?;
-                    let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
-                        StoreError::InvalidData(
-                            "history upgrade did not establish a generation".into(),
-                        )
-                    })?;
-                    Ok((generation, derive(&snapshot, &machine)?))
-                })
-            })?;
+        let reading = self.history.rollup_reader.read(&path, |source| {
+            optional_history(|| {
+                attach_history(source, &path)?;
+                if crate::history::generation(source)?.is_none() {
+                    crate::history::upgrade_existing(&path)?;
+                }
+                let snapshot = source.savepoint()?;
+                let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
+                    StoreError::InvalidData("history upgrade did not establish a generation".into())
+                })?;
+                Ok((generation, derive(&snapshot, &machine)?))
+            })
+        })?;
         let Some((generation, mut current)) = reading else {
             return Ok(());
         };
@@ -523,13 +519,12 @@ impl SqliteStore {
                 machines: Vec::new(),
             });
         };
-        self.history
-            .with_reader(&path, super::open_unmigrated, |conn| {
-                let snapshot = conn.savepoint()?;
-                Ok(WorkSpend {
-                    machines: subtree_spend(&snapshot, &path, id)?,
-                })
+        self.history.usage_reader.read(&path, |conn| {
+            let snapshot = conn.savepoint()?;
+            Ok(WorkSpend {
+                machines: subtree_spend(&snapshot, &path, id)?,
             })
+        })
     }
 
     /// A Session's reported usage from history.db. Every count is null when
@@ -538,18 +533,15 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(TokenUsage::UNREPORTED);
         };
-        let usage = self
-            .history
-            .with_reader(&path, super::open_unmigrated, |conn| {
-                let snapshot = conn.savepoint()?;
-                optional_history(|| {
-                    attach_history(&snapshot, &path)?;
-                    let sql = format!(
-                        "SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1"
-                    );
-                    Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
-                })
-            })?;
+        let usage = self.history.usage_reader.read(&path, |conn| {
+            let snapshot = conn.savepoint()?;
+            optional_history(|| {
+                attach_history(&snapshot, &path)?;
+                let sql =
+                    format!("SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1");
+                Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
+            })
+        })?;
         Ok(usage.unwrap_or(TokenUsage::UNREPORTED))
     }
 }
@@ -769,7 +761,6 @@ mod tests {
             "history did not move, so nothing is re-derived"
         );
         turn(&store, "again", None, None);
-        store.work_spend(&WorkId::personal_root()).unwrap();
         store.refresh_local_usage_rollups().unwrap();
         assert_eq!(
             rollups(&store),
@@ -779,7 +770,40 @@ mod tests {
         turn(&store, "third", None, None);
         store.refresh_local_usage_rollups().unwrap();
         assert_eq!(rollups(&store), 3);
-        assert_eq!(thread_opens(), opened, "spend and rollups share one reader");
+        assert_eq!(
+            thread_opens(),
+            opened,
+            "refresh reuses its reader across writes"
+        );
+    }
+
+    #[test]
+    fn interactive_usage_reads_have_a_reader_independent_of_rollup_scans() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        let foreground = open(root.path(), "machine");
+        let work = WorkId::personal_root();
+        turn(&store, "first", Some(work.as_str()), Some(0.5));
+        store.refresh_local_usage_rollups().unwrap();
+        let opened = thread_opens();
+        assert_eq!(
+            foreground.session_usage("fixture").unwrap().cost_usd,
+            Some(0.5)
+        );
+        assert_eq!(
+            thread_opens(),
+            opened + 1,
+            "session usage gets its own reader"
+        );
+
+        turn(&store, "second", Some(work.as_str()), Some(0.25));
+        assert_eq!(store.work_cost(&work).unwrap(), Some(0.75));
+        foreground.refresh_local_usage_rollups().unwrap();
+        assert_eq!(
+            thread_opens(),
+            opened + 1,
+            "both readers stay warm across stores"
+        );
     }
 
     #[test]
@@ -1203,7 +1227,7 @@ mod tests {
             let combined_cost = if same_day { 2.5 } else { 3.5 };
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             spoke.refresh_local_usage_rollups().unwrap();
-            assert_eq!(thread_opens(), opened + 1, "reuse the replacement reader");
+            assert_eq!(thread_opens(), opened + 2, "one replacement reader per job");
             assert_eq!(sync(&spoke), 1, "no retraction for uncovered keys");
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             let (from, before) = days();

@@ -448,7 +448,7 @@ fn copy_test_store(path: &Path) -> StoreResult<()> {
 }
 
 /// Open a registry read-only without migrating it.
-fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
+pub(crate) fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
     let conn = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY

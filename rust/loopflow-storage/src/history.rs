@@ -16,8 +16,6 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, Transactio
 use crate::{RecordingGap, StoreResult};
 
 const FILE: &str = "history.db";
-/// The schema store connections attach the file as.
-const ALIAS: &str = "history";
 const VERSION: i64 = 7;
 
 /// The file's schema. A new version creates what it lacks without rewriting
@@ -269,14 +267,21 @@ pub struct HistoryFile {
     spend_reader: Mutex<Option<(Option<FileId>, Connection)>>,
 }
 
-/// Device and inode of `history.db`: replacing the file changes it, writing
-/// to the file does not.
-pub(crate) type FileId = (u64, u64);
+/// Device and inode identify the same file across ordinary writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FileId(u64, u64);
+
+impl FileId {
+    pub(crate) fn read(path: &Path) -> std::io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = path.metadata()?;
+        Ok(Self(meta.dev(), meta.ino()))
+    }
+}
 
 pub(crate) fn file_id(store: &Path) -> std::io::Result<Option<FileId>> {
-    use std::os::unix::fs::MetadataExt;
-    match std::fs::metadata(history_path(store)) {
-        Ok(meta) => Ok(Some((meta.dev(), meta.ino()))),
+    match FileId::read(&history_path(store)) {
+        Ok(id) => Ok(Some(id)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
@@ -466,7 +471,7 @@ pub(crate) fn attach(conn: &Connection, store: &Path) {
 /// missing or unreadable one. Never create a file or attach an empty substitute.
 pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()> {
     conn.execute(
-        &format!("ATTACH ?1 AS {ALIAS}"),
+        "ATTACH ?1 AS history",
         [read_only_uri(&history_path(store))],
     )?;
     Ok(())
@@ -507,8 +512,8 @@ pub(crate) fn attach_empty(conn: &Connection) {
     // A plain ':memory:' attachment inherits SQLITE_OPEN_READ_ONLY from
     // main. Explicit memory mode lets us build just this private schema.
     if let Err(error) = conn.execute_batch(&format!(
-        "ATTACH 'file::memory:?mode=memory' AS {ALIAS}; {}",
-        schema(&format!("{ALIAS}.")),
+        "ATTACH 'file::memory:?mode=memory' AS history; {}",
+        schema("history."),
     )) {
         RecordingGap::default().note(&format!("empty {FILE}"), &error);
     }
@@ -585,7 +590,7 @@ mod tests {
 
     use super::history_path;
     use crate::sqlite::SqliteStore;
-    use rusqlite::Connection;
+    use rusqlite::{Connection, OptionalExtension};
 
     fn append(store: &SqliteStore, receipt: &str) -> Option<i64> {
         store.write_history("session history", |tx| {
@@ -602,75 +607,49 @@ mod tests {
     }
 
     #[test]
-    fn a_read_only_open_sees_history_initialized_after_an_empty_read() {
-        let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("loopflow.db");
-        crate::test_database::copy(&path).unwrap();
-        let read = || SqliteStore::open_read_only(&path, crate::test_fixture::key).unwrap();
-        for _ in 0..2 {
-            let store = read();
-            let conn = store.conn.lock().unwrap();
-            let count: i64 = conn
-                .query_row("SELECT count(*) FROM history.turns", [], |row| row.get(0))
-                .unwrap();
-            assert_eq!(count, 0);
-            assert!(conn.execute("DELETE FROM history.turns", []).is_err());
-        }
-        assert!(!history_path(&path).exists());
-        let writer = crate::test_fixture::open(&path).unwrap();
-        writer.execute_history(
-            "INSERT INTO turns(session_id,provider_thread,provider_turn) VALUES('s','chat','first')",
-            [],
-        ).unwrap();
-        let store = read();
-        let conn = store.conn.lock().unwrap();
-        assert!(conn.is_readonly("history").unwrap());
-        let turn: String = conn
-            .query_row("SELECT provider_turn FROM history.turns", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(turn, "first");
-    }
+    fn readers_follow_history_through_initialization_replacement_and_removal() {
+        use crate::test_fixture;
 
-    #[test]
-    fn readers_follow_history_initialized_in_place_then_replaced_and_removed() {
+        const INSERT: &str =
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,input_tokens)
+             VALUES('s','chat','first',?1)";
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("loopflow.db");
         crate::test_database::copy(&path).unwrap();
         let history = history_path(&path);
-        std::fs::write(&history, []).unwrap();
         let read = |expected: Option<u64>| {
-            let store = SqliteStore::open_read_only_validated(
+            let check = |store: SqliteStore| {
+                assert_eq!(store.session_usage("s").unwrap().input_tokens, expected);
+                let conn = store.conn.lock().unwrap();
+                let tokens: Option<u64> = conn
+                    .query_row("SELECT input_tokens FROM history.turns", [], |r| r.get(0))
+                    .optional()
+                    .unwrap();
+                assert_eq!(tokens, expected);
+                if expected.is_some() {
+                    assert!(conn.is_readonly("history").unwrap());
+                }
+                assert!(conn.execute("DELETE FROM history.turns", []).is_err());
+                assert!(conn.execute("CREATE TEMP TABLE probe(x)", []).is_err());
+            };
+            check(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
+            let validated = SqliteStore::open_read_only_validated(
                 &path,
                 true,
                 false,
-                &crate::test_fixture::build(),
-                &crate::test_fixture::observers(),
-                crate::test_fixture::key,
-            )
-            .unwrap();
-            assert_eq!(store.session_usage("s").unwrap().input_tokens, expected);
-            let conn = store.conn.lock().unwrap();
-            let tokens: Option<u64> = conn
-                .query_row("SELECT SUM(input_tokens) FROM history.turns", [], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            assert_eq!(tokens, expected);
-            assert!(conn.execute("CREATE TEMP TABLE probe(x)", []).is_err());
+                &test_fixture::build(),
+                &test_fixture::observers(),
+                test_fixture::key,
+            );
+            check(validated.unwrap());
         };
         let initialize = |file: &std::path::Path, tokens: i64| {
             let conn = Connection::open(file).unwrap();
             super::upgrade(&conn).unwrap();
-            conn.execute(
-                "INSERT INTO turns(session_id,provider_thread,provider_turn,input_tokens)
-                 VALUES('s','chat','first',?1)",
-                [tokens],
-            )
-            .unwrap();
+            conn.execute(INSERT, [tokens]).unwrap();
         };
 
+        std::fs::write(&history, []).unwrap();
         read(None);
         assert_eq!(std::fs::metadata(&history).unwrap().len(), 0);
         initialize(&history, 12);
@@ -682,6 +661,10 @@ mod tests {
         std::fs::remove_file(&history).unwrap();
         read(None);
         assert!(!history.exists());
+
+        let writer = test_fixture::open(&path).unwrap();
+        writer.execute_history(INSERT, [56]).unwrap();
+        read(Some(56));
     }
 
     #[test]

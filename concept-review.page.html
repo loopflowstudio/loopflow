@@ -9,12 +9,12 @@ ephemeral Linux sandboxes (Modal, Daytona, RunPod, AWS) where Tasks run in linke
 <code>lf machine ondemand end &lt;label&gt;</code> or automatic drained / soft-deadline
 <code>recovery::check</code>.</p>
 
-<p><strong>Review verdict:</strong> Iterate (pass 1). The core transport and decision model — a
-read-only, identity-fenced <code>lf machine holdings --json</code> probe returning zero-default
-<code>RemoteHoldings</code>, hub-local short-circuiting via <code>keep_locally</code>, and
-fail-closed <code>GiveBack::Refuse { unpushed, unknown }</code> across both end paths — matches the
-domain well. Three concrete mismatches between Loopflow's workspace/ref model and
-<code>local_holdings</code> need targeted fixes before shipping.</p>
+<p><strong>Review verdict:</strong> Advance (pass 2, verified at <code>e7326ce314</code>). All three
+mismatches flagged in pass 1 are fixed cleanly without expanding scope: finished Tasks pruned by
+<code>lf wt prune</code> stay clean, <code>scan_workspace_root</code> stops descending at depth-1
+Git checkouts, and <code>refs/lf/pruned/*</code> refuses unforced give-back while
+<code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> remain excluded. No blocking
+conceptual mismatches or unresolved legacy clashes remain.</p>
 
 <h2>Domain vs. code concepts</h2>
 
@@ -22,151 +22,125 @@ domain well. Three concrete mismatches between Loopflow's workspace/ref model an
   <thead>
     <tr>
       <th>Domain concept</th>
-      <th>Current code</th>
+      <th>Current code (<code>e7326ce314</code>)</th>
       <th>Alignment</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td><strong>Hub lease state vs. remote disk/process state</strong></td>
-      <td><code>keep_locally</code> checks hub ownership/grace/deadline before SSH; <code>RemoteHoldings</code> carries remote processes, unpushed work, and unverifiable inventory; <code>GiveBack::Refuse { unpushed, unknown }</code> fails closed on both end paths unless <code>--force</code>.</td>
-      <td><strong>Aligned.</strong> Separates hub-owned lease timing from sandbox-owned evidence without polling SSH on 10s recovery ticks for active or by-hand rentals.</td>
+      <td><code>keep_locally</code> checks hub ownership, grace, and soft deadline before SSH; <code>RemoteHoldings</code> (zero-default JSON with <code>#[serde(deny_unknown_fields)]</code> and pinned fixture <code>tests/fixtures/dto/remote_holdings.json</code>) carries remote processes, unpushed work, and unverifiable inventory; <code>GiveBack::Refuse { unpushed, unknown }</code> fails closed on both end paths unless <code>--force</code>.</td>
+      <td><strong>Aligned.</strong> Separates hub-owned lease timing from sandbox-owned evidence without opening SSH on 10s recovery ticks for active or by-hand rentals.</td>
     </tr>
     <tr>
       <td><strong>Identity-fenced probe on the rental</strong></td>
-      <td>Hidden <code>lf machine holdings --json</code> opened with <code>open_read_only_validated</code>, invoked via <code>ssh::request_at</code> (30s timeout, <code>LF_EXPECTED_MACHINE_ID</code> checked in <code>lf.rs</code> before dispatch).</td>
-      <td><strong>Aligned.</strong> Replaces brittle bash/<code>pgrep</code> with the rental's own SQLite + Git view, and fails closed on older <code>lf</code> binaries or reused endpoints.</td>
+      <td>Hidden <code>lf machine holdings --json</code> opened read-only via <code>open_read_only_validated</code>, invoked over <code>ssh::request_at</code> (30s timeout, <code>LF_EXPECTED_MACHINE_ID</code> checked before dispatch).</td>
+      <td><strong>Aligned.</strong> Replaces brittle bash/<code>pgrep</code> with the rental's own SQLite + Git view, and fails closed on older <code>lf</code> binaries, corrupt stores, or reused endpoints.</td>
     </tr>
     <tr>
-      <td><strong>Live Workspace vs. retired checkout</strong></td>
-      <td><code>discover_checkouts</code> flags any missing <code>workspaces WHERE ended_at IS NULL</code> row as <code>unknown</code> unless <code>owner_elsewhere(&amp;here)</code> is set.</td>
-      <td><strong>Mismatch (this work).</strong> <code>lf wt prune</code> only sets <code>ended_at</code> on <em>unowned</em> rows (<code>work_id IS NULL</code>); cleanly pruning a <em>finished</em> Task's worktree leaves <code>ended_at IS NULL</code> while the Task stays owned here, causing a false <code>missing live Workspace</code> refusal.</td>
+      <td><strong>Live Workspace vs. cleanly retired checkout</strong></td>
+      <td><code>discover_checkouts</code> treats a missing, non-<code>prunable</code> <code>workspaces WHERE ended_at IS NULL</code> row in an inspected repo as cleanly retired when no move is in flight and its Task is either owned elsewhere or completed (<code>completed_at.is_some()</code>); active, unowned, mid-move, missing-task, and missing-repo rows record <code>unknown</code>.</td>
+      <td><strong>Aligned.</strong> Matches <code>lf wt prune</code>'s <code>end_unowned_workspace</code> behavior while still checking the repo's branches and pruned refs.</td>
     </tr>
     <tr>
       <td><strong>Workspace root container vs. checkout directory</strong></td>
-      <td><code>scan_workspace_root</code> registers each depth-1 entry as a candidate checkout <em>and</em> unconditionally scans its subdirectories at depth 2.</td>
-      <td><strong>Mismatch (this work).</strong> When a checkout sits at depth 1 under <code>workspaces_dir</code>, descending into its working tree walks into top-level Git submodules; resolving a submodule's <code>.git</code> file via <code>--git-common-dir</code> yields <code>.git/modules/&lt;name&gt;</code>, triggering a false <code>unknown</code> refusal on a clean repo.</td>
+      <td><code>register_candidate</code> returns <code>bool</code> indicating whether a path has a <code>.git</code> entry (or failed inspection); <code>scan_workspace_root</code> stops descending when a depth-1 entry is itself a checkout.</td>
+      <td><strong>Aligned.</strong> Prevents walking into source trees and misclassifying top-level Git submodules under <code>workspaces_dir</code> as broken worktrees.</td>
     </tr>
     <tr>
       <td><strong>Exported internal refs vs. saved unpushed refs</strong></td>
-      <td><code>inspect_repo_branches</code> checks only <code>--branches</code> (plus per-worktree <code>HEAD</code> and <code>refs/stash</code>), skipping all <code>refs/lf/*</code> equally.</td>
-      <td><strong>Mismatch (this work).</strong> <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> are exported by <code>copy_up</code>, whereas <code>refs/lf/pruned/*</code> is created by <code>lf wt prune</code> solely to preserve unpushed commits/edits and is never pushed or exported.</td>
+      <td>Per-worktree <code>HEAD</code>, repo-level <code>--branches --not --remotes</code>, <code>refs/stash</code>, and <code>--glob=refs/lf/pruned/* --not --remotes</code> all guard unpushed work, while <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> (exported by <code>copy_up</code>) stay excluded; <code>docs/ops.md</code> matches.</td>
+      <td><strong>Aligned.</strong> Protects Loopflow's pruned-work safety net without false positives on exported scratch/turn snapshots.</td>
     </tr>
     <tr>
-      <td><strong>Process liveness &amp; worktree porcelain parsing</strong></td>
-      <td><code>recovery.rs</code> reimplements <code>RecordedProcess</code> checks (probing reserved agent holders twice), <code>legacy_ready_path</code>, and <code>git worktree list --porcelain -z</code> inside a 2,177-line file.</td>
-      <td><strong>Split owner (deferred).</strong> Safe today (fails conservative), but duplicates single owners in <code>process::os_process</code> and <code>git::worktrees</code>.</td>
+      <td><strong>Process liveness, worktree parsing &amp; Task-ended predicate</strong></td>
+      <td><code>recovery.rs</code> duplicates <code>legacy_ready_path</code> / porcelain parsing from <code>git::worktrees</code> and <code>RecordedProcess</code> checks from <code>process::os_process</code>, and checks <code>completed_at.is_some()</code> directly instead of <code>sqlite.task_state</code>.</td>
+      <td><strong>Split owner (deferred).</strong> Safe today (fails conservative; <code>lf work abandon</code> already marks <code>workspaces.ended_at</code> via <code>retire_missing_checkout</code>).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Review targets</h2>
-
-<p><code>.lf/scratch/plan.md</code> had no prior <code>## Review targets</code> section (pass 1). Three
-concrete, checkable targets have been added to <code>plan.md</code> for the next
-<code>implement</code> pass:</p>
+<h2>Review targets (pass 1 → pass 2)</h2>
 
 <ol>
-  <li><strong>Cleanly pruned finished Tasks stay clean:</strong> a missing <code>workspaces</code> row
-  with <code>ended_at IS NULL</code> whose repo was inspected and whose path is not
-  <code>prunable</code> in Git is clean when its Task is either owned elsewhere <em>or</em> finished
-  (<code>completed_at.is_some()</code>) with no move in flight; active unfinished, unowned, mid-move,
-  missing-task, or missing-repo rows remain <code>unknown</code>.</li>
-  <li><strong>No descent into depth-1 checkouts:</strong> <code>scan_workspace_root</code> stops
-  descending once a depth-1 entry has a <code>.git</code> marker, so a clean depth-1 checkout with a
-  top-level submodule never reports <code>unknown</code>.</li>
-  <li><strong>Protect <code>refs/lf/pruned/*</code> alongside <code>refs/stash</code>:</strong>
-  unpushed commits under <code>refs/lf/pruned/*</code> refuse unforced give-back while
-  <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> remain clean, with
-  <code>docs/ops.md</code> narrowed to match.</li>
+  <li><strong>Met — Cleanly pruned finished Tasks stay clean:</strong>
+  <code>recovery.rs:905-920</code> gates on <code>repo_inspected</code> and
+  <code>task_move_in_flight(task)?.is_none()</code> before allowing
+  <code>ownership.owner_elsewhere(&amp;here).is_some() || sqlite.task(task)?.is_some_and(|t| t.completed_at.is_some())</code>,
+  preserving <code>unknown</code> for active, unowned, mid-move, missing-task, prunable, and
+  missing-repo rows. Covered by <code>completed_task_with_removed_worktree_returns_clean</code>.</li>
+  <li><strong>Met — No descent into depth-1 checkouts:</strong>
+  <code>register_candidate</code> (<code>recovery.rs:1087-1155</code>) returns <code>true</code>
+  whenever <code>.git</code> exists or fails inspection, and <code>scan_workspace_root</code>
+  (<code>recovery.rs:1037-1039</code>) skips subdirectory traversal for that entry. Covered by
+  <code>depth_one_checkout_with_git_submodule_under_workspaces_dir_returns_clean</code>.</li>
+  <li><strong>Met — Protect <code>refs/lf/pruned/*</code> alongside <code>refs/stash</code>:</strong>
+  <code>inspect_repo_pruned</code> (<code>recovery.rs:1474-1486</code>) checks
+  <code>--glob=refs/lf/pruned/* --not --remotes</code>, keeping
+  <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> clean, and
+  <code>docs/ops.md:411-428</code> narrows its prose to match. Covered by
+  <code>refs_lf_pruned_commits_refuse_give_back_while_scratch_and_turns_stay_clean</code>.</li>
 </ol>
 
-<h2>Biggest mismatch &amp; recommendation</h2>
+<h2>Concept alignment: base vs. <code>HEAD</code></h2>
 
-<p>The sharpest conceptual crack is that <code>discover_checkouts</code> and
-<code>inspect_repo_branches</code> treat Loopflow's own cleanup artifacts inconsistently with the
-code that creates them: <code>lf wt prune</code> leaves <code>workspaces.ended_at IS NULL</code> on
-finished Tasks and saves unpushed pruned work into <code>refs/lf/pruned/*</code>, while
-<code>local_holdings</code> assumes the inverse on both counts (false refusal on a cleanly pruned
-finished Task, silent discard on <code>refs/lf/pruned/*</code>).</p>
+<p>The branch replaces a shell loop over <code>$HOME/src/*/</code> and hardcoded
+<code>pgrep</code> checks with one shared SQLite + Git inventory (<code>discover_checkouts</code>)
+and fail-closed typed refusal across both explicit and automatic give-back paths.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <h4>Current: misses finished pruned Tasks and walks inside depth-1 checkouts</h4>
-    <lf-file path="rust/loopflow-execution/src/rental/recovery.rs" lines="895-922">
-      <lf-note line="908">Only checks <code>owner_elsewhere(&amp;here)</code> — a completed Task pruned by <code>lf wt prune</code> still belongs to this rental with <code>ended_at IS NULL</code>, so it false-refuses as <code>missing live Workspace</code>.</lf-note>
-    </lf-file>
-    <lf-file path="rust/loopflow-execution/src/rental/recovery.rs" lines="1028-1065">
-      <lf-note line="1032">Registers <code>slot</code> as a checkout, then still reads its subdirectories — walking into top-level submodules inside a depth-1 checkout.</lf-note>
+    <h4>Base (<code>3c1def20e6</code>): bash loop over <code>~/src/*/</code> and <code>pgrep</code></h4>
+    <lf-file path="rust/loopflow-execution/src/rental/recovery.rs" lines="492-540" rev="base">
+      <lf-note line="493">Hardcoded <code>pgrep -x lf</code> / <code>claude</code> missed non-Claude harnesses and matched host processes.</lf-note>
+      <lf-note line="495">Scanned only <code>$HOME/src/*/</code> — missed linked worktrees under <code>~/.lf/workspaces</code>, unchecked-out branches, stashes, and errors (silenced with <code>2&gt;/dev/null</code>).</lf-note>
     </lf-file>
   </div>
   <div slot="after">
-    <h4>Recommended: align with <code>ops/workspace.rs</code> and <code>git/worktrees.rs</code></h4>
-    <p><strong>1. Owned missing Workspace predicate:</strong> treat a missing, non-prunable
-    <code>workspaces</code> row in an inspected repo as cleanly retired when its Task has no move in
-    flight and is either <code>owner_elsewhere(&amp;here)</code> <em>or</em>
-    <code>sqlite.task(task)?.is_some_and(|t| t.completed_at.is_some())</code>.</p>
-    <p><strong>2. Stop scanning at checkout boundaries:</strong> return a <code>bool</code> from
-    <code>register_candidate</code> indicating whether <code>path</code> has a <code>.git</code>
-    entry; in <code>scan_workspace_root</code>, skip <code>read_dir(&amp;slot)</code> when
-    <code>slot</code> itself is a checkout.</p>
-    <p><strong>3. Protect <code>refs/lf/pruned/*</code>:</strong> inspect
-    <code>git rev-list --count --glob=refs/lf/pruned/* --not --remotes</code> alongside
-    <code>inspect_repo_stashes</code> so Loopflow's own pruned-work safety net is never silently
-    deleted on give-back, while <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code>
-    (copied home by <code>copy_up</code>) stay clean.</p>
+    <h4>Current (<code>e7326ce314</code>): shared inventory, fail-closed checks, and aligned cleanup semantics</h4>
+    <lf-file path="rust/loopflow-execution/src/rental/recovery.rs" lines="896-927">
+      <lf-note line="912">Accepts departed or completed Tasks when their repo is inspected, no move is in flight, and Git does not report the worktree <code>prunable</code>.</lf-note>
+    </lf-file>
+    <lf-file path="rust/loopflow-execution/src/rental/recovery.rs" lines="1034-1042">
+      <lf-note line="1037">Stops descending at depth-1 Git checkouts so top-level submodules are never misclassified as broken worktrees.</lf-note>
+    </lf-file>
+    <lf-file path="rust/loopflow-execution/src/rental/recovery.rs" lines="1474-1486">
+      <lf-note line="1475">Guards unpushed commits saved by <code>lf wt prune</code> under <code>refs/lf/pruned/*</code> without false-positiving on <code>refs/lf/scratch/*</code> or <code>refs/lf/turns/*</code>.</lf-note>
+    </lf-file>
   </div>
 </lf-component>
 
-<h3>Supporting evidence from the surrounding area</h3>
-
-<lf-file path="rust/loopflow-execution/src/ops/workspace.rs" lines="1680-1721">
-  <lf-note line="1686"><code>lf wt prune</code> calls <code>end_unowned_workspace</code> (<code>WHERE work_id IS NULL</code>), leaving <code>ended_at IS NULL</code> on finished and moved Tasks alike.</lf-note>
-</lf-file>
-
-<lf-file path="rust/loopflow-execution/src/git/worktrees.rs" lines="981-1003">
-  <lf-note line="1000"><code>save_unpublished</code> writes <code>refs/lf/pruned/&lt;branch&gt;/&lt;commit&gt;</code> exclusively for unpushed commits or dirty source changes — zero false positives on clean checkouts.</lf-note>
-</lf-file>
+<h3>Decision boundary &amp; user documentation</h3>
 
 <lf-diff path="rust/loopflow-storage/src/rental.rs" lines="822-923">
-  <lf-note line="916">Decision boundary is clean: <code>GiveBack::Refuse { unpushed, unknown }</code> guards explicit end, soft deadline, and drained return uniformly unless <code>--force</code>.</lf-note>
+  <lf-note line="916">Uniform fail-closed guard across explicit <code>end</code>, soft deadline, and drained return unless <code>--force</code>.</lf-note>
 </lf-diff>
 
-<h2>Findings &amp; open questions</h2>
+<lf-diff path="docs/ops.md" lines="407-434">
+  <lf-note line="412">Names <code>refs/lf/pruned/*</code> as protected and narrows the exclusion to <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code>.</lf-note>
+</lf-diff>
 
-<lf-component name="decision" id="f1" title="Allow cleanly pruned finished Tasks in missing_workspaces" recommendation="Fix here">
-  <p><strong>Scope:</strong> <em>this work</em> (small — ~10 lines + unit test).</p>
-  <p>In <code>recovery.rs:895-922</code>, accept <code>task.completed_at.is_some()</code> (with no
-  move in flight and repo inspected) alongside <code>owner_elsewhere(&amp;here)</code> so a clean
-  rental whose finished Task was pruned by <code>lf wt prune</code> is not permanently stuck on
-  <code>missing live Workspace</code>.</p>
-</lf-component>
+<h2>Deferred findings &amp; open questions</h2>
 
-<lf-component name="decision" id="f2" title="Stop scan_workspace_root from descending into depth-1 checkouts" recommendation="Fix here">
-  <p><strong>Scope:</strong> <em>this work</em> (small — ~6 lines + submodule unit test).</p>
-  <p>Once <code>slot</code> has a <code>.git</code> marker, it is a checkout rather than a
-  <code>&lt;repo-slot&gt;</code> container. Skipping its subdirectories prevents walking into source
-  trees and misclassifying top-level Git submodules as broken worktrees.</p>
-</lf-component>
+<p>No findings remain for <em>this work</em>. The items below are non-blocking and recorded under
+<code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for <code>compress</code> or
+<code>ship-review</code>:</p>
 
-<lf-component name="decision" id="f3" title="Protect unpushed commits under refs/lf/pruned/*" recommendation="Fix here">
-  <p><strong>Scope:</strong> <em>this work</em> (small — ~20 lines + test + 1-line doc update in <code>docs/ops.md</code>).</p>
-  <p>Check <code>--glob=refs/lf/pruned/* --not --remotes</code> so unpushed work saved by
-  <code>lf wt prune</code> refuses unforced give-back just like <code>refs/stash</code>, while
-  <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> stay ignored.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="Extract holdings.rs and deduplicate liveness + worktree helpers" recommendation="File Task">
-  <p><strong>Scope:</strong> <em>deferred / compress or separate outcome</em> (medium — refactor only).</p>
-  <p><code>recovery.rs</code> grew to 2,177 lines and duplicates <code>legacy_ready_path</code> /
-  porcelain parsing from <code>git/worktrees.rs</code> plus <code>RecordedProcess</code> liveness
-  (probing reserved agent holders twice and counting a post-boot <code>pid = NULL</code>
-  <code>run_step</code> even if its parent <code>graph_run</code> died). Safe today (fails
-  conservative on drained return), so defer out of the blocking loop.</p>
+<lf-component name="decision" id="f4" title="Extract holdings.rs and deduplicate liveness, worktree, and Task-ended helpers" recommendation="File Task">
+  <p><strong>Scope:</strong> <em>separate outcome / compress</em> (medium — refactor only).</p>
+  <p><code>recovery.rs</code> (2,376 lines) duplicates <code>legacy_ready_path</code> / porcelain
+  parsing from <code>git/worktrees.rs</code> and <code>RecordedProcess</code> checks from
+  <code>process/os_process.rs</code> (probing reserved agent holders twice and counting post-boot
+  <code>pid = NULL</code> <code>run_steps</code> even if their parent <code>graph_run</code> died).
+  In the same pass, <code>discover_checkouts</code> can switch from
+  <code>t.completed_at.is_some()</code> to the single-owner <code>sqlite.task_state(task)</code>
+  predicate (<code>Done | Abandoned</code>) so it matches <code>held_in</code> and
+  <code>work_finished_at</code> even if a tracker-completed or manually-pruned abandoned Task lacks
+  <code>completed_at</code>.</p>
 </lf-component>
 
 <lf-component name="decision" id="f5" title="Explicit lf machine ondemand end while live_processes > 0 on a clean checkout" recommendation="File Task">
-  <p><strong>Scope:</strong> <em>separate outcome</em> (product policy choice, not Q3a).</p>
+  <p><strong>Scope:</strong> <em>separate outcome</em> (product policy choice, outside Q3a).</p>
   <p>Today <code>rental::give_back</code> lets explicit <code>lf machine ondemand end</code> and
   <code>soft_deadline</code> delete a clean rental even when <code>live_processes &gt; 0</code>
   (documented in <code>.lf/scratch/questions.md</code> #5). Soft deadline must proceed because the
@@ -183,6 +157,12 @@ finished Task, silent discard on <code>refs/lf/pruned/*</code>).</p>
   when one repo is broken; leaving it best-effort after unforced <code>local_holdings</code> already
   gated <code>unknown</code> is the safer trade-off until export and holdings share one command or
   explicitly accept a best-effort flag.</li>
+  <li><strong>Legacy <code>~/src/&lt;repo&gt;.ready</code> in <code>scan_repo_root</code>:</strong>
+  Modern <code>~/.lf/workspaces/&lt;repo-slot&gt;/.ready</code> warm caches are skipped in both
+  <code>scan_workspace_root</code> and <code>git_worktree_list</code>; a legacy sibling
+  <code>~/src/&lt;repo&gt;.ready</code> added via <code>scan_repo_root</code> still enters
+  <code>extra_checkouts</code>. Fresh rentals do not create legacy <code>.ready</code> paths, and a
+  clean detached cache at <code>origin/main</code> still passes.</li>
   <li><strong>Non-Loopflow processes on a rental:</strong> an ad-hoc shell or manually launched editor
   not recorded in SQLite is not counted in <code>live_processes</code>; any edits it makes to disk
   are still caught by the Git status/commit checks.</li>

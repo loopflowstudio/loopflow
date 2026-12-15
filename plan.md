@@ -82,10 +82,14 @@ The end-to-end fixture test verifies on a disposable rental with a clean main cl
 
 ## Review targets
 
-All 3 targets completed in `e7326ce314`.
+All 3 pass-1 targets verified met at `e7326ce314` (pass 2 concept-review: `advance`):
+1. Cleanly pruned completed Tasks (`recovery.rs:905-920`, `completed_task_with_removed_worktree_returns_clean`).
+2. Depth-1 checkout boundary in `scan_workspace_root` (`recovery.rs:1037-1039`, `1087-1155`, `depth_one_checkout_with_git_submodule_under_workspaces_dir_returns_clean`).
+3. `refs/lf/pruned/*` unpushed commit protection with `refs/lf/scratch/*` and `refs/lf/turns/*` kept clean (`recovery.rs:1474-1486`, `docs/ops.md:411-428`, `refs_lf_pruned_commits_refuse_give_back_while_scratch_and_turns_stay_clean`).
 
 ## Deferred findings
 
-- **Split `holdings.rs` and deduplicate liveness + worktree helpers (`recovery.rs`):** `recovery.rs` (2,177 lines) duplicates `legacy_ready_path` / porcelain parsing from `git/worktrees.rs` and `RecordedProcess` liveness from `process/os_process.rs` (double-probing reserved session agent holders and counting post-boot `pid = NULL` `run_steps` even when their parent `graph_run` died). Safe today (fails conservative on drained return); clean up in `compress` or a follow-up.
+- **Split `holdings.rs` and deduplicate liveness, worktree, and Task-ended helpers (`recovery.rs`):** `recovery.rs` (2,376 lines) duplicates `legacy_ready_path` / porcelain parsing from `git/worktrees.rs` and `RecordedProcess` liveness from `process/os_process.rs` (double-probing reserved session agent holders and counting post-boot `pid = NULL` `run_steps` even when their parent `graph_run` died), and checks `completed_at.is_some()` directly instead of `sqlite.task_state(task)` (`Done | Abandoned`). Safe today (fails conservative; `lf work abandon` sets `workspaces.ended_at` via `retire_missing_checkout`); clean up in `compress` or a follow-up.
 - **Explicit `lf machine ondemand end` with `live_processes > 0` on clean checkouts:** Separate product policy choice outside Q3a (documented in `.lf/scratch/questions.md` #5); soft deadline must still proceed before the provider hard deadline, while requiring `--force` on explicit `end` with active processes can be decided separately.
 - **TOCTOU between `lf machine holdings` and `lf session export`:** `checkout_scratch_with_home` drops `inventory.unknown`; making it fail unconditionally would regress `--force` Session history salvage when one checkout is broken, so keep best-effort after unforced `local_holdings` gates `unknown`.
+- **Legacy `~/src/<repo>.ready` in `scan_repo_root`:** Modern `<workspaces_dir>/<repo-slot>/.ready` warm caches are skipped in both `scan_workspace_root` and `git_worktree_list`, while a legacy sibling `~/src/<repo>.ready` enters `extra_checkouts`. Fresh rentals do not use the legacy layout and a clean cache still passes; deduplicate alongside `git/worktrees.rs` if touched.

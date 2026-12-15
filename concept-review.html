@@ -1086,12 +1086,12 @@ ephemeral Linux sandboxes (Modal, Daytona, RunPod, AWS) where Tasks run in linke
 <code>lf machine ondemand end &lt;label&gt;</code> or automatic drained / soft-deadline
 <code>recovery::check</code>.</p>
 
-<p><strong>Review verdict:</strong> Iterate (pass 1). The core transport and decision model — a
-read-only, identity-fenced <code>lf machine holdings --json</code> probe returning zero-default
-<code>RemoteHoldings</code>, hub-local short-circuiting via <code>keep_locally</code>, and
-fail-closed <code>GiveBack::Refuse { unpushed, unknown }</code> across both end paths — matches the
-domain well. Three concrete mismatches between Loopflow's workspace/ref model and
-<code>local_holdings</code> need targeted fixes before shipping.</p>
+<p><strong>Review verdict:</strong> Advance (pass 2, verified at <code>e7326ce314</code>). All three
+mismatches flagged in pass 1 are fixed cleanly without expanding scope: finished Tasks pruned by
+<code>lf wt prune</code> stay clean, <code>scan_workspace_root</code> stops descending at depth-1
+Git checkouts, and <code>refs/lf/pruned/*</code> refuses unforced give-back while
+<code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> remain excluded. No blocking
+conceptual mismatches or unresolved legacy clashes remain.</p>
 
 <h2>Domain vs. code concepts</h2>
 
@@ -1099,249 +1099,205 @@ domain well. Three concrete mismatches between Loopflow's workspace/ref model an
   <thead>
     <tr>
       <th>Domain concept</th>
-      <th>Current code</th>
+      <th>Current code (<code>e7326ce314</code>)</th>
       <th>Alignment</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td><strong>Hub lease state vs. remote disk/process state</strong></td>
-      <td><code>keep_locally</code> checks hub ownership/grace/deadline before SSH; <code>RemoteHoldings</code> carries remote processes, unpushed work, and unverifiable inventory; <code>GiveBack::Refuse { unpushed, unknown }</code> fails closed on both end paths unless <code>--force</code>.</td>
-      <td><strong>Aligned.</strong> Separates hub-owned lease timing from sandbox-owned evidence without polling SSH on 10s recovery ticks for active or by-hand rentals.</td>
+      <td><code>keep_locally</code> checks hub ownership, grace, and soft deadline before SSH; <code>RemoteHoldings</code> (zero-default JSON with <code>#[serde(deny_unknown_fields)]</code> and pinned fixture <code>tests/fixtures/dto/remote_holdings.json</code>) carries remote processes, unpushed work, and unverifiable inventory; <code>GiveBack::Refuse { unpushed, unknown }</code> fails closed on both end paths unless <code>--force</code>.</td>
+      <td><strong>Aligned.</strong> Separates hub-owned lease timing from sandbox-owned evidence without opening SSH on 10s recovery ticks for active or by-hand rentals.</td>
     </tr>
     <tr>
       <td><strong>Identity-fenced probe on the rental</strong></td>
-      <td>Hidden <code>lf machine holdings --json</code> opened with <code>open_read_only_validated</code>, invoked via <code>ssh::request_at</code> (30s timeout, <code>LF_EXPECTED_MACHINE_ID</code> checked in <code>lf.rs</code> before dispatch).</td>
-      <td><strong>Aligned.</strong> Replaces brittle bash/<code>pgrep</code> with the rental's own SQLite + Git view, and fails closed on older <code>lf</code> binaries or reused endpoints.</td>
+      <td>Hidden <code>lf machine holdings --json</code> opened read-only via <code>open_read_only_validated</code>, invoked over <code>ssh::request_at</code> (30s timeout, <code>LF_EXPECTED_MACHINE_ID</code> checked before dispatch).</td>
+      <td><strong>Aligned.</strong> Replaces brittle bash/<code>pgrep</code> with the rental's own SQLite + Git view, and fails closed on older <code>lf</code> binaries, corrupt stores, or reused endpoints.</td>
     </tr>
     <tr>
-      <td><strong>Live Workspace vs. retired checkout</strong></td>
-      <td><code>discover_checkouts</code> flags any missing <code>workspaces WHERE ended_at IS NULL</code> row as <code>unknown</code> unless <code>owner_elsewhere(&amp;here)</code> is set.</td>
-      <td><strong>Mismatch (this work).</strong> <code>lf wt prune</code> only sets <code>ended_at</code> on <em>unowned</em> rows (<code>work_id IS NULL</code>); cleanly pruning a <em>finished</em> Task's worktree leaves <code>ended_at IS NULL</code> while the Task stays owned here, causing a false <code>missing live Workspace</code> refusal.</td>
+      <td><strong>Live Workspace vs. cleanly retired checkout</strong></td>
+      <td><code>discover_checkouts</code> treats a missing, non-<code>prunable</code> <code>workspaces WHERE ended_at IS NULL</code> row in an inspected repo as cleanly retired when no move is in flight and its Task is either owned elsewhere or completed (<code>completed_at.is_some()</code>); active, unowned, mid-move, missing-task, and missing-repo rows record <code>unknown</code>.</td>
+      <td><strong>Aligned.</strong> Matches <code>lf wt prune</code>'s <code>end_unowned_workspace</code> behavior while still checking the repo's branches and pruned refs.</td>
     </tr>
     <tr>
       <td><strong>Workspace root container vs. checkout directory</strong></td>
-      <td><code>scan_workspace_root</code> registers each depth-1 entry as a candidate checkout <em>and</em> unconditionally scans its subdirectories at depth 2.</td>
-      <td><strong>Mismatch (this work).</strong> When a checkout sits at depth 1 under <code>workspaces_dir</code>, descending into its working tree walks into top-level Git submodules; resolving a submodule's <code>.git</code> file via <code>--git-common-dir</code> yields <code>.git/modules/&lt;name&gt;</code>, triggering a false <code>unknown</code> refusal on a clean repo.</td>
+      <td><code>register_candidate</code> returns <code>bool</code> indicating whether a path has a <code>.git</code> entry (or failed inspection); <code>scan_workspace_root</code> stops descending when a depth-1 entry is itself a checkout.</td>
+      <td><strong>Aligned.</strong> Prevents walking into source trees and misclassifying top-level Git submodules under <code>workspaces_dir</code> as broken worktrees.</td>
     </tr>
     <tr>
       <td><strong>Exported internal refs vs. saved unpushed refs</strong></td>
-      <td><code>inspect_repo_branches</code> checks only <code>--branches</code> (plus per-worktree <code>HEAD</code> and <code>refs/stash</code>), skipping all <code>refs/lf/*</code> equally.</td>
-      <td><strong>Mismatch (this work).</strong> <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> are exported by <code>copy_up</code>, whereas <code>refs/lf/pruned/*</code> is created by <code>lf wt prune</code> solely to preserve unpushed commits/edits and is never pushed or exported.</td>
+      <td>Per-worktree <code>HEAD</code>, repo-level <code>--branches --not --remotes</code>, <code>refs/stash</code>, and <code>--glob=refs/lf/pruned/* --not --remotes</code> all guard unpushed work, while <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> (exported by <code>copy_up</code>) stay excluded; <code>docs/ops.md</code> matches.</td>
+      <td><strong>Aligned.</strong> Protects Loopflow's pruned-work safety net without false positives on exported scratch/turn snapshots.</td>
     </tr>
     <tr>
-      <td><strong>Process liveness &amp; worktree porcelain parsing</strong></td>
-      <td><code>recovery.rs</code> reimplements <code>RecordedProcess</code> checks (probing reserved agent holders twice), <code>legacy_ready_path</code>, and <code>git worktree list --porcelain -z</code> inside a 2,177-line file.</td>
-      <td><strong>Split owner (deferred).</strong> Safe today (fails conservative), but duplicates single owners in <code>process::os_process</code> and <code>git::worktrees</code>.</td>
+      <td><strong>Process liveness, worktree parsing &amp; Task-ended predicate</strong></td>
+      <td><code>recovery.rs</code> duplicates <code>legacy_ready_path</code> / porcelain parsing from <code>git::worktrees</code> and <code>RecordedProcess</code> checks from <code>process::os_process</code>, and checks <code>completed_at.is_some()</code> directly instead of <code>sqlite.task_state</code>.</td>
+      <td><strong>Split owner (deferred).</strong> Safe today (fails conservative; <code>lf work abandon</code> already marks <code>workspaces.ended_at</code> via <code>retire_missing_checkout</code>).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Review targets</h2>
-
-<p><code>.lf/scratch/plan.md</code> had no prior <code>## Review targets</code> section (pass 1). Three
-concrete, checkable targets have been added to <code>plan.md</code> for the next
-<code>implement</code> pass:</p>
+<h2>Review targets (pass 1 → pass 2)</h2>
 
 <ol>
-  <li><strong>Cleanly pruned finished Tasks stay clean:</strong> a missing <code>workspaces</code> row
-  with <code>ended_at IS NULL</code> whose repo was inspected and whose path is not
-  <code>prunable</code> in Git is clean when its Task is either owned elsewhere <em>or</em> finished
-  (<code>completed_at.is_some()</code>) with no move in flight; active unfinished, unowned, mid-move,
-  missing-task, or missing-repo rows remain <code>unknown</code>.</li>
-  <li><strong>No descent into depth-1 checkouts:</strong> <code>scan_workspace_root</code> stops
-  descending once a depth-1 entry has a <code>.git</code> marker, so a clean depth-1 checkout with a
-  top-level submodule never reports <code>unknown</code>.</li>
-  <li><strong>Protect <code>refs/lf/pruned/*</code> alongside <code>refs/stash</code>:</strong>
-  unpushed commits under <code>refs/lf/pruned/*</code> refuse unforced give-back while
-  <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> remain clean, with
-  <code>docs/ops.md</code> narrowed to match.</li>
+  <li><strong>Met — Cleanly pruned finished Tasks stay clean:</strong>
+  <code>recovery.rs:905-920</code> gates on <code>repo_inspected</code> and
+  <code>task_move_in_flight(task)?.is_none()</code> before allowing
+  <code>ownership.owner_elsewhere(&amp;here).is_some() || sqlite.task(task)?.is_some_and(|t| t.completed_at.is_some())</code>,
+  preserving <code>unknown</code> for active, unowned, mid-move, missing-task, prunable, and
+  missing-repo rows. Covered by <code>completed_task_with_removed_worktree_returns_clean</code>.</li>
+  <li><strong>Met — No descent into depth-1 checkouts:</strong>
+  <code>register_candidate</code> (<code>recovery.rs:1087-1155</code>) returns <code>true</code>
+  whenever <code>.git</code> exists or fails inspection, and <code>scan_workspace_root</code>
+  (<code>recovery.rs:1037-1039</code>) skips subdirectory traversal for that entry. Covered by
+  <code>depth_one_checkout_with_git_submodule_under_workspaces_dir_returns_clean</code>.</li>
+  <li><strong>Met — Protect <code>refs/lf/pruned/*</code> alongside <code>refs/stash</code>:</strong>
+  <code>inspect_repo_pruned</code> (<code>recovery.rs:1474-1486</code>) checks
+  <code>--glob=refs/lf/pruned/* --not --remotes</code>, keeping
+  <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> clean, and
+  <code>docs/ops.md:411-428</code> narrows its prose to match. Covered by
+  <code>refs_lf_pruned_commits_refuse_give_back_while_scratch_and_turns_stay_clean</code>.</li>
 </ol>
 
-<h2>Biggest mismatch &amp; recommendation</h2>
+<h2>Concept alignment: base vs. <code>HEAD</code></h2>
 
-<p>The sharpest conceptual crack is that <code>discover_checkouts</code> and
-<code>inspect_repo_branches</code> treat Loopflow's own cleanup artifacts inconsistently with the
-code that creates them: <code>lf wt prune</code> leaves <code>workspaces.ended_at IS NULL</code> on
-finished Tasks and saves unpushed pruned work into <code>refs/lf/pruned/*</code>, while
-<code>local_holdings</code> assumes the inverse on both counts (false refusal on a cleanly pruned
-finished Task, silent discard on <code>refs/lf/pruned/*</code>).</p>
+<p>The branch replaces a shell loop over <code>$HOME/src/*/</code> and hardcoded
+<code>pgrep</code> checks with one shared SQLite + Git inventory (<code>discover_checkouts</code>)
+and fail-closed typed refusal across both explicit and automatic give-back paths.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Current: misses finished pruned Tasks and walks inside depth-1 checkouts</h4>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/rental/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/rental/recovery.rs</span><span class="lf-codeblock-range">:895-922</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="895"><td class="lf-ln lf-ln-single">895</td><td>    for workspace in missing_workspaces {</td></tr>
-<tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>        let normalized = normalize_path(&amp;workspace.path);</td></tr>
-<tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>        if prunable_paths.contains(&amp;normalized) {</td></tr>
-<tr class="lf-code-row" data-line="898"><td class="lf-ln lf-ln-single">898</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="899"><td class="lf-ln lf-ln-single">899</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>        let repo_inspected = sqlite</td></tr>
-<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>            .repository_path(&amp;workspace.repo_id)?</td></tr>
-<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>            .map(|path| normalize_path(Path::new(&amp;path)))</td></tr>
-<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>            .is_some_and(|repo| inspected_repositories.contains(&amp;repo));</td></tr>
-<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>        let cleanly_departed = if repo_inspected {</td></tr>
-<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>            match workspace.work_id.as_ref() {</td></tr>
-<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>                Some(task) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>                    let (here, ownership) = sqlite.saved_task_ownership(task)?;</td></tr>
-<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>                    ownership.owner_elsewhere(&amp;here).is_some()</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Only checks <code>owner_elsewhere(&amp;here)</code> — a completed Task pruned by <code>lf wt prune</code> still belongs to this rental with <code>ended_at IS NULL</code>, so it false-refuses as <code>missing live Workspace</code>.</td></tr>
-<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>                        &amp;&amp; sqlite.task_move_in_flight(task)?.is_none()</td></tr>
-<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>                None =&gt; false,</td></tr>
-<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>            false</td></tr>
-<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="916"><td class="lf-ln lf-ln-single">916</td><td>        if !cleanly_departed {</td></tr>
-<tr class="lf-code-row" data-line="917"><td class="lf-ln lf-ln-single">917</td><td>            unknown.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="918"><td class="lf-ln lf-ln-single">918</td><td>                &quot;{} missing live Workspace&quot;,</td></tr>
-<tr class="lf-code-row" data-line="919"><td class="lf-ln lf-ln-single">919</td><td>                workspace.path.display()</td></tr>
-<tr class="lf-code-row" data-line="920"><td class="lf-ln lf-ln-single">920</td><td>            ));</td></tr>
-<tr class="lf-code-row" data-line="921"><td class="lf-ln lf-ln-single">921</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="922"><td class="lf-ln lf-ln-single">922</td><td>    }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/rental/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/rental/recovery.rs</span><span class="lf-codeblock-range">:1028-1065</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1028"><td class="lf-ln lf-ln-single">1028</td><td>        let slot = slot_entry.path();</td></tr>
-<tr class="lf-code-row" data-line="1029"><td class="lf-ln lf-ln-single">1029</td><td>        if !is_dir_entry(&amp;slot, unknown) {</td></tr>
-<tr class="lf-code-row" data-line="1030"><td class="lf-ln lf-ln-single">1030</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="1031"><td class="lf-ln lf-ln-single">1031</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1032"><td class="lf-ln lf-ln-single">1032</td><td>        register_candidate(&amp;slot, false, repositories, extra_checkouts, unknown);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Registers <code>slot</code> as a checkout, then still reads its subdirectories — walking into top-level submodules inside a depth-1 checkout.</td></tr>
-<tr class="lf-code-row" data-line="1033"><td class="lf-ln lf-ln-single">1033</td><td>        let children = match std::fs::read_dir(&amp;slot) {</td></tr>
-<tr class="lf-code-row" data-line="1034"><td class="lf-ln lf-ln-single">1034</td><td>            Ok(entries) =&gt; entries,</td></tr>
-<tr class="lf-code-row" data-line="1035"><td class="lf-ln lf-ln-single">1035</td><td>            Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1036"><td class="lf-ln lf-ln-single">1036</td><td>                unknown.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>                    &quot;{} could not read directory: {error}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>                    slot.display()</td></tr>
-<tr class="lf-code-row" data-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>                ));</td></tr>
-<tr class="lf-code-row" data-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="1043"><td class="lf-ln lf-ln-single">1043</td><td>        for child_entry in children {</td></tr>
-<tr class="lf-code-row" data-line="1044"><td class="lf-ln lf-ln-single">1044</td><td>            let child_entry = match child_entry {</td></tr>
-<tr class="lf-code-row" data-line="1045"><td class="lf-ln lf-ln-single">1045</td><td>                Ok(entry) =&gt; entry,</td></tr>
-<tr class="lf-code-row" data-line="1046"><td class="lf-ln lf-ln-single">1046</td><td>                Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1047"><td class="lf-ln lf-ln-single">1047</td><td>                    unknown.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="1048"><td class="lf-ln lf-ln-single">1048</td><td>                        &quot;{} could not read directory entry: {error}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1049"><td class="lf-ln lf-ln-single">1049</td><td>                        slot.display()</td></tr>
-<tr class="lf-code-row" data-line="1050"><td class="lf-ln lf-ln-single">1050</td><td>                    ));</td></tr>
-<tr class="lf-code-row" data-line="1051"><td class="lf-ln lf-ln-single">1051</td><td>                    continue;</td></tr>
-<tr class="lf-code-row" data-line="1052"><td class="lf-ln lf-ln-single">1052</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1053"><td class="lf-ln lf-ln-single">1053</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="1054"><td class="lf-ln lf-ln-single">1054</td><td>            let child = child_entry.path();</td></tr>
-<tr class="lf-code-row" data-line="1055"><td class="lf-ln lf-ln-single">1055</td><td>            if !is_dir_entry(&amp;child, unknown) {</td></tr>
-<tr class="lf-code-row" data-line="1056"><td class="lf-ln lf-ln-single">1056</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="1057"><td class="lf-ln lf-ln-single">1057</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1058"><td class="lf-ln lf-ln-single">1058</td><td>            if child.file_name() == Some(OsStr::new(&quot;.ready&quot;)) &amp;&amp; !is_named_branch_checkout(&amp;child)</td></tr>
-<tr class="lf-code-row" data-line="1059"><td class="lf-ln lf-ln-single">1059</td><td>            {</td></tr>
-<tr class="lf-code-row" data-line="1060"><td class="lf-ln lf-ln-single">1060</td><td>                // Skip detached or initializing `.ready` warm caches.</td></tr>
-<tr class="lf-code-row" data-line="1061"><td class="lf-ln lf-ln-single">1061</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="1062"><td class="lf-ln lf-ln-single">1062</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1063"><td class="lf-ln lf-ln-single">1063</td><td>            register_candidate(&amp;child, false, repositories, extra_checkouts, unknown);</td></tr>
-<tr class="lf-code-row" data-line="1064"><td class="lf-ln lf-ln-single">1064</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1065"><td class="lf-ln lf-ln-single">1065</td><td>    }</td></tr>
+    <h4>Base (<code>3c1def20e6</code>): bash loop over <code>~/src/*/</code> and <code>pgrep</code></h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/rental/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/rental/recovery.rs</span><span class="lf-codeblock-range">:492-540 at base</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="492"><td class="lf-ln lf-ln-single">492</td><td>/// Live agent processes and repositories with work not on any remote.</td></tr>
+<tr class="lf-code-row" data-old-line="493"><td class="lf-ln lf-ln-single">493</td><td>const HOLDINGS: &amp;str = r#&quot;pgrep -u &quot;$(id -u)&quot; -x lf | wc -l</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Hardcoded <code>pgrep -x lf</code> / <code>claude</code> missed non-Claude harnesses and matched host processes.</td></tr>
+<tr class="lf-code-row" data-old-line="494"><td class="lf-ln lf-ln-single">494</td><td>pgrep -u &quot;$(id -u)&quot; -x claude | wc -l</td></tr>
+<tr class="lf-code-row" data-old-line="495"><td class="lf-ln lf-ln-single">495</td><td>for d in &quot;$HOME&quot;/src/*/; do</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Scanned only <code>$HOME/src/*/</code> — missed linked worktrees under <code>~/.lf/workspaces</code>, unchecked-out branches, stashes, and errors (silenced with <code>2&gt;/dev/null</code>).</td></tr>
+<tr class="lf-code-row" data-old-line="496"><td class="lf-ln lf-ln-single">496</td><td>  [ -e &quot;$d/.git&quot; ] || continue</td></tr>
+<tr class="lf-code-row" data-old-line="497"><td class="lf-ln lf-ln-single">497</td><td>  [ -n &quot;$(git -C &quot;$d&quot; status --porcelain 2&gt;/dev/null)&quot; ] &amp;&amp; echo &quot;unpushed $d uncommitted changes&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="498"><td class="lf-ln lf-ln-single">498</td><td>  n=$(git -C &quot;$d&quot; rev-list --count HEAD --not --remotes 2&gt;/dev/null || echo 0)</td></tr>
+<tr class="lf-code-row" data-old-line="499"><td class="lf-ln lf-ln-single">499</td><td>  [ &quot;$n&quot; != 0 ] &amp;&amp; echo &quot;unpushed $d $n commit(s) not on a remote&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="500"><td class="lf-ln lf-ln-single">500</td><td>done</td></tr>
+<tr class="lf-code-row" data-old-line="501"><td class="lf-ln lf-ln-single">501</td><td>true&quot;#;</td></tr>
+<tr class="lf-code-row" data-old-line="502"><td class="lf-ln lf-ln-single">502</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="503"><td class="lf-ln lf-ln-single">503</td><td>fn remote_holdings(machine: &amp;Machine) -&gt; anyhow::Result&lt;Holdings&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="504"><td class="lf-ln lf-ln-single">504</td><td>    let output = Command::new(&quot;ssh&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="505"><td class="lf-ln lf-ln-single">505</td><td>        .args(crate::machine_route::bounded_ssh_args(</td></tr>
+<tr class="lf-code-row" data-old-line="506"><td class="lf-ln lf-ln-single">506</td><td>            &amp;machine.route,</td></tr>
+<tr class="lf-code-row" data-old-line="507"><td class="lf-ln lf-ln-single">507</td><td>            false,</td></tr>
+<tr class="lf-code-row" data-old-line="508"><td class="lf-ln lf-ln-single">508</td><td>        )?)</td></tr>
+<tr class="lf-code-row" data-old-line="509"><td class="lf-ln lf-ln-single">509</td><td>        .arg(HOLDINGS)</td></tr>
+<tr class="lf-code-row" data-old-line="510"><td class="lf-ln lf-ln-single">510</td><td>        .stdin(Stdio::null())</td></tr>
+<tr class="lf-code-row" data-old-line="511"><td class="lf-ln lf-ln-single">511</td><td>        .output()</td></tr>
+<tr class="lf-code-row" data-old-line="512"><td class="lf-ln lf-ln-single">512</td><td>        .context(&quot;could not run ssh&quot;)?;</td></tr>
+<tr class="lf-code-row" data-old-line="513"><td class="lf-ln lf-ln-single">513</td><td>    if !output.status.success() {</td></tr>
+<tr class="lf-code-row" data-old-line="514"><td class="lf-ln lf-ln-single">514</td><td>        anyhow::bail!(&quot;SSH could not check unpushed work ({})&quot;, output.status);</td></tr>
+<tr class="lf-code-row" data-old-line="515"><td class="lf-ln lf-ln-single">515</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="516"><td class="lf-ln lf-ln-single">516</td><td>    Ok(read_holdings(&amp;String::from_utf8_lossy(&amp;output.stdout)))</td></tr>
+<tr class="lf-code-row" data-old-line="517"><td class="lf-ln lf-ln-single">517</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="518"><td class="lf-ln lf-ln-single">518</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="519"><td class="lf-ln lf-ln-single">519</td><td>fn read_holdings(text: &amp;str) -&gt; Holdings {</td></tr>
+<tr class="lf-code-row" data-old-line="520"><td class="lf-ln lf-ln-single">520</td><td>    let mut lines = text.lines();</td></tr>
+<tr class="lf-code-row" data-old-line="521"><td class="lf-ln lf-ln-single">521</td><td>    let mut count = || {</td></tr>
+<tr class="lf-code-row" data-old-line="522"><td class="lf-ln lf-ln-single">522</td><td>        lines</td></tr>
+<tr class="lf-code-row" data-old-line="523"><td class="lf-ln lf-ln-single">523</td><td>            .next()</td></tr>
+<tr class="lf-code-row" data-old-line="524"><td class="lf-ln lf-ln-single">524</td><td>            .and_then(|line| line.trim().parse::&lt;usize&gt;().ok())</td></tr>
+<tr class="lf-code-row" data-old-line="525"><td class="lf-ln lf-ln-single">525</td><td>            .unwrap_or(0)</td></tr>
+<tr class="lf-code-row" data-old-line="526"><td class="lf-ln lf-ln-single">526</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="527"><td class="lf-ln lf-ln-single">527</td><td>    let live_processes = count() + count();</td></tr>
+<tr class="lf-code-row" data-old-line="528"><td class="lf-ln lf-ln-single">528</td><td>    let unpushed = text</td></tr>
+<tr class="lf-code-row" data-old-line="529"><td class="lf-ln lf-ln-single">529</td><td>        .lines()</td></tr>
+<tr class="lf-code-row" data-old-line="530"><td class="lf-ln lf-ln-single">530</td><td>        .filter_map(|line| line.strip_prefix(&quot;unpushed &quot;))</td></tr>
+<tr class="lf-code-row" data-old-line="531"><td class="lf-ln lf-ln-single">531</td><td>        .map(str::to_string)</td></tr>
+<tr class="lf-code-row" data-old-line="532"><td class="lf-ln lf-ln-single">532</td><td>        .collect();</td></tr>
+<tr class="lf-code-row" data-old-line="533"><td class="lf-ln lf-ln-single">533</td><td>    Holdings {</td></tr>
+<tr class="lf-code-row" data-old-line="534"><td class="lf-ln lf-ln-single">534</td><td>        placed: false,</td></tr>
+<tr class="lf-code-row" data-old-line="535"><td class="lf-ln lf-ln-single">535</td><td>        tasks: Vec::new(),</td></tr>
+<tr class="lf-code-row" data-old-line="536"><td class="lf-ln lf-ln-single">536</td><td>        live_processes,</td></tr>
+<tr class="lf-code-row" data-old-line="537"><td class="lf-ln lf-ln-single">537</td><td>        finished_at: None,</td></tr>
+<tr class="lf-code-row" data-old-line="538"><td class="lf-ln lf-ln-single">538</td><td>        unpushed,</td></tr>
+<tr class="lf-code-row" data-old-line="539"><td class="lf-ln lf-ln-single">539</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="540"><td class="lf-ln lf-ln-single">540</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>Recommended: align with <code>ops/workspace.rs</code> and <code>git/worktrees.rs</code></h4>
-    <p><strong>1. Owned missing Workspace predicate:</strong> treat a missing, non-prunable
-    <code>workspaces</code> row in an inspected repo as cleanly retired when its Task has no move in
-    flight and is either <code>owner_elsewhere(&amp;here)</code> <em>or</em>
-    <code>sqlite.task(task)?.is_some_and(|t| t.completed_at.is_some())</code>.</p>
-    <p><strong>2. Stop scanning at checkout boundaries:</strong> return a <code>bool</code> from
-    <code>register_candidate</code> indicating whether <code>path</code> has a <code>.git</code>
-    entry; in <code>scan_workspace_root</code>, skip <code>read_dir(&amp;slot)</code> when
-    <code>slot</code> itself is a checkout.</p>
-    <p><strong>3. Protect <code>refs/lf/pruned/*</code>:</strong> inspect
-    <code>git rev-list --count --glob=refs/lf/pruned/* --not --remotes</code> alongside
-    <code>inspect_repo_stashes</code> so Loopflow's own pruned-work safety net is never silently
-    deleted on give-back, while <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code>
-    (copied home by <code>copy_up</code>) stay clean.</p>
+    <h4>Current (<code>e7326ce314</code>): shared inventory, fail-closed checks, and aligned cleanup semantics</h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/rental/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/rental/recovery.rs</span><span class="lf-codeblock-range">:896-927</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>    for workspace in missing_workspaces {</td></tr>
+<tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>        let normalized = normalize_path(&amp;workspace.path);</td></tr>
+<tr class="lf-code-row" data-line="898"><td class="lf-ln lf-ln-single">898</td><td>        if prunable_paths.contains(&amp;normalized) {</td></tr>
+<tr class="lf-code-row" data-line="899"><td class="lf-ln lf-ln-single">899</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>        let repo_inspected = sqlite</td></tr>
+<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>            .repository_path(&amp;workspace.repo_id)?</td></tr>
+<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>            .map(|path| normalize_path(Path::new(&amp;path)))</td></tr>
+<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>            .is_some_and(|repo| inspected_repositories.contains(&amp;repo));</td></tr>
+<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>        let cleanly_retired = if repo_inspected {</td></tr>
+<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>            match workspace.work_id.as_ref() {</td></tr>
+<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>                Some(task) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>                    if sqlite.task_move_in_flight(task)?.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>                        false</td></tr>
+<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>                    } else {</td></tr>
+<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>                        let (here, ownership) = sqlite.saved_task_ownership(task)?;</td></tr>
+<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>                        ownership.owner_elsewhere(&amp;here).is_some()</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Accepts departed or completed Tasks when their repo is inspected, no move is in flight, and Git does not report the worktree <code>prunable</code>.</td></tr>
+<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>                            || sqlite.task(task)?.is_some_and(|t| t.completed_at.is_some())</td></tr>
+<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="916"><td class="lf-ln lf-ln-single">916</td><td>                None =&gt; false,</td></tr>
+<tr class="lf-code-row" data-line="917"><td class="lf-ln lf-ln-single">917</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="918"><td class="lf-ln lf-ln-single">918</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="919"><td class="lf-ln lf-ln-single">919</td><td>            false</td></tr>
+<tr class="lf-code-row" data-line="920"><td class="lf-ln lf-ln-single">920</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="921"><td class="lf-ln lf-ln-single">921</td><td>        if !cleanly_retired {</td></tr>
+<tr class="lf-code-row" data-line="922"><td class="lf-ln lf-ln-single">922</td><td>            unknown.push(format!(</td></tr>
+<tr class="lf-code-row" data-line="923"><td class="lf-ln lf-ln-single">923</td><td>                &quot;{} missing live Workspace&quot;,</td></tr>
+<tr class="lf-code-row" data-line="924"><td class="lf-ln lf-ln-single">924</td><td>                workspace.path.display()</td></tr>
+<tr class="lf-code-row" data-line="925"><td class="lf-ln lf-ln-single">925</td><td>            ));</td></tr>
+<tr class="lf-code-row" data-line="926"><td class="lf-ln lf-ln-single">926</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="927"><td class="lf-ln lf-ln-single">927</td><td>    }</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/rental/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/rental/recovery.rs</span><span class="lf-codeblock-range">:1034-1042</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1034"><td class="lf-ln lf-ln-single">1034</td><td>        if !is_dir_entry(&amp;slot, unknown) {</td></tr>
+<tr class="lf-code-row" data-line="1035"><td class="lf-ln lf-ln-single">1035</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="1036"><td class="lf-ln lf-ln-single">1036</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>        if register_candidate(&amp;slot, false, repositories, extra_checkouts, unknown) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Stops descending at depth-1 Git checkouts so top-level submodules are never misclassified as broken worktrees.</td></tr>
+<tr class="lf-code-row" data-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>        let children = match std::fs::read_dir(&amp;slot) {</td></tr>
+<tr class="lf-code-row" data-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>            Ok(entries) =&gt; entries,</td></tr>
+<tr class="lf-code-row" data-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>            Err(error) =&gt; {</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/rental/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/rental/recovery.rs</span><span class="lf-codeblock-range">:1474-1486</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1474"><td class="lf-ln lf-ln-single">1474</td><td>fn inspect_repo_pruned(repo: &amp;Path, unpushed: &amp;mut Vec&lt;String&gt;, unknown: &amp;mut Vec&lt;String&gt;) {</td></tr>
+<tr class="lf-code-row" data-line="1475"><td class="lf-ln lf-ln-single">1475</td><td>    match count_rev_list(repo, &amp;[&quot;--glob=refs/lf/pruned/*&quot;, &quot;--not&quot;, &quot;--remotes&quot;]) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Guards unpushed commits saved by <code>lf wt prune</code> under <code>refs/lf/pruned/*</code> without false-positiving on <code>refs/lf/scratch/*</code> or <code>refs/lf/turns/*</code>.</td></tr>
+<tr class="lf-code-row" data-line="1476"><td class="lf-ln lf-ln-single">1476</td><td>        Ok(0) =&gt; {}</td></tr>
+<tr class="lf-code-row" data-line="1477"><td class="lf-ln lf-ln-single">1477</td><td>        Ok(count) =&gt; unpushed.push(format!(</td></tr>
+<tr class="lf-code-row" data-line="1478"><td class="lf-ln lf-ln-single">1478</td><td>            &quot;{} {count} commit(s) saved under refs/lf/pruned/&quot;,</td></tr>
+<tr class="lf-code-row" data-line="1479"><td class="lf-ln lf-ln-single">1479</td><td>            repo.display()</td></tr>
+<tr class="lf-code-row" data-line="1480"><td class="lf-ln lf-ln-single">1480</td><td>        )),</td></tr>
+<tr class="lf-code-row" data-line="1481"><td class="lf-ln lf-ln-single">1481</td><td>        Err(error) =&gt; unknown.push(format!(</td></tr>
+<tr class="lf-code-row" data-line="1482"><td class="lf-ln lf-ln-single">1482</td><td>            &quot;{} could not check refs/lf/pruned/: {error}&quot;,</td></tr>
+<tr class="lf-code-row" data-line="1483"><td class="lf-ln lf-ln-single">1483</td><td>            repo.display()</td></tr>
+<tr class="lf-code-row" data-line="1484"><td class="lf-ln lf-ln-single">1484</td><td>        )),</td></tr>
+<tr class="lf-code-row" data-line="1485"><td class="lf-ln lf-ln-single">1485</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1486"><td class="lf-ln lf-ln-single">1486</td><td>}</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h3>Supporting evidence from the surrounding area</h3>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/workspace.rs</span><span class="lf-codeblock-range">:1680-1721</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1680"><td class="lf-ln lf-ln-single">1680</td><td>/// End only the identities observed before removing their Git worktrees.</td></tr>
-<tr class="lf-code-row" data-line="1681"><td class="lf-ln lf-ln-single">1681</td><td>pub(super) fn end_removed_workspaces(ids: impl IntoIterator&lt;Item = WorkspaceId&gt;) -&gt; OpsResult&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1682"><td class="lf-ln lf-ln-single">1682</td><td>    let mut ids = ids.into_iter().peekable();</td></tr>
-<tr class="lf-code-row" data-line="1683"><td class="lf-ln lf-ln-single">1683</td><td>    if ids.peek().is_some() {</td></tr>
-<tr class="lf-code-row" data-line="1684"><td class="lf-ln lf-ln-single">1684</td><td>        let store = placement_store()?;</td></tr>
-<tr class="lf-code-row" data-line="1685"><td class="lf-ln lf-ln-single">1685</td><td>        for id in ids {</td></tr>
-<tr class="lf-code-row" data-line="1686"><td class="lf-ln lf-ln-single">1686</td><td>            store.end_unowned_workspace(&amp;id).map_err(task_error)?;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>lf wt prune</code> calls <code>end_unowned_workspace</code> (<code>WHERE work_id IS NULL</code>), leaving <code>ended_at IS NULL</code> on finished and moved Tasks alike.</td></tr>
-<tr class="lf-code-row" data-line="1687"><td class="lf-ln lf-ln-single">1687</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1688"><td class="lf-ln lf-ln-single">1688</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1689"><td class="lf-ln lf-ln-single">1689</td><td>    Ok(())</td></tr>
-<tr class="lf-code-row" data-line="1690"><td class="lf-ln lf-ln-single">1690</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="1691"><td class="lf-ln lf-ln-single">1691</td><td></td></tr>
-<tr class="lf-code-row" data-line="1692"><td class="lf-ln lf-ln-single">1692</td><td>pub fn prune(</td></tr>
-<tr class="lf-code-row" data-line="1693"><td class="lf-ln lf-ln-single">1693</td><td>    main: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="1694"><td class="lf-ln lf-ln-single">1694</td><td>    current: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="1695"><td class="lf-ln lf-ln-single">1695</td><td>    ownership: &amp;crate::git::worktrees::WorktreeOwnership,</td></tr>
-<tr class="lf-code-row" data-line="1696"><td class="lf-ln lf-ln-single">1696</td><td>    all: bool,</td></tr>
-<tr class="lf-code-row" data-line="1697"><td class="lf-ln lf-ln-single">1697</td><td>    dry_run: bool,</td></tr>
-<tr class="lf-code-row" data-line="1698"><td class="lf-ln lf-ln-single">1698</td><td>) -&gt; OpsResult&lt;crate::git::worktrees::WorktreePruneReport&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1699"><td class="lf-ln lf-ln-single">1699</td><td>    if dry_run {</td></tr>
-<tr class="lf-code-row" data-line="1700"><td class="lf-ln lf-ln-single">1700</td><td>        return Ok(crate::git::worktrees::prune_worktrees(</td></tr>
-<tr class="lf-code-row" data-line="1701"><td class="lf-ln lf-ln-single">1701</td><td>            main, current, ownership, all, true,</td></tr>
-<tr class="lf-code-row" data-line="1702"><td class="lf-ln lf-ln-single">1702</td><td>        )?);</td></tr>
-<tr class="lf-code-row" data-line="1703"><td class="lf-ln lf-ln-single">1703</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1704"><td class="lf-ln lf-ln-single">1704</td><td>    let paths: Vec&lt;_&gt; = crate::git::worktrees::list_porcelain(main)?</td></tr>
-<tr class="lf-code-row" data-line="1705"><td class="lf-ln lf-ln-single">1705</td><td>        .into_iter()</td></tr>
-<tr class="lf-code-row" data-line="1706"><td class="lf-ln lf-ln-single">1706</td><td>        .map(|(path, _)| path)</td></tr>
-<tr class="lf-code-row" data-line="1707"><td class="lf-ln lf-ln-single">1707</td><td>        .collect();</td></tr>
-<tr class="lf-code-row" data-line="1708"><td class="lf-ln lf-ln-single">1708</td><td>    let mut ids = loopflow_storage::sqlite::workspaces::read_workspace_ids(</td></tr>
-<tr class="lf-code-row" data-line="1709"><td class="lf-ln lf-ln-single">1709</td><td>        &amp;crate::store::database_path_from_env()?,</td></tr>
-<tr class="lf-code-row" data-line="1710"><td class="lf-ln lf-ln-single">1710</td><td>        &amp;paths,</td></tr>
-<tr class="lf-code-row" data-line="1711"><td class="lf-ln lf-ln-single">1711</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="1712"><td class="lf-ln lf-ln-single">1712</td><td>    .map_err(task_error)?;</td></tr>
-<tr class="lf-code-row" data-line="1713"><td class="lf-ln lf-ln-single">1713</td><td>    let report = crate::git::worktrees::prune_worktrees(main, current, ownership, all, false)?;</td></tr>
-<tr class="lf-code-row" data-line="1714"><td class="lf-ln lf-ln-single">1714</td><td>    end_removed_workspaces(</td></tr>
-<tr class="lf-code-row" data-line="1715"><td class="lf-ln lf-ln-single">1715</td><td>        report</td></tr>
-<tr class="lf-code-row" data-line="1716"><td class="lf-ln lf-ln-single">1716</td><td>            .removed</td></tr>
-<tr class="lf-code-row" data-line="1717"><td class="lf-ln lf-ln-single">1717</td><td>            .iter()</td></tr>
-<tr class="lf-code-row" data-line="1718"><td class="lf-ln lf-ln-single">1718</td><td>            .filter_map(|target| ids.remove(&amp;target.path)),</td></tr>
-<tr class="lf-code-row" data-line="1719"><td class="lf-ln lf-ln-single">1719</td><td>    )?;</td></tr>
-<tr class="lf-code-row" data-line="1720"><td class="lf-ln lf-ln-single">1720</td><td>    Ok(report)</td></tr>
-<tr class="lf-code-row" data-line="1721"><td class="lf-ln lf-ln-single">1721</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/worktrees.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/worktrees.rs</span><span class="lf-codeblock-range">:981-1003</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="981"><td class="lf-ln lf-ln-single">981</td><td>/// Record what removal would otherwise lose, source changes or a head no remote</td></tr>
-<tr class="lf-code-row" data-line="982"><td class="lf-ln lf-ln-single">982</td><td>/// has, as `refs/lf/pruned/&lt;branch&gt;/&lt;commit&gt;`.</td></tr>
-<tr class="lf-code-row" data-line="983"><td class="lf-ln lf-ln-single">983</td><td>fn save_unpublished(repo: &amp;Path, target: &amp;WorktreePruneTarget) -&gt; Result&lt;Option&lt;String&gt;, GitError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="984"><td class="lf-ln lf-ln-single">984</td><td>    let commit = if target.source_changes &gt; 0 {</td></tr>
-<tr class="lf-code-row" data-line="985"><td class="lf-ln lf-ln-single">985</td><td>        crate::git::snapshot_source_changes(&amp;target.path)?</td></tr>
-<tr class="lf-code-row" data-line="986"><td class="lf-ln lf-ln-single">986</td><td>    } else if is_published(repo, &amp;target.head)? {</td></tr>
-<tr class="lf-code-row" data-line="987"><td class="lf-ln lf-ln-single">987</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="988"><td class="lf-ln lf-ln-single">988</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="989"><td class="lf-ln lf-ln-single">989</td><td>        target.head.clone()</td></tr>
-<tr class="lf-code-row" data-line="990"><td class="lf-ln lf-ln-single">990</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="991"><td class="lf-ln lf-ln-single">991</td><td>    // A branch is already a valid ref name; a directory may not be.</td></tr>
-<tr class="lf-code-row" data-line="992"><td class="lf-ln lf-ln-single">992</td><td>    let name = target.branch.clone().unwrap_or_else(|| {</td></tr>
-<tr class="lf-code-row" data-line="993"><td class="lf-ln lf-ln-single">993</td><td>        let directory = target</td></tr>
-<tr class="lf-code-row" data-line="994"><td class="lf-ln lf-ln-single">994</td><td>            .path</td></tr>
-<tr class="lf-code-row" data-line="995"><td class="lf-ln lf-ln-single">995</td><td>            .file_name()</td></tr>
-<tr class="lf-code-row" data-line="996"><td class="lf-ln lf-ln-single">996</td><td>            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());</td></tr>
-<tr class="lf-code-row" data-line="997"><td class="lf-ln lf-ln-single">997</td><td>        crate::naming::sanitize_for_branch(directory.trim_start_matches(&#39;.&#39;))</td></tr>
-<tr class="lf-code-row" data-line="998"><td class="lf-ln lf-ln-single">998</td><td>    });</td></tr>
-<tr class="lf-code-row" data-line="999"><td class="lf-ln lf-ln-single">999</td><td>    let short = &amp;commit[..commit.len().min(12)];</td></tr>
-<tr class="lf-code-row" data-line="1000"><td class="lf-ln lf-ln-single">1000</td><td>    let reference = format!(&quot;refs/lf/pruned/{name}/{short}&quot;);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>save_unpublished</code> writes <code>refs/lf/pruned/&lt;branch&gt;/&lt;commit&gt;</code> exclusively for unpushed commits or dirty source changes — zero false positives on clean checkouts.</td></tr>
-<tr class="lf-code-row" data-line="1001"><td class="lf-ln lf-ln-single">1001</td><td>    git_stdout(repo, &amp;[&quot;update-ref&quot;, &amp;reference, &amp;commit])?;</td></tr>
-<tr class="lf-code-row" data-line="1002"><td class="lf-ln lf-ln-single">1002</td><td>    Ok(Some(reference))</td></tr>
-<tr class="lf-code-row" data-line="1003"><td class="lf-ln lf-ln-single">1003</td><td>}</td></tr>
-</tbody></table></div></div>
+<h3>Decision boundary &amp; user documentation</h3>
 
 <div class="lf-codeblock" data-path="rust/loopflow-storage/src/rental.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/rental.rs</span><span class="lf-codeblock-range">:822-923</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -819,32 +819,76 @@ pub fn free_machine&lt;&#39;a&gt;(</td></tr>
@@ -1467,7 +1423,7 @@ finished Task, silent discard on <code>refs/lf/pruned/*</code>).</p>
 <tr class="lf-add lf-code-row" data-line="914"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">914</td><td class="lf-sign">+</td><td>        ));</td></tr>
 <tr class="lf-add lf-code-row" data-line="915"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">915</td><td class="lf-sign">+</td><td>    }</td></tr>
 <tr class="lf-add lf-code-row" data-line="916"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">916</td><td class="lf-sign">+</td><td>    if !force &amp;&amp; (!holdings.remote.unpushed.is_empty() || !holdings.remote.unknown.is_empty()) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Decision boundary is clean: <code>GiveBack::Refuse { unpushed, unknown }</code> guards explicit end, soft deadline, and drained return uniformly unless <code>--force</code>.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Uniform fail-closed guard across explicit <code>end</code>, soft deadline, and drained return unless <code>--force</code>.</td></tr>
 <tr class="lf-add lf-code-row" data-line="917"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">917</td><td class="lf-sign">+</td><td>        return GiveBack::Refuse {</td></tr>
 <tr class="lf-add lf-code-row" data-line="918"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">918</td><td class="lf-sign">+</td><td>            unpushed: holdings.remote.unpushed.clone(),</td></tr>
 <tr class="lf-add lf-code-row" data-line="919"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">919</td><td class="lf-sign">+</td><td>            unknown: holdings.remote.unknown.clone(),</td></tr>
@@ -1477,80 +1433,66 @@ finished Task, silent discard on <code>refs/lf/pruned/*</code>).</p>
 <tr class="lf-ctx lf-code-row" data-old-line="879" data-line="923"><td class="lf-ln lf-ln-old">879</td><td class="lf-ln lf-ln-new">923</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
 
-<h2>Findings &amp; open questions</h2>
+<div class="lf-codeblock" data-path="docs/ops.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/ops.md</span><span class="lf-codeblock-range">:407-434</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -400,11 +400,37 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="407"><td class="lf-ln lf-ln-old">407</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>  can lose notes still on the sandbox.</td></tr>
+<tr class="lf-add lf-code-row" data-line="407"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">407</td><td class="lf-sign">+</td><td>- **Give-back protection.** Before deleting a rental — on either</td></tr>
+<tr class="lf-add lf-code-row" data-line="408"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">408</td><td class="lf-sign">+</td><td>  `lf machine ondemand end &lt;label&gt;` or automatic return — Loopflow inspects</td></tr>
+<tr class="lf-add lf-code-row" data-line="409"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">409</td><td class="lf-sign">+</td><td>  every registered repository, live Workspace, and linked Git worktree on</td></tr>
+<tr class="lf-add lf-code-row" data-line="410"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">410</td><td class="lf-sign">+</td><td>  the sandbox. Unforced return is refused when any checkout holds uncommitted</td></tr>
+<tr class="lf-add lf-code-row" data-line="411"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">411</td><td class="lf-sign">+</td><td>  edits, untracked files, local-only commits (including on a linked checkout,</td></tr>
+<tr class="lf-add lf-code-row" data-line="412"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">412</td><td class="lf-sign">+</td><td>  detached `HEAD`, unchecked-out local branch, or `refs/lf/pruned/*`), or Git</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Names <code>refs/lf/pruned/*</code> as protected and narrows the exclusion to <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="413"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">413</td><td class="lf-sign">+</td><td>  stashes; when the</td></tr>
+<tr class="lf-add lf-code-row" data-line="414"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">414</td><td class="lf-sign">+</td><td>  rental&#39;s checkout inventory cannot be verified (for example, an unreachable</td></tr>
+<tr class="lf-add lf-code-row" data-line="415"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">415</td><td class="lf-sign">+</td><td>  sandbox, broken `.git` directory, or missing/prunable worktree); or when</td></tr>
+<tr class="lf-add lf-code-row" data-line="416"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">416</td><td class="lf-sign">+</td><td>  the final copy fails:</td></tr>
+<tr class="lf-add lf-code-row" data-line="417"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">417</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="418"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">418</td><td class="lf-sign">+</td><td>  ```text</td></tr>
+<tr class="lf-add lf-code-row" data-line="419"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">419</td><td class="lf-sign">+</td><td>  $ lf machine ondemand end modal-1</td></tr>
+<tr class="lf-add lf-code-row" data-line="420"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">420</td><td class="lf-sign">+</td><td>  modal-1 holds the only copy of: /home/ubuntu/.lf/workspaces/app/loo-570 1 commit(s) not on a remote; push it, or `lf machine ondemand end modal-1 --force` discards it</td></tr>
+<tr class="lf-add lf-code-row" data-line="421"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">421</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="422"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">422</td><td class="lf-sign">+</td><td>  $ lf machine ondemand end modal-2</td></tr>
+<tr class="lf-add lf-code-row" data-line="423"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">423</td><td class="lf-sign">+</td><td>  modal-2 could not verify clean inventory: /home/ubuntu/.lf/workspaces/app/loo-571 prunable worktree; check it, or `lf machine ondemand end modal-2 --force` discards it</td></tr>
+<tr class="lf-add lf-code-row" data-line="424"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">424</td><td class="lf-sign">+</td><td>  ```</td></tr>
+<tr class="lf-add lf-code-row" data-line="425"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">425</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="426"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">426</td><td class="lf-sign">+</td><td>  Gitignored working notes under `.lf/scratch/` (which are copied home from</td></tr>
+<tr class="lf-add lf-code-row" data-line="427"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">427</td><td class="lf-sign">+</td><td>  every inspected checkout before deletion) and internal `refs/lf/scratch/*`</td></tr>
+<tr class="lf-add lf-code-row" data-line="428"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">428</td><td class="lf-sign">+</td><td>  and `refs/lf/turns/*` refs do not block give-back. Pass `--force` to discard</td></tr>
+<tr class="lf-add lf-code-row" data-line="429"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">429</td><td class="lf-sign">+</td><td>  listed unpushed or</td></tr>
+<tr class="lf-add lf-code-row" data-line="430"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">430</td><td class="lf-sign">+</td><td>  unverified work and delete the sandbox anyway. Refusal keeps the sandbox</td></tr>
+<tr class="lf-add lf-code-row" data-line="431"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">431</td><td class="lf-sign">+</td><td>  running only until its provider hard deadline or spending cap; a provider</td></tr>
+<tr class="lf-add lf-code-row" data-line="432"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">432</td><td class="lf-sign">+</td><td>  deadline or preemption still ends the sandbox and can lose unpushed work</td></tr>
+<tr class="lf-add lf-code-row" data-line="433"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">433</td><td class="lf-sign">+</td><td>  or uncopied notes.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="408" data-line="434"><td class="lf-ln lf-ln-old">408</td><td class="lf-ln lf-ln-new">434</td><td class="lf-sign"> </td><td>- If the provider already ended the sandbox, `lf machine ondemand end modal-1` settles it</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="409" data-line="435"><td class="lf-ln lf-ln-old">409</td><td class="lf-ln lf-ln-new">435</td><td class="lf-sign"> </td><td>  without `--force` and brings its Tasks back to your Machine. Ended rentals</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="410" data-line="436"><td class="lf-ln lf-ln-old">410</td><td class="lf-ln lf-ln-new">436</td><td class="lf-sign"> </td><td>  leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`</td></tr>
+</tbody></table></div></div>
 
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Allow cleanly pruned finished Tasks in missing_workspaces</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>this work</em> (small — ~10 lines + unit test).</p>
-  <p>In <code>recovery.rs:895-922</code>, accept <code>task.completed_at.is_some()</code> (with no
-  move in flight and repo inspected) alongside <code>owner_elsewhere(&amp;here)</code> so a clean
-  rental whose finished Task was pruned by <code>lf wt prune</code> is not permanently stuck on
-  <code>missing live Workspace</code>.</p>
-</div>
-  <div data-choice="f1" data-label="Allow cleanly pruned finished Tasks in missing_workspaces">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
+<h2>Deferred findings &amp; open questions</h2>
 
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Stop scan_workspace_root from descending into depth-1 checkouts</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>this work</em> (small — ~6 lines + submodule unit test).</p>
-  <p>Once <code>slot</code> has a <code>.git</code> marker, it is a checkout rather than a
-  <code>&lt;repo-slot&gt;</code> container. Skipping its subdirectories prevents walking into source
-  trees and misclassifying top-level Git submodules as broken worktrees.</p>
-</div>
-  <div data-choice="f2" data-label="Stop scan_workspace_root from descending into depth-1 checkouts">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Protect unpushed commits under refs/lf/pruned/*</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>this work</em> (small — ~20 lines + test + 1-line doc update in <code>docs/ops.md</code>).</p>
-  <p>Check <code>--glob=refs/lf/pruned/* --not --remotes</code> so unpushed work saved by
-  <code>lf wt prune</code> refuses unforced give-back just like <code>refs/stash</code>, while
-  <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code> stay ignored.</p>
-</div>
-  <div data-choice="f3" data-label="Protect unpushed commits under refs/lf/pruned/*">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
+<p>No findings remain for <em>this work</em>. The items below are non-blocking and recorded under
+<code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for <code>compress</code> or
+<code>ship-review</code>:</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Extract holdings.rs and deduplicate liveness + worktree helpers</span>
+    <span class="lf-decision-title">Extract holdings.rs and deduplicate liveness, worktree, and Task-ended helpers</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>deferred / compress or separate outcome</em> (medium — refactor only).</p>
-  <p><code>recovery.rs</code> grew to 2,177 lines and duplicates <code>legacy_ready_path</code> /
-  porcelain parsing from <code>git/worktrees.rs</code> plus <code>RecordedProcess</code> liveness
-  (probing reserved agent holders twice and counting a post-boot <code>pid = NULL</code>
-  <code>run_step</code> even if its parent <code>graph_run</code> died). Safe today (fails
-  conservative on drained return), so defer out of the blocking loop.</p>
+  <p><strong>Scope:</strong> <em>separate outcome / compress</em> (medium — refactor only).</p>
+  <p><code>recovery.rs</code> (2,376 lines) duplicates <code>legacy_ready_path</code> / porcelain
+  parsing from <code>git/worktrees.rs</code> and <code>RecordedProcess</code> checks from
+  <code>process/os_process.rs</code> (probing reserved agent holders twice and counting post-boot
+  <code>pid = NULL</code> <code>run_steps</code> even if their parent <code>graph_run</code> died).
+  In the same pass, <code>discover_checkouts</code> can switch from
+  <code>t.completed_at.is_some()</code> to the single-owner <code>sqlite.task_state(task)</code>
+  predicate (<code>Done | Abandoned</code>) so it matches <code>held_in</code> and
+  <code>work_finished_at</code> even if a tracker-completed or manually-pruned abandoned Task lacks
+  <code>completed_at</code>.</p>
 </div>
-  <div data-choice="f4" data-label="Extract holdings.rs and deduplicate liveness + worktree helpers">
+  <div data-choice="f4" data-label="Extract holdings.rs and deduplicate liveness, worktree, and Task-ended helpers">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1564,7 +1506,7 @@ finished Task, silent discard on <code>refs/lf/pruned/*</code>).</p>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>separate outcome</em> (product policy choice, not Q3a).</p>
+  <p><strong>Scope:</strong> <em>separate outcome</em> (product policy choice, outside Q3a).</p>
   <p>Today <code>rental::give_back</code> lets explicit <code>lf machine ondemand end</code> and
   <code>soft_deadline</code> delete a clean rental even when <code>live_processes &gt; 0</code>
   (documented in <code>.lf/scratch/questions.md</code> #5). Soft deadline must proceed because the
@@ -1588,12 +1530,18 @@ finished Task, silent discard on <code>refs/lf/pruned/*</code>).</p>
   when one repo is broken; leaving it best-effort after unforced <code>local_holdings</code> already
   gated <code>unknown</code> is the safer trade-off until export and holdings share one command or
   explicitly accept a best-effort flag.</li>
+  <li><strong>Legacy <code>~/src/&lt;repo&gt;.ready</code> in <code>scan_repo_root</code>:</strong>
+  Modern <code>~/.lf/workspaces/&lt;repo-slot&gt;/.ready</code> warm caches are skipped in both
+  <code>scan_workspace_root</code> and <code>git_worktree_list</code>; a legacy sibling
+  <code>~/src/&lt;repo&gt;.ready</code> added via <code>scan_repo_root</code> still enters
+  <code>extra_checkouts</code>. Fresh rentals do not create legacy <code>.ready</code> paths, and a
+  clean detached cache at <code>origin/main</code> still passes.</li>
   <li><strong>Non-Loopflow processes on a rental:</strong> an ad-hoc shell or manually launched editor
   not recorded in SQLite is not counted in <code>live_processes</code>; any edits it makes to disk
   are still caught by the Git status/commit checks.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/9ecb07-protect-unpushed-and","work":{"kind":"task","issue":"9ecb07"},"steer":{"kind":"work","work_id":"9ecb072c-b5f5-84d5-8af6-a2bd6c667700"},"operations":[],"base":"3c1def20e6c5cd2b4b47119e2f1079e31aae7072","head":"d0321b6883","path":".lf/scratch/concept-review.html","build_id":"aed57814bf8a5350","controls":[{"kind":"choice","id":"f1","label":"Allow cleanly pruned finished Tasks in missing_workspaces","reference":"`.lf/scratch/concept-review.html` § Allow cleanly pruned finished Tasks in missing_workspaces: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Stop scan_workspace_root from descending into depth-1 checkouts","reference":"`.lf/scratch/concept-review.html` § Stop scan_workspace_root from descending into depth-1 checkouts: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Protect unpushed commits under refs/lf/pruned/*","reference":"`.lf/scratch/concept-review.html` § Protect unpushed commits under refs/lf/pruned/*: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Extract holdings.rs and deduplicate liveness + worktree helpers","reference":"`.lf/scratch/concept-review.html` § Extract holdings.rs and deduplicate liveness + worktree helpers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Explicit lf machine ondemand end while live_processes > 0 on a clean checkout","reference":"`.lf/scratch/concept-review.html` § Explicit lf machine ondemand end while live_processes > 0 on a clean checkout: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":35,"min_revision":35}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/9ecb07-protect-unpushed-and","work":{"kind":"task","issue":"9ecb07"},"steer":{"kind":"work","work_id":"9ecb072c-b5f5-84d5-8af6-a2bd6c667700"},"operations":[],"base":"3c1def20e6c5cd2b4b47119e2f1079e31aae7072","head":"e7326ce314","path":".lf/scratch/concept-review.html","build_id":"1f71f7431e051619","controls":[{"kind":"choice","id":"f4","label":"Extract holdings.rs and deduplicate liveness, worktree, and Task-ended helpers","reference":"`.lf/scratch/concept-review.html` § Extract holdings.rs and deduplicate liveness, worktree, and Task-ended helpers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Explicit lf machine ondemand end while live_processes > 0 on a clean checkout","reference":"`.lf/scratch/concept-review.html` § Explicit lf machine ondemand end while live_processes > 0 on a clean checkout: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":35,"min_revision":35}}</script>
 <script>
 (function () {
   "use strict";

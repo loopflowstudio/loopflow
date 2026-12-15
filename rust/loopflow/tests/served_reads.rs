@@ -3746,6 +3746,15 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
     let _stop = Stop(home);
     cli(&["server", "hold"]);
     assert!(!status().unwrap().listening);
+    {
+        let store = loopflow_execution::store::opening::open_read_only_validated(&db).unwrap();
+        let conn = store.conn.lock().unwrap();
+        assert!(conn.is_readonly("history").unwrap());
+        let version: i64 = conn
+            .query_row("PRAGMA history.user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 6);
+    }
     let rename = || {
         Operation::Write(Write::SessionRename {
             session_id: session.into(),
@@ -3952,4 +3961,41 @@ fn held_server_reads_never_initialize_a_missing_file_or_finish_a_migration() {
         before
     );
     assert!(!home.path().join("history.db").exists());
+}
+
+#[test]
+fn work_reads_with_absent_or_empty_history() {
+    let repo = TestRepo::new();
+    for empty in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let history = home.join("history.db");
+        let cli = |args: &[&str]| read(repo.path(), home, args, None);
+        if empty {
+            fs::write(&history, []).unwrap();
+        }
+        cli(&["work", "create", "--title", "Probe history", "--json"]);
+        assert!(cli(&["work", "ls", "--json"]).contains("Probe history"));
+        fs::remove_file(&history).unwrap();
+        if empty {
+            fs::write(&history, []).unwrap();
+        }
+        let check_work = || {
+            assert!(cli(&["work", "ls", "--json"]).contains("Probe history"));
+            if empty {
+                assert!(fs::read(&history).unwrap().is_empty());
+            } else {
+                assert!(!history.exists());
+            }
+        };
+        check_work();
+
+        // Ordinary Machine and Session reads can initialize history.
+        // Under the hold they must leave even an empty file untouched.
+        cli(&["server", "hold"]);
+        let machines: Value = serde_json::from_str(&cli(&["machine", "state", "--json"])).unwrap();
+        assert_eq!(machines[0]["reading"]["kind"], "live", "{machines}");
+        cli(&["session", "ls", "--json"]);
+        check_work();
+    }
 }

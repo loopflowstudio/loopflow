@@ -349,8 +349,9 @@ fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
     conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
     crate::instrumentation::record_connection_open();
     crate::instrumentation::observe_sqlite(&conn);
-    conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
     crate::history::attach(&conn, path);
+    conn.pragma_update(None, "query_only", true)?;
     Ok(conn)
 }
 

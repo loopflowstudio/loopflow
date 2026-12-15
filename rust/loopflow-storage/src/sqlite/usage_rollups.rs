@@ -540,6 +540,9 @@ impl SqliteStore {
                 let snapshot = conn.savepoint()?;
                 optional_history(|| {
                     attach_history(&snapshot, &path)?;
+                    if crate::history::uninitialized(&snapshot)? {
+                        return Ok(TokenUsage::UNREPORTED);
+                    }
                     let sql = format!(
                         "SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1"
                     );
@@ -706,6 +709,9 @@ mod tests {
             let _ = std::fs::remove_file(format!("{}{suffix}", history.display()));
         }
         assert_eq!(store.session_usage("fixture").unwrap(), unreported);
+        std::fs::write(&history, []).unwrap();
+        assert_eq!(store.session_usage("fixture").unwrap(), unreported);
+        assert_eq!(std::fs::metadata(history).unwrap().len(), 0);
     }
 
     fn days() -> (Date, Date) {

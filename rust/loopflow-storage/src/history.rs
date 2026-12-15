@@ -431,17 +431,23 @@ fn commit<T>(
 
 /// Attach the history of the store at `store` to `conn` read-only as
 /// `history`, so readers name `history.session_history` and `history.turns`,
-/// creating a missing file only on a writable open. An unreachable file is
-/// a recording gap, never a failed open: readers then see it empty.
+/// initializing absent or empty history only on a writable open. Readers
+/// see an unreachable file as empty and we record the gap.
 pub(crate) fn attach(conn: &Connection, store: &Path) {
     let attached = (|| -> StoreResult<()> {
-        if !history_path(store).exists() {
-            if conn.is_readonly("main")? {
-                attach_empty(conn);
+        if history_path(store).exists() {
+            attach_existing(conn, store)?;
+            // SQLite can attach a file before its creator commits the schema.
+            if !uninitialized(conn)? {
                 return Ok(());
             }
-            open_writer(store)?;
+            conn.execute_batch("DETACH history")?;
         }
+        if conn.is_readonly("main")? {
+            attach_empty(conn);
+            return Ok(());
+        }
+        open_writer(store)?;
         attach_existing(conn, store)
     })();
     if let Err(error) = attached {
@@ -458,6 +464,15 @@ pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()
         [read_only_uri(&history_path(store))],
     )?;
     Ok(())
+}
+
+/// A new file can be attached without any tables. Keep a partial or
+/// incompatible schema visible so a read error isn't mistaken for no data.
+pub(crate) fn uninitialized(conn: &Connection) -> StoreResult<bool> {
+    Ok(!conn.table_exists(Some(ALIAS), "turns")?
+        && !conn
+            .prepare("SELECT 1 FROM history.sqlite_schema LIMIT 1")?
+            .exists([])?)
 }
 
 /// The generation of the attached file, absent on pre-v6 history.
@@ -484,18 +499,12 @@ pub(crate) fn upgrade_existing(store: &Path) -> StoreResult<()> {
 /// An empty in-memory history, for a store without a file beside which to
 /// keep it.
 pub(crate) fn attach_empty(conn: &Connection) {
-    // A read-only store connection is `query_only`; its empty history is not
-    // a write to anything the person keeps.
-    let attached = (|| -> StoreResult<()> {
-        let query_only: bool = conn.pragma_query_value(None, "query_only", |row| row.get(0))?;
-        conn.execute_batch(&format!(
-            "PRAGMA query_only=OFF; ATTACH ':memory:' AS {ALIAS}; {} PRAGMA query_only={};",
-            schema(&format!("{ALIAS}.")),
-            if query_only { "ON" } else { "OFF" },
-        ))?;
-        Ok(())
-    })();
-    if let Err(error) = attached {
+    // A plain ':memory:' attachment inherits SQLITE_OPEN_READ_ONLY from
+    // main. Explicit memory mode lets us build just this private schema.
+    if let Err(error) = conn.execute_batch(&format!(
+        "ATTACH 'file::memory:?mode=memory' AS {ALIAS}; {}",
+        schema(&format!("{ALIAS}.")),
+    )) {
         RecordingGap::default().note(&format!("empty {FILE}"), &error);
     }
 }
@@ -585,6 +594,38 @@ mod tests {
             )?;
             Ok(tx.last_insert_rowid())
         })
+    }
+
+    #[test]
+    fn a_read_only_open_sees_history_initialized_after_an_empty_read() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        let read = || SqliteStore::open_read_only(&path, crate::test_fixture::key).unwrap();
+        {
+            let store = read();
+            let conn = store.conn.lock().unwrap();
+            let count: i64 = conn
+                .query_row("SELECT count(*) FROM history.turns", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(count, 0);
+            assert!(conn.execute("DELETE FROM history.turns", []).is_err());
+        }
+        assert!(!history_path(&path).exists());
+        let writer = crate::test_fixture::open(&path).unwrap();
+        writer.execute_history(
+            "INSERT INTO turns(session_id,provider_thread,provider_turn) VALUES('s','chat','first')",
+            [],
+        ).unwrap();
+        let store = read();
+        let conn = store.conn.lock().unwrap();
+        assert!(conn.is_readonly("history").unwrap());
+        let turn: String = conn
+            .query_row("SELECT provider_turn FROM history.turns", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(turn, "first");
     }
 
     #[test]

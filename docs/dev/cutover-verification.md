@@ -5,17 +5,25 @@ both pass. `lf server resume` starts recovery and external work immediately.
 
 ## Before switching either Machine
 
-1. Follow the [writer inventory and exclusion procedure](cutover-writers.md)
-   (C.2.1, Task `ed2bc9`). The released `0.16.1+a9c2ac935` can write a store
-   ahead of its catalog and ignores the hold. Keep old writers, Loopflow
-   Desktop, scheduled updates and cleanup stopped throughout verification.
-2. Follow the [paired rollback checklist](cutover-rollback.md) (Task `7dddca`).
-   Save both verified bundle paths. The automatic migration clone omits
-   `history.db` and can disappear at settlement. On failure, keep both
-   Machines stopped or held and use the paired restore procedure.
-3. Use an independent Bash shell on each Machine with the default account
-   home, `sqlite3`, `jq`, `shasum` and Python 3. Keep output private. Stop
-   on a failed check, missing evidence or an unexpected writer.
+Use the reviewed checkout for [Step 6](reference-cutover.md) on each
+Machine. Stop on a failed check, an unexpected writer or missing evidence,
+including either checklist or the rollback tool. Work in an independent
+Bash shell with the default account home, `sqlite3`, `jq`, `shasum` and
+Python 3. Keep output private.
+
+1. Record the original installation, server digest, socket, loaded jobs
+   and schedule settings **before** stopping anything. Use the pre-cutover
+   checklist in `docs/dev/cutover-rollback.md` (Task `7dddca`) and the writer
+   inventory in `docs/dev/cutover-writers.md` (C.2.1, Task `ed2bc9`).
+2. Freeze launches, drain both Machines and complete the pre-switch writer
+   checks. The released `0.16.1+a9c2ac935` can write a store ahead of its
+   catalog and ignores the hold. Keep old writers, Loopflow Desktop,
+   scheduled updates and cleanup stopped throughout verification.
+3. With both Machines stopped, follow the rollback checklist to snapshot
+   and verify both bundles using `scripts/cutover_rollback.py`. Save both
+   paths. The automatic migration clone omits `history.db` and can disappear
+   at settlement. On failure, keep both Machines stopped or held and use
+   the paired restore procedure.
 
 ## How a verification hold works
 
@@ -25,9 +33,11 @@ A Machine home is held whenever `<LF_HOME>/verification-hold` exists beside
 Every candidate start honors the hold, including starts by `launchd`,
 `systemd`, `lf install server`, Loopflow Desktop or a peer's `lf server connect`.
 The server binds only the local Unix socket (mode `0600`). It opens the
-store read-only, attaches history read-only and skips the workers in step 4.
-It also skips terminal adoption, login-shell capture, transcript watching
-and outbound SSH.
+store and existing history read-only. If history is absent or empty,
+reads use an empty schema in memory. Both rehearsal Machines had history,
+so unexpected missing or empty history stops this cutover even if reads pass.
+The held server skips the workers in step 4 as well as terminal adoption,
+login-shell capture, transcript watching and outbound SSH.
 
 The server admits status, diagnostics and one-shot verification reads.
 Writes, subscriptions, peer requests, plan sync and harness discovery
@@ -216,9 +226,14 @@ lf machine doctor --json | jq -e '
   | .store'
 ```
 
-Match Doctor's `store.database_path` and `store.build_source_revision` to the
-approved home and revision. During the hold, use the manual inventory for
-strays and old binaries. Doctor runs those checks only after resume.
+A held server can report `ready`. Confirm the hold with Doctor and the
+subscription probe below. Match Doctor's `store.database_path` and
+`store.build_source_revision` to the approved home and revision.
+
+For the post-switch writer checks, held Doctor reports only `store` and
+`verification-hold`. Repeat `cutover_inventory` from the writer checklist
+and match every process and open database handle to the approved build.
+Run Doctor's `lf-binaries` and `strays` checks after resume.
 
 ### Store integrity, ledger frontier, and current-table checks
 
@@ -385,7 +400,7 @@ PYTHON
 
 ### Repeat across a restart
 
-Use the [writer inventory](cutover-writers.md) to identify the held server.
+Use `cutover_inventory` to identify the held server.
 Send `SIGTERM` to the verified PID, wait for its exit and confirm the old
 socket is gone or a new held instance owns it. If the supervisor has not
 restarted it, run `lf install server`. Save `previous=$instance`, repeat

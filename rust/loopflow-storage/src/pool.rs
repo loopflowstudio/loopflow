@@ -166,7 +166,9 @@ impl Drop for PoolLease {
         let Ok(conn) = mutex.into_inner() else {
             return;
         };
-        if !conn.is_autocommit() {
+        // Only real history is attached read-only. A private empty schema
+        // would hide any history initialized before the next open.
+        if !conn.is_autocommit() || !matches!(conn.is_readonly("history"), Ok(true)) {
             return;
         }
         // Skip pooling if the database file was removed or replaced on disk.

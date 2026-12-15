@@ -634,9 +634,28 @@ fn message(text: impl Into<String>) -> TrackerError {
     TrackerError::Message(text.into())
 }
 
-/// A Loopflow comment's visible text as Asana returns it: the markdown its rich
-/// text reads back as.
-pub(crate) fn comment_markdown(text: &str) -> String {
+/// A comment without Loopflow's hidden `<!-- loopflow-… -->` markers, which
+/// Asana would otherwise show.
+fn visible_text(body: &str) -> String {
+    let mut text = String::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("<!-- loopflow-") {
+        text.push_str(&rest[..start]);
+        rest = match rest[start..].find("-->") {
+            Some(end) => &rest[start + end + 3..],
+            None => "",
+        };
+    }
+    text.push_str(rest);
+    text.trim().to_string()
+}
+
+/// Use the same rendering to post a comment and recognize a possible echo.
+pub(crate) fn comment_markdown(body: &str) -> String {
+    story_markdown(&visible_text(body))
+}
+
+fn story_markdown(text: &str) -> String {
     rich_text::to_markdown(&rich_text::to_html(text))
 }
 
@@ -652,6 +671,17 @@ fn completed(target: &str) -> TrackerResult<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_text_hides_loopflow_markers() {
+        assert_eq!(
+            visible_text(
+                "Ship it\n\n<!-- loopflow-requester:\"Jack\" -->\n\n<!-- loopflow-steer:1 -->"
+            ),
+            "Ship it"
+        );
+        assert_eq!(visible_text("<!-- other --> kept"), "<!-- other --> kept");
+    }
 
     #[test]
     fn team_gids_read_from_urls_and_bare_ids() {

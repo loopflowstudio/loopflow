@@ -398,21 +398,24 @@ fn asana_follow_up_is_created_as_a_subtask_of_its_parent() {
     });
 }
 
+fn comment_task(repo: &Path, title: &str) -> Task {
+    crate::ops::task::task_create(
+        repo,
+        None,
+        Some(title.into()),
+        None,
+        Default::default(),
+        None,
+        None,
+    )
+    .unwrap()
+}
+
 #[test]
 fn asana_status_title_and_comments_write_back_to_the_mirrored_task() {
     with_asana(|runtime, fixture, repo, state| {
-        let saved = crate::ops::task::task_create(
-            repo,
-            None,
-            Some("Write back".into()),
-            None,
-            crate::ops::task::TaskAdoptionOptions::default(),
-            Default::default(),
-            None,
-        )
-        .unwrap();
-        let id = saved.tracker_id.clone().unwrap();
-        let id = id.as_str();
+        let saved = comment_task(repo, "Write back");
+        let id = saved.tracker_id.as_ref().unwrap().as_str();
 
         crate::ops::task::task_complete(repo, saved.id.as_str(), None, None).unwrap();
         assert_eq!(mirrored(runtime, &state, id)["completed"], true);
@@ -448,15 +451,8 @@ fn asana_status_title_and_comments_write_back_to_the_mirrored_task() {
             &fixture.store,
             repo.to_str().unwrap(),
         ));
-        let task = runtime
-            .block_on(fixture.store.get_task(&saved.id))
-            .unwrap()
-            .unwrap();
         runtime
-            .block_on(crate::ops::tracker_events::refresh_task_comments(
-                &fixture.store,
-                &task,
-            ))
+            .block_on(refresh_task_comments(&fixture.store, &saved))
             .unwrap();
         let thread = runtime.block_on(state.lock()).stories[id].clone();
         assert_eq!(thread.len(), 1);
@@ -642,27 +638,11 @@ fn asana_outage_keeps_the_local_save_and_publishes_once_on_retry() {
 #[test]
 fn asana_comments_and_edits_by_people_become_task_direction() {
     with_asana(|runtime, fixture, repo, state| {
-        let saved = crate::ops::task::task_create(
-            repo,
-            None,
-            Some("Take direction".into()),
-            None,
-            crate::ops::task::TaskAdoptionOptions::default(),
-            Default::default(),
-            None,
-        )
-        .unwrap();
+        let saved = comment_task(repo, "Take direction");
         let id = saved.tracker_id.clone().unwrap().as_str().to_string();
-        let task = runtime
-            .block_on(fixture.store.get_task(&saved.id))
-            .unwrap()
-            .unwrap();
         let refresh = || {
             runtime
-                .block_on(crate::ops::tracker_events::refresh_task_comments(
-                    &fixture.store,
-                    &task,
-                ))
+                .block_on(refresh_task_comments(&fixture.store, &saved))
                 .unwrap()
         };
         refresh();
@@ -1122,20 +1102,6 @@ fn owned_asana_projects_in_one_team_receive_their_own_direction() {
     });
 }
 
-fn comment_task(fixture: &Fixture, repo: &Path) -> Task {
-    let saved = crate::ops::task::task_create(
-        repo,
-        None,
-        Some("Discuss retries".into()),
-        None,
-        Default::default(),
-        Default::default(),
-        None,
-    )
-    .unwrap();
-    fixture.store.sqlite.task(&saved.id).unwrap().unwrap()
-}
-
 async fn coworker_story(state: &Shared, task: &Task, text: &str) {
     let mut asana = state.lock().await;
     let created = asana.tick();
@@ -1173,7 +1139,7 @@ async fn observe_thread(
 #[test]
 fn distinct_comment_ids_keep_both_asana_stories_and_a_coworkers_identical_reply() {
     with_asana(|runtime, fixture, repo, state| {
-        let task = comment_task(fixture, repo);
+        let task = comment_task(repo, "Discuss retries");
         let repo = repo.to_str().unwrap();
         runtime.block_on(async {
             let first = fixture.save_retry(&task);
@@ -1215,9 +1181,12 @@ fn distinct_comment_ids_keep_both_asana_stories_and_a_coworkers_identical_reply(
 
 #[test]
 fn distinct_comment_ids_keep_the_second_asana_send_uncertain() {
-    for failure in [StoryFailure::AfterAppend, StoryFailure::BeforeAppend] {
+    for (failure, expected_stories) in [
+        (StoryFailure::AfterAppend, 2),
+        (StoryFailure::BeforeAppend, 1),
+    ] {
         with_asana(|runtime, fixture, repo, state| {
-            let task = comment_task(fixture, repo);
+            let task = comment_task(repo, "Discuss retries");
             let repo = repo.to_str().unwrap();
             runtime.block_on(async {
                 let drain = || drain_repository(&fixture.store, repo, Scope::All);
@@ -1258,46 +1227,16 @@ fn distinct_comment_ids_keep_the_second_asana_send_uncertain() {
                     .iter()
                     .filter(|s| s["html_text"] == "<body>retry</body>")
                     .count();
-                assert_eq!(
-                    committed,
-                    if failure == StoryFailure::AfterAppend {
-                        2
-                    } else {
-                        1
-                    }
-                );
+                assert_eq!(committed, expected_stories);
             });
         });
     }
 }
 
 #[test]
-fn distinct_comment_ids_do_not_claim_an_asana_story_for_a_sent_comment() {
-    with_asana(|runtime, fixture, repo, state| {
-        let task = comment_task(fixture, repo);
-        let id = fixture.save_retry(&task);
-        let sent = fixture.comment_actions(&task).pop().unwrap();
-        assert!(fixture.store.sqlite.attempt_tracker_action(&sent).unwrap());
-        runtime.block_on(async {
-            coworker_story(&state, &task, "retry").await;
-            observe_thread(
-                fixture,
-                repo.to_str().unwrap(),
-                &task,
-                &state,
-                &[&id],
-                &[&id],
-            )
-            .await;
-            assert_eq!(state.lock().await.story_posts, 0);
-        });
-    });
-}
-
-#[test]
 fn distinct_comment_ids_preserve_legacy_asana_echo_suppression_without_claiming_a_new_send() {
     with_asana(|runtime, fixture, repo, state| {
-        let task = comment_task(fixture, repo);
+        let task = comment_task(repo, "Discuss retries");
         let first = fixture.save_retry(&task);
         let old = fixture.comment_actions(&task).pop().unwrap();
         fixture
@@ -1331,7 +1270,9 @@ fn distinct_comment_ids_preserve_legacy_asana_echo_suppression_without_claiming_
             .await;
             let actions = fixture.comment_actions(&task);
             assert_eq!(actions[0].remote_id.as_ref(), Some(&first));
-            assert_eq!(actions[1].remote_id.as_deref(), Some("81"));
+            let asana = state.lock().await;
+            let stories = &asana.stories[task.tracker_id.as_ref().unwrap().as_str()];
+            assert_eq!(actions[1].remote_id.as_deref(), stories[1]["gid"].as_str());
         });
     });
 }
@@ -1339,7 +1280,7 @@ fn distinct_comment_ids_preserve_legacy_asana_echo_suppression_without_claiming_
 #[test]
 fn distinct_comment_ids_retry_a_rate_limited_asana_post() {
     with_asana(|runtime, fixture, repo, state| {
-        let task = comment_task(fixture, repo);
+        let task = comment_task(repo, "Discuss retries");
         let id = fixture.save_retry(&task);
         runtime.block_on(async {
             state.lock().await.next_story_failure = Some(StoryFailure::RateLimit);
@@ -1362,13 +1303,24 @@ fn distinct_comment_ids_retry_a_rate_limited_asana_post() {
 fn distinct_comment_ids_manual_sync_neither_resends_nor_confirms_by_text() {
     for matching_story in [false, true] {
         with_asana(|runtime, fixture, repo, state| {
-            let task = comment_task(fixture, repo);
+            let task = comment_task(repo, "Discuss retries");
             let id = fixture.save_retry(&task);
             // Simulate interruption after recording the attempt, before saving a reply.
             let sent = fixture.comment_actions(&task).pop().unwrap();
             assert!(fixture.store.sqlite.attempt_tracker_action(&sent).unwrap());
             if matching_story {
-                runtime.block_on(coworker_story(&state, &task, "retry"));
+                runtime.block_on(async {
+                    coworker_story(&state, &task, "retry").await;
+                    observe_thread(
+                        fixture,
+                        repo.to_str().unwrap(),
+                        &task,
+                        &state,
+                        &[&id],
+                        &[&id],
+                    )
+                    .await;
+                });
             }
             let status = crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
             assert!(status.contains("story ID"), "{status}");
@@ -1381,7 +1333,7 @@ fn distinct_comment_ids_manual_sync_neither_resends_nor_confirms_by_text() {
 #[test]
 fn distinct_comment_ids_keep_an_incoming_asana_story_separate_from_a_queued_comment() {
     with_asana(|runtime, fixture, repo, state| {
-        let task = comment_task(fixture, repo);
+        let task = comment_task(repo, "Discuss retries");
         let id = fixture.save_retry(&task);
         runtime.block_on(async {
             coworker_story(&state, &task, "retry").await;

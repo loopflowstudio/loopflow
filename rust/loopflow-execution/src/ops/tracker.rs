@@ -143,26 +143,6 @@ pub fn local_tracker(
     queued_tracker(repo)
 }
 
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum TrackerLookupError {
-    #[error("read tracker settings")]
-    Settings(#[from] crate::error::LoadError),
-    #[error("determine which Machine handles the tracker")]
-    Authority(#[from] anyhow::Error),
-}
-
-/// Upload acceptance needs a definite decision before it can save a receipt.
-pub fn try_local_tracker(
-    store: &loopflow_storage::sqlite::SqliteStore,
-    repo: &Path,
-) -> Result<Option<TrackerKind>, TrackerLookupError> {
-    let Some(tracker) = configured_tracker(repo)? else {
-        return Ok(None);
-    };
-    Ok(super::plan_hub::carries_tracker(store, &repo.to_string_lossy())?.then_some(tracker))
-}
-
 pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
     if !super::plan_hub::carries_tracker(&store.sqlite, &repo.to_string_lossy()).map_err(message)? {
         return Err(message("run this tracker operation on the plan hub"));
@@ -523,22 +503,6 @@ async fn asana(store: &Store, repo: &Path, team: &str) -> OpsResult<Tracker> {
     ))
 }
 
-/// A comment without Loopflow's hidden `<!-- loopflow-… -->` markers, which
-/// Asana would otherwise show.
-pub(crate) fn visible_text(body: &str) -> String {
-    let mut text = String::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("<!-- loopflow-") {
-        text.push_str(&rest[..start]);
-        rest = match rest[start..].find("-->") {
-            Some(end) => &rest[start + end + 3..],
-            None => "",
-        };
-    }
-    text.push_str(rest);
-    text.trim().to_string()
-}
-
 // ---- Shared by both trackers: owners and events in store words ----
 
 pub(crate) fn message(error: impl std::fmt::Display) -> OpsError {
@@ -850,7 +814,7 @@ pub(crate) mod fake {
 
 #[cfg(test)]
 mod tests {
-    use super::{creation_id, visible_text};
+    use super::creation_id;
     use loopflow_model::durable::TaskId;
 
     #[test]
@@ -891,17 +855,6 @@ mod tests {
                 task
             );
         }
-    }
-
-    #[test]
-    fn visible_text_hides_loopflow_markers() {
-        assert_eq!(
-            visible_text(
-                "Ship it\n\n<!-- loopflow-requester:\"Jack\" -->\n\n<!-- loopflow-steer:1 -->"
-            ),
-            "Ship it"
-        );
-        assert_eq!(visible_text("<!-- other --> kept"), "<!-- other --> kept");
     }
 
     #[test]

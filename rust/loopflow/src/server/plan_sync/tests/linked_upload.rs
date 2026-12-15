@@ -121,7 +121,7 @@ impl<'a> Pair<'a> {
         );
     }
 
-    fn assert_refused(&self, checkout: &Path) {
+    fn assert_refused(&self, checkout: &Path, operation: &str) -> PlanApplyRequest {
         let page = self.page();
         let history = self.history();
         let receipt = self.receipt();
@@ -134,8 +134,11 @@ impl<'a> Pair<'a> {
         assert!(carrier.not_taken.is_none());
         let message = carrier.error.unwrap();
         assert_eq!(message, format!("{err:#}"));
-        assert!(message.contains(self.scope.repository_id().unwrap().as_str()));
-        assert!(message.contains("tracker"));
+        let repository = self.scope.repository_id().unwrap();
+        assert!(
+            message.contains(&format!("{operation} for repository {repository}")),
+            "{message}"
+        );
         assert!(!message.contains("synthetic-private"));
         assert!(!message.contains(checkout.to_str().unwrap()));
         let unsent = self
@@ -155,6 +158,7 @@ impl<'a> Pair<'a> {
             serde_json::to_vec(&page).unwrap(),
             serde_json::to_vec(&self.page()).unwrap()
         );
+        page
     }
 }
 
@@ -186,26 +190,23 @@ fn recovery(failure: Failure) {
         );
         let pair = Pair::new(&fixture.store.sqlite, repo, &task.id);
         let original = fs::read(&path).unwrap();
-        let page = pair.page();
         if matches!(failure, Failure::TrackedDirectory) {
             fs::remove_file(&path).unwrap();
             fs::create_dir(&path).unwrap();
-            pair.assert_refused(repo);
-            fs::remove_dir(&path).unwrap();
         } else {
             fs::write(&path, "planning: [synthetic-private\n").unwrap();
-            pair.assert_refused(repo);
+        }
+        let page = pair.assert_refused(repo, "read tracker settings");
+        if path.is_dir() {
+            fs::remove_dir(&path).unwrap();
         }
         fs::write(&path, &original).unwrap();
-        assert_eq!(
-            tracker::configured_tracker(repo).unwrap(),
-            Some(TrackerKind::Linear)
-        );
         // Commit at the Hub but drop the response before acknowledging locally.
         assert!(apply_here(pair.hub, &page).unwrap().not_taken.is_empty());
         assert_eq!(pair.receipt(), Some(page.sender_seq));
         let queued = pair.history();
         assert_eq!(queued.len(), 1, "{queued:?}");
+        assert_eq!(queued[0].tracker, TrackerKind::Linear);
         assert_eq!(queued[0].kind, ActionKind::Field);
         assert_eq!(queued[0].phase, ActionPhase::Queued);
         assert_eq!(queued[0].value["value"], "A");
@@ -299,17 +300,8 @@ fn replay_leaves_a_newer_spoke_title_for_its_own_page() {
         apply_here(pair.hub, &page).unwrap();
         pair.rename(&pair.spoke, "B");
         let history = pair.history();
-        let reply = apply_here(pair.hub, &pair.page()).unwrap();
+        pair.sync().unwrap();
         assert_eq!(pair.history(), history);
-        pair.spoke
-            .acknowledge_plan_upload(
-                &pair.repo,
-                &pair.scope,
-                pair.machine.as_str(),
-                page.sender_seq,
-                &reply.not_taken,
-            )
-            .unwrap();
         let next = pair.page();
         assert!(next.sender_seq > page.sender_seq);
         pair.sync().unwrap();
@@ -351,16 +343,7 @@ fn authority_read_failure_differs_from_another_machine_carrying_the_tracker() {
         let conn = rusqlite::Connection::open(&fixture.database).unwrap();
         conn.execute_batch("ALTER TABLE plan_carriers RENAME TO unavailable_carriers")
             .unwrap();
-        assert_eq!(
-            tracker::configured_tracker(repo).unwrap(),
-            Some(TrackerKind::Linear)
-        );
-        assert!(loopflow_execution::ops::plan_hub::carries_tracker(
-            pair.hub,
-            repo.to_str().unwrap()
-        )
-        .is_err());
-        pair.assert_refused(repo);
+        pair.assert_refused(repo, "determine which Machine handles the tracker");
         conn.execute_batch("ALTER TABLE unavailable_carriers RENAME TO plan_carriers")
             .unwrap();
         pair.hub
@@ -381,7 +364,7 @@ fn invalid_selection_is_not_an_absent_tracker() {
             "repo: {tracker: {synthetic-private: {}}}",
         )
         .unwrap();
-        pair.assert_refused(repo);
+        pair.assert_refused(repo, "read tracker settings");
     });
 }
 
@@ -394,7 +377,7 @@ fn only_the_effective_tracker_must_be_valid() {
         let bad = "planning: {provider: synthetic-private}";
         fs::write(&global, "tracker: {asana: {team: design}}").unwrap();
         fs::write(&tracked, bad).unwrap();
-        pair.assert_refused(repo);
+        pair.assert_refused(repo, "read tracker settings");
         fs::write(&tracked, "tracker: {asana: {team: design}}").unwrap();
         for shadowed in [bad, "repo:\n  tracker: [synthetic-private"] {
             fs::write(&global, shadowed).unwrap();

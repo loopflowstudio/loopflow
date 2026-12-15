@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 use super::{completed, rich_text, AsanaClient, Task, IDENTITY_LABEL};
 use crate::ops::tracker::{
     creation_id, ingest_task, issue_project, message, now, observed_task, opening_state,
-    remote_parent, remote_project, remote_task, target_state, value, values, visible_text,
-    MutationReply, Sent, TrackerError,
+    remote_parent, remote_project, remote_task, target_state, value, values, MutationReply, Sent,
+    TrackerError,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
@@ -246,20 +246,18 @@ impl AsanaClient {
         let body = action
             .comment_body()
             .ok_or_else(|| message("comment action holds no body"))?;
-        match self
-            .post_story(&external, &super::comment_markdown(&visible_text(body)))
-            .await
-        {
-            Ok(gid) => Ok(Sent::acknowledged(None, Some(gid))),
-            Err(error) => Ok(match Sent::failed(error) {
-                Sent::Unknown(_) => Sent::Unknown(UNKNOWN_COMMENT.into()),
-                refused => refused,
-            }),
-        }
+        Ok(
+            match self
+                .post_story(&external, &super::comment_markdown(body))
+                .await
+            {
+                Ok(gid) => Sent::acknowledged(None, Some(gid)),
+                Err(TrackerError::Message(_)) => Sent::Unknown(UNKNOWN_COMMENT.into()),
+                Err(error) => Sent::failed(error),
+            },
+        )
     }
 
-    /// One comment per PR state: Asana keeps no id of ours, so a comment
-    /// with the same text already there is this one.
     async fn pr_link(
         &self,
         store: &Store,
@@ -272,7 +270,7 @@ impl AsanaClient {
         let state = action.value["state"].as_str().unwrap_or("Open");
         let body = format!("[GitHub PR #{number}]({url}) — {state}");
         match self
-            .sync_pr_story(&external, &super::comment_markdown(&body))
+            .sync_pr_story(&external, &super::story_markdown(&body))
             .await
         {
             Ok(()) => Ok(Sent::acknowledged(None, None)),

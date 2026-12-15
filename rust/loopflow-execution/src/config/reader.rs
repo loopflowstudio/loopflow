@@ -82,9 +82,11 @@ fn _malformed_entry(source: &str, lines: &[&str], error: &serde_yaml_ng::Error) 
         .min_by_key(|&i| _indent(lines[i]))
         .unwrap_or(skipped.start);
     let block = lines[root..skipped.end].join("\n");
-    let tracker = _setting_lines(&block, &["planning"])
+    let offset = lines[root..skipped.start]
         .iter()
-        .any(|range| range.end > skipped.start - root);
+        .map(|line| line.len() + 1)
+        .sum();
+    let tracker = _setting_offset(&block, &["planning"], offset).is_some();
     Some(Skip {
         lines: skipped,
         reason,
@@ -257,41 +259,29 @@ pub fn warn(path: &Path, line: Option<usize>, reason: &str) {
     eprintln!("warning: {}{location}: {reason}", path.display());
 }
 
-// Include duplicate declarations. Recovery may drop any one of them.
-fn _setting_lines(text: &str, keys: &[&str]) -> Vec<Range<usize>> {
-    fn visit(map: &yaml_edit::Mapping, path: &[String], found: &mut impl FnMut(usize, usize)) {
-        let Some((name, rest)) = path.split_first() else {
-            return;
-        };
-        for (key, value) in map {
-            if serde_yaml_ng::from_str::<String>(&key.to_string())
-                .ok()
-                .as_ref()
-                != Some(name)
-            {
-                continue;
+/// Find a declaration that reaches the given byte offset. Recovery may
+/// have skipped a duplicate, so keep looking past earlier declarations.
+fn _setting_offset(text: &str, keys: &[&str], offset: usize) -> Option<usize> {
+    fn find(map: &yaml_edit::Mapping, path: &[String], offset: usize) -> Option<usize> {
+        let (name, rest) = path.split_first()?;
+        map.into_iter().find_map(|(key, value)| {
+            if serde_yaml_ng::from_str::<String>(&key.to_string()).ok()? != *name {
+                return None;
             }
             if rest.is_empty() {
-                let start = key.byte_range().start;
-                let end = value.byte_range().end.max(key.byte_range().end);
-                found(start as usize, end as usize);
-            } else if let Some(child) = value.as_mapping() {
-                visit(child, rest, found);
+                let end = value.byte_range().end.max(key.byte_range().end) as usize;
+                (end > offset).then_some(key.byte_range().start as usize)
+            } else {
+                find(value.as_mapping()?, rest, offset)
             }
-        }
+        })
     }
 
-    let mut ranges = Vec::new();
     let parsed = YamlFile::parse(text);
-    if let Some(root) = parsed.tree().document().and_then(|doc| doc.as_mapping()) {
-        let line = |offset| yaml_edit::byte_offset_to_line_column(text, offset).line;
-        for spelling in super::keys::spellings(keys, super::keys::Root::General) {
-            visit(&root, &spelling, &mut |start, end| {
-                ranges.push(line(start) - 1..line(end - 1));
-            });
-        }
-    }
-    ranges
+    let root = parsed.tree().document()?.as_mapping()?;
+    super::keys::spellings(keys, super::keys::Root::General)
+        .into_iter()
+        .find_map(|spelling| find(&root, &spelling, offset))
 }
 
 pub(super) fn warn_setting(path: &Path, keys: &[String], reason: &str) {
@@ -306,9 +296,9 @@ pub(super) fn warn_setting(path: &Path, keys: &[String], reason: &str) {
         .unwrap_or_else(|| (path.to_owned(), keys.to_vec()));
     let line = crate::observe::read_to_string(&file).ok().and_then(|text| {
         let (_, text, _) = _parse(&text);
-        _setting_lines(&text, &keys.iter().map(String::as_str).collect::<Vec<_>>())
-            .first()
-            .map(|range| range.start + 1)
+        let keys = keys.iter().map(String::as_str).collect::<Vec<_>>();
+        let start = _setting_offset(&text, &keys, 0)?;
+        Some(yaml_edit::byte_offset_to_line_column(&text, start).line)
     });
     warn(
         &file,

@@ -633,21 +633,15 @@ You can file a follow-up anywhere in the repository Work tree on the rental. The
 Before giving the rental back, it copies Session history and drains unsent
 plan records.
 
-- **Unreadable tracker settings.** You rename LOO-412 to “Round invoice totals”
-  on your laptop, but mini can't read the repository's tracker settings.
-  The new title stays on your laptop. Run `lf repo tracker` there to see
-  `Hub mini`, the error, and `1 unsent`. Any other edits in the same upload
-  wait with the title.
+- **Unreadable tracker settings.** You rename LOO-412 on your laptop, but
+  mini can't read the tracker settings. The new title and any other edits in
+  that upload wait on your laptop. Run `lf repo tracker` there to see
+  `Hub mini`, the error, and `1 unsent`.
 
-  On mini, check the tracker entry in `.lf/config.local.yaml`, the repository's
-  `.lf/config.yaml` and `~/.lf/config.yaml` (or `$LF_HOME/config.yaml`).
-  The laptop retries automatically. Run `lf machine hub sync` there to retry
-  now. A repository with no tracker configured still syncs between Machines.
-
-  If Linear received the edit but the hub lost the reply, the hub needs the
-  [Linear Team ID](#linear-or-asana-two-way-sync) in the repository's
-  `.lf/config.yaml` to confirm the edit. A personal setting alone can't
-  establish which Team owns the repository.
+  On mini, check the tracker entry in `.lf/config.local.yaml`, `.lf/config.yaml`
+  and `~/.lf/config.yaml` (or `$LF_HOME/config.yaml`). The laptop retries
+  automatically. Run `lf machine hub sync` on the laptop to retry now.
+  Repositories without a tracker still sync.
 - **Unbound repository on the hub:** if the hub has no checkout bound to this
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf repo --bind <id>` command to run in the hub's clone, and only that
@@ -919,14 +913,20 @@ Tracker: linear. 3 open · 1 recently retired.
   the tracker at most once every 10 minutes. If the sent value is there, the edit
   is confirmed. If the tracker still holds the value the edit was based on,
   the hub retries. Run `lf work link sync LOO-398` to check now.
-- **Comments.** If you post “retry” twice, Loopflow queues two comments.
-  Linear uses the ID Loopflow sends for each one. Asana assigns its own ID
-  and returns it in the reply. If that reply is lost, the comment stays
-  pending. Even a manual sync won't resend it or confirm it by matching text.
-  Check the thread in Asana before posting again. If Loopflow lacks the
-  story ID, it can't tell an identical comment on that Task from a copy of
-  yours. It leaves that comment in Asana and won't forward it as a steer.
-  This also applies to older comments confirmed without a story ID.
+
+  To confirm a Linear edit after a lost reply, the hub needs the
+  [Linear Team ID](#linear-or-asana-two-way-sync) in the repository's
+  `.lf/config.yaml`. A personal setting alone can't establish which Team
+  owns the repository.
+- **Comments.** Posting “retry” twice queues two comments. Linear uses the ID
+  Loopflow sends for each one. Asana returns a story ID in its reply. If that
+  reply is lost, the comment stays pending even after a manual sync. Check
+  the Asana thread before posting again.
+
+  Without a story ID, Loopflow can't tell an identical comment on that Task
+  from an echo of yours. It won't resend, confirm by text, or forward the
+  matching comment as a steer. This also affects older comments confirmed
+  without a story ID.
 - **Retired.** When the tracker shows a different value after an unconfirmed
   send, its value stands. The retirement appears for one day. A newer queued
   edit still goes out. This applies whether the hub is here or on another

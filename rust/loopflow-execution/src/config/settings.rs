@@ -727,14 +727,14 @@ fn leaves(value: &Value, path: &mut Vec<String>, result: &mut Vec<(Vec<String>, 
     }
 }
 
-// File mistakes must not stop unrelated work. Keep usable preferences;
-// explicit setters and invocation overrides remain strict.
+/// Keep usable preferences. Report a malformed tracker separately so a Hub
+/// cannot mistake recovery for a decision to sync without a tracker.
 pub(crate) fn filter_file_preferences(
     value: &mut Value,
     file: &std::path::Path,
     source: ConfigSource,
     scope: SettingScope,
-) -> Option<Value> {
+) -> bool {
     if !value.is_mapping() && !value.is_null() {
         super::reader::warn(file, None, "skipping settings that are not a mapping");
         *value = Value::Mapping(Default::default());
@@ -742,11 +742,16 @@ pub(crate) fn filter_file_preferences(
     super::normalize_preferences(value);
     let planning = value.get("planning").cloned();
     _filter_file_structure(value, &mut Vec::new(), file, source, scope);
-    let root = value.as_mapping_mut()?;
-    // Structure filtering removes clears and out-of-scope declarations. Keep
-    // the original tracker for delivery even if preference recovery drops it.
+    let Some(root) = value.as_mapping_mut() else {
+        return false;
+    };
+    // Structure filtering removes clears and out-of-scope declarations.
     let planning = planning.filter(|_| root.contains_key("planning"));
     _validate_or_filter_block(root, Vec::new(), file);
+    let invalid_tracker = planning.is_some_and(|declaration| {
+        root.get("planning") != Some(&declaration)
+            && serde_yaml_ng::from_value::<super::TrackerConfig>(declaration).is_err()
+    });
     if let Some(skills) = root.get_mut("skills").and_then(Value::as_mapping_mut) {
         for (skill_key, target) in skills.iter_mut() {
             if let (Some(skill_name), Some(skill_map)) =
@@ -790,7 +795,7 @@ pub(crate) fn filter_file_preferences(
             }
         }
     }
-    planning
+    invalid_tracker
 }
 
 /// Account routing preferences the released lf still reads from personal
@@ -1081,7 +1086,7 @@ pub(crate) fn resolve_with(
             target: SettingTarget::General,
             value: defaults,
         },
-        None,
+        false,
     ));
     if let Some(skill) = skill {
         candidates.extend(
@@ -1092,7 +1097,7 @@ pub(crate) fn resolve_with(
                     (
                         Position::file(candidate.source, candidate.scope, 0),
                         candidate,
-                        None,
+                        false,
                     )
                 }),
         );
@@ -1141,16 +1146,14 @@ pub(crate) fn resolve_with(
             }
             super::files::remove_leaves(&mut layer.value, &stored);
         }
-        let planning = if file_filtered {
-            filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope)
+        if file_filtered {
+            layer.skipped_tracker |=
+                filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope);
         } else {
             super::normalize_preferences(&mut layer.value);
-            layer.value.get("planning").cloned()
-        };
-        if layer.value.is_null() {
-            continue;
-        }
-        if !file_filtered {
+            if layer.value.is_null() {
+                continue;
+            }
             validate_preferences(&layer.value, false, true)
                 .map_err(|error| invalid(format!("{}: {error}", layer.path.display())))?;
             if let Some(values) = layer.value.as_mapping() {
@@ -1163,14 +1166,6 @@ pub(crate) fn resolve_with(
                 }
             }
         }
-        let mut tracker_error = if layer.skipped_tracker {
-            Some(true)
-        } else {
-            planning.map(|declaration| {
-                layer.value.get("planning") != Some(&declaration)
-                    && serde_yaml_ng::from_value::<super::TrackerConfig>(declaration).is_err()
-            })
-        };
         for (target, value) in targets(&layer.value, skill) {
             candidates.push((
                 layer.position.clone(),
@@ -1183,7 +1178,7 @@ pub(crate) fn resolve_with(
                     target,
                     value: value.clone(),
                 },
-                tracker_error.take(),
+                layer.skipped_tracker,
             ));
         }
     }
@@ -1207,10 +1202,12 @@ pub(crate) fn resolve_with(
     let mut ranks = BTreeMap::new();
     let mut merged = Value::Mapping(Default::default());
     let mut invalid_tracker = false;
-    for (position, mut candidate, tracker_error) in candidates {
-        // Like planning itself, each higher declaration replaces the last.
-        if let Some(error) = tracker_error {
-            invalid_tracker = error;
+    for (position, mut candidate, skipped_tracker) in candidates {
+        // A higher declaration replaces the entire tracker, including any error.
+        if candidate.target == SettingTarget::General
+            && (skipped_tracker || candidate.value.get("planning").is_some())
+        {
+            invalid_tracker = skipped_tracker;
         }
         let mut values = std::mem::replace(&mut candidate.value, Value::Null);
         if let Some(map) = values.as_mapping_mut() {

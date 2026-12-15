@@ -8,6 +8,8 @@ use super::LinearTestContext;
 use crate::store::{open_ephemeral_store, CredentialType, ProviderToken, StorageConfig, Store};
 use crate::work::wave::Wave;
 use loopflow_model::id::WaveId;
+#[cfg(test)]
+use loopflow_storage::work::task::Task;
 
 #[derive(Debug)]
 pub struct Fixture {
@@ -234,7 +236,7 @@ pub(crate) async fn refresh_task_input(
 #[cfg(test)]
 impl Fixture {
     /// Exercise identical provider bodies without the high-level writer's unique marker.
-    pub(super) fn save_retry(&self, task: &loopflow_storage::work::task::Task) -> String {
+    pub(super) fn save_retry(&self, task: &Task) -> String {
         use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 
         let id = uuid::Uuid::new_v4().to_string();
@@ -257,7 +259,7 @@ impl Fixture {
 
     pub(super) fn comment_actions(
         &self,
-        task: &loopflow_storage::work::task::Task,
+        task: &Task,
     ) -> Vec<loopflow_storage::sqlite::tracker_actions::TrackerAction> {
         use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner};
 
@@ -270,12 +272,7 @@ impl Fixture {
             .collect()
     }
 
-    pub(super) fn assert_thread(
-        &self,
-        task: &loopflow_storage::work::task::Task,
-        ids: &[&str],
-        pending: &[&str],
-    ) {
+    pub(super) fn assert_thread(&self, task: &Task, ids: &[&str], pending: &[&str]) {
         let thread = self.store.task_comments(&task.id).unwrap();
         let mut saved = thread
             .comments

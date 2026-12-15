@@ -103,7 +103,7 @@ fn exclude_asana_echoes(
     let possible_echoes: HashSet<_> = receipts
         .unidentified_bodies
         .iter()
-        .map(|body| crate::asana::comment_markdown(&super::tracker::visible_text(body)))
+        .map(|body| crate::asana::comment_markdown(body))
         .collect();
     event.comments.retain(|story| {
         !receipts.story_ids.contains(&story.id) && !possible_echoes.contains(&story.body)

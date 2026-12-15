@@ -39,6 +39,7 @@ from benchmarks.server_idle import (  # noqa: E402
     _check_budgets,
     _measure_phase,
     _wait_ready,
+    exceeds,
 )
 from desktop_performance import (  # noqa: E402
     BUILD_COMMAND,
@@ -72,9 +73,6 @@ class Metric:
 
     def limit(self, value: float | None) -> str:
         return "—" if value is None else f"{self.comparison}{value:g} {self.unit}"
-
-    def exceeds(self, value: float, limit: float) -> bool:
-        return value >= limit if self.comparison == "<" else value > limit
 
 
 STEER = "synthetic Session on the copied Machine"
@@ -156,7 +154,7 @@ class Samples:
         return ordered[math.ceil(len(ordered) * 0.95) - 1] if ordered else None
 
     def exceeds_ceiling(self, p95: float) -> bool:
-        return self.ceiling is not None and self.metric.exceeds(p95, self.ceiling)
+        return self.ceiling is not None and exceeds(p95, self.metric.comparison, self.ceiling)
 
     def redundant_resizes(self) -> bool:
         return self.metric.kind == "count" and any(self.values)
@@ -172,7 +170,7 @@ class Samples:
             return "—"
         if self.metric.kind == "count":
             return "misses target" if self.redundant_resizes() else "meets target"
-        if not self.metric.exceeds(p95, self.metric.target):
+        if not exceeds(p95, self.metric.comparison, self.metric.target):
             return "meets target"
         return "within ceiling, misses target" if self.ceiling is not None else "misses target"
 
@@ -624,6 +622,34 @@ def _foundation_temporary_items() -> Path:
     return items
 
 
+def _run_native_trial(directory: Path, endpoint: Path, atomic_temp_prefix: Path) -> int:
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "LF_HOME": str(directory / "app-home"),
+        "LF_BIN": "/bin/false",
+        "LF_DESKTOP_MEASUREMENT": str(directory),
+        "LOOPFLOW_NATIVE_TESTS": "1",
+    }
+    command = _native_command(
+        "DesktopLatencyMeasurement",
+        env,
+        directory,
+        optimized=True,
+        transport=endpoint.parent,
+        atomic_temp_prefix=atomic_temp_prefix,
+    )
+    process = subprocess.run(
+        command,
+        env=env,
+        cwd=REPO,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=75,
+    )
+    return process.returncode
+
+
 def _measure_native(
     root: Path,
     machine: Machine,
@@ -667,45 +693,19 @@ def _measure_native(
         process_name = f"lf-desktop-{uuid.uuid4().hex}"
         atomic_temp_prefix = temporary_items / f"NSIRD_{process_name}_"
         (directory / "desktop-snapshot.json").write_text(snapshot)
-        (directory / "trial.json").write_text(
-            json.dumps(
-                {
-                    "socket": str(endpoint),
-                    "machine": machine_id,
-                    "work": work,
-                    "session": session,
-                    "checkpointWork": checkpoint,
-                    "terminalCount": PTY_STREAMS,
-                    "cachedWorks": len(tree["works"]),
-                    "processName": process_name,
-                }
-            )
-        )
-        env = {
-            "PATH": "/usr/bin:/bin",
-            "LF_HOME": str(directory / "app-home"),
-            "LF_BIN": "/bin/false",
-            "LF_DESKTOP_MEASUREMENT": str(directory),
-            "LOOPFLOW_NATIVE_TESTS": "1",
+        config = {
+            "socket": str(endpoint),
+            "machine": machine_id,
+            "work": work,
+            "session": session,
+            "checkpointWork": checkpoint,
+            "terminalCount": PTY_STREAMS,
+            "cachedWorks": len(tree["works"]),
+            "processName": process_name,
         }
+        (directory / "trial.json").write_text(json.dumps(config))
         try:
-            command = _native_command(
-                "DesktopLatencyMeasurement",
-                env,
-                directory,
-                optimized=True,
-                transport=endpoint.parent,
-                atomic_temp_prefix=atomic_temp_prefix,
-            )
-            process = subprocess.run(
-                command,
-                env=env,
-                cwd=REPO,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=75,
-            )
+            exit_code = _run_native_trial(directory, endpoint, atomic_temp_prefix)
             output = json.loads((directory / "result.json").read_text())
             if output["display"] is False:
                 failures.append("Native Desktop measurements unavailable on this display host.")
@@ -713,13 +713,13 @@ def _measure_native(
             values = output["measurements"]
             if output["display"] is not True or not isinstance(values, dict):
                 raise ValueError("invalid native result")
-            if process.returncode:
+            if exit_code:
                 failures.append(f"Native Desktop trial {trial + 1} failed ({route}).")
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-            values = {}
             failures.append(
                 f"Native Desktop trial {trial + 1} incomplete ({route}, {type(error).__name__})."
             )
+            continue
         finally:
             for staging in temporary_items.glob(f"{atomic_temp_prefix.name}*"):
                 shutil.rmtree(staging)
@@ -760,7 +760,7 @@ def _server_samples(phases: dict, samples: dict[str, Samples]) -> list[str]:
                 errors=int(reading is None),
                 ceiling=limits[f"max_{field}"],
             )
-    return _check_budgets(phases, WRITE_SECONDS, "desktop_server")
+    return _check_budgets(phases, budgets, "desktop_server", WRITE_SECONDS)
 
 
 def _measure(

@@ -116,23 +116,15 @@ def test_native_desktop_reports_incompatible_lf_before_build(tmp_path, monkeypat
     assert diagnostic in report.read_text()
 
 
-def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
-    tmp_path, monkeypatch
-):
-    local, relay = tmp_path / "local.sock", tmp_path / "relay.sock"
-    tried = []
-    prefixes = []
-    toggles = {
-        "tui_to_chat_draw": 15,
-        "chat_to_tui_draw": 10,
-        "loaded_tui_to_chat_draw": 23,
-        "loaded_chat_to_tui_draw": 16,
-    }
+def _native_trials(tmp_path, monkeypatch, measurements):
+    prefixes = set()
 
     def command(_filter, _env, _output, *, optimized, transport, atomic_temp_prefix):
         assert optimized
         assert transport == tmp_path
-        prefixes.append(atomic_temp_prefix)
+        assert atomic_temp_prefix not in prefixes
+        prefixes.add(atomic_temp_prefix)
+        Path(f"{atomic_temp_prefix}owned").mkdir()
         return ["test-helper"]
 
     def run(command, *, env, **_):
@@ -141,21 +133,11 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
         snapshot = json.loads((directory / "desktop-snapshot.json").read_text())
         assert trial["cachedWorks"] == len(snapshot["work"]["works"])
         assert trial["terminalCount"] == 6
+        assert tmp_path / f"NSIRD_{trial['processName']}_" in prefixes
         assert not any("capture" in key.lower() for key in trial)
-        assert prefixes[-1].name == f"NSIRD_{trial['processName']}_"
-        staging = tmp_path / f"{prefixes[-1].name}owned"
-        staging.mkdir()
-        tried.append((trial["socket"], trial["checkpointWork"]))
-        durations = dict.fromkeys(desktop_latency.NATIVE_METRICS, 1.0) | toggles
-        durations.update(open_echo_action=20.0, outliner_return_draw=23.0, toggle_pty_resizes=0)
-        if trial["socket"] == str(relay):
-            del durations["cached_tree_draw"]
-            if len(tried) == 2:
-                durations["outliner_scroll_draw"] = False
-            durations["toggle_pty_resizes"] = 1
-        (directory / "result.json").write_text(
-            json.dumps({"display": True, "measurements": durations})
-        )
+        values = measurements(trial)
+        result = {"display": values is not None, "measurements": values or {}}
+        (directory / "result.json").write_text(json.dumps(result))
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(desktop_latency, "_native_command", command)
@@ -171,16 +153,42 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
         tmp_path,
         desktop_latency.Machine(tmp_path, tmp_path, tmp_path / "server.log"),
         "machine",
-        {"local": local, "rtt_50ms": relay},
+        {"local": tmp_path / "local.sock", "rtt_50ms": tmp_path / "relay.sock"},
         "owned",
         {"works": [{}]},
         [],
         2,
         rows,
     )
-    assert tried == [(str(local), "0"), (str(relay), "1"), (str(relay), "2"), (str(local), "3")]
-    assert len(set(prefixes)) == 4
     assert not list(tmp_path.glob("NSIRD_*"))
+    return rows, failures
+
+
+def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
+    tmp_path, monkeypatch
+):
+    local, relay = tmp_path / "local.sock", tmp_path / "relay.sock"
+    tried = []
+    toggles = {
+        "tui_to_chat_draw": 15,
+        "chat_to_tui_draw": 10,
+        "loaded_tui_to_chat_draw": 23,
+        "loaded_chat_to_tui_draw": 16,
+    }
+
+    def measurements(trial):
+        tried.append((trial["socket"], trial["checkpointWork"]))
+        durations = dict.fromkeys(desktop_latency.NATIVE_METRICS, 1.0) | toggles
+        durations.update(open_echo_action=20.0, outliner_return_draw=23.0, toggle_pty_resizes=0)
+        if trial["socket"] == str(relay):
+            del durations["cached_tree_draw"]
+            if len(tried) == 2:
+                durations["outliner_scroll_draw"] = False
+            durations["toggle_pty_resizes"] = 1
+        return durations
+
+    rows, failures = _native_trials(tmp_path, monkeypatch, measurements)
+    assert tried == [(str(local), "0"), (str(relay), "1"), (str(relay), "2"), (str(local), "3")]
     assert set(rows) == {
         f"{name}_{route}"
         for name in desktop_latency.NATIVE_METRICS
@@ -205,6 +213,21 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
         "toggle_pty_resizes_rtt_50ms observed redundant size calls.",
     ]
     assert "first_compositor_capture_local" not in rows
+
+
+def test_unavailable_display_accounts_for_every_unstarted_route(tmp_path, monkeypatch):
+    attempts = []
+
+    def no_display(trial):
+        attempts.append(trial)
+        return None
+
+    samples, failures = _native_trials(tmp_path, monkeypatch, no_display)
+    assert len(attempts) == 1
+    assert len(samples) == 2 * len(desktop_latency.NATIVE_METRICS)
+    for name, row in samples.items():
+        assert row.errors == 2
+        assert f"{name} has 0 of 2 samples." in failures
 
 
 def test_every_native_budget_has_a_measurement():
@@ -322,37 +345,3 @@ def test_writer_load_leaves_no_chat_pane_on_the_native_composer_work(tmp_path):
                 "SELECT count(*) FROM agent_sessions WHERE task_id='owned'"
             ).fetchone() == (6,)
         assert db.execute("SELECT id FROM agent_sessions").fetchall() == [("existing",)]
-
-
-def test_unavailable_display_accounts_for_every_unstarted_route(tmp_path, monkeypatch):
-    attempts = []
-
-    def no_display(command, *, env, **_):
-        directory = Path(env["LF_DESKTOP_MEASUREMENT"])
-        attempts.append(directory)
-        (directory / "result.json").write_text('{"display":false,"measurements":{}}')
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(desktop_latency, "_foundation_temporary_items", lambda: tmp_path)
-    monkeypatch.setattr(desktop_latency, "_native_command", lambda *a, **kw: ["helper"])
-    monkeypatch.setattr(
-        desktop_latency, "_prepare_native_inputs", lambda _, count: ("session", ["work"] * count)
-    )
-    monkeypatch.setattr(desktop_latency.subprocess, "run", no_display)
-    samples = {}
-    failures = desktop_latency._measure_native(
-        tmp_path,
-        desktop_latency.Machine(tmp_path, tmp_path, tmp_path / "server.log"),
-        "machine",
-        {"local": tmp_path / "local.sock", "rtt_50ms": tmp_path / "relay.sock"},
-        "owned",
-        {"works": [{}]},
-        [],
-        2,
-        samples,
-    )
-    assert len(attempts) == 1
-    assert len(samples) == 2 * len(desktop_latency.NATIVE_METRICS)
-    for name, row in samples.items():
-        assert row.errors == 2
-        assert f"{name} has 0 of 2 samples." in failures

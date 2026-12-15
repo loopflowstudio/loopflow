@@ -475,12 +475,13 @@ SERVER_COUNTERS = {
 }
 
 
-def _check_budgets(results: dict, seconds: float, section: str = "server_idle") -> list[str]:
-    if not BUDGETS_PATH.exists():
-        return []
-    budgets = json.loads(BUDGETS_PATH.read_text()).get(section, {})
+def exceeds(value: float, comparison: str, limit: float) -> bool:
+    return value >= limit if comparison == "<" else value > limit
+
+
+def _check_budgets(results: dict, budgets: dict, section: str, seconds: float) -> list[str]:
     violations: list[str] = []
-    for phase, limits in budgets.items():
+    for phase, limits in budgets.get(section, {}).items():
         if phase not in results:
             violations.append(f"{section}: missing {phase} phase.")
             continue
@@ -490,7 +491,7 @@ def _check_budgets(results: dict, seconds: float, section: str = "server_idle") 
             else:
                 limit = limits[f"max_{field}"]
             value = results[phase][field]
-            if value > limit or (op == "<" and value == limit):
+            if exceeds(value, op, limit):
                 suffix = "%" if unit == "%" else ""
                 comparison = ">=" if op == "<" else ">"
                 violations.append(f"{phase}: {field} {value}{suffix} {comparison} {limit}{suffix}")
@@ -665,7 +666,8 @@ def main() -> int:
     if args.json_out:
         args.json_out.write_text(json.dumps(results, indent=2) + "\n")
 
-    violations = _check_budgets(results, args.seconds)
+    budgets = json.loads(BUDGETS_PATH.read_text()) if BUDGETS_PATH.exists() else {}
+    violations = _check_budgets(results, budgets, "server_idle", args.seconds)
     if violations:
         print("\nBudget violations:", file=sys.stderr)
         for v in violations:

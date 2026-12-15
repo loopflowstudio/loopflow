@@ -1775,56 +1775,294 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
     assert_eq!(task.next_graph, None);
 }
 
-/// A move carries the person's Task steers no Session read, keeping their
-/// delivery, and the arriving Machine saves each once however often it retries.
-#[test]
-fn a_move_carries_the_task_steers_nobody_read() {
-    let (_home, store, _adapter) = fixture();
-    task_with_primary(&store, "primary", "worker");
-    let save = |source: &str, delivery| {
-        let conn = store.conn.lock().unwrap();
-        save_in(
-            &conn,
-            ("task", "task"),
-            source,
-            "1",
-            &Author::Named("Author".into()),
-            source,
-            delivery,
-        )
-        .unwrap()
-    };
-    save("read", SteerDeliveryMode::Immediate);
-    assert_eq!(store.take_steers_to_start("primary").unwrap().len(), 1);
-    save("pending", SteerDeliveryMode::AfterTurn);
-    let withdrawn = save("withdrawn", SteerDeliveryMode::Immediate);
-    store.retract_steer(&withdrawn.id).unwrap();
-    let task = loopflow_model::durable::TaskId::from_raw("task");
-    let pending = store.pending_task_steers(&task).unwrap();
-    assert_eq!(
-        pending
-            .iter()
-            .map(|steer| (steer.source.as_str(), steer.delivery))
-            .collect::<Vec<_>>(),
-        [("pending", SteerDeliveryMode::AfterTurn)]
-    );
+mod moves {
+    use super::{fixture, read, save_in, woken, SqliteStore};
+    use crate::steer::{SteerAdapter, SteerDeliveryMode};
+    use crate::test_fixture::{bind_repository, start_steer_session, wave};
+    use crate::work::wave::Wave;
+    use loopflow_model::durable::{Author, RepositoryId, TaskId};
+    use loopflow_model::id::{WaveId, WorkId};
+    use rusqlite::params;
+    use SteerDeliveryMode::{AfterTurn, Immediate};
 
-    let (_target_home, target, _target_adapter) = fixture();
-    task_with_primary(&target, "primary", "worker");
-    for _ in 0..2 {
-        target.place_moved_task_steers(&task, &pending).unwrap();
+    struct Tree {
+        repo: RepositoryId,
+        root: WaveId,
+        parent: WaveId,
+        child: TaskId,
+        sibling: TaskId,
     }
-    assert_eq!(target.pending_task_steers(&task).unwrap(), pending);
-    let events: i64 = target
-        .conn
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT COUNT(*) FROM task_events WHERE task_id='task'
-             AND json_extract(kind_json,'$.kind')='steer'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(events, 1);
+
+    impl Tree {
+        fn new() -> Self {
+            Self {
+                repo: RepositoryId::new(),
+                root: WaveId::new(),
+                parent: WaveId::new(),
+                child: TaskId::new(),
+                sibling: TaskId::new(),
+            }
+        }
+
+        fn seed(&self, store: &SqliteStore, path: &str) {
+            bind_repository(store, path, &self.repo);
+            for (id, name) in [(&self.root, "billing"), (&self.parent, "invoices")] {
+                wave(store, &Wave::new(id.clone(), name.into(), path.into()));
+            }
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE tasks SET parent_task_id=?1 WHERE id=?2",
+                params![self.root, self.parent],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO tasks(repository_id,id,parent_task_id,issue_identifier,created_at)
+                 VALUES(?1,?2,?4,'T-1',1),(?1,?3,?4,'T-2',1)",
+                params![
+                    self.repo.as_str(),
+                    self.child.as_str(),
+                    self.sibling.as_str(),
+                    self.parent
+                ],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE agent_sessions SET task_id=?1,repo=?2 WHERE id='session'",
+                params![self.child.as_str(), path],
+            )
+            .unwrap();
+        }
+
+        fn later_worker(&self, store: &SqliteStore, name: &str, task: &TaskId) -> SteerAdapter {
+            let adapter = start_steer_session(store, name);
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET task_id=?1,interactive=0,created_at=unixepoch()+10,
+                     repo=(SELECT repo FROM repository_plans WHERE id=?2) WHERE id=?3",
+                    params![task.as_str(), self.repo.as_str(), name],
+                )
+                .unwrap();
+            adapter
+        }
+    }
+
+    #[test]
+    fn a_move_carries_unread_ancestor_direction() {
+        let tree = Tree::new();
+        let (_home, source, adapter) = fixture();
+        let (_remote, target, reader) = fixture();
+        tree.seed(&source, "/local");
+        tree.seed(&target, "/mini");
+        let save = |owner, source_id, revision, text, delivery| {
+            save_in(
+                &source.conn.lock().unwrap(),
+                owner,
+                source_id,
+                revision,
+                &Author::Named("Author".into()),
+                text,
+                delivery,
+            )
+            .unwrap()
+        };
+        let wave = ("wave", tree.root.as_str());
+        let task = ("task", tree.child.as_str());
+        save(wave, "seen", "1", "read on the moving Task", Immediate);
+        save(task, "read", "1", "read direct", Immediate);
+        assert_eq!(read(&source, &adapter, "native").len(), 2);
+        let withdrawn = save(wave, "withdrawn", "1", "withdrawn", Immediate);
+        source.retract_steer(&withdrawn.id).unwrap();
+        for id in ["update:x", "notice:x", "breakpoint:x"] {
+            save(task, id, "1", "local", Immediate);
+        }
+        save(("session", "session"), "private", "1", "private", Immediate);
+        save(
+            ("task", tree.sibling.as_str()),
+            "other",
+            "1",
+            "sibling only",
+            Immediate,
+        );
+        save(
+            ("repository", "/elsewhere"),
+            "other-repo",
+            "1",
+            "unrelated",
+            Immediate,
+        );
+        save(wave, "billing", "1", "superseded", Immediate);
+        save(wave, "billing", "2", "invoices first", Immediate);
+        save(
+            ("wave", tree.parent.as_str()),
+            "parent",
+            "1",
+            "round totals",
+            Immediate,
+        );
+        save(
+            ("repository", "/local"),
+            "repo",
+            "1",
+            "retain receipts",
+            Immediate,
+        );
+        save(task, "direct", "1", "check refunds", AfterTurn);
+
+        let pending = source.pending_task_steers(&tree.child).unwrap();
+        assert_eq!(
+            pending
+                .iter()
+                .map(|s| (
+                    s.work_id.as_str(),
+                    s.source.as_str(),
+                    s.revision.as_str(),
+                    s.delivery
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (tree.root.as_str(), "billing", "2", Immediate),
+                (tree.parent.as_str(), "parent", "1", Immediate),
+                (tree.repo.as_str(), "repo", "1", Immediate),
+                (tree.child.as_str(), "direct", "1", AfterTurn),
+            ]
+        );
+
+        let traced = crate::query_plans::statements(&target, || {
+            for _ in 0..2 {
+                target
+                    .place_moved_task_steers(&tree.child, &pending)
+                    .unwrap();
+            }
+            let back = target.pending_task_steers(&tree.child).unwrap();
+            assert_eq!(back, pending);
+            source.place_moved_task_steers(&tree.child, &back).unwrap();
+            assert_eq!(source.pending_task_steers(&tree.child).unwrap(), pending);
+            assert_eq!(target.session_steers("session", 0, 32).unwrap().pending, 4);
+            assert!(woken(&target).is_empty());
+            assert!(!target.has_steers_to_wake("session", true).unwrap());
+            let delivered = read(&target, &reader, "native");
+            assert_eq!(
+                delivered
+                    .iter()
+                    .map(|s| s.text.as_str())
+                    .collect::<Vec<_>>(),
+                ["invoices first", "round totals", "retain receipts"]
+            );
+            assert!(read(&target, &reader, "native").is_empty());
+            let (later, _, _) = target.claim_launch_steers(&reader, false).unwrap();
+            assert_eq!(later.len(), 1);
+            assert_eq!(later[0].text, "check refunds");
+        });
+        assert_eq!(
+            crate::query_plans::growing_scans(&target, &traced),
+            Vec::<String>::new()
+        );
+        let events: i64 = target.conn.lock().unwrap().query_row(
+            "SELECT COUNT(*) FROM task_events WHERE task_id=?1 AND json_extract(kind_json,'$.kind')='steer'",
+            [tree.child.as_str()], |row| row.get(0)).unwrap();
+        assert_eq!(events, 1);
+    }
+
+    #[test]
+    fn a_siblings_read_leaves_each_existing_task_its_own_copy() {
+        let tree = Tree::new();
+        let (_home, source, _) = fixture();
+        let (_remote, target, _) = fixture();
+        tree.seed(&source, "/local");
+        tree.seed(&target, "/mini");
+        let direction = source
+            .save_wave_steer(&tree.root, "Author", "invoices first", Immediate)
+            .unwrap();
+        let sibling = tree.later_worker(&source, "sibling", &tree.sibling);
+        assert_eq!(read(&source, &sibling, "native-sibling"), [direction]);
+        assert!(source
+            .pending_task_steers(&tree.sibling)
+            .unwrap()
+            .is_empty());
+        let pending = source.pending_task_steers(&tree.child).unwrap();
+        assert_eq!(pending.len(), 1);
+        let child = tree.later_worker(&source, "child", &tree.child);
+        assert_eq!(read(&source, &child, "native-child").len(), 1);
+        let next = tree.later_worker(&source, "next", &tree.child);
+        assert!(read(&source, &next, "native-next").is_empty());
+
+        target
+            .place_moved_task_steers(&tree.child, &pending)
+            .unwrap();
+        let first = tree.later_worker(&target, "first", &tree.child);
+        assert_eq!(read(&target, &first, "native-first").len(), 1);
+        target
+            .place_moved_task_steers(&tree.sibling, &pending)
+            .unwrap();
+        let second = tree.later_worker(&target, "second", &tree.sibling);
+        assert_eq!(read(&target, &second, "native-second").len(), 1);
+        let late = TaskId::new();
+        target
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tasks(repository_id,id,parent_task_id,issue_identifier,created_at)
+                 VALUES(?1,?2,?3,'T-3',unixepoch()+5)",
+                params![tree.repo.as_str(), late.as_str(), tree.parent],
+            )
+            .unwrap();
+        let worker = tree.later_worker(&target, "late", &late);
+        assert!(read(&target, &worker, "native-late").is_empty());
+        assert!(target.pending_task_steers(&late).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_move_skips_missing_and_unrelated_owners_without_widening_scope() {
+        let tree = Tree::new();
+        let (_home, store, _) = fixture();
+        tree.seed(&store, "/local");
+        store
+            .save_wave_steer(&tree.parent, "Author", "valid parent", Immediate)
+            .unwrap();
+        store
+            .save_wave_steer(&tree.root, "Author", "invoices first", Immediate)
+            .unwrap();
+        let mut pending = store.pending_task_steers(&tree.child).unwrap();
+        let (_remote, target, _) = fixture();
+        tree.seed(&target, "/mini");
+        target
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET parent_task_id=NULL WHERE id=?1",
+                [&tree.parent],
+            )
+            .unwrap();
+        let other = crate::test_fixture::repository(&target, "/other");
+        for id in [
+            WorkId::new(),
+            WorkId::parse(tree.sibling.as_str()).unwrap(),
+            WorkId::parse(other.as_str()).unwrap(),
+        ] {
+            let mut forged = pending[0].clone();
+            forged.source = id.to_string();
+            forged.work_id = id;
+            pending.push(forged);
+        }
+        target
+            .place_moved_task_steers(&tree.child, &pending)
+            .unwrap();
+        let (valid, skipped) = pending.split_first().unwrap();
+        assert_eq!(
+            target.pending_task_steers(&tree.child).unwrap(),
+            std::slice::from_ref(valid)
+        );
+        for steer in skipped {
+            assert!(target
+                .steer_by_source(&steer.source, &steer.revision)
+                .unwrap()
+                .is_none());
+        }
+        assert!(woken(&target).is_empty());
+    }
 }

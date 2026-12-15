@@ -333,16 +333,14 @@ pub(super) fn comment_steer_in(
     super::steers::save_task_steer(
         tx,
         task,
-        &crate::steer::PendingSteer {
-            source: format!("comment:{}", comment.id),
-            revision: "local".into(),
-            author: name
-                .as_ref()
-                .map(|name| loopflow_model::durable::Author::Named(name.clone()))
-                .unwrap_or(loopflow_model::durable::Author::User),
-            text,
-            delivery,
-        },
+        &format!("comment:{}", comment.id),
+        "local",
+        &name
+            .as_ref()
+            .map(|name| loopflow_model::durable::Author::Named(name.clone()))
+            .unwrap_or(loopflow_model::durable::Author::User),
+        &text,
+        delivery,
     )?;
     Ok(())
 }

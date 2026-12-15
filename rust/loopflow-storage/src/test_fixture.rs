@@ -269,16 +269,11 @@ fn native_thread(session: &str) -> String {
 /// Attach a fixture Session and select its native thread for tool callbacks.
 pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store.test_session(session, &crate::session_record::new_artifact_key());
-    let process = LfProcessId::new();
-    store
-        .conn
-        .lock()
-        .unwrap()
-        .execute(
-            "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,'fixture',1)",
-            [process.as_str()],
-        )
-        .unwrap();
+    attach_steer_session(store, session, &native_thread(session))
+}
+
+pub fn attach_steer_session(store: &SqliteStore, session: &str, thread: &str) -> SteerAdapter {
+    let process = store.test_lf_process();
     let claim = store
         .attach_session(
             session,
@@ -298,7 +293,7 @@ pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store
         .with_provider_context(
             &adapter,
-            &native_thread(session),
+            thread,
             crate::steer::NativeBoundary::Activate { source: "startup" },
             || Ok(()),
         )

@@ -72,7 +72,23 @@ impl Move {
             task.entry("move_id")
                 .or_insert_with(|| MoveId::new().as_str().into());
             task.entry("open_at").or_insert(serde_json::Value::Null);
-            task.entry("steers").or_insert(serde_json::json!([]));
+            // Earlier packets only carried direct Task steers. Only that
+            // shape can infer an owner. Missing owners on new steers fail.
+            let task_id = task.get("task_id").cloned();
+            let steers = task.entry("steers").or_insert(serde_json::json!([]));
+            if let (Some(task_id), Some(steers)) = (task_id, steers.as_array_mut()) {
+                for steer in steers
+                    .iter_mut()
+                    .filter_map(serde_json::Value::as_object_mut)
+                {
+                    if !steer.contains_key("delivery_mode") && !steer.contains_key("work_id") {
+                        if let Some(delivery) = steer.remove("delivery") {
+                            steer.insert("delivery_mode".into(), delivery);
+                            steer.insert("work_id".into(), task_id.clone());
+                        }
+                    }
+                }
+            }
         }
         Ok(serde_json::from_value(wire)?)
     }
@@ -97,8 +113,7 @@ pub struct MovedTask {
     /// When the Task was opened to a person; absent while it is closed, and
     /// from a released sender, whose Task arrives closed.
     pub open_at: Option<i64>,
-    /// Steers a person left that no Session read before the move; the Task
-    /// reads them where it arrives.
+    /// Unread Task, ancestor Wave and repository direction with its original owner.
     pub steers: Vec<loopflow_storage::steer::PendingSteer>,
     /// Absent unless the move stopped a running Graph, which continues where
     /// the Task arrives.
@@ -1044,6 +1059,11 @@ mod tests {
         assert_ne!(minted.move_id, moved.task.as_ref().unwrap().move_id);
         assert!(minted.open_at.is_none() && minted.steers.is_empty());
         let task = moved.task.unwrap();
+        assert_eq!(task.steers[0].work_id.as_str(), task.task_id.as_str());
+        assert_eq!(
+            task.steers[1].work_id.as_str(),
+            "0199a213-81c0-7800-8aa1-bbab2a035a54"
+        );
         assert_eq!(task.open_at, Some(1767225600));
         assert_eq!(
             task.steers[0].delivery,
@@ -1054,5 +1074,35 @@ mod tests {
         let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
         missing.as_object_mut().unwrap().remove("from_machine_id");
         assert!(serde_json::from_value::<Move>(missing).is_err());
+    }
+
+    #[test]
+    fn only_legacy_task_steers_infer_their_owner() {
+        let mut packet: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../tests/fixtures/dto/move.json"))
+                .unwrap();
+        let steers = packet["task"]["steers"].as_array_mut().unwrap();
+        steers.truncate(1);
+        let steer = steers[0].as_object_mut().unwrap();
+        assert!(
+            !steer.contains_key("delivery"),
+            "a Task-only receiver must reject this packet"
+        );
+        steer.remove("work_id");
+        let bytes = serde_json::to_vec(&packet).unwrap();
+        assert!(serde_json::from_slice::<Move>(&bytes).is_err());
+        assert!(Move::decode(&bytes).is_err());
+
+        let old = packet["task"]["steers"][0].as_object_mut().unwrap();
+        let mode = old.remove("delivery_mode").unwrap();
+        old.insert("delivery".into(), mode);
+        let bytes = serde_json::to_vec(&packet).unwrap();
+        assert!(serde_json::from_slice::<Move>(&bytes).is_err());
+        let task = Move::decode(&bytes).unwrap().task.unwrap();
+        assert_eq!(task.steers[0].work_id.as_str(), task.task_id.as_str());
+        assert_eq!(
+            task.steers[0].delivery,
+            loopflow_storage::steer::SteerDeliveryMode::AfterTurn
+        );
     }
 }

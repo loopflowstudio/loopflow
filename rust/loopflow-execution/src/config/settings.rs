@@ -560,7 +560,11 @@ pub(crate) fn cleared_preferences(cleared: &[String]) -> Value {
     // Storage returns keys in order. Insert parents last so they cover their children.
     for key in cleared.iter().rev() {
         let key = super::keys::typed_key(key);
-        insert(&mut document, &key.split('.').collect::<Vec<_>>(), Value::Null);
+        insert(
+            &mut document,
+            &key.split('.').collect::<Vec<_>>(),
+            Value::Null,
+        );
     }
     document
 }

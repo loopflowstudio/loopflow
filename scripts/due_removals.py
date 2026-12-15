@@ -68,34 +68,6 @@ def removals(local: dict[str, bytes], added: dict[str, dt.datetime]) -> list[Rem
     return sorted(by_task.values(), key=lambda removal: removal.task)
 
 
-def _work_state(detail: object) -> str:
-    if not isinstance(detail, dict):
-        return "unknown"
-    work = detail.get("work")
-    if (
-        not isinstance(work, dict)
-        or "ended" not in work
-        or "owner" not in work
-        or "execution" not in detail
-    ):
-        return "unknown"
-    ended = work["ended"]
-    if ended is not None:
-        reason = ended.get("reason") if isinstance(ended, dict) else None
-        return reason if isinstance(reason, str) else "unknown"
-    execution = detail["execution"]
-    if execution is not None:
-        status = execution.get("status") if isinstance(execution, dict) else None
-        return status if isinstance(status, str) else "unknown"
-    owner = work["owner"]
-    if owner is not None:
-        if not isinstance(owner, dict) or "machine_id" not in owner:
-            return "unknown"
-        if owner["machine_id"] is not None:
-            return "claimed"
-    return "unstarted"
-
-
 def _task_state(task: str) -> str:
     result = subprocess.run(
         ["lf", "work", "show", task, "--json"],
@@ -106,8 +78,21 @@ def _task_state(task: str) -> str:
     if result.returncode != 0:
         return "unknown"
     try:
-        return _work_state(json.loads(result.stdout))
-    except json.JSONDecodeError:
+        detail = json.loads(result.stdout)
+        work = detail["work"]
+        ended = work["ended"]
+        execution = detail["execution"]
+        owner = work["owner"]
+        if ended is not None:
+            reason = ended["reason"]
+            return reason if isinstance(reason, str) else "unknown"
+        if execution is not None:
+            status = execution["status"]
+            return status if isinstance(status, str) else "unknown"
+        if owner is not None and owner["machine_id"] is not None:
+            return "claimed"
+        return "unstarted"
+    except (json.JSONDecodeError, KeyError, TypeError):
         return "unknown"
 
 

@@ -3774,36 +3774,27 @@ mod tests {
         let step_id = "step_00000000000040008000000000000001";
         let work_id = "task_00000000000040008000000000000001";
 
-        let remote_step =
-            Cli::try_parse_from(["lf", "--work", work_id, "run", step_id, "--generation", "1"])
-                .expect("parse remote step reply")
-                .checked()
-                .expect("normalize remote step reply");
-        assert!(!remote_step.may_launch_agent());
-        assert!(matches!(
-            remote_step.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Reply(CheckpointAnswerArgs {
-                    ref target,
-                    generation: Some(1),
-                    ref work,
-                    ..
-                })
-            }) if target == step_id && work.as_deref() == Some(work_id)
-        ));
-
-        for prefix in [["lf", "work", "run"], ["lf", "task", "run"]] {
-            let cli = Cli::try_parse_from([
-                prefix[0],
-                prefix[1],
-                prefix[2],
+        for (argv, expected_target, expected_work) in [
+            (
+                vec!["lf", "--work", work_id, "run", step_id, "--generation", "1"],
+                step_id,
+                Some(work_id),
+            ),
+            (
+                vec!["lf", "work", "run", work_id, "--generation", "1"],
                 work_id,
-                "--generation",
-                "1",
-            ])
-            .expect("parse hidden work/task run with generation")
-            .checked()
-            .expect("normalize hidden work/task run with generation");
+                None,
+            ),
+            (
+                vec!["lf", "task", "run", work_id, "--generation", "1"],
+                work_id,
+                None,
+            ),
+        ] {
+            let cli = Cli::try_parse_from(argv)
+                .expect("parse checkpoint reply")
+                .checked()
+                .expect("normalize checkpoint reply");
             assert!(!cli.may_launch_agent());
             assert!(matches!(
                 cli.command,
@@ -3811,10 +3802,10 @@ mod tests {
                     cmd: TaskCommand::Reply(CheckpointAnswerArgs {
                         ref target,
                         generation: Some(1),
-                        work: None,
+                        ref work,
                         ..
                     })
-                }) if target == work_id
+                }) if target == expected_target && work.as_deref() == expected_work
             ));
         }
     }

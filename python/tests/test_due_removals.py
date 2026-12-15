@@ -58,31 +58,26 @@ def test_a_kept_member_is_no_longer_listed():
 def test_task_state_reads_work_show_contract(monkeypatch):
     seen: list[list[str]] = []
     cases = [
-        (_detail(), "unstarted"),
-        (_detail(owner={"person": "Jack", "machine_id": None}), "unstarted"),
-        (_detail(execution={"status": "waiting"}), "waiting"),
-        (_detail(execution={"status": "working"}), "working"),
-        (_detail(owner={"person": None, "machine_id": "machine_peer"}), "claimed"),
-        (_detail(ended={"at": 1700000000, "reason": "completed"}), "completed"),
-        ("not json", "unknown"),
-        (json.dumps({"task": {"state": "unstarted"}}), "unknown"),
+        (0, _detail(), "unstarted"),
+        (0, _detail(owner={"person": "Jack", "machine_id": None}), "unstarted"),
+        (0, _detail(execution={"status": "waiting"}), "waiting"),
+        (0, _detail(execution={"status": "working"}), "working"),
+        (0, _detail(owner={"person": None, "machine_id": "machine_peer"}), "claimed"),
+        (0, _detail(ended={"at": 1700000000, "reason": "completed"}), "completed"),
+        (0, "not json", "unknown"),
+        (0, json.dumps({"task": {"state": "unstarted"}}), "unknown"),
+        (1, "", "unknown"),
     ]
-    for stdout, expected in cases:
+    for returncode, stdout, expected in cases:
 
         def fake_run(cmd, **_kwargs):
             seen.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+            return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr="")
 
         monkeypatch.setattr(due_removals.subprocess, "run", fake_run)
         assert due_removals._task_state("LOO-1") == expected
 
     assert seen[0] == ["lf", "work", "show", "LOO-1", "--json"]
-
-    def fake_fail(cmd, **_kwargs):
-        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="not found")
-
-    monkeypatch.setattr(due_removals.subprocess, "run", fake_fail)
-    assert due_removals._task_state("LOO-1") == "unknown"
 
 
 def test_start_invokes_lf_run_only_for_due_unstarted_work(monkeypatch):

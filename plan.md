@@ -4,16 +4,6 @@
 
 On iPhone, Undo leaves Work open even when Complete loses its reply. Leaving the terminal mid-send keeps a copy to inspect without opening a terminal. Returning to Waiting or Work shows the original question, winning choice, recorded party and source Machine, even after another stop appears. Sending A and typing B leaves B editable while A settles.
 
-First headless check from the repo root, after adding the test in pass 1
-
-```sh
-swift test --package-path swift --jobs 2 --filter PendingChangesTests/completeThenUndo
-```
-
-Hold Complete, tap Undo, drop the connection, then reconnect. Exercise loss both before execution and after saving Complete. The row reappears immediately. Observe Complete with key A, its retry with A, then Reopen with B, once. Both the authoritative fixture and a second reader end open. Deliver an old completed reading and then a covering reading. The preview never flips back and eventually disappears.
-
-**Reproduced at 943e4a5edc.** Compiled the checkout's `PendingChanges.swift` with Swift 6.2.3, synthetic value types and a sender that drops the first Complete before commit. Saw Complete → Undo → Complete with the original key. Final state was ended with zero previews. The Simulator test `testCompleteHidesTheRowBeforeTheMachineAnswers` currently waits for two writes while `HeldServer` still withholds the first answer.
-
 **Reproduced in concept review.** Compiled unchanged `CheckpointReply.swift` with synthetic types and closures in `.lf/scratch/review-checkpoint.swift`. An unknown write followed by a waiting read returned to ready. A second check skipped the read that would have supplied the winner. Throwing cancellation also returned to ready. Reproduce these transitions and the terminal and Chat findings in their fixtures before changing behavior.
 
 ## Shipping docs
@@ -33,14 +23,6 @@ The phone owns intent and recoverable text. Chat works for interactive and headl
 | Chat send | Receipt for the saved request ID. | Preserve the next draft. Only an explicit Resend can retry an uncertain write. |
 
 Use the paired Machine's `TaskFeed` for the deck, sheets and Session streams. Keep the existing per-Session Draft files. Share only `SessionTranscriptCache`'s protected file handling with separate terminal and checkpoint records under the same Machine directory. Separate file namespaces, encode opaque IDs safely and validate the stored key. The verified pairing scopes local files. A reporting Machine can be different. Give each record one owner. `TaskFeed.stop()` stops observation during backgrounding. Reserve invalidation for Forget and verified client replacement in `MachineConnectionView`. Invalidate before the replacement deck loads from disk, including callbacks from suspended streams. Save before dispatch and apply completions to the current record by identity. Missing starts empty. On a corrupt, locked, mismatched or unwritable file, warn, preserve available text and prevent a send that would lose recovery. Retry storage without overwriting unreadable data.
-
-### 1. Complete and Undo
-
-`TaskListView.TaskFeed` takes swipes, the Notice action and `TaskWorkspaceView` menu changes. `PendingChanges.make` appends previews in tap order but starts independent tasks. #2189 fixed planning revision coverage, which cannot order these requests.
-
-- In `PendingChanges` chain only `workComplete` and `workReopen` by the write's typed WorkId within this Machine. Register the predecessor synchronously before launching the task. Keep separate request IDs, the original child policy and immediate previews. Use WorkId for matching these rows in `MobileTaskList.apply`, retaining the issue label for notices. Other Work and independent actions proceed.
-- Hold the next delivery through the predecessor's retries. Release on command success, independently of subscription refresh. Retire only the matching tail. Preserve `recordAnswer`, `uncovered` and the joined planning revision in `RemoteTaskObservation`. A refusal can carry a revision when unrelated planning changed. Never treat it as success. Cancel the queued Undo on Complete refusal, retain Show, and let the covering reading settle any revision-bearing refusal. A Reopen refusal rolls back its own preview. For an unknown outcome, stop dependent sends, refresh and show the uncertainty. Never infer success from stale rows.
-- Reuse same-key transport retry (250 ms up to 4 s) within the server's 24-hour remembered-answer window. Stop on expiry or Forget, including during backoff. The server serializes identical keys and records answers after execution in `server/answers.rs`. It cannot guarantee exactly once across a store failure. No replay of saved Work commands on launch.
 
 ### 2. Terminal Reply
 
@@ -84,11 +66,11 @@ Build on 23635d / #2161, #2180 and 4186a8 / #2191. Desktop `WorkStore` keeps rep
 
 ## What goes
 
-Remove independent delivery for dependent edits, view-owned terminal drafts, unconditional clearing, split reply writes, view-owned checkpoint state and automatic reads, and the lossy rejection branch. Replace the two-writes-while-held assertion and single-model receipt tests with ownership and remount checks. Keep held-answer, stale-generation, revision, paste-mode and legacy draft fixtures. No wire, database, provider or tracker changes.
+Remove view-owned terminal drafts, unconditional clearing, split reply writes, view-owned checkpoint state and automatic reads, and the lossy rejection branch. Replace single-model receipt tests with ownership and remount checks. Keep held-answer, stale-generation, revision, paste-mode and legacy draft fixtures. No wire, database, provider or tracker changes.
 
 ## Passes
 
-1. Prove the ordering demo with `HeldMachine` and `TaskFeedTests`. Cover refusal, unknown, distinct Work concurrency, child policy and delayed revisions.
+1. Done in `67ca4df07`. Both drops reproduced Complete → Reopen → Complete on the base. Now Complete A retries as A before Reopen B and both readers finish open. All 19 `PendingChangesTests` and three disposable Simulator `TaskFeedTests` passed. Call `pendingChanges.invalidate()` on verified replacement as Forget does, never on background stop.
 2. Stall a fake `TerminalCarrier` before paste and between paste and Return on the old path. Assert one complete input frame on the new path. Close before write, after write and before heartbeat, then remount and reconstruct from disk. Inspect both targets offline with zero ticket requests or starts. Exercise shell and Session, an older heartbeat, a new draft, backpressure, late callbacks and zero retransmission.
 3. Extend `MobileReadyTests` and the isolated `MobileReadyLiveTests.swift` fixture. Drop a committed reply, destroy the original owner, reopen, race a second answer and verify exact reads, one advancement and no stale write. Gate a waiting read across removal of the stop and return a winner on the next read. Exercise cancellation after dispatch. Mount all three phone surfaces, including missing Sessions and absent or cached reports. Check Desktop selection tests for the shared ID.
 4. Gate `TranscriptPeer` replies while typing B. Test direct and initially held sends, acceptance, refusal, loss, explicit retry, relaunch and dismiss. Include identical text and a long first message. Verify isolation across Machines, unreadable files and Forget during every in-flight path. Run focused tests and inspect captures before one scoped PR. Stop at after-ship-review with auto off.

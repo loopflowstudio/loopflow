@@ -11,3 +11,7 @@
 - Keep an unresolved checkpoint record until the result has been presented once. If the answer arrives offscreen, retain the pin for exact readback after relaunch. Keep presented results dismissible in memory. The wire identifies a person or Session and the source Machine, with no device attribution.
 - Preserve the current unsent held-draft behavior up to dispatch. Split A from B when the write begins. Only a refused A competing with a newer draft needs a separate failed record.
 - No irreversible decision is needed for these changes. Device-specific proof, if required, stays with 591524.
+
+## Pass 1
+
+- Count the server’s one-day retry window from the first dispatch using the continuous clock. A successful successor supersedes a revisionless preview even if that preview’s refresh still waits. A refusal leaves the earlier preview intact for its own refresh.

@@ -1,0 +1,73 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[3/9] Write swift-version--58304C5D6DBC2206.txt
+[5/11] Compiling Loopflow PendingChanges.swift
+[6/11] Emitting module Loopflow
+[7/12] Compiling LoopflowMobile MobileTaskList.swift
+[8/12] Emitting module LoopflowMobile
+[8/12] Linking LoopflowMac
+[9/12] Applying LoopflowMac
+[11/14] Compiling LoopflowTests PendingChangesTests.swift
+[12/14] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[13/16] Emitting module LoopflowSwiftPackageTests
+[14/16] Compiling LoopflowSwiftPackageTests runner.swift
+[14/16] Write Objects.LinkFileList
+[15/16] Linking LoopflowSwiftPackageTests
+Build complete! (15.95s)
+Test Suite 'Selected tests' started at 2026-12-15 14:38:19.362.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 14:38:19.363.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 14:38:19.363.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 14:38:19.363.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite PendingChangesTests started.
+◇ Test completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → false to completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → true to completeThenUndo(commitBeforeDrop:) started.
+✘ Test completeThenUndo(commitBeforeDrop:) recorded an issue with 1 argument commitBeforeDrop → false at PendingChangesTests.swift:107:9: Expectation failed: (writes → [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome)), Loopflow.ServedWrite.workReopen(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111")), Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome))]) == ([complete, complete, reopen] → [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome)), Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome)), Loopflow.ServedWrite.workReopen(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"))])
+± inserted [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome))], removed [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome))]
+✘ Test completeThenUndo(commitBeforeDrop:) recorded an issue with 1 argument commitBeforeDrop → false at PendingChangesTests.swift:108:9: Expectation failed: (keys[0] → "32E0F682-5AB8-441B-9B99-53B619B3A75C") == (keys[1] → "84E3A5A2-402A-4D87-B158-D327B5EC33B0")
+✘ Test completeThenUndo(commitBeforeDrop:) recorded an issue with 1 argument commitBeforeDrop → false at PendingChangesTests.swift:110:9: Expectation failed: !((row → MobileTaskRow(id: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), identifier: Optional("LOO-2"), title: "Review", owner: nil, lineage: [], openChildren: 0, placements: [], unread: nil, ended: true, owned: false, auto: false, attended: false)).ended → true → true)
+✘ Test completeThenUndo(commitBeforeDrop:) recorded an issue with 1 argument commitBeforeDrop → false at PendingChangesTests.swift:111:9: Expectation failed: !((PendingChanges(send: machine.send).apply(to: [row], readAt: at(6))[0] → MobileTaskRow(id: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), identifier: Optional("LOO-2"), title: "Review", owner: nil, lineage: [], openChildren: 0, placements: [], unread: nil, ended: true, owned: false, auto: false, attended: false)).ended → true → true)
+✘ Test completeThenUndo(commitBeforeDrop:) recorded an issue with 1 argument commitBeforeDrop → false at PendingChangesTests.swift:116:9: Expectation failed: !((changes.apply(to: [delayed], readAt: at(5))[0] → MobileTaskRow(id: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), identifier: Optional("LOO-2"), title: "Review", owner: nil, lineage: [], openChildren: 0, placements: [], unread: nil, ended: true, owned: false, auto: false, attended: false)).ended → true → true)
+✘ Test completeThenUndo(commitBeforeDrop:) recorded an issue with 1 argument commitBeforeDrop → true at PendingChangesTests.swift:107:9: Expectation failed: (writes → [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome)), Loopflow.ServedWrite.workReopen(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111")), Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome))]) == ([complete, complete, reopen] → [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome)), Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome)), Loopflow.ServedWrite.workReopen(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"))])
+± inserted [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome))], removed [Loopflow.ServedWrite.workComplete(work: Loopflow.WorkId(rawValue: "task_11111111111111111111111111111111"), children: Optional(Loopflow.TaskChildPolicy.rehome))]
+✘ Test completeThenUndo(commitBeforeDrop:) recorded an issue with 1 argument commitBeforeDrop → true at PendingChangesTests.swift:108:9: Expectation failed: (keys[0] → "F5C62C05-D31C-4BBB-B11A-9C7DA7B0C11F") == (keys[1] → "84EE8186-5632-4FDB-B854-DB6B58353442")
+✘ Test completeThenUndo(commitBeforeDrop:) with 2 test cases failed after 0.302 seconds with 7 issues.
+✘ Suite PendingChangesTests failed after 0.303 seconds with 7 issues.
+✘ Test run with 1 test in 1 suite failed after 0.303 seconds with 7 issues.

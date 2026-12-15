@@ -1,0 +1,5 @@
+# Assumptions & reversible choices (9ecb07 / Q3a)
+
+1. **Remote holdings transport (`lf machine holdings` over SSH):** Replaced the inline `HOLDINGS` bash script with a hidden `lf machine holdings` subcommand returning zero-default JSON (`{live_processes, unpushed, unknown}`) over `ssh::request_at` with `LF_EXPECTED_MACHINE_ID`. An older rental lacking `lf machine holdings` exits non-zero and is safely treated as unknown (refusing unforced deletion; `--force` still works).
+2. **`.ready` warm checkout:** Detached `.ready` warm caches (matching `worktrees::list_porcelain`) are skipped so background `prepare_ready_checkout` does not race with immediate give-back; any `.ready` checkout on a named branch is still inspected.
+3. **Internal `refs/lf/*` refs:** Local-only commit detection checks each worktree's `HEAD --not --remotes` plus repo-level `--branches --not --remotes <checked-out-heads...>` instead of `--all --not --remotes`, because Loopflow writes local `refs/lf/scratch/*`, `refs/lf/turns/*`, and `refs/lf/pruned/*` refs that would otherwise block clean give-back.

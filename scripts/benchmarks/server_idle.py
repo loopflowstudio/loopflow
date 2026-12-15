@@ -466,33 +466,35 @@ def _measure_phase(
     }
 
 
-def _check_budgets(results: dict, seconds: float, section: str = "server_idle") -> list[str]:
-    if not BUDGETS_PATH.exists():
-        return []
-    budgets = json.loads(BUDGETS_PATH.read_text()).get(section)
-    if not budgets:
-        return []
+# Threads must stay below their limit. The other counters may reach it.
+SERVER_COUNTERS = {
+    "cpu_percent": ("%", "≤"),
+    "threads": ("threads", "<"),
+    "spawns": ("spawns", "≤"),
+    "store_opens": ("opens", "≤"),
+}
+
+
+def exceeds(value: float, comparison: str, limit: float) -> bool:
+    return value >= limit if comparison == "<" else value > limit
+
+
+def _check_budgets(results: dict, budgets: dict, section: str, seconds: float) -> list[str]:
     violations: list[str] = []
-    for phase, limits in budgets.items():
+    for phase, limits in budgets.get(section, {}).items():
         if phase not in results:
+            violations.append(f"{section}: missing {phase} phase.")
             continue
-        r = results[phase]
-        if r["cpu_percent"] > limits["max_cpu_percent"]:
-            violations.append(
-                f"{phase}: cpu_percent {r['cpu_percent']}% > {limits['max_cpu_percent']}%"
-            )
-        if r["threads"] >= limits["max_threads"]:
-            violations.append(f"{phase}: threads {r['threads']} >= {limits['max_threads']}")
-        if "max_spawns" in limits and r["spawns"] > limits["max_spawns"]:
-            violations.append(f"{phase}: spawns {r['spawns']} > {limits['max_spawns']}")
-        if "max_spawns_per_3s" in limits:
-            allowed = int((seconds / 3.0) * limits["max_spawns_per_3s"]) + 1
-            if r["spawns"] > allowed:
-                violations.append(f"{phase}: spawns {r['spawns']} > {allowed}")
-        if r["store_opens"] > limits["max_store_opens"]:
-            violations.append(
-                f"{phase}: store_opens {r['store_opens']} > {limits['max_store_opens']}"
-            )
+        for field, (unit, op) in SERVER_COUNTERS.items():
+            if field == "spawns" and "max_spawns_per_3s" in limits:
+                limit = int((seconds / 3.0) * limits["max_spawns_per_3s"]) + 1
+            else:
+                limit = limits[f"max_{field}"]
+            value = results[phase][field]
+            if exceeds(value, op, limit):
+                suffix = "%" if unit == "%" else ""
+                comparison = ">=" if op == "<" else ">"
+                violations.append(f"{phase}: {field} {value}{suffix} {comparison} {limit}{suffix}")
     return violations
 
 
@@ -664,7 +666,8 @@ def main() -> int:
     if args.json_out:
         args.json_out.write_text(json.dumps(results, indent=2) + "\n")
 
-    violations = _check_budgets(results, args.seconds)
+    budgets = json.loads(BUDGETS_PATH.read_text()) if BUDGETS_PATH.exists() else {}
+    violations = _check_budgets(results, budgets, "server_idle", args.seconds)
     if violations:
         print("\nBudget violations:", file=sys.stderr)
         for v in violations:

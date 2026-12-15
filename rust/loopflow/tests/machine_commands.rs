@@ -4528,8 +4528,43 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .output()
         .unwrap();
     assert!(!failed.status.success());
-    assert!(plan.remote.task(&task).unwrap().unwrap().worktree.is_some());
+    // Staging materialized the worktree on disk, but the transcript failure
+    // aborted before atomic SQLite commit: zero stranded target rows.
+    let staged_worktrees = git_worktree_paths(&plan.remote_path);
+    assert_eq!(
+        staged_worktrees.len(),
+        2,
+        "staged checkout worktree should exist on disk: {staged_worktrees:?}"
+    );
+    assert_eq!(plan.remote.task(&task).unwrap().unwrap().worktree, None);
+    assert!(
+        loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
+            .unwrap()
+            .owner
+            .is_none()
+    );
     assert_eq!(plan.remote.task_arrival_on(&task, &mini).unwrap(), None);
+    assert!(plan.remote.session(&session).unwrap().is_none());
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    for (sql, key) in [
+        (
+            "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
+            task.as_str(),
+        ),
+        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+        (
+            "SELECT count(*) FROM workspaces WHERE work_id=?1",
+            task.as_str(),
+        ),
+        (
+            "SELECT count(*) FROM agent_sessions WHERE id=?1",
+            session.as_str(),
+        ),
+    ] {
+        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(count, 0, "stranded target row before commit: {sql}");
+    }
 
     fs::remove_file(&blocked).unwrap();
     let retried = fixture
@@ -4539,6 +4574,19 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .unwrap();
     assert_success(&retried);
     assert!(plan.remote.task_arrival_on(&task, &mini).unwrap().is_some());
+    assert_eq!(
+        git_worktree_paths(&plan.remote_path),
+        staged_worktrees,
+        "retry should reuse the staged git worktree on disk"
+    );
+    let arrived_worktree = plan
+        .remote
+        .task(&task)
+        .unwrap()
+        .unwrap()
+        .worktree
+        .expect("retry commits workspace placement");
+    assert!(staged_worktrees.contains(&arrived_worktree));
     let arrived = plan.remote.session(&session).unwrap().unwrap();
     let project = fixture
         .root
@@ -4546,6 +4594,23 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .join("remote/.claude/projects")
         .join(claude_project(&arrived.cwd));
     assert!(project.join(format!("{conversation}.jsonl")).is_file());
+    for (sql, key) in [
+        (
+            "SELECT count(*) FROM work_moves WHERE work_id=?1",
+            task.as_str(),
+        ),
+        (
+            "SELECT count(*) FROM workspaces WHERE work_id=?1",
+            task.as_str(),
+        ),
+        (
+            "SELECT count(*) FROM agent_sessions WHERE id=?1",
+            session.as_str(),
+        ),
+    ] {
+        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1, "expected single row after retry: {sql}");
+    }
 }
 
 /// Mini never took the Task it was sent, and the laptop claims it back: the
@@ -5887,13 +5952,25 @@ fn start_hold_run(
     task: &loopflow_execution::durable::TaskId,
     worktree: &Path,
 ) -> std::process::Child {
+    start_gated_hold_run(fixture, task, task, worktree)
+}
+
+/// Run a 3-step route (`task status`, `task wait <gate>`, `breakpoint: demo`)
+/// on the laptop and return once `task wait` (node 1) is live. Completing
+/// `gate` on the destination lets node 1 finish immediately and park at `demo`.
+fn start_gated_hold_run(
+    fixture: &Machines,
+    task: &loopflow_execution::durable::TaskId,
+    gate: &loopflow_execution::durable::TaskId,
+    worktree: &Path,
+) -> std::process::Child {
     fs::create_dir_all(worktree.join(".lf/graphs")).unwrap();
     fs::write(
         worktree.join(".lf/graphs/hold.yaml"),
         // A first step that finishes, so restarting at the stopped step differs
         // from restarting the route.
         format!(
-            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- breakpoint: demo\n"
+            "- cmd: task status {task}\n- cmd: task wait {gate} --timeout 120s\n- breakpoint: demo\n"
         ),
     )
     .unwrap();
@@ -5915,6 +5992,604 @@ fn start_hold_run(
         );
     }
     run
+}
+
+fn git_worktree_paths(repo: &Path) -> Vec<std::path::PathBuf> {
+    git(repo, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(|path| std::path::PathBuf::from(path).canonicalize().unwrap())
+        .collect()
+}
+
+fn step_executions(db: &Path, task: &loopflow_execution::durable::TaskId, node: i64) -> i64 {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM run_steps s
+             JOIN run_attempts g ON g.lf_process_id=s.graph_lf_process_id
+             WHERE g.task_id=?1 AND s.node=?2",
+            rusqlite::params![task.as_str(), node],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+fn wait_for_parked_breakpoint(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    db: &Path,
+    task: &loopflow_execution::durable::TaskId,
+) -> loopflow_storage::sqlite::task_work::SavedTaskGraphRow {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while std::time::Instant::now() < deadline {
+        if let Some(row) = store.task_graph_row(task).unwrap() {
+            if row.breakpoint.is_some() && live_graph(db, task).is_none() {
+                return row;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!(
+        "Task {task} never parked at a breakpoint; current row: {:?}, live_graph: {:?}",
+        store.task_graph_row(task).unwrap(),
+        live_graph(db, task)
+    );
+}
+
+/// End-to-end Q4a proof: a Task with a live 3-step Run, bound Session, and
+/// direct/Wave/repository unread steers plus consumed/retracted/private/unrelated
+/// steers survives both an interrupted placement (before arrival receipt) and a
+/// subsequent lost arrival reply after target progress. Retrying from the source
+/// settles cleanly with a single owner, zero rewind, one Run execution of the
+/// stopped step, one steer delivery, zero leaked or re-created steers, and
+/// preserved sibling/outside steer scopes.
+#[test]
+fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
+    use loopflow_execution::ops::work_move::packet::Move;
+    use loopflow_execution::store::{machines, ownership};
+    use loopflow_model::durable::{Author, TaskId, WorkRef};
+    use loopflow_storage::address::CanonicalRepo;
+    use loopflow_storage::sqlite::work_moves::MoveStage;
+    use loopflow_storage::sqlite::SqliteStore;
+    use loopflow_storage::steer::SteerDeliveryMode::Immediate;
+    use loopflow_storage::test_fixture::{attach_steer_session, conversation};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let local_home = fixture.root.path().join("local");
+    let remote_home = fixture.root.path().join("remote/store");
+    let local_db = local_home.join("loopflow.db");
+    let remote_db_path = remote_home.join("loopflow.db");
+    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
+    let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
+
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let sibling = plan.task();
+    let gate = plan.task();
+    let (task, worktree) = placed_task(&plan, "q4a-resumes-once");
+    let wave = plan.remote.task(&task).unwrap().unwrap().wave_id.unwrap();
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a71";
+    let session = claude_conversation(&fixture, &worktree, thread);
+    let other = plan
+        .remote
+        .create_task(&loopflow_execution::work::task::NewTask {
+            parent_task_id: None,
+            repository_id: plan.repository.clone(),
+            id: TaskId::new(),
+            project_id: None,
+            title: "Outside billing".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+
+    let worker = |store: &SqliteStore, repo: &Path, work_task: &TaskId| {
+        let mut worker = conversation(None, Some(work_task.clone()), None);
+        worker.repo = Some(repo.to_str().unwrap().into());
+        worker.cwd = repo.into();
+        worker.input_published = true;
+        store.create_session_prepared(worker, None).unwrap().id
+    };
+    let local_sibling = worker(&plan.local, &plan.local_path, &sibling);
+    let remote_sibling = worker(&plan.remote, &plan.remote_path, &sibling);
+    let outside = worker(&plan.remote, &plan.remote_path, &other.id);
+
+    let wave_steer = |text| {
+        plan.local
+            .save_wave_steer(&wave, "Jack", text, Immediate)
+            .unwrap()
+    };
+    let seen = wave_steer("already delivered");
+    assert_eq!(
+        plan.local
+            .take_session_steers(&session, "Jack", "next")
+            .unwrap()[0],
+        seen
+    );
+    let task_steer = |work_task: &TaskId, text| {
+        plan.local
+            .save_steer(&WorkRef::Task(work_task.clone()), &Author::User, text)
+            .unwrap()
+    };
+    let withdrawn = wave_steer("withdrawn");
+    let cancelled = task_steer(&task, "cancelled");
+    for steer in [&withdrawn, &cancelled] {
+        assert!(matches!(
+            plan.local.retract_steer(&steer.id).unwrap(),
+            Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+        ));
+    }
+    let private = plan
+        .local
+        .save_session_steer(&session, "Jack", "private", Immediate)
+        .unwrap();
+    let unrelated = task_steer(&sibling, "sibling only");
+    let ancestor = wave_steer("invoices before refunds");
+    let repo = plan
+        .local
+        .save_repository_steer(
+            &CanonicalRepo::from_canonical_path(plan.local_path.clone()),
+            "Jack",
+            "keep receipts",
+            Immediate,
+        )
+        .unwrap();
+    let direct = task_steer(&task, "check totals");
+    let packet_steers = plan.local.pending_task_steers(&task).unwrap();
+    assert_eq!(packet_steers.len(), 3);
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+
+    // Start the 3-step live Run on the laptop; node 0 completes and node 1 holds.
+    let mut run = start_gated_hold_run(&fixture, &task, &gate, &worktree);
+    fs::write(worktree.join("step-edit.txt"), "halfway\n").unwrap();
+
+    // Step 1: Interrupt after checkout placement, before arrival receipt (blocked `.claude`).
+    let blocked = fixture.root.path().join("remote/.claude");
+    fs::write(&blocked, "blocks the transcript directory").unwrap();
+    let move_args = ["task", "move", task.as_str(), "--machine", "mini"];
+    let run_move = || {
+        fixture
+            .command(&move_args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    let failed_placement = run_move();
+    assert!(
+        exits_within_ten_seconds(&mut run),
+        "laptop Run outlived its stop during move"
+    );
+    assert!(!failed_placement.status.success());
+    assert!(live_graph(&local_db, &task).is_none());
+
+    let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    let MoveStage::Sent { packet } = &sent.stage else {
+        panic!(
+            "interrupted placement should leave frozen Sent packet: {:?}",
+            sent.stage
+        );
+    };
+    let frozen: Move = serde_json::from_str(packet).unwrap();
+    let frozen_task = frozen.task.as_ref().expect("Task move payload");
+    assert_eq!(frozen_task.steers, packet_steers);
+    assert!(frozen_task.stopped.is_some());
+    assert!(
+        frozen_task
+            .graph
+            .as_ref()
+            .and_then(|graph| graph.run_start.as_ref())
+            .is_some(),
+        "frozen move must carry run_start cursor"
+    );
+
+    // Checkout worktree was staged on disk, while target DB has zero stranded state.
+    let staged_worktrees = git_worktree_paths(&plan.remote_path);
+    assert_eq!(staged_worktrees.len(), 2, "{staged_worktrees:?}");
+    assert_eq!(plan.remote.task(&task).unwrap().unwrap().worktree, None);
+    assert!(ownership::task_ownership(&plan.remote, &task)
+        .unwrap()
+        .owner
+        .is_none());
+    assert_eq!(plan.remote.task_arrival_on(&task, &mini).unwrap(), None);
+    assert_eq!(plan.remote.move_arrival(&sent.move_id).unwrap(), None);
+    assert!(plan.remote.task_graph_record(&task).unwrap().is_none());
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+    assert!(plan.remote.session(&session).unwrap().is_none());
+    let remote_db = rusqlite::Connection::open(&remote_db_path).unwrap();
+    for (sql, key) in [
+        (
+            "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
+            task.as_str(),
+        ),
+        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+        (
+            "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+            task.as_str(),
+        ),
+        (
+            "SELECT count(*) FROM workspaces WHERE work_id=?1",
+            task.as_str(),
+        ),
+        (
+            "SELECT count(*) FROM agent_sessions WHERE id=?1",
+            session.as_str(),
+        ),
+    ] {
+        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(
+            count, 0,
+            "expected zero rows after interrupted staging: {sql}"
+        );
+    }
+    let steer_rows_before: i64 = remote_db
+        .query_row("SELECT count(*) FROM steers", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(steer_rows_before, 0);
+
+    // Step 2: Unblock `.claude`, then drop the arrival reply AFTER target commits receipt.
+    fs::remove_file(&blocked).unwrap();
+    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
+    let working = fs::read_to_string(&remote_lf).unwrap();
+    executable(
+        &remote_lf,
+        &working.replacen(
+            "exec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            1,
+        ),
+    );
+    let dropped_reply = run_move();
+    assert!(!dropped_reply.status.success());
+
+    let still_sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    assert_eq!(still_sent.move_id, sent.move_id);
+    assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+    let first = plan.remote.task_arrival_on(&task, &mini).unwrap().unwrap();
+    assert_eq!(first.move_id, sent.move_id);
+    assert_eq!(
+        ownership::task_ownership(&plan.remote, &task)
+            .unwrap()
+            .owner
+            .unwrap()
+            .machine
+            .id,
+        Some(mini.clone())
+    );
+    assert_eq!(
+        git_worktree_paths(&plan.remote_path),
+        staged_worktrees,
+        "retry reused staged git worktree"
+    );
+    let arrived_session = plan.remote.session(&session).unwrap().unwrap();
+    assert_eq!(arrived_session.task_id.as_ref(), Some(&task));
+    assert_eq!(
+        plan.remote.pending_task_steers(&task).unwrap(),
+        packet_steers
+    );
+    assert!(live_graph(&remote_db_path, &task).is_none());
+    let arrived_graph = plan.remote.task_graph_record(&task).unwrap().unwrap();
+    assert!(
+        plan.remote
+            .moved_run_awaiting_continuation(&task, &arrived_graph)
+            .unwrap(),
+        "untouched arrived Run should be awaiting single continuation"
+    );
+    assert_eq!(
+        remote_db
+            .query_row(
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                [task.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
+        0
+    );
+
+    // Step 3: Target advances the Run once (node 1 completes and parks at `demo`)
+    // and delivers steers once to the moved Session.
+    executable(&remote_lf, &working);
+    let remote_gate = plan.remote.task(&gate).unwrap().unwrap();
+    plan.remote
+        .complete_task_now(&remote_gate, None, None)
+        .unwrap();
+    let advance = fixture
+        .command(&["--machine", "mini", "task", "run", task.as_str()])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&advance);
+    let parked = wait_for_parked_breakpoint(&plan.remote, &remote_db_path, &task);
+    assert_eq!(parked.step, "demo", "expected parked demo step: {parked:?}");
+    assert!(
+        parked.breakpoint.is_some(),
+        "expected parked demo breakpoint: {parked:?}"
+    );
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+    assert!(
+        !plan
+            .remote
+            .moved_run_awaiting_continuation(&task, &arrived_graph)
+            .unwrap(),
+        "progressed target Run must not be considered awaiting continuation"
+    );
+
+    let deliver_with = |store: &SqliteStore,
+                        id: &str,
+                        adapter: &loopflow_storage::steer::SteerAdapter,
+                        thread_id: &str| {
+        let (steers, remaining) = store.claim_session_steers(adapter, thread_id).unwrap();
+        assert_eq!(remaining, 0);
+        let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        store.deliver_session_steers(id, &ids).unwrap();
+        assert!(store
+            .claim_session_steers(adapter, thread_id)
+            .unwrap()
+            .0
+            .is_empty());
+        steers
+            .into_iter()
+            .map(|s| (s.source, s.revision))
+            .collect::<Vec<_>>()
+    };
+    let deliver = |store: &SqliteStore, id: &str, thread_id: &str| {
+        let adapter = attach_steer_session(store, id, thread_id);
+        deliver_with(store, id, &adapter, thread_id)
+    };
+    let key = |s: &loopflow_storage::steer::Steer| (s.source.clone(), s.revision.clone());
+    let session_adapter = attach_steer_session(&plan.remote, &session, thread);
+    let delivered = deliver_with(&plan.remote, &session, &session_adapter, thread);
+    assert_eq!(delivered.len(), 4, "{delivered:?}");
+    assert_eq!(&delivered[..3], &[key(&ancestor), key(&repo), key(&direct)]);
+    assert_eq!(delivered[3].0, format!("breakpoint:{task}"));
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+
+    // Step 4: Retry `lf task move` from source after target progress.
+    let retried = run_move();
+    assert_success(&retried);
+    let retry_stderr = String::from_utf8_lossy(&retried.stderr);
+    assert!(retry_stderr.contains("Arrived on mini"), "{retry_stderr}");
+    assert!(
+        !retry_stderr.contains("Running on mini as Run"),
+        "retry after target progress must not resume the Run again:\n{retry_stderr}"
+    );
+
+    // Source settles on the original receipt with a single owner (`mini`).
+    assert_eq!(
+        plan.local.move_arrival(&sent.move_id).unwrap(),
+        Some(first.clone())
+    );
+    assert_eq!(
+        plan.remote.task_arrival_on(&task, &mini).unwrap(),
+        Some(first)
+    );
+    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
+    for store in [&plan.local, &plan.remote] {
+        assert_eq!(
+            ownership::task_ownership(store, &task)
+                .unwrap()
+                .owner
+                .unwrap()
+                .machine
+                .id,
+            Some(mini.clone())
+        );
+    }
+
+    // Zero rewind on mini: still parked at `demo`, node 0 ran 0 times, node 1 ran once.
+    let after_retry = plan.remote.task_graph_row(&task).unwrap().unwrap();
+    assert_eq!(after_retry.breakpoint, parked.breakpoint);
+    assert_eq!(after_retry.step, parked.step);
+    assert!(live_graph(&remote_db_path, &task).is_none());
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+
+    for (sql, key) in [
+        (
+            "SELECT count(*) FROM work_moves WHERE work_id=?1",
+            task.as_str(),
+        ),
+        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+        (
+            "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+            task.as_str(),
+        ),
+        (
+            "SELECT count(*) FROM workspaces WHERE work_id=?1",
+            task.as_str(),
+        ),
+        (
+            "SELECT count(*) FROM agent_sessions WHERE id=?1",
+            session.as_str(),
+        ),
+    ] {
+        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1, "expected single row after retry: {sql}");
+    }
+
+    // Zero re-created pending steers, 1 delivery per steer (3 carried + 1 target breakpoint),
+    // zero leaked steers.
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+    let delivered_count: i64 = remote_db
+        .query_row(
+            "SELECT count(*) FROM steer_delivered WHERE session_id=?1",
+            [session.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(delivered_count, 4);
+    let total_steers_on_mini: i64 = remote_db
+        .query_row("SELECT count(*) FROM steers", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(total_steers_on_mini, 4);
+    assert!(plan
+        .remote
+        .claim_session_steers(&session_adapter, thread)
+        .unwrap()
+        .0
+        .is_empty());
+    for skipped in [&seen, &withdrawn, &cancelled, &private, &unrelated] {
+        assert!(plan
+            .remote
+            .steer_by_source(&skipped.source, &skipped.revision)
+            .unwrap()
+            .is_none());
+    }
+
+    // Preserved sibling and outside scopes (remote_sibling stays unwoken).
+    assert_eq!(
+        deliver(&plan.local, &local_sibling, "local-sibling"),
+        [key(&seen), key(&unrelated), key(&ancestor), key(&repo)]
+    );
+    assert!(!plan
+        .remote
+        .has_steers_to_wake(&remote_sibling, true)
+        .unwrap());
+    assert_eq!(
+        deliver(&plan.remote, &remote_sibling, "remote-sibling"),
+        [key(&ancestor), key(&repo)]
+    );
+    assert_eq!(deliver(&plan.remote, &outside, "outside"), [key(&repo)]);
+}
+
+/// Companion to `moved_run_resumes_once_after_interrupted_placement_and_lost_reply`:
+/// when the arrival reply drops BEFORE the destination touches the arrived Run,
+/// retrying `lf task move` resumes the stopped Run automatically once (without
+/// rewinding to step 0), and any further duplicate receive refuses to resume again.
+#[test]
+fn moved_run_resumes_once_when_lost_reply_preceded_target_progress() {
+    use loopflow_execution::ops::work_move::packet::MoveReceipt;
+    use loopflow_execution::store::machines;
+    use loopflow_storage::sqlite::work_moves::MoveStage;
+    use std::io::Seek;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let local_home = fixture.root.path().join("local");
+    let remote_home = fixture.root.path().join("remote/store");
+    let remote_db_path = remote_home.join("loopflow.db");
+    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
+    let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
+
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let gate = plan.task();
+    let (task, worktree) = placed_task(&plan, "lost-reply-before-progress");
+    let mut run = start_gated_hold_run(&fixture, &task, &gate, &worktree);
+
+    // Drop the arrival reply AFTER mini commits the arrival receipt.
+    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
+    let working = fs::read_to_string(&remote_lf).unwrap();
+    executable(
+        &remote_lf,
+        &working.replacen(
+            "exec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            1,
+        ),
+    );
+    let move_args = ["task", "move", task.as_str(), "--machine", "mini"];
+    let run_move = || {
+        fixture
+            .command(&move_args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    let dropped = run_move();
+    assert!(
+        exits_within_ten_seconds(&mut run),
+        "laptop Run outlived its stop during move"
+    );
+    assert!(!dropped.status.success());
+
+    let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    let MoveStage::Sent { packet } = sent.stage else {
+        panic!("expected frozen Sent packet after lost reply");
+    };
+    let first = plan.remote.task_arrival_on(&task, &mini).unwrap().unwrap();
+    assert_eq!(first.move_id, sent.move_id);
+    assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+    assert!(live_graph(&remote_db_path, &task).is_none());
+    let remote_db = rusqlite::Connection::open(&remote_db_path).unwrap();
+    assert_eq!(
+        remote_db
+            .query_row(
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                [task.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
+        0
+    );
+
+    // Restore transport and complete `gate` on mini so resuming node 1 finishes
+    // immediately and parks at `breakpoint: demo`.
+    executable(&remote_lf, &working);
+    let remote_gate = plan.remote.task(&gate).unwrap().unwrap();
+    plan.remote
+        .complete_task_now(&remote_gate, None, None)
+        .unwrap();
+
+    // Retry from source: mini sees the untouched arrival Run and tells laptop to
+    // resume it once.
+    let retried = run_move();
+    assert_success(&retried);
+    let stderr = String::from_utf8_lossy(&retried.stderr);
+    assert!(
+        stderr.contains("Running on mini as Run"),
+        "retry before target progress should resume stopped Run once:\n{stderr}"
+    );
+    let parked = wait_for_parked_breakpoint(&plan.remote, &remote_db_path, &task);
+    assert_eq!(parked.step, "demo", "{parked:?}");
+    assert!(parked.breakpoint.is_some(), "{parked:?}");
+    assert_eq!(
+        plan.local.move_arrival(&sent.move_id).unwrap(),
+        Some(first.clone())
+    );
+    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+    for sql in [
+        "SELECT count(*) FROM work_moves WHERE work_id=?1",
+        "SELECT count(*) FROM runs WHERE task_id=?1",
+        "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+        "SELECT count(*) FROM workspaces WHERE work_id=?1",
+    ] {
+        let count: i64 = remote_db
+            .query_row(sql, [task.as_str()], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "{sql}");
+    }
+
+    // A further replay of the same frozen Move packet returns the original
+    // receipt with `continue_stopped: false` and leaves the parked Run untouched.
+    let input = tempfile::tempfile().unwrap();
+    let mut writer = input.try_clone().unwrap();
+    writer.write_all(packet.as_bytes()).unwrap();
+    writer.rewind().unwrap();
+    let replayed = fixture
+        .command(&["--machine", "mini", "session", "receive", "--receipt"])
+        .stdin(input)
+        .output()
+        .unwrap();
+    assert_success(&replayed);
+    let reply: MoveReceipt = serde_json::from_slice(&replayed.stdout).unwrap();
+    assert_eq!(reply.receipt, first);
+    assert!(!reply.continue_stopped);
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+    assert_eq!(
+        plan.remote
+            .task_graph_row(&task)
+            .unwrap()
+            .unwrap()
+            .breakpoint,
+        parked.breakpoint
+    );
 }
 
 /// Whether `run` exits within ten seconds; kills it if not.

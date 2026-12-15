@@ -407,7 +407,7 @@ pub(crate) fn saved_graph_record(
     })
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 pub(crate) fn place_moved_task_graph(
     store: &SqliteStore,
     task: &TaskId,

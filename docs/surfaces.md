@@ -198,8 +198,9 @@ to review changes, read files and follow the workflow beside your conversation.
   **⌘W** on **wire-server** opens **platform**. Press **⌘[** to return to
   your draft without attending **wire-server** again.
 
-  If the Machine refuses, Desktop restores attendance. It also reopens the
-  previous page unless you selected another page or reselected **All Work**.
+  If the Machine refuses, Desktop restores attendance unless another window
+  already stopped attending that Work. Desktop reopens the previous page
+  unless you selected another page or reselected **All Work**.
   See [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
   that exact set: every unended Work across live reports in `waiting` state (an

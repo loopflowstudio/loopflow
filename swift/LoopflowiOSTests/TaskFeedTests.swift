@@ -25,6 +25,7 @@ actor HeldServer: ServerCarrier {
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
+    private var heldWrites: [String] = []
     /// Each keyed write's operation, in order.
     private(set) var commands: [JSONValue] = []
     private(set) var sessionSteers: [JSONValue] = []
@@ -127,6 +128,11 @@ actor HeldServer: ServerCarrier {
     }
 
     func refuse(_ message: String) { refusal = message }
+    func acceptNextWrite() throws {
+        let id = try XCTUnwrap(heldWrites.first)
+        heldWrites.removeFirst()
+        answer(id, result: NSNull())
+    }
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
@@ -229,6 +235,8 @@ actor HeldServer: ServerCarrier {
             if let refusal {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
                          "data": NSNull(), "revisions": NSNull()])
+            } else {
+                heldWrites.append(try XCTUnwrap(id))
             }
         case "request" where kind == "session.attach" && terminalTicket:
             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
@@ -473,7 +481,19 @@ final class TaskFeedTests: XCTestCase {
         try await until { await server.writes.count == 1 }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "still gone while the Machine holds its answer")
         feed.notices.current?.action?.perform()
+        XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "Undo restores the row in the tap")
+        await feed.refresh()
+        let held = await server.writes
+        XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")
+        try await server.acceptNextWrite()
         try await until { await server.writes.count == 2 }
+        let commands = await server.commands
+        XCTAssertEqual(commands.map { $0["kind"] }, [.string("work.complete"), .string("work.reopen")])
+        let keys = await server.writes
+        XCTAssertNotEqual(keys[0], keys[1])
+        try await server.acceptNextWrite()
+        try await until { feed.pendingChanges.changes.isEmpty }
+        XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
     func testASwipedParentStaysUntilAskedWhatHappensToItsChildren() async throws {

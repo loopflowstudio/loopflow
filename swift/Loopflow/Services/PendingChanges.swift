@@ -42,6 +42,8 @@ public final class PendingChanges {
     public struct Change: Equatable, Sendable {
         public let requestID: String
         public let command: PendingCommand
+        /// Complete and Reopen share a delivery order and a row, even if its tracker label changes.
+        public let completionWork: WorkId?
         /// The revision to wait for, absent until the Machine answers.
         public fileprivate(set) var answer: Revisions?
     }
@@ -57,7 +59,7 @@ public final class PendingChanges {
     public private(set) var changes: [Change] = []
     public private(set) var link = Link.connected
     /// Whether change controls are enabled: not while the Machine is away.
-    public var acceptsChanges: Bool { link != .away }
+    public var acceptsChanges: Bool { !invalidated && link != .away }
 
     @ObservationIgnored private let send: Send
     @ObservationIgnored private let describe: ((any Error) -> String)?
@@ -66,6 +68,9 @@ public final class PendingChanges {
     @ObservationIgnored private var readings: [String: Revisions?] = [:]
     @ObservationIgnored private var centers: [WeakNoticeCenter] = []
     @ObservationIgnored private var away: Task<Void, Never>?
+    @ObservationIgnored private var tails: [WorkId: (id: String, answer: AsyncStream<Bool>)] = [:]
+    @ObservationIgnored private var deliveries: [String: Task<Void, Never>] = [:]
+    private var invalidated = false
 
     /// `describe` words a failure that is not the Machine's; by default its description.
     public init(send: @escaping Send, describe: ((any Error) -> String)? = nil, transportReportsLink: Bool = false) {
@@ -103,26 +108,79 @@ public final class PendingChanges {
                      answered: @escaping @MainActor () async throws -> Void = {},
                      refused: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
         let requestID = UUID().uuidString
-        changes.append(Change(requestID: requestID, command: command, answer: nil))
-        return Task {
+        guard !invalidated else { return Task {} }
+        let work: WorkId? = switch write {
+        case .workComplete(let work, _), .workReopen(let work): work
+        default: nil
+        }
+        // Register in tap order. Only the immediate successor consumes this answer.
+        let previous = work.flatMap { tails[$0]?.answer }
+        let result = work.map { _ in AsyncStream<Bool>.makeStream() }
+        if let work, let result { tails[work] = (requestID, result.stream) }
+        changes.append(Change(requestID: requestID, command: command, completionWork: work, answer: nil))
+        return start(requestID) { [self] in
+            @MainActor func release(_ succeeded: Bool) {
+                if let work, tails[work]?.id == requestID { tails[work] = nil }
+                result?.continuation.yield(succeeded)
+                result?.continuation.finish()
+            }
+            if var predecessor = previous?.makeAsyncIterator(), await predecessor.next() != true {
+                recordAnswer(nil, for: requestID)
+                release(false)
+                return
+            }
             let revisions: Revisions?
             do {
                 revisions = try await deliver(write, requestID: requestID)
             } catch {
-                let notice = Notice("\(subject) couldn't be \(verb): \(message(for: error))", key: requestID, action: show)
-                notices.post(notice)
-                refused()
+                release(false)
+                guard !invalidated else { return }
                 let failure = error as? ServerError
+                let uncertain = work != nil && (failure?.mayHaveHappened == true || error is CancellationError)
+                let text = uncertain
+                    ? "The Machine didn’t confirm whether \(subject) was \(verb). Check Work before trying again."
+                    : "\(subject) couldn't be \(verb): \(message(for: error))"
+                notices.post(Notice(text, key: requestID, action: show))
+                refused()
                 recordAnswer(failure?.revisions, for: requestID)
-                if failure?.revisions != nil { try? await answered() }
+                if uncertain || failure?.revisions != nil { try? await answered() }
                 return
+            }
+            release(true)
+            guard !invalidated else { return }
+            // An earlier answer without revisions may still be refreshing. Its
+            // preview must not resurface after this newer one is covered.
+            if let work, let index = changes.firstIndex(where: { $0.requestID == requestID }),
+               let earlier = changes[..<index].lastIndex(where: { $0.completionWork == work && $0.answer == nil }) {
+                changes.remove(at: earlier)
             }
             if let revisions { recordAnswer(revisions, for: requestID) }
             do { try await answered() }
+            catch where invalidated { return }
             catch { notices.post(Notice(error.localizedDescription)) }
             // A one-shot transport has no revisions. Keep the preview through its reread.
             if revisions == nil { recordAnswer(nil, for: requestID) }
         }
+    }
+
+    @discardableResult
+    private func start(_ requestID: String, _ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let task = Task {
+            await operation()
+            deliveries[requestID] = nil
+        }
+        deliveries[requestID] = task
+        return task
+    }
+
+    /// Forget ends this pairing. Backgrounding only ends its subscriptions.
+    public func invalidate() {
+        invalidated = true
+        away?.cancel()
+        for task in deliveries.values { task.cancel() }
+        deliveries.removeAll()
+        tails.removeAll()
+        changes.removeAll()
     }
 
     /// A request with nothing to show on a row, such as answering a tracker: the
@@ -130,12 +188,15 @@ public final class PendingChanges {
     /// readings show the rest. A refusal posts over it.
     public func request(_ name: String, subject: String, write: ServedWrite, notices: NoticeCenter,
                         answered: @escaping @MainActor () async -> Void = {}) {
+        guard !invalidated else { return }
         let requestID = UUID().uuidString
         notices.post(Notice("\(subject) \(name) requested", key: requestID))
-        Task {
+        start(requestID) { [self] in
             do {
                 _ = try await deliver(write, requestID: requestID)
-                await answered()
+                if !invalidated { await answered() }
+            } catch where invalidated {
+                return
             } catch {
                 notices.post(Notice("\(subject) \(name) couldn't be requested: \(message(for: error))", key: requestID))
             }
@@ -146,11 +207,15 @@ public final class PendingChanges {
         (error as? ServerError)?.message ?? describe?(error) ?? error.localizedDescription
     }
 
-    /// Send `write` until the Machine answers it. A lost link sends it again under
-    /// the same request ID, so the Machine runs it once.
+    /// The server remembers keyed answers for one day from execution.
     private func deliver(_ write: ServedWrite, requestID: String) async throws -> Revisions? {
+        let expires = ContinuousClock.now + .seconds(24 * 60 * 60)
         var delay = Duration.milliseconds(250)
         while true {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < expires else {
+                throw ServerError(code: "outcome_unknown", message: "The retry window expired", data: .null)
+            }
             do {
                 let revisions = try await send(write, requestID)
                 if !transportReportsLink { linkReturned() }
@@ -160,7 +225,7 @@ public final class PendingChanges {
                 throw error
             } catch where ServerLink.lostLink(error) && !Task.isCancelled {
                 if !transportReportsLink { linkLost() }
-                try? await Task.sleep(for: delay)
+                try await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
             }
         }
@@ -189,7 +254,7 @@ public final class PendingChanges {
 
     /// A write or subscription lost the Machine: a blip, away after ten seconds.
     public func linkLost() {
-        guard link == .connected else { return }
+        guard !invalidated, link == .connected else { return }
         link = .blip
         away = Task { [weak self] in
             try? await Task.sleep(for: Self.awayAfter)

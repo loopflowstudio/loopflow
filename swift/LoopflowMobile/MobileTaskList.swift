@@ -239,7 +239,12 @@ extension PendingChanges {
         var rows = rows
         for change in uncovered(at: readAt) {
             guard let task = change.command.task else { continue }
-            for index in rows.indices where rows[index].id.rawValue == task || rows[index].identifier == task {
+            for index in rows.indices {
+                if let work = change.completionWork {
+                    guard rows[index].id == work else { continue }
+                } else if rows[index].id.rawValue != task && rows[index].identifier != task {
+                    continue
+                }
                 switch change.command {
                 case .complete, .abandon: rows[index].ended = true
                 case .reopen: rows[index].ended = false

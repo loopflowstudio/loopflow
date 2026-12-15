@@ -101,7 +101,7 @@ final class TaskFeed {
     }
 
     func complete(_ work: WorkId, issue: String, children: TaskChildPolicy? = nil, show: Notice.Action? = nil) {
-        if children == nil, let parent = content(for: issue), parent.openChildren > 0 {
+        if children == nil, let parent = content(for: work.rawValue), parent.openChildren > 0 {
             completing = parent
             return
         }
@@ -216,6 +216,7 @@ final class TaskFeed {
 
     /// Removes what this Machine's readings left on the phone.
     func forget() throws {
+        pendingChanges.invalidate()
         stop()
         saved.forget()
         try sessionChats.forget()

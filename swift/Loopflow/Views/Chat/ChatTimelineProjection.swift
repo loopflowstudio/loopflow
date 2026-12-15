@@ -1,5 +1,11 @@
 import Foundation
 
+enum ChatTimelineTarget: Hashable {
+    case row(ChatTimelineProjection.Row.ID)
+    case page(String)
+    case diff(SessionTurnDiff)
+}
+
 /// Flat scroll targets keep their identity when an older page supplies a missing prompt.
 struct ChatTimelineProjection {
     struct Row: Identifiable, Sendable {
@@ -136,11 +142,27 @@ struct ChatTimelineProjection {
     let rows: [Row]
     let indexByID: [Row.ID: Int]
     let turnAnchors: [Row]
-    let reviewPages: [Row.ID: [String]]
+    private let reviewPages: [Row.ID: [String]]
+
+    func scrollTargets(_ diffs: [SessionTurnDiff], hasOlder: Bool, includePages: Bool) -> [ChatTimelineTarget] {
+        let intervals = placing(diffs, hasOlder: hasOlder)
+        var targets: [ChatTimelineTarget] = []
+        targets.reserveCapacity(rows.count + diffs.count)
+        for diff in intervals[nil] ?? [] { targets.append(.diff(diff)) }
+        for row in rows {
+            let id = row.id
+            targets.append(.row(id))
+            if includePages, let pages = reviewPages[id] {
+                for path in pages { targets.append(.page(path)) }
+            }
+            for diff in intervals[id] ?? [] { targets.append(.diff(diff)) }
+        }
+        return targets
+    }
 
     /// A joined capture follows its turn. A capture without a join follows the latest
     /// turn that had started by then. Keep older captures out of the window until paged in.
-    func placing(_ intervals: [SessionTurnDiff], hasOlder: Bool) -> [Row.ID?: [SessionTurnDiff]] {
+    private func placing(_ intervals: [SessionTurnDiff], hasOlder: Bool) -> [Row.ID?: [SessionTurnDiff]] {
         guard !intervals.isEmpty else { return [:] }
         var lastRow: [Int: Row.ID] = [:]
         for row in rows { lastRow[row.turnIndex] = row.id }

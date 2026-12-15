@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use loopflow_execution::ops::{memory, planning_sync, work};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
+use loopflow_execution::repository::location::ensure_repository;
 use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
@@ -235,63 +236,59 @@ enum Scope<'a> {
     Repository(MemoryRepository<'a>),
 }
 
-async fn save<'a>(
+async fn save(
     store: &SharedStore,
     directory: &Path,
-    scope: Scope<'a>,
-    change: Change<'a>,
+    scope: Scope<'_>,
+    change: Change<'_>,
 ) -> Result<MemorySaved> {
     let sqlite = &store.sqlite;
-    let lookup = |prefix: &'a str| -> Result<MemoryLookup<'a>> {
-        match scope {
-            Scope::Repository(repository) => Ok(MemoryLookup::Prefix(repository, prefix)),
-            Scope::Cli(repo) => {
-                let id = match sqlite.find_memory(repo, prefix)? {
-                    Some(id) => id,
-                    None => sqlite
-                        .find_memory(PERSONAL_CHANNEL, prefix)?
-                        .with_context(|| format!("No memory entry {prefix} in this repository"))?,
-                };
-                Ok(MemoryLookup::Id(id))
-            }
-        }
+    let lookup = |prefix| -> Result<MemoryLookup<'_>> {
+        let repo = match scope {
+            Scope::Repository(repo) => return Ok(MemoryLookup::Prefix(repo, prefix)),
+            Scope::Cli(repo) => repo,
+        };
+        let id = match sqlite.find_memory(repo, prefix)? {
+            Some(id) => id,
+            None => sqlite
+                .find_memory(PERSONAL_CHANNEL, prefix)?
+                .with_context(|| format!("No memory entry {prefix} in this repository"))?,
+        };
+        Ok(MemoryLookup::Id(id))
+    };
+    let resolve = async |target: &Target| {
+        let (path, id) = match (scope, &change) {
+            (Scope::Repository(repo), _) => (repo.path, repo.id.clone()),
+            (Scope::Cli(path), Change::Add { .. }) => (path, ensure_repository(sqlite, path)?),
+            (Scope::Cli(path), _) => (
+                path,
+                sqlite
+                    .repository_id(path)?
+                    .context("No Work is registered in this checkout")?,
+            ),
+        };
+        target.resolve(store, directory, path, id).await
     };
     let id = match change {
         Change::Add {
             target,
             text,
             source,
-        } => match scope {
-            Scope::Cli(repo) => {
-                let repository =
-                    loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
-                let owner = target.resolve(store, directory, repo, repository).await?;
-                work::add_memory(sqlite, &owner, text, source)?
+        } => {
+            let owner = resolve(target).await?;
+            match scope {
+                Scope::Cli(_) => work::add_memory(sqlite, &owner, text, source)?,
+                Scope::Repository(repo) => {
+                    work::add_repository_memory(sqlite, repo, &owner, text, source)?
+                }
             }
-            Scope::Repository(repository) => {
-                let owner = target
-                    .resolve(store, directory, repository.path, repository.id.clone())
-                    .await?;
-                work::add_repository_memory(sqlite, repository, &owner, text, source)?
-            }
-        },
+        }
         Change::Edit { id, text } => work::edit_memory(sqlite, lookup(id)?, text)?,
         Change::Retire { id } => work::retire_memory(sqlite, lookup(id)?)?,
         Change::Promote { id, target } => {
             let destination = match target {
                 Target::Ambient => None,
-                target => {
-                    let (path, repository) = match scope {
-                        Scope::Cli(repo) => (
-                            repo,
-                            sqlite
-                                .repository_id(repo)?
-                                .context("No Work is registered in this checkout")?,
-                        ),
-                        Scope::Repository(repository) => (repository.path, repository.id.clone()),
-                    };
-                    Some(target.resolve(store, directory, path, repository).await?)
-                }
+                target => Some(resolve(target).await?),
             };
             work::promote_memory(sqlite, lookup(id)?, destination.as_ref())?
         }

@@ -5785,18 +5785,16 @@ mod tests {
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
             let revision = store.planning_revision().unwrap();
-            client
-                .send(&ClientMessage::Request {
-                    id: "unregistered".into(),
-                    operation: Operation::Write(Write::MemoryAdd {
-                        directory: directory.clone(),
-                        target: Target::Repository,
-                        body: "First note".into(),
-                    }),
-                    idempotency_key: Some("unregistered-add".into()),
-                })
-                .await;
-            let reply = client.receive().await.unwrap();
+            let reply = memory_request(
+                &mut client,
+                "unregistered",
+                Write::MemoryAdd {
+                    directory: directory.clone(),
+                    target: Target::Repository,
+                    body: "First note".into(),
+                },
+            )
+            .await;
             assert!(
                 matches!(&reply, ServerMessage::Error { message, .. } if message.contains("lf memory add")),
                 "{reply:?}"
@@ -5807,17 +5805,15 @@ mod tests {
 
             create_task(&store, &repo, "Registered");
             let revision = store.planning_revision().unwrap();
-            client
-                .send(&ClientMessage::Request {
-                    id: "personal".into(),
-                    operation: Operation::Write(Write::MemoryRetire {
-                        directory,
-                        id: personal.to_string(),
-                    }),
-                    idempotency_key: Some("personal-retire".into()),
-                })
-                .await;
-            let reply = client.receive().await.unwrap();
+            let reply = memory_request(
+                &mut client,
+                "personal",
+                Write::MemoryRetire {
+                    directory,
+                    id: personal.to_string(),
+                },
+            )
+            .await;
             assert!(
                 matches!(&reply, ServerMessage::Error { message, .. } if message.contains("No memory entry")),
                 "{reply:?}"
@@ -5939,11 +5935,11 @@ mod tests {
         });
     }
 
-    async fn write_memory(
+    async fn memory_request(
         client: &mut Client,
         id: &str,
         change: crate::lf::commands::write::Write,
-    ) -> String {
+    ) -> ServerMessage {
         client
             .send(&ClientMessage::Request {
                 id: id.into(),
@@ -5951,7 +5947,15 @@ mod tests {
                 idempotency_key: Some(format!("memory-test-{id}")),
             })
             .await;
-        match client.receive().await.unwrap() {
+        client.receive().await.unwrap()
+    }
+
+    async fn write_memory(
+        client: &mut Client,
+        id: &str,
+        change: crate::lf::commands::write::Write,
+    ) -> String {
+        match memory_request(client, id, change).await {
             ServerMessage::Response {
                 id: of,
                 result,

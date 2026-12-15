@@ -272,8 +272,8 @@ main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
 .lf-kv { font-size: 13px; }
 .lf-kv :is(th, dt) { color: var(--lf-text-secondary); }
 .lf-kv dd { margin: 0 0 8px; }
-.lf-kv .lf-added, .lf-kv .lf-leaving { color: var(--lf-accent); }
-.lf-kv .lf-leaving { text-decoration: line-through; }
+.lf-kv .lf-added { color: var(--lf-success-ink); }
+.lf-kv .lf-leaving { color: var(--lf-failure-ink); text-decoration: line-through; }
 
 .lf-kicker, .lf-map-tier-label, .lf-delta {
   font-size: 11px;
@@ -286,7 +286,6 @@ main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
 .lf-map { margin-bottom: 14px; }
 .lf-topic-links { list-style: none; margin: 14px 0 0; padding: 10px 0 0; border-top: 1px solid var(--lf-border); font-size: 13px; }
 .lf-topic-links li { margin: 2px 0; }
-.lf-map-caption { color: var(--lf-text-secondary); font-size: 13px; }
 
 .lf-map-stage {
   --lf-map-gutter: 24px;
@@ -357,6 +356,28 @@ button.lf-map-node.is-selected {
   background: var(--lf-surface);
   color: var(--lf-text);
 }
+
+/* Change marks: a stripe and tint on nodes, color on wires. Selection adds an accent ring on top. */
+.lf-map-node[data-lf-diff] { box-shadow: inset 3px 0 0 var(--diff-ink); background: var(--diff-fill); border-color: var(--diff-ink); }
+button.lf-map-node[data-lf-diff].is-selected,
+.lf-map-node[data-lf-diff]:hover { background: var(--diff-fill); border-color: var(--lf-accent); }
+button.lf-map-node[data-lf-diff].is-selected { box-shadow: inset 3px 0 0 var(--diff-ink), 0 0 0 1px var(--lf-accent); }
+[data-lf-diff="added"] { --diff-ink: var(--lf-success-ink); --diff-fill: var(--lf-success-fill); }
+[data-lf-diff="changed"] { --diff-ink: var(--lf-warning-ink); --diff-fill: var(--lf-warning-fill); }
+[data-lf-diff="removed"] { --diff-ink: var(--lf-failure-ink); --diff-fill: var(--lf-failure-fill); }
+.lf-map-node[data-lf-diff="removed"] { border-style: dashed; }
+.lf-map-node[data-lf-diff="removed"] .lf-map-title { text-decoration: line-through; }
+.lf-map-node[data-lf-diff] .lf-delta { color: var(--diff-ink); }
+.lf-map-wires [data-lf-diff] { stroke: var(--diff-ink); stroke-width: 1.75; }
+.lf-map-wires polygon[data-lf-diff] { fill: var(--diff-ink); }
+
+/* delta:off drops the change marks but keeps every box measurable for the wires. */
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] { box-shadow: none; background: var(--lf-surface); border: 1px solid var(--lf-border-strong); }
+main.lf-page:has([data-show="delta:off"].is-selected) button.lf-map-node[data-lf-diff].is-selected { border-color: var(--lf-accent); box-shadow: 0 0 0 1px var(--lf-accent); }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] .lf-map-title { text-decoration: none; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires [data-lf-diff] { stroke: currentColor; stroke-width: 1.25; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires polygon[data-lf-diff] { fill: currentColor; }
+main.lf-page:has([data-show="delta:off"].is-selected) :is(.lf-map-node, .lf-map-wires > *)[data-lf-diff="removed"] { opacity: 0.45; }
 .lf-map-title { font-size: 13px; }
 .lf-map-detail { font-size: 12px; color: var(--lf-text-secondary); }
 
@@ -412,13 +433,17 @@ button.lf-map-node.is-selected {
   font-size: 12.5px;
 }
 
-.lf-codeblock-path {
+/* A long path truncates; the line range and "at base" beside it never do. */
+.lf-codeblock-name {
+  display: flex;
+  min-width: 0;
   font-family: var(--lf-font-mono);
   color: var(--lf-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
+.lf-codeblock-path { overflow: hidden; text-overflow: ellipsis; }
+.lf-codeblock-range { flex-shrink: 0; }
+.lf-codeblock-header button { flex-shrink: 0; }
 
 .lf-codeblock-scroll { overflow-x: auto; }
 
@@ -1052,11 +1077,11 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>Ship review: held Machine for store verification</h1>
 
-<p>Task <code data-no-check>a7874d</code> · PR #2192 (<code>c89d8284cc</code> on <code>5c070389a0</code>) · Cutover verification prerequisite for Step 6.</p>
+<p>Task <code data-no-check>a7874d</code> · PR #2192 (<code>d796c04d36</code> on <code>a48d252a01</code>) · Cutover verification prerequisite for Step 6.</p>
 
-<p>A Machine home can now be <strong>held</strong> by <code>&lt;LF_HOME&gt;/verification-hold</code>. While that marker exists, every start of a supporting build — launchd/systemd, <code>lf install server</code>, Loopflow Desktop, an agent launch, or a peer's <code>lf server connect</code> — binds only the <code>0o600</code> Unix socket, opens <code>loopflow.db</code> and <code>history.db</code> read-only (with a private in-memory history stand-in when <code>history.db</code> is absent or empty), admits verification reads and diagnostics, and skips recovery, retention, tracker delivery, Hub sync, terminal adoption, loopback/Tailscale listeners, <code>machines.public_name</code> overwrite, and outbound SSH. <code>lf install --hold</code> / <code>install promote --hold</code> writes the hold before advancing the store; <code>lf server resume</code> removes it and replaces the held server with a normal one.</p>
+<p>A Machine home can now be <strong>held</strong> by <code>&lt;LF_HOME&gt;/verification-hold</code>. While that marker exists, every start of a supporting build — launchd/systemd, <code>lf install server</code>, Loopflow Desktop, an agent launch, or a peer's <code>lf server connect</code> — binds only the <code>0o600</code> Unix socket, opens <code>loopflow.db</code> and <code>history.db</code> read-only (using a private in-memory history stand-in when <code>history.db</code> is absent or empty), admits verification reads and diagnostics, and skips recovery, retention, tracker delivery, Hub sync, terminal adoption, loopback/Tailscale listeners, <code>machines.public_name</code> overwrite, and outbound SSH. <code>lf install --hold</code> / <code>install promote --hold</code> writes the hold before advancing the store; <code>lf server resume</code> removes it and replaces the held server with a normal one.</p>
 
-<p><strong>Since the prior ship review (<code>c3dab4559e</code> → <code>c89d8284cc</code>):</strong> choices 1a, 2a, and 3b are closed in code and synced onto <code>5c070389a0</code> (which landed <code>docs/dev/cutover-rollback.md</code> and the 166th migration). Specifically: <code>Cli::checked</code> now rejects a typed <code>--hold</code> on unsupported install subcommands (<code>727c216f5e</code>), <code>refresh_after_promotion</code> probes only a listening server instead of a leftover socket file (<code>727c216f5e</code>), read-only opens attach a private empty history schema without touching disk or poisoning the pool (<code>27dc21750b</code>), and <code>lf compress</code> tightened the private-install guard and renamed the mode to <code>StartMode</code> (<code>c89d8284cc</code>).</p>
+<p><strong>Since the prior ship review (<code>c89d8284cc</code> → <code>d796c04d36</code>):</strong> synced <code>main</code> (<code>a48d252a01</code>, #2188 personal settings fallback — <code>Read::ConfigShow</code> stays read-only while held), fixed the hidden <code>holder</code> CLI discovery prefix assertion so <code>hol</code> resolves to <code>server hold</code> and <code>holde</code> is rejected (<code>5ee9a0d10e</code>), restructured <code>service::run</code> around <code>StartMode</code> with shared <code>switch_home</code> and <code>read_only_connection</code> helpers (<code>d796c04d36</code>), and closed the cutover doc cross-link between <code>docs/dev/cutover-settings.md</code> and <code>docs/dev/cutover-verification.md</code>. QA re-walked <code>d796c04d36</code> cleanly with no code fixes needed.</p>
 
 <h2>What changes for the person</h2>
 
@@ -1066,7 +1091,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <pre>TMP=$(mktemp -d) &amp;&amp; env -i HOME="$TMP" LF_HOME="$TMP" PATH="$(dirname "$(command -v lf)"):/usr/bin:/bin" sh -c 'lf server hold &amp;&amp; lf install server &amp;&amp; lf machine doctor || true; lf work create test || true; lf server resume &amp;&amp; lf server status'; rm -rf "$TMP"</pre>
 
-<p>Observed behavior in a fresh isolated <code>LF_HOME</code> (re-walked in QA at <code>c89d8284cc</code>):</p>
+<p>Observed behavior in a fresh isolated <code>LF_HOME</code> (re-walked in QA at <code>d796c04d36</code>):</p>
 
 <pre>$ lf server hold
 $ cat "$TMP/verification-hold"
@@ -1089,7 +1114,7 @@ $ lf server status
 
 <ul>
   <li><strong>On a migrated store:</strong> <code>lf machine doctor</code> reports <code>store ok</code> + <code>verification-hold warn</code>, all runbook verification reads succeed, registered remote peers report <code>unreachable</code> (<code>"held for store verification"</code>) with zero SSH calls, a read subscription probe is refused with <code>unavailable</code> naming <code>lf server resume</code>, and repeated start/stop cycles leave <code>loopflow.db</code> and <code>history.db</code> hashes unchanged (and create neither file if absent).</li>
-  <li><strong>On unsupported <code>--hold</code> invocations:</strong> <code>lf install adopt --hold</code>, <code>recover-switch --hold</code>, <code>advance-switch --hold</code>, <code>preflight --hold</code>, <code>schedule --hold</code>, and <code>server --hold</code> fail at parse time with an argument conflict naming the two supported forms (<code>lf install</code> and <code>lf install promote</code>). Inherited <code>LF_INSTALL_HOLD=1</code> from the released shell is still ignored by helper subcommands and honored by <code>lf install</code> / <code>install promote</code>.</li>
+  <li><strong>On unsupported <code>--hold</code> invocations:</strong> <code>lf install adopt --hold</code>, <code>recover-switch --hold</code>, <code>advance-switch --hold</code>, <code>preflight --hold</code>, <code>schedule --hold</code>, and <code>server --hold</code> fail at parse time with an argument conflict naming the two supported forms (<code>lf install</code> and <code>lf install promote</code>). Inherited <code>LF_INSTALL_HOLD=1</code> from the released shell is ignored by helper subcommands and honored by <code>lf install</code> / <code>install promote</code>.</li>
   <li><strong>On cutover promotion:</strong> do not run the old <code>a9c2ac935</code> <code>lf install</code> (stable/preview run its embedded shell and dev picks latest main, neither pinning a reviewed candidate). Promote the staged candidate directly via <code>"$CANDIDATE" install promote --hold --cli-target "$HOME/.local/bin/lf" --sync-skills</code> (plus <code>--app-source</code>/<code>--app-target</code> on macOS), reading <code>x-revision</code> from <code>"$CANDIDATE" server describe --json</code> (35 on this base, 36 on #2193).</li>
 </ul>
 
@@ -1099,8 +1124,7 @@ $ lf server status
 
 <div class="lf-split">
   <div class="lf-sticky">
-    <div class="lf-map">
-<div class="lf-map-lens" data-lf-edges='[{"start":{"node":"install","side":"bottom","index":0,"count":1},"end":{"node":"marker","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"marker","side":"bottom","index":0,"count":2},"end":{"node":"server","side":"top","index":0,"count":1},"kind":"adjacent","track":1,"tracks":2,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"marker","side":"bottom","index":1,"count":2},"end":{"node":"cli","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":2,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"server","side":"right","index":0,"count":1},"end":{"node":"cli","side":"left","index":0,"count":1},"kind":"same","start_arrow":false,"end_arrow":true,"dashed":false}]'>
+    <div class="lf-map" data-lf-edges='[{"start":{"node":"install","side":"bottom","index":0,"count":1},"end":{"node":"marker","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"marker","side":"bottom","index":0,"count":2},"end":{"node":"server","side":"top","index":0,"count":1},"kind":"adjacent","track":1,"tracks":2,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"marker","side":"bottom","index":1,"count":2},"end":{"node":"cli","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":2,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"server","side":"right","index":0,"count":1},"end":{"node":"cli","side":"left","index":0,"count":1},"kind":"same","start_arrow":false,"end_arrow":true,"dashed":false}]'>
 <div class="lf-map-stage" style="--lf-map-columns: 2">
 <svg class="lf-map-wires" aria-hidden="true"></svg>
 <div class="lf-map-row">
@@ -1145,7 +1169,6 @@ $ lf server status
 </div>
 </div>
 </div>
-</div>
 
   </div>
 
@@ -1153,7 +1176,7 @@ $ lf server status
     <section data-panel="node:marker">
       <h3>Hold marker &amp; server fence</h3>
       <p>Mode lives in one file beside <code>loopflow.db</code>, read by <code>start_mode(home)</code> as <code>StartMode::Normal | Held</code>. Presence alone holds the Machine — even if the JSON body is unreadable. <code>set_start_mode</code> and <code>EpochFence::hold</code> take both the registration lock and server admission lock before stopping any running server and writing or removing the marker, so a running normal server cannot outlive the hold.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server.rs:21-80</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server.rs</span><span class="lf-codeblock-range">:21-80</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -18,24 +18,89 @@ mod linux;</td></tr>
 <tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>const HOLD: &amp;str = &quot;verification-hold&quot;;</td></tr>
 <tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>pub const HELD: &amp;str =</td></tr>
@@ -1240,7 +1263,7 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="40" data-line="105"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign"> </td><td></td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="41" data-line="106"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign"> </td><td>fn ready_at_build(status: &amp;crate::machine::client::Status, sha256: &amp;str) -&gt; bool {</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server.rs:241-254</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server.rs</span><span class="lf-codeblock-range">:241-254</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -173,8 +238,25 @@ impl EpochFence {</td></tr>
 <tr class="lf-add lf-code-row" data-line="241"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">241</td><td class="lf-sign">+</td><td>    /// Drain an existing normal server, then keep every subsequent start held.</td></tr>
 <tr class="lf-add lf-code-row" data-line="242"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign">+</td><td>    /// A promotion keeps this fence until the candidate owns the store.</td></tr>
@@ -1263,7 +1286,7 @@ $ lf server status
     <section data-panel="node:install">
       <h3>Install &amp; promotion handoff</h3>
       <p><code>Cli::checked</code> rejects a typed <code>--hold</code> on every install subcommand except bare <code>lf install</code> and <code>install promote</code>, while letting those two honor inherited <code>LF_INSTALL_HOLD=1</code> from older installers without tripping helper subprocesses (<code>preflight</code>, <code>server</code>, <code>schedule</code>). Inside <code>plan_switch_fence</code>, <code>hold_installation</code> drains the server and writes the marker <em>before</em> <code>advance_switch_store</code> touches SQLite — even on same-epoch upgrades. A failure after that leaves the hold intact and never restores an older server or reopens Desktop, and <code>refresh_after_promotion</code> probes only a listening server rather than a leftover socket file.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/mod.rs:206-228</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/mod.rs</span><span class="lf-codeblock-range">:206-228</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -204,6 +204,28 @@ impl Cli {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="206" data-line="206"><td class="lf-ln lf-ln-old">206</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td>    pub fn checked(mut self) -&gt; Result&lt;Self, clap::Error&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign">+</td><td>        if let Some(Commands::Self_ {</td></tr>
@@ -1294,26 +1317,29 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="208" data-line="230"><td class="lf-ln lf-ln-old">208</td><td class="lf-ln lf-ln-new">230</td><td class="lf-sign"> </td><td>            let Some(Commands::Run(args)) = self.command.take() else {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="209" data-line="231"><td class="lf-ln lf-ln-old">209</td><td class="lf-ln lf-ln-new">231</td><td class="lf-sign"> </td><td>                unreachable!(&quot;matched the Run command&quot;);</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:2036-2050</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -2026,6 +2037,14 @@ fn resume_switch_app(receipt: &amp;loopflow_execution::installation::SwitchReceipt)</td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs</span><span class="lf-codeblock-range">:2036-2045</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2026,6 +2037,10 @@ fn resume_switch_app(receipt: &amp;loopflow_execution::installation::SwitchReceipt)</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="2026" data-line="2037"><td class="lf-ln lf-ln-old">2026</td><td class="lf-ln lf-ln-new">2037</td><td class="lf-sign"> </td><td>    if !receipt.app_was_running {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="2027" data-line="2038"><td class="lf-ln lf-ln-old">2027</td><td class="lf-ln lf-ln-new">2038</td><td class="lf-sign"> </td><td>        return Ok(());</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="2028" data-line="2039"><td class="lf-ln lf-ln-old">2028</td><td class="lf-ln lf-ln-new">2039</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="2040"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2040</td><td class="lf-sign">+</td><td>    let home = receipt</td></tr>
-<tr class="lf-add lf-code-row" data-line="2041"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2041</td><td class="lf-sign">+</td><td>        .target</td></tr>
-<tr class="lf-add lf-code-row" data-line="2042"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2042</td><td class="lf-sign">+</td><td>        .store</td></tr>
-<tr class="lf-add lf-code-row" data-line="2043"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2043</td><td class="lf-sign">+</td><td>        .parent()</td></tr>
-<tr class="lf-add lf-code-row" data-line="2044"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2044</td><td class="lf-sign">+</td><td>        .context(&quot;switch store has no Machine home&quot;)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="2045"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2045</td><td class="lf-sign">+</td><td>    if installation::server::start_mode(home)? == installation::server::StartMode::Held {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2040"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2040</td><td class="lf-sign">+</td><td>    let home = switch_home(&amp;receipt.target.store)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2041"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2041</td><td class="lf-sign">+</td><td>    if installation::server::start_mode(home)? == installation::server::StartMode::Held {</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Desktop stays closed across a held promotion until the person resumes.</td></tr>
-<tr class="lf-add lf-code-row" data-line="2046"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2046</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
-<tr class="lf-add lf-code-row" data-line="2047"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2047</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2029" data-line="2048"><td class="lf-ln lf-ln-old">2029</td><td class="lf-ln lf-ln-new">2048</td><td class="lf-sign"> </td><td>    let app = receipt</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2030" data-line="2049"><td class="lf-ln lf-ln-old">2030</td><td class="lf-ln lf-ln-new">2049</td><td class="lf-sign"> </td><td>        .activation</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2031" data-line="2050"><td class="lf-ln lf-ln-old">2031</td><td class="lf-ln lf-ln-new">2050</td><td class="lf-sign"> </td><td>        .app</td></tr>
+<tr class="lf-add lf-code-row" data-line="2042"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2042</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="2043"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2043</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2029" data-line="2044"><td class="lf-ln lf-ln-old">2029</td><td class="lf-ln lf-ln-new">2044</td><td class="lf-sign"> </td><td>    let app = receipt</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2030" data-line="2045"><td class="lf-ln lf-ln-old">2030</td><td class="lf-ln lf-ln-new">2045</td><td class="lf-sign"> </td><td>        .activation</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:2408-2432</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -2386,15 +2405,27 @@ fn lock_switch_server(store: &amp;Path) -&gt; Result&lt;EpochFence&gt; {</td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs</span><span class="lf-codeblock-range">:2400-2432</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2382,19 +2397,35 @@ fn advance_fenced_store(</td></tr>
+<tr class="lf-add lf-code-row" data-line="2400"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2400</td><td class="lf-sign">+</td><td>fn switch_home(store: &amp;Path) -&gt; Result&lt;&amp;Path&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2401"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2401</td><td class="lf-sign">+</td><td>    store.parent().context(&quot;switch store has no Machine home&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="2402"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2402</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="2403"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2403</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2385" data-line="2404"><td class="lf-ln lf-ln-old">2385</td><td class="lf-ln lf-ln-new">2404</td><td class="lf-sign"> </td><td>fn lock_switch_server(store: &amp;Path) -&gt; Result&lt;EpochFence&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2405"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2405</td><td class="lf-sign">+</td><td>    EpochFence::lock(switch_home(store)?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2387" data-line="2406"><td class="lf-ln lf-ln-old">2387</td><td class="lf-ln lf-ln-new">2406</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2388" data-line="2407"><td class="lf-ln lf-ln-old">2388</td><td class="lf-ln lf-ln-new">2407</td><td class="lf-sign"> </td><td></td></tr>
 <tr class="lf-add lf-code-row" data-line="2408"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2408</td><td class="lf-sign">+</td><td>fn hold_installation(store: &amp;Path) -&gt; Result&lt;EpochFence&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="2409"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2409</td><td class="lf-sign">+</td><td>    let mut fence = lock_switch_server(store)?;</td></tr>
 <tr class="lf-add lf-code-row" data-line="2410"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2410</td><td class="lf-sign">+</td><td>    fence.hold()?;</td></tr>
@@ -1341,28 +1367,25 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="2399" data-line="2430"><td class="lf-ln lf-ln-old">2399</td><td class="lf-ln lf-ln-new">2430</td><td class="lf-sign"> </td><td>    receipt.recovery_owner = installation::RecoveryOwner::Candidate;</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="2400" data-line="2431"><td class="lf-ln lf-ln-old">2400</td><td class="lf-ln lf-ln-new">2431</td><td class="lf-sign"> </td><td>    Ok(Some(fence))</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:3204-3220</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -3162,15 +3202,21 @@ fn include_installed_app&lt;&#39;a&gt;(</td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs</span><span class="lf-codeblock-range">:3204-3217</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -3162,23 +3202,22 @@ fn include_installed_app&lt;&#39;a&gt;(</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="3164" data-line="3204"><td class="lf-ln lf-ln-old">3164</td><td class="lf-ln lf-ln-new">3204</td><td class="lf-sign"> </td><td>fn refresh_after_promotion() -&gt; Result&lt;()&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="3205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3205</td><td class="lf-sign">+</td><td>    let database = store::production_database_path();</td></tr>
-<tr class="lf-add lf-code-row" data-line="3206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3206</td><td class="lf-sign">+</td><td>    let home = database</td></tr>
-<tr class="lf-add lf-code-row" data-line="3207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3207</td><td class="lf-sign">+</td><td>        .parent()</td></tr>
-<tr class="lf-add lf-code-row" data-line="3208"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3208</td><td class="lf-sign">+</td><td>        .expect(&quot;the production database has a Machine home&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="3209"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3209</td><td class="lf-sign">+</td><td>    if let Some(socket) = listening_server(home)? {</td></tr>
-<tr class="lf-add lf-code-row" data-line="3210"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3210</td><td class="lf-sign">+</td><td>        probe_promoted_server(&amp;socket, None)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3172" data-line="3211"><td class="lf-ln lf-ln-old">3172</td><td class="lf-ln lf-ln-new">3211</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="3212"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3212</td><td class="lf-sign">+</td><td>    Ok(())</td></tr>
-<tr class="lf-add lf-code-row" data-line="3213"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3213</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="3206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3206</td><td class="lf-sign">+</td><td>    if let Some(socket) = listening_server(switch_home(&amp;database)?)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="3207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3207</td><td class="lf-sign">+</td><td>        probe_promoted_server(&amp;socket, None)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3172" data-line="3208"><td class="lf-ln lf-ln-old">3172</td><td class="lf-ln lf-ln-new">3208</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="3209"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3209</td><td class="lf-sign">+</td><td>    Ok(())</td></tr>
+<tr class="lf-add lf-code-row" data-line="3210"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3210</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="3211"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3211</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="3212"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3212</td><td class="lf-sign">+</td><td>fn listening_server(home: &amp;Path) -&gt; Result&lt;Option&lt;PathBuf&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="3213"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3213</td><td class="lf-sign">+</td><td>    use loopflow_execution::machine::{client::status_at, socket_path_at};</td></tr>
 <tr class="lf-add lf-code-row" data-line="3214"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3214</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="3215"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3215</td><td class="lf-sign">+</td><td>fn listening_server(home: &amp;Path) -&gt; Result&lt;Option&lt;PathBuf&gt;&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="3216"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3216</td><td class="lf-sign">+</td><td>    use loopflow_execution::machine::{client::status_at, socket_path_at};</td></tr>
-<tr class="lf-add lf-code-row" data-line="3217"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3217</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="3218"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3218</td><td class="lf-sign">+</td><td>    let socket = socket_path_at(home)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="3219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3219</td><td class="lf-sign">+</td><td>    Ok(status_at(&amp;socket)?.listening.then_some(socket))</td></tr>
+<tr class="lf-add lf-code-row" data-line="3215"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3215</td><td class="lf-sign">+</td><td>    let socket = socket_path_at(home)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="3216"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3216</td><td class="lf-sign">+</td><td>    Ok(status_at(&amp;socket)?.listening.then_some(socket))</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Checks <code>status_at(&amp;socket)?.listening</code> so a stale socket file never starts a stopped Machine.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3174" data-line="3220"><td class="lf-ln lf-ln-old">3174</td><td class="lf-ln lf-ln-new">3220</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3174" data-line="3217"><td class="lf-ln lf-ln-old">3174</td><td class="lf-ln lf-ln-new">3217</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="release/install.sh"><div class="lf-codeblock-header"><span class="lf-codeblock-path">release/install.sh:405-420</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="release/install.sh"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">release/install.sh</span><span class="lf-codeblock-range">:405-420</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -395,11 +405,15 @@ promote_candidate() {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="395" data-line="405"><td class="lf-ln lf-ln-old">395</td><td class="lf-ln lf-ln-new">405</td><td class="lf-sign"> </td><td>  check_candidate</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="396" data-line="406"><td class="lf-ln lf-ln-old">396</td><td class="lf-ln lf-ln-new">406</td><td class="lf-sign"> </td><td>  # Published older candidates require a receipt id and recover during promotion.</td></tr>
@@ -1386,7 +1409,7 @@ $ lf server status
     <section data-panel="node:server">
       <h3>Held server boot &amp; session admission</h3>
       <p>Every server start passes through <code>service::run</code>, which reads <code>start_mode(&amp;home)</code> once under the admission lock right after <code>authorize_server_start</code>. When held, it binds only the <code>0o600</code> Unix socket and skips transcript watching, login-shell snapshots, loopback HTTP, maintenance/retention, <code>copy_public_name</code>, tracker watch, terminal adoption, recovery, Hub plan sync, and mobile/Tailscale.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:364-447</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:364-443</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -355,9 +364,12 @@ pub(super) async fn run(</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="355" data-line="364"><td class="lf-ln lf-ln-old">355</td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign"> </td><td>    // Check under the admission lock, before touching the socket or store.</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="356" data-line="365"><td class="lf-ln lf-ln-old">356</td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign"> </td><td>    loopflow_execution::installation::authorize_server_start(&amp;executable_sha256)?;</td></tr>
@@ -1401,7 +1424,7 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="361" data-line="373"><td class="lf-ln lf-ln-old">361</td><td class="lf-ln lf-ln-new">373</td><td class="lf-sign"> </td><td>    if path.exists() {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="362" data-line="374"><td class="lf-ln lf-ln-old">362</td><td class="lf-ln lf-ln-new">374</td><td class="lf-sign"> </td><td>        std::fs::remove_file(&amp;path)?;</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="363" data-line="375"><td class="lf-ln lf-ln-old">363</td><td class="lf-ln lf-ln-new">375</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -365,54 +377,74 @@ pub(super) async fn run(</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -365,54 +377,69 @@ pub(super) async fn run(</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="365" data-line="377"><td class="lf-ln lf-ln-old">365</td><td class="lf-ln lf-ln-new">377</td><td class="lf-sign"> </td><td>    std::fs::set_permissions(&amp;path, std::fs::Permissions::from_mode(0o600))?;</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="366" data-line="378"><td class="lf-ln lf-ln-old">366</td><td class="lf-ln lf-ln-new">378</td><td class="lf-sign"> </td><td>    let instance: Arc&lt;str&gt; = uuid::Uuid::new_v4().to_string().into();</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="367" data-line="379"><td class="lf-ln lf-ln-old">367</td><td class="lf-ln lf-ln-new">379</td><td class="lf-sign"> </td><td>    let (remote_control, remote_requests) = mpsc::channel(8);</td></tr>
@@ -1427,37 +1450,39 @@ $ lf server status
 <tr class="lf-del lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-old">387</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Err(error) =&gt; {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="388"><td class="lf-ln lf-ln-old">388</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            tracing::error!(%instance, %error, &quot;Held terminals are not hosted by this server&quot;);</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="389"><td class="lf-ln lf-ln-old">389</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            None</td></tr>
-<tr class="lf-add lf-code-row" data-line="380"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">380</td><td class="lf-sign">+</td><td>    let (loopback_server, loopback_handle, terminals) = if let Some(environment) = environment {</td></tr>
-<tr class="lf-add lf-code-row" data-line="381"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">381</td><td class="lf-sign">+</td><td>        let (loopback_server, loopback_handle) = match super::loopback::Loopback::bind(&amp;path).await</td></tr>
-<tr class="lf-add lf-code-row" data-line="382"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">382</td><td class="lf-sign">+</td><td>        {</td></tr>
-<tr class="lf-add lf-code-row" data-line="383"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">383</td><td class="lf-sign">+</td><td>            Ok((server, handle)) =&gt; (Some(server), Ok(handle)),</td></tr>
-<tr class="lf-add lf-code-row" data-line="384"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign">+</td><td>            Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="385"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign">+</td><td>                tracing::warn!(%error, &quot;Browser review pages are unavailable&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign">+</td><td>                (None, Err(format!(&quot;{error:#}&quot;)))</td></tr>
-<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign">+</td><td>        super::maintenance::start();</td></tr>
-<tr class="lf-add lf-code-row" data-line="390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign">+</td><td>        // Covers a hand-edited file, and a `config set` that ran before the store existed.</td></tr>
-<tr class="lf-add lf-code-row" data-line="391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign">+</td><td>        if let Err(error) = loopflow_execution::store::copy_public_name() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">392</td><td class="lf-sign">+</td><td>            tracing::warn!(%error, &quot;machine.public was not copied into the store&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="390" data-line="393"><td class="lf-ln lf-ln-old">390</td><td class="lf-ln lf-ln-new">393</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="394"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">394</td><td class="lf-sign">+</td><td>        tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(</td></tr>
-<tr class="lf-add lf-code-row" data-line="395"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">395</td><td class="lf-sign">+</td><td>            None,</td></tr>
-<tr class="lf-add lf-code-row" data-line="396"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">396</td><td class="lf-sign">+</td><td>        ));</td></tr>
-<tr class="lf-add lf-code-row" data-line="397"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">397</td><td class="lf-sign">+</td><td>        // Held terminals keep running in their holders whether or not this server</td></tr>
-<tr class="lf-add lf-code-row" data-line="398"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">398</td><td class="lf-sign">+</td><td>        // can host them; without a registry their views wait for the next server.</td></tr>
-<tr class="lf-add lf-code-row" data-line="399"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">399</td><td class="lf-sign">+</td><td>        let terminals = match Registry::open(&amp;executable_sha256, environment) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="400"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">400</td><td class="lf-sign">+</td><td>            Ok(terminals) =&gt; Some(terminals),</td></tr>
-<tr class="lf-add lf-code-row" data-line="401"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">401</td><td class="lf-sign">+</td><td>            Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="402"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">402</td><td class="lf-sign">+</td><td>                tracing::error!(%instance, %error, &quot;Held terminals are not hosted by this server&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="403"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">403</td><td class="lf-sign">+</td><td>                None</td></tr>
-<tr class="lf-add lf-code-row" data-line="404"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">404</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="405"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">405</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="406"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">406</td><td class="lf-sign">+</td><td>        super::recovery::start(terminals.clone());</td></tr>
-<tr class="lf-add lf-code-row" data-line="407"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">407</td><td class="lf-sign">+</td><td>        (loopback_server, loopback_handle, terminals)</td></tr>
+<tr class="lf-add lf-code-row" data-line="380"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">380</td><td class="lf-sign">+</td><td>    let (server, loopback, plan) = if let Some(environment) = environment {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Normal branch starts loopback, maintenance, tracker watch, terminals, recovery, and plan sync together; held branch constructs a bare <code>Server</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="381"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">381</td><td class="lf-sign">+</td><td>        let loopback = super::loopback::Loopback::bind(&amp;path)</td></tr>
+<tr class="lf-add lf-code-row" data-line="382"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">382</td><td class="lf-sign">+</td><td>            .await</td></tr>
+<tr class="lf-add lf-code-row" data-line="383"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">383</td><td class="lf-sign">+</td><td>            .inspect_err(|error| tracing::warn!(%error, &quot;Browser review pages are unavailable&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="384"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign">+</td><td>            .map_err(|error| format!(&quot;{error:#}&quot;));</td></tr>
+<tr class="lf-add lf-code-row" data-line="385"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign">+</td><td>        super::maintenance::start();</td></tr>
+<tr class="lf-add lf-code-row" data-line="386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign">+</td><td>        // Covers a hand-edited file, and a `config set` that ran before the store existed.</td></tr>
+<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td>        if let Err(error) = loopflow_execution::store::copy_public_name() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td>            tracing::warn!(%error, &quot;machine.public was not copied into the store&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="390" data-line="389"><td class="lf-ln lf-ln-old">390</td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign">+</td><td>        tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(</td></tr>
+<tr class="lf-add lf-code-row" data-line="391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign">+</td><td>            None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">392</td><td class="lf-sign">+</td><td>        ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="393"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">393</td><td class="lf-sign">+</td><td>        // Held terminals keep running in their holders whether or not this server</td></tr>
+<tr class="lf-add lf-code-row" data-line="394"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">394</td><td class="lf-sign">+</td><td>        // can host them; without a registry their views wait for the next server.</td></tr>
+<tr class="lf-add lf-code-row" data-line="395"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">395</td><td class="lf-sign">+</td><td>        let terminals = Registry::open(&amp;executable_sha256, environment)</td></tr>
+<tr class="lf-add lf-code-row" data-line="396"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">396</td><td class="lf-sign">+</td><td>            .inspect_err(|error| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="397"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">397</td><td class="lf-sign">+</td><td>                tracing::error!(%instance, %error, &quot;Held terminals are not hosted by this server&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="398"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">398</td><td class="lf-sign">+</td><td>            })</td></tr>
+<tr class="lf-add lf-code-row" data-line="399"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">399</td><td class="lf-sign">+</td><td>            .ok();</td></tr>
+<tr class="lf-add lf-code-row" data-line="400"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">400</td><td class="lf-sign">+</td><td>        super::recovery::start(terminals.clone());</td></tr>
+<tr class="lf-add lf-code-row" data-line="401"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">401</td><td class="lf-sign">+</td><td>        let server = Server::new(mode, instance.clone(), executable_sha256, terminals);</td></tr>
+<tr class="lf-add lf-code-row" data-line="402"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">402</td><td class="lf-sign">+</td><td>        let plan = super::plan_sync::start(server.stop.clone())</td></tr>
+<tr class="lf-add lf-code-row" data-line="403"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">403</td><td class="lf-sign">+</td><td>            .inspect_err(</td></tr>
+<tr class="lf-add lf-code-row" data-line="404"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">404</td><td class="lf-sign">+</td><td>                |error| tracing::warn!(%error, &quot;plan synchronization worker did not start&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="405"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">405</td><td class="lf-sign">+</td><td>            )</td></tr>
+<tr class="lf-add lf-code-row" data-line="406"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">406</td><td class="lf-sign">+</td><td>            .ok();</td></tr>
+<tr class="lf-add lf-code-row" data-line="407"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">407</td><td class="lf-sign">+</td><td>        (server, loopback, plan)</td></tr>
 <tr class="lf-add lf-code-row" data-line="408"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">408</td><td class="lf-sign">+</td><td>    } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="409"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">409</td><td class="lf-sign">+</td><td>        (None, Err(HELD.to_owned()), None)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="391" data-line="410"><td class="lf-ln lf-ln-old">391</td><td class="lf-ln lf-ln-new">410</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="409"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">409</td><td class="lf-sign">+</td><td>        let server = Server::new(mode, instance.clone(), executable_sha256, None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="410"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">410</td><td class="lf-sign">+</td><td>        (server, Err(HELD.to_owned()), None)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="391" data-line="411"><td class="lf-ln lf-ln-old">391</td><td class="lf-ln lf-ln-new">411</td><td class="lf-sign"> </td><td>    };</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="392"><td class="lf-ln lf-ln-old">392</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    super::recovery::start(terminals.clone());</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="393"><td class="lf-ln lf-ln-old">393</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let server = Server::new(instance.clone(), executable_sha256, terminals);</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="394"><td class="lf-ln lf-ln-old">394</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let plan = match super::plan_sync::start(server.stop.clone()) {</td></tr>
@@ -1466,116 +1491,108 @@ $ lf server status
 <tr class="lf-del lf-code-row" data-old-line="397"><td class="lf-ln lf-ln-old">397</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            tracing::warn!(%error, &quot;plan synchronization worker did not start&quot;);</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="398"><td class="lf-ln lf-ln-old">398</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            None</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="399"><td class="lf-ln lf-ln-old">399</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="411"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">411</td><td class="lf-sign">+</td><td>    let server = Server::new(mode, instance.clone(), executable_sha256, terminals);</td></tr>
-<tr class="lf-add lf-code-row" data-line="412"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">412</td><td class="lf-sign">+</td><td>    let plan = if normal {</td></tr>
-<tr class="lf-add lf-code-row" data-line="413"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">413</td><td class="lf-sign">+</td><td>        super::plan_sync::start(server.stop.clone())</td></tr>
-<tr class="lf-add lf-code-row" data-line="414"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">414</td><td class="lf-sign">+</td><td>            .inspect_err(</td></tr>
-<tr class="lf-add lf-code-row" data-line="415"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">415</td><td class="lf-sign">+</td><td>                |error| tracing::warn!(%error, &quot;plan synchronization worker did not start&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="416"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">416</td><td class="lf-sign">+</td><td>            )</td></tr>
-<tr class="lf-add lf-code-row" data-line="417"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">417</td><td class="lf-sign">+</td><td>            .ok()</td></tr>
-<tr class="lf-add lf-code-row" data-line="418"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">418</td><td class="lf-sign">+</td><td>    } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="419"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">419</td><td class="lf-sign">+</td><td>        None</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="400" data-line="420"><td class="lf-ln lf-ln-old">400</td><td class="lf-ln lf-ln-new">420</td><td class="lf-sign"> </td><td>    };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="401" data-line="421"><td class="lf-ln lf-ln-old">401</td><td class="lf-ln lf-ln-new">421</td><td class="lf-sign"> </td><td>    let local_authority = LocalAuthority {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="402" data-line="422"><td class="lf-ln lf-ln-old">402</td><td class="lf-ln lf-ln-new">422</td><td class="lf-sign"> </td><td>        remote: remote_control,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="403" data-line="423"><td class="lf-ln lf-ln-old">403</td><td class="lf-ln lf-ln-new">423</td><td class="lf-sign"> </td><td>        plan: plan.clone(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="404" data-line="424"><td class="lf-ln lf-ln-old">404</td><td class="lf-ln lf-ln-new">424</td><td class="lf-sign"> </td><td>        loopback: loopback_handle,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="405" data-line="425"><td class="lf-ln lf-ln-old">405</td><td class="lf-ln lf-ln-new">425</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="412"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">412</td><td class="lf-sign">+</td><td>    let (loopback_server, loopback_handle) = match loopback {</td></tr>
+<tr class="lf-add lf-code-row" data-line="413"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">413</td><td class="lf-sign">+</td><td>        Ok((listener, handle)) =&gt; (Some(listener), Ok(handle)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="414"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">414</td><td class="lf-sign">+</td><td>        Err(error) =&gt; (None, Err(error)),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="400" data-line="415"><td class="lf-ln lf-ln-old">400</td><td class="lf-ln lf-ln-new">415</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="401" data-line="416"><td class="lf-ln lf-ln-old">401</td><td class="lf-ln lf-ln-new">416</td><td class="lf-sign"> </td><td>    let local_authority = LocalAuthority {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="402" data-line="417"><td class="lf-ln lf-ln-old">402</td><td class="lf-ln lf-ln-new">417</td><td class="lf-sign"> </td><td>        remote: remote_control,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="403" data-line="418"><td class="lf-ln lf-ln-old">403</td><td class="lf-ln lf-ln-new">418</td><td class="lf-sign"> </td><td>        plan: plan.clone(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="404" data-line="419"><td class="lf-ln lf-ln-old">404</td><td class="lf-ln lf-ln-new">419</td><td class="lf-sign"> </td><td>        loopback: loopback_handle,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="405" data-line="420"><td class="lf-ln lf-ln-old">405</td><td class="lf-ln lf-ln-new">420</td><td class="lf-sign"> </td><td>    };</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="406"><td class="lf-ln lf-ln-old">406</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    tokio::spawn(server.identity.clone().read_until_known(|| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="426"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">426</td><td class="lf-sign">+</td><td>    tokio::spawn(server.identity.clone().read_until_known(move || {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="407" data-line="427"><td class="lf-ln lf-ln-old">407</td><td class="lf-ln lf-ln-new">427</td><td class="lf-sign"> </td><td>        loopflow_execution::journal::request::isolate(|| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="421"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">421</td><td class="lf-sign">+</td><td>    tokio::spawn(server.identity.clone().read_until_known(move || {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="407" data-line="422"><td class="lf-ln lf-ln-old">407</td><td class="lf-ln lf-ln-new">422</td><td class="lf-sign"> </td><td>        loopflow_execution::journal::request::isolate(|| {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="408"><td class="lf-ln lf-ln-old">408</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let machine = loopflow_execution::runtime::block_on(</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="409"><td class="lf-ln lf-ln-old">409</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                loopflow_execution::machine::connection::local_machine(),</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="410"><td class="lf-ln lf-ln-old">410</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="428"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">428</td><td class="lf-sign">+</td><td>            let machine = match mode {</td></tr>
-<tr class="lf-add lf-code-row" data-line="429"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">429</td><td class="lf-sign">+</td><td>                StartMode::Normal =&gt; loopflow_execution::runtime::block_on(</td></tr>
-<tr class="lf-add lf-code-row" data-line="430"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">430</td><td class="lf-sign">+</td><td>                    loopflow_execution::machine::connection::local_machine(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="431"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">431</td><td class="lf-sign">+</td><td>                )?,</td></tr>
-<tr class="lf-add lf-code-row" data-line="432"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">432</td><td class="lf-sign">+</td><td>                StartMode::Held =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="433"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">433</td><td class="lf-sign">+</td><td>                    let store = loopflow_execution::store::read_existing_registry()?</td></tr>
+<tr class="lf-add lf-code-row" data-line="423"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">423</td><td class="lf-sign">+</td><td>            let machine = match mode {</td></tr>
+<tr class="lf-add lf-code-row" data-line="424"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">424</td><td class="lf-sign">+</td><td>                StartMode::Normal =&gt; loopflow_execution::runtime::block_on(</td></tr>
+<tr class="lf-add lf-code-row" data-line="425"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">425</td><td class="lf-sign">+</td><td>                    loopflow_execution::machine::connection::local_machine(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="426"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">426</td><td class="lf-sign">+</td><td>                )?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="427"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">427</td><td class="lf-sign">+</td><td>                StartMode::Held =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="428"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">428</td><td class="lf-sign">+</td><td>                    let store = loopflow_execution::store::read_existing_registry()?</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Machine identity resolves via <code>read_existing_registry</code> instead of opening a writable store.</td></tr>
-<tr class="lf-add lf-code-row" data-line="434"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">434</td><td class="lf-sign">+</td><td>                        .context(&quot;Machine registry is unavailable&quot;)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="435"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">435</td><td class="lf-sign">+</td><td>                    loopflow_execution::store::machines::local_machine(&amp;store.sqlite)?</td></tr>
-<tr class="lf-add lf-code-row" data-line="436"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">436</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-add lf-code-row" data-line="437"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">437</td><td class="lf-sign">+</td><td>            };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="411" data-line="438"><td class="lf-ln lf-ln-old">411</td><td class="lf-ln lf-ln-new">438</td><td class="lf-sign"> </td><td>            Ok(serde_json::to_value(machine)?)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="412" data-line="439"><td class="lf-ln lf-ln-old">412</td><td class="lf-ln lf-ln-new">439</td><td class="lf-sign"> </td><td>        })</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="413" data-line="440"><td class="lf-ln lf-ln-old">413</td><td class="lf-ln lf-ln-new">440</td><td class="lf-sign"> </td><td>    }));</td></tr>
+<tr class="lf-add lf-code-row" data-line="429"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">429</td><td class="lf-sign">+</td><td>                        .context(&quot;Machine registry is unavailable&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="430"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">430</td><td class="lf-sign">+</td><td>                    loopflow_execution::store::machines::local_machine(&amp;store.sqlite)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="431"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">431</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="432"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">432</td><td class="lf-sign">+</td><td>            };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="411" data-line="433"><td class="lf-ln lf-ln-old">411</td><td class="lf-ln lf-ln-new">433</td><td class="lf-sign"> </td><td>            Ok(serde_json::to_value(machine)?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="412" data-line="434"><td class="lf-ln lf-ln-old">412</td><td class="lf-ln lf-ln-new">434</td><td class="lf-sign"> </td><td>        })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="413" data-line="435"><td class="lf-ln lf-ln-old">413</td><td class="lf-ln lf-ln-new">435</td><td class="lf-sign"> </td><td>    }));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="414"><td class="lf-ln lf-ln-old">414</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let remote =</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="415"><td class="lf-ln lf-ln-old">415</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        super::remote::manage(super::mobile::configured(), remote_requests, server.clone());</td></tr>
-<tr class="lf-add lf-code-row" data-line="441"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign">+</td><td>    let remote = async {</td></tr>
-<tr class="lf-add lf-code-row" data-line="442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign">+</td><td>        if !normal {</td></tr>
-<tr class="lf-add lf-code-row" data-line="443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign">+</td><td>            server.stop.cancelled().await;</td></tr>
-<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>            return Ok(());</td></tr>
-<tr class="lf-add lf-code-row" data-line="445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign">+</td><td>        super::remote::manage(super::mobile::configured(), remote_requests, server.clone()).await</td></tr>
-<tr class="lf-add lf-code-row" data-line="447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="416" data-line="448"><td class="lf-ln lf-ln-old">416</td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign"> </td><td>    tokio::pin!(remote);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="417" data-line="449"><td class="lf-ln lf-ln-old">417</td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign"> </td><td>    let client_activity = Arc::new(Notify::new());</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="418" data-line="450"><td class="lf-ln lf-ln-old">418</td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign"> </td><td>    let lifetime = {</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -440,7 +472,7 @@ pub(super) async fn run(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="440" data-line="472"><td class="lf-ln lf-ln-old">440</td><td class="lf-ln lf-ln-new">472</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="441" data-line="473"><td class="lf-ln lf-ln-old">441</td><td class="lf-ln lf-ln-new">473</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="442" data-line="474"><td class="lf-ln lf-ln-old">442</td><td class="lf-ln lf-ln-new">474</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="436"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">436</td><td class="lf-sign">+</td><td>    let remote = async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="437"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">437</td><td class="lf-sign">+</td><td>        if !normal {</td></tr>
+<tr class="lf-add lf-code-row" data-line="438"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">438</td><td class="lf-sign">+</td><td>            server.stop.cancelled().await;</td></tr>
+<tr class="lf-add lf-code-row" data-line="439"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">439</td><td class="lf-sign">+</td><td>            return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="440"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">440</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="441"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign">+</td><td>        super::remote::manage(super::mobile::configured(), remote_requests, server.clone()).await</td></tr>
+<tr class="lf-add lf-code-row" data-line="442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="416" data-line="443"><td class="lf-ln lf-ln-old">416</td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign"> </td><td>    tokio::pin!(remote);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="417" data-line="444"><td class="lf-ln lf-ln-old">417</td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign"> </td><td>    let client_activity = Arc::new(Notify::new());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="418" data-line="445"><td class="lf-ln lf-ln-old">418</td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign"> </td><td>    let lifetime = {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -440,7 +467,7 @@ pub(super) async fn run(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="440" data-line="467"><td class="lf-ln lf-ln-old">440</td><td class="lf-ln lf-ln-new">467</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="441" data-line="468"><td class="lf-ln lf-ln-old">441</td><td class="lf-ln lf-ln-new">468</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="442" data-line="469"><td class="lf-ln lf-ln-old">442</td><td class="lf-ln lf-ln-new">469</td><td class="lf-sign"> </td><td>    };</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="443"><td class="lf-ln lf-ln-old">443</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    tracing::info!(%instance, socket = %path.display(), &quot;Loopflow server ready&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="444" data-line="476"><td class="lf-ln lf-ln-old">444</td><td class="lf-ln lf-ln-new">476</td><td class="lf-sign"> </td><td>    let reason = tokio::select! {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="445" data-line="477"><td class="lf-ln lf-ln-old">445</td><td class="lf-ln lf-ln-new">477</td><td class="lf-sign"> </td><td>        biased;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="446" data-line="478"><td class="lf-ln lf-ln-old">446</td><td class="lf-ln lf-ln-new">478</td><td class="lf-sign"> </td><td>        _ = terminate.recv() =&gt; {</td></tr>
 </tbody></table></div></div>
       <p>At session admission, a held server rejects every peer connection and every operation outside <code>verification_read()</code> with <code>ErrorCode::Unavailable</code> naming <code>lf server resume</code>, and strips <code>peers</code> to <code>None</code> so local reads cannot dial remote Machines.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:928-954</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -892,6 +924,34 @@ impl Start {</td></tr>
-<tr class="lf-add lf-code-row" data-line="928"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">928</td><td class="lf-sign">+</td><td>    // Effect::Read includes Git, harness probes and writable store opens.</td></tr>
-<tr class="lf-add lf-code-row" data-line="929"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">929</td><td class="lf-sign">+</td><td>    // Subscriptions and operations outside this set stay off during verification.</td></tr>
-<tr class="lf-add lf-code-row" data-line="930"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">930</td><td class="lf-sign">+</td><td>    fn verification_read(&amp;self) -&gt; bool {</td></tr>
-<tr class="lf-add lf-code-row" data-line="931"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">931</td><td class="lf-sign">+</td><td>        match self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="932"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">932</td><td class="lf-sign">+</td><td>            Start::Request(</td></tr>
-<tr class="lf-add lf-code-row" data-line="933"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">933</td><td class="lf-sign">+</td><td>                Operation::Read(query)</td></tr>
-<tr class="lf-add lf-code-row" data-line="934"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">934</td><td class="lf-sign">+</td><td>                | Operation::Measured(super::wire::MeasuredOperation::Read { query }),</td></tr>
-<tr class="lf-add lf-code-row" data-line="935"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">935</td><td class="lf-sign">+</td><td>                _,</td></tr>
-<tr class="lf-add lf-code-row" data-line="936"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">936</td><td class="lf-sign">+</td><td>            ) =&gt; matches!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="937"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">937</td><td class="lf-sign">+</td><td>                query,</td></tr>
-<tr class="lf-add lf-code-row" data-line="938"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">938</td><td class="lf-sign">+</td><td>                Read::WorkList { .. }</td></tr>
-<tr class="lf-add lf-code-row" data-line="939"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">939</td><td class="lf-sign">+</td><td>                    | Read::MachinesState { .. }</td></tr>
-<tr class="lf-add lf-code-row" data-line="940"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">940</td><td class="lf-sign">+</td><td>                    | Read::MachineStateGet { .. }</td></tr>
-<tr class="lf-add lf-code-row" data-line="941"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">941</td><td class="lf-sign">+</td><td>                    | Read::MachineDoctor {}</td></tr>
-<tr class="lf-add lf-code-row" data-line="942"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">942</td><td class="lf-sign">+</td><td>                    | Read::WorkspaceList { .. }</td></tr>
-<tr class="lf-add lf-code-row" data-line="943"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">943</td><td class="lf-sign">+</td><td>                    | Read::SessionInventory {</td></tr>
-<tr class="lf-add lf-code-row" data-line="944"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">944</td><td class="lf-sign">+</td><td>                        finished: false,</td></tr>
-<tr class="lf-add lf-code-row" data-line="945"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">945</td><td class="lf-sign">+</td><td>                        ..</td></tr>
-<tr class="lf-add lf-code-row" data-line="946"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">946</td><td class="lf-sign">+</td><td>                    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="947"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">947</td><td class="lf-sign">+</td><td>                    | Read::ConfigShow { .. }</td></tr>
-<tr class="lf-add lf-code-row" data-line="948"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">948</td><td class="lf-sign">+</td><td>                    | Read::ConfigCatalog {} // install&#39;s promoted-server probe</td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:923-950</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -892,6 +919,34 @@ impl Start {</td></tr>
+<tr class="lf-add lf-code-row" data-line="923"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">923</td><td class="lf-sign">+</td><td>    // Effect::Read includes Git, harness probes and writable store opens.</td></tr>
+<tr class="lf-add lf-code-row" data-line="924"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">924</td><td class="lf-sign">+</td><td>    // Subscriptions and operations outside this set stay off during verification.</td></tr>
+<tr class="lf-add lf-code-row" data-line="925"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">925</td><td class="lf-sign">+</td><td>    fn verification_read(&amp;self) -&gt; bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="926"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">926</td><td class="lf-sign">+</td><td>        match self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="927"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">927</td><td class="lf-sign">+</td><td>            Start::Request(</td></tr>
+<tr class="lf-add lf-code-row" data-line="928"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">928</td><td class="lf-sign">+</td><td>                Operation::Read(query)</td></tr>
+<tr class="lf-add lf-code-row" data-line="929"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">929</td><td class="lf-sign">+</td><td>                | Operation::Measured(super::wire::MeasuredOperation::Read { query }),</td></tr>
+<tr class="lf-add lf-code-row" data-line="930"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">930</td><td class="lf-sign">+</td><td>                _,</td></tr>
+<tr class="lf-add lf-code-row" data-line="931"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">931</td><td class="lf-sign">+</td><td>            ) =&gt; matches!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="932"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">932</td><td class="lf-sign">+</td><td>                query,</td></tr>
+<tr class="lf-add lf-code-row" data-line="933"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">933</td><td class="lf-sign">+</td><td>                Read::WorkList { .. }</td></tr>
+<tr class="lf-add lf-code-row" data-line="934"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">934</td><td class="lf-sign">+</td><td>                    | Read::MachinesState { .. }</td></tr>
+<tr class="lf-add lf-code-row" data-line="935"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">935</td><td class="lf-sign">+</td><td>                    | Read::MachineStateGet { .. }</td></tr>
+<tr class="lf-add lf-code-row" data-line="936"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">936</td><td class="lf-sign">+</td><td>                    | Read::MachineDoctor {}</td></tr>
+<tr class="lf-add lf-code-row" data-line="937"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">937</td><td class="lf-sign">+</td><td>                    | Read::WorkspaceList { .. }</td></tr>
+<tr class="lf-add lf-code-row" data-line="938"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">938</td><td class="lf-sign">+</td><td>                    | Read::SessionInventory {</td></tr>
+<tr class="lf-add lf-code-row" data-line="939"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">939</td><td class="lf-sign">+</td><td>                        finished: false,</td></tr>
+<tr class="lf-add lf-code-row" data-line="940"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">940</td><td class="lf-sign">+</td><td>                        ..</td></tr>
+<tr class="lf-add lf-code-row" data-line="941"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">941</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="942"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">942</td><td class="lf-sign">+</td><td>                    | Read::ConfigShow { .. }</td></tr>
+<tr class="lf-add lf-code-row" data-line="943"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">943</td><td class="lf-sign">+</td><td>                    | Read::ConfigCatalog {} // install&#39;s promoted-server probe</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4"><code>Read::ConfigCatalog</code> is admitted specifically for install's promoted-server probe.</td></tr>
-<tr class="lf-add lf-code-row" data-line="949"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">949</td><td class="lf-sign">+</td><td>                    | Read::ServerStatus {}</td></tr>
-<tr class="lf-add lf-code-row" data-line="950"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">950</td><td class="lf-sign">+</td><td>            ),</td></tr>
-<tr class="lf-add lf-code-row" data-line="951"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">951</td><td class="lf-sign">+</td><td>            Start::Request(Operation::Server(ServerOperation::ServerDiagnostics {}), _) =&gt; true,</td></tr>
-<tr class="lf-add lf-code-row" data-line="952"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">952</td><td class="lf-sign">+</td><td>            _ =&gt; false,</td></tr>
-<tr class="lf-add lf-code-row" data-line="953"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">953</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="954"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">954</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="944"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">944</td><td class="lf-sign">+</td><td>                    | Read::ServerStatus {}</td></tr>
+<tr class="lf-add lf-code-row" data-line="945"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">945</td><td class="lf-sign">+</td><td>            ),</td></tr>
+<tr class="lf-add lf-code-row" data-line="946"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">946</td><td class="lf-sign">+</td><td>            Start::Request(Operation::Server(ServerOperation::ServerDiagnostics {}), _) =&gt; true,</td></tr>
+<tr class="lf-add lf-code-row" data-line="947"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">947</td><td class="lf-sign">+</td><td>            _ =&gt; false,</td></tr>
+<tr class="lf-add lf-code-row" data-line="948"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">948</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="949"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">949</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="895" data-line="950"><td class="lf-ln lf-ln-old">895</td><td class="lf-ln lf-ln-new">950</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:1262-1275</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1199,11 +1259,16 @@ pub(super) async fn session&lt;C: Carrier&gt;(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1262</td><td class="lf-sign">+</td><td>        let held = listed.server.mode == StartMode::Held;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1263</td><td class="lf-sign">+</td><td>        if held &amp;&amp; (listed.machine || !start.verification_read()) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1264</td><td class="lf-sign">+</td><td>            send(lines, &amp;error(Some(id), ErrorCode::Unavailable, HELD)).await?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1265</td><td class="lf-sign">+</td><td>            continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1266</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1202" data-line="1267"><td class="lf-ln lf-ln-old">1202</td><td class="lf-ln lf-ln-new">1267</td><td class="lf-sign"> </td><td>        let origin = if listed.machine {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1203" data-line="1268"><td class="lf-ln lf-ln-old">1203</td><td class="lf-ln lf-ln-new">1268</td><td class="lf-sign"> </td><td>            Origin::Peer(scope)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1204" data-line="1269"><td class="lf-ln lf-ln-old">1204</td><td class="lf-ln lf-ln-new">1269</td><td class="lf-sign"> </td><td>        } else {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1205" data-line="1270"><td class="lf-ln lf-ln-old">1205</td><td class="lf-ln lf-ln-new">1270</td><td class="lf-sign"> </td><td>            Origin::Local {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1271"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1271</td><td class="lf-sign">+</td><td>                peers: (!held).then(|| listed.server.peers.clone()),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1207" data-line="1272"><td class="lf-ln lf-ln-old">1207</td><td class="lf-ln lf-ln-new">1272</td><td class="lf-sign"> </td><td>                subscriptions: subscriptions.clone(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1208" data-line="1273"><td class="lf-ln lf-ln-old">1208</td><td class="lf-ln lf-ln-new">1273</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1209" data-line="1274"><td class="lf-ln lf-ln-old">1209</td><td class="lf-ln lf-ln-new">1274</td><td class="lf-sign"> </td><td>        };</td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:1258-1272</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1199,11 +1256,15 @@ pub(super) async fn session&lt;C: Carrier&gt;(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1201" data-line="1258"><td class="lf-ln lf-ln-old">1201</td><td class="lf-ln lf-ln-new">1258</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1259"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1259</td><td class="lf-sign">+</td><td>        if held &amp;&amp; (listed.machine || !start.verification_read()) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1260"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1260</td><td class="lf-sign">+</td><td>            send(lines, &amp;error(Some(id), ErrorCode::Unavailable, HELD)).await?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1261"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1261</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1262</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1202" data-line="1263"><td class="lf-ln lf-ln-old">1202</td><td class="lf-ln lf-ln-new">1263</td><td class="lf-sign"> </td><td>        let origin = if listed.machine {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1203" data-line="1264"><td class="lf-ln lf-ln-old">1203</td><td class="lf-ln lf-ln-new">1264</td><td class="lf-sign"> </td><td>            Origin::Peer(scope)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1204" data-line="1265"><td class="lf-ln lf-ln-old">1204</td><td class="lf-ln lf-ln-new">1265</td><td class="lf-sign"> </td><td>        } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1205" data-line="1266"><td class="lf-ln lf-ln-old">1205</td><td class="lf-ln lf-ln-new">1266</td><td class="lf-sign"> </td><td>            Origin::Local {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1267"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1267</td><td class="lf-sign">+</td><td>                peers: peers.cloned(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1207" data-line="1268"><td class="lf-ln lf-ln-old">1207</td><td class="lf-ln lf-ln-new">1268</td><td class="lf-sign"> </td><td>                subscriptions: subscriptions.clone(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1208" data-line="1269"><td class="lf-ln lf-ln-old">1208</td><td class="lf-ln lf-ln-new">1269</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1209" data-line="1270"><td class="lf-ln lf-ln-old">1209</td><td class="lf-ln lf-ln-new">1270</td><td class="lf-sign"> </td><td>        };</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="node:cli">
       <h3>CLI gate, Doctor &amp; read-only store/history</h3>
-      <p>Some CLI commands act before reaching the server (admitting a Process, reconnecting a repo, or opening SQLite directly). After parsing once in <code>bin/lf.rs</code>, a held Machine refuses anything outside <code>verification_command(&amp;cli)</code> and marks the run effect-free. At the storage layer, read-only opens never migrate a private home while held, and <code>history::attach</code> treats a missing or empty <code>history.db</code> as an uninitialized history: read-only opens attach a private <code>file::memory:?mode=memory</code> schema before enabling <code>query_only</code>, and <code>PoolLease::drop</code> skips pooling connections without real read-only history so a later writer's schema is always visible on the next open.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/bin/lf.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/bin/lf.rs:1375-1422</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <p>Some CLI commands act before reaching the server (admitting a Process, reconnecting a repo, or opening SQLite directly). After parsing once in <code>bin/lf.rs</code>, a held Machine refuses anything outside <code>verification_command(&amp;cli)</code> and marks the run effect-free. At the storage layer, read-only opens share <code>read_only_connection</code>, never migrate a private home while held, and treat a missing or empty <code>history.db</code> as uninitialized: read-only opens attach a private <code>file::memory:?mode=memory</code> schema before enabling <code>query_only</code>, and <code>PoolLease::drop</code> skips pooling connections without real read-only history so a later writer's schema is always visible on the next open.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/bin/lf.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/bin/lf.rs</span><span class="lf-codeblock-range">:1375-1422</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -1372,6 +1372,55 @@ fn checkout_task(directory: &amp;Path, wave: Option&lt;&amp;str&gt;) -&gt; anyhow::Result&lt;Option&lt;</td></tr>
 <tr class="lf-add lf-code-row" data-line="1375"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1375</td><td class="lf-sign">+</td><td>// Some CLI commands admit a Process, reconnect a repository, or execute</td></tr>
 <tr class="lf-add lf-code-row" data-line="1376"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1376</td><td class="lf-sign">+</td><td>// locally before they reach server admission. Check before those paths too.</td></tr>
@@ -1630,7 +1647,7 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="1376" data-line="1425"><td class="lf-ln lf-ln-old">1376</td><td class="lf-ln lf-ln-new">1425</td><td class="lf-sign"> </td><td>    loopflow_execution::installation::dispatch_entry_gate(</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="1377" data-line="1426"><td class="lf-ln lf-ln-old">1377</td><td class="lf-ln lf-ln-new">1426</td><td class="lf-sign"> </td><td>        &amp;loopflow_execution::installation::ArtifactRole::Cli,</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/store/opening.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/store/opening.rs:19-40</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/store/opening.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/store/opening.rs</span><span class="lf-codeblock-range">:19-36</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -18,14 +18,17 @@ pub fn open_sqlite(path: &amp;Path) -&gt; StoreResult&lt;SqliteStore&gt; {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="19" data-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>pub fn open_read_only_validated(path: &amp;Path) -&gt; StoreResult&lt;SqliteStore&gt; {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="20" data-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>    let home = super::machine_home_dir();</td></tr>
@@ -1653,7 +1670,33 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="30" data-line="33"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td>        path,</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="31" data-line="34"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>        shared,</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/history.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/history.rs:432-475</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite.rs</span><span class="lf-codeblock-range">:342-363</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -339,7 +339,7 @@ impl SqliteStore {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="342"><td class="lf-ln lf-ln-old">342</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn open_fresh_read_only(path: &amp;Path) -&gt; StoreResult&lt;Connection&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="342"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign">+</td><td>fn read_only_connection(path: &amp;Path) -&gt; StoreResult&lt;Connection&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="343" data-line="343"><td class="lf-ln lf-ln-old">343</td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign"> </td><td>    let conn = Connection::open_with_flags(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="344" data-line="344"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign"> </td><td>        path,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="345"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign"> </td><td>        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -349,8 +349,15 @@ fn open_fresh_read_only(path: &amp;Path) -&gt; StoreResult&lt;Connection&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign"> </td><td>    conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="350" data-line="350"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign"> </td><td>    crate::instrumentation::record_connection_open();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="351" data-line="351"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign"> </td><td>    crate::instrumentation::observe_sqlite(&amp;conn);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    conn.execute_batch(&quot;PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>    conn.execute_batch(&quot;PRAGMA busy_timeout = 5000;&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>    Ok(conn)</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>fn open_fresh_read_only(path: &amp;Path) -&gt; StoreResult&lt;Connection&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td>    let conn = read_only_connection(path)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign">+</td><td>    // A missing history needs its private schema before query_only.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="353" data-line="359"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign"> </td><td>    crate::history::attach(&amp;conn, path);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Shared read-only setup attaches private empty history before switching on <code>query_only</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="360"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign">+</td><td>    conn.pragma_update(None, &quot;query_only&quot;, true)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="354" data-line="361"><td class="lf-ln lf-ln-old">354</td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign"> </td><td>    Ok(conn)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="355" data-line="362"><td class="lf-ln lf-ln-old">355</td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="356" data-line="363"><td class="lf-ln lf-ln-old">356</td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/history.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/history.rs</span><span class="lf-codeblock-range">:432-476</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -431,13 +431,23 @@ fn commit&lt;T&gt;(</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="432" data-line="432"><td class="lf-ln lf-ln-old">432</td><td class="lf-ln lf-ln-new">432</td><td class="lf-sign"> </td><td>/// Attach the history of the store at `store` to `conn` read-only as</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="433" data-line="433"><td class="lf-ln lf-ln-old">433</td><td class="lf-ln lf-ln-new">433</td><td class="lf-sign"> </td><td>/// `history`, so readers name `history.session_history` and `history.turns`,</td></tr>
@@ -1694,11 +1737,12 @@ $ lf server status
 <tr class="lf-add lf-code-row" data-line="473"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">473</td><td class="lf-sign">+</td><td>        .prepare_cached(&quot;SELECT 1 FROM history.sqlite_schema LIMIT 1&quot;)?</td></tr>
 <tr class="lf-add lf-code-row" data-line="474"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">474</td><td class="lf-sign">+</td><td>        .exists([])?)</td></tr>
 <tr class="lf-add lf-code-row" data-line="475"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">475</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="476"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">476</td><td class="lf-sign">+</td><td></td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="459" data-line="477"><td class="lf-ln lf-ln-old">459</td><td class="lf-ln lf-ln-new">477</td><td class="lf-sign"> </td><td>/// The generation of the attached file, absent on pre-v6 history.</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="460" data-line="478"><td class="lf-ln lf-ln-old">460</td><td class="lf-ln lf-ln-new">478</td><td class="lf-sign"> </td><td>pub(crate) fn generation(conn: &amp;Connection) -&gt; StoreResult&lt;Option&lt;String&gt;&gt; {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="461" data-line="479"><td class="lf-ln lf-ln-old">461</td><td class="lf-ln lf-ln-new">479</td><td class="lf-sign"> </td><td>    let version: i64 = conn.query_row(&quot;PRAGMA history.user_version&quot;, [], |row| row.get(0))?;</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/history.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/history.rs:500-509</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/history.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/history.rs</span><span class="lf-codeblock-range">:500-509</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -480,18 +498,12 @@ pub(crate) fn upgrade_existing(store: &amp;Path) -&gt; StoreResult&lt;()&gt; {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="482" data-line="500"><td class="lf-ln lf-ln-old">482</td><td class="lf-ln lf-ln-new">500</td><td class="lf-sign"> </td><td>pub(crate) fn attach_empty(conn: &amp;Connection) {</td></tr>
 <tr class="lf-add lf-code-row" data-line="501"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">501</td><td class="lf-sign">+</td><td>    // A plain &#39;:memory:&#39; attachment inherits SQLITE_OPEN_READ_ONLY from</td></tr>
@@ -1712,7 +1756,7 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="496" data-line="508"><td class="lf-ln lf-ln-old">496</td><td class="lf-ln lf-ln-new">508</td><td class="lf-sign"> </td><td>    }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="497" data-line="509"><td class="lf-ln lf-ln-old">497</td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/pool.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/pool.rs:166-175</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/pool.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/pool.rs</span><span class="lf-codeblock-range">:166-175</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -166,7 +166,9 @@ impl Drop for PoolLease {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="166" data-line="166"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>        let Ok(conn) = mutex.into_inner() else {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="167" data-line="167"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>            return;</td></tr>
@@ -1725,7 +1769,7 @@ $ lf server status
 <tr class="lf-ctx lf-code-row" data-old-line="171" data-line="173"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign"> </td><td>        }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="172" data-line="174"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign"> </td><td>        // Skip pooling if the database file was removed or replaced on disk.</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/doctor.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/doctor.rs:53-77</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/doctor.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/doctor.rs</span><span class="lf-codeblock-range">:53-77</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -57,29 +57,43 @@ pub fn report() -&gt; Result&lt;DoctorReport&gt; {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="57" data-line="57"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td>        Some(error) =&gt; Check::fail(&quot;store&quot;, error.clone()),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="58" data-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>        None =&gt; Check::ok(&quot;store&quot;, &quot;selected database is compatible with this build&quot;),</td></tr>
@@ -1740,7 +1784,7 @@ $ lf server status
 <tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>    // Held verification must skip external diagnostics, including Git and process inspection.</td></tr>
 <tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>    match loopflow_execution::installation::server::held_since(&amp;home) {</td></tr>
 <tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>        Ok(None) =&gt; checks.extend(machine_checks(&amp;database_path, &amp;home)),</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Returns early after store + hold checks so Doctor skips <code>machine_checks</code> (Git, process inspection, history checks) while held.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Branches once: normal mode appends <code>machine_checks</code>; held mode adds only the <code>verification-hold</code> warn row and skips Git/process probes.</td></tr>
 <tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>        Ok(Some(since)) =&gt; checks.push(Check::warn(</td></tr>
 <tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>            &quot;verification-hold&quot;,</td></tr>
 <tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>            format!(&quot;Machine is held for store verification since {since}. Run `lf server resume` to start effects&quot;),</td></tr>
@@ -1772,8 +1816,8 @@ $ lf server status
 
     <section data-panel="node:runbook">
       <h3>Cutover verification runbook</h3>
-      <p><code>docs/dev/cutover-verification.md</code> (cross-linked with <code>docs/dev/reference-cutover.md</code> and the newly landed <code>docs/dev/cutover-rollback.md</code>) documents the C.2.2 procedure: pre-cutover <code>machines.public_name</code> vs <code>~/.lf/config.yaml</code> check, day-of SQLite counts beside the 2026-12-14 Step 5E rehearsal counts, exact staged <code>install promote --hold</code> command, bidirectional snapshot diff against the rollback bundle (recording the 166th migration), candidate-protocol read checks, non-mutating subscription refusal probe, restart hash comparison, and a code-grounded map of every worker that fires at <code>lf server resume</code>.</p>
-      <div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/dev/cutover-verification.md:160-185</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <p><code>docs/dev/cutover-verification.md</code> (cross-linked with <code>docs/dev/reference-cutover.md</code>, <code>docs/dev/cutover-rollback.md</code>, and <code>docs/dev/cutover-settings.md</code>) documents the C.2.2 procedure: pre-cutover <code>machines.public_name</code> vs <code>~/.lf/config.yaml</code> check, day-of SQLite counts beside the 2026-12-14 Step 5E rehearsal counts, exact staged <code>install promote --hold</code> command, bidirectional snapshot diff against the rollback bundle (recording the 166th migration), candidate-protocol read checks, non-mutating subscription refusal probe, restart hash comparison, and a code-grounded map of every worker that fires at <code>lf server resume</code>.</p>
+      <div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-verification.md</span><span class="lf-codeblock-range">:160-185</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>```bash</td></tr>
 <tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>set -eu</td></tr>
 <tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>set -o pipefail</td></tr>
@@ -1801,7 +1845,7 @@ $ lf server status
 <tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>```</td></tr>
 <tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td></td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/dev/cutover-verification.md:422-459</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-verification.md</span><span class="lf-codeblock-range">:422-459</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="422"><td class="lf-ln lf-ln-single">422</td><td>## 4. What the first normal boot does after `lf server resume`</td></tr>
 <tr class="lf-code-row" data-line="423"><td class="lf-ln lf-ln-single">423</td><td></td></tr>
 <tr class="lf-code-row" data-line="424"><td class="lf-ln lf-ln-single">424</td><td>&gt; [!WARNING]</td></tr>
@@ -1841,6 +1885,29 @@ $ lf server status
 <tr class="lf-code-row" data-line="458"><td class="lf-ln lf-ln-single">458</td><td>  mobile access can start listening.</td></tr>
 <tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td></td></tr>
 </tbody></table></div></div>
+      <div class="lf-codeblock" data-path="docs/dev/cutover-settings.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-settings.md</span><span class="lf-codeblock-range">:7-21</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -7,17 +7,15 @@ clears it. See [Which value wins](../config.md#which-value-wins).</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>An edit with `--global` records only the edited portable key on `My Work`.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>The file stays intact. The cutover copies no personal file contents or</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>`forward.env` entries into Work settings, Hub sync or a migration journal.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>The shared runbook owner will reconcile C.1.2 and C.2.2 separately.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="10"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="12" data-line="11"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td>## Step 6 checks</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="12"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="13"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>- For an unedited portable key, `lf config get --global &lt;key&gt; --json` should</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="14"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>  report the personal file path. Use `lf config explain &lt;key&gt;` to see what</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="15"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>  wins in the checkout.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>- Check the public Machine name after server start. `store::copy_public_name`</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>  copies `machine.public` into `machines.public_name` and sets it to `NULL`</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>  when absent. To restore a name previously held only in SQLite, run</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>  `lf config set --global machine.public &lt;name&gt;`.</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>- [Preserve the public Machine name](cutover-verification.md#preserve-machinespublic_name)</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>  before resume. After resume, check the name and use</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>  `lf config set --global machine.public &lt;name&gt;` to correct it if needed.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="19"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>- Two Machines can keep different file values for the same key. Once the</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="20"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>  Hub syncs an edit on `My Work`, the new value takes effect on both.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="21"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td>  A synced clear suppresses that key in both files, even if the values differ.</td></tr>
+</tbody></table></div></div>
     </section>
   </div>
 </div>
@@ -1861,7 +1928,7 @@ $ lf server status
 <h2>Trade-offs &amp; security</h2>
 
 <ul>
-  <li><strong>Prior review decisions closed (1a, 2a, 3b):</strong> Kept the persistent Machine-level hold marker (1a) and unchanged wire <code>Status</code> with Doctor warning + refusal text (2a). Closed 3b by rejecting typed <code>--hold</code> on unsupported install subcommands before dispatch and making <code>refresh_after_promotion</code> check <code>listening_server</code> instead of socket existence.</li>
+  <li><strong>Prior review decisions closed (1a, 2a, 3b) + doc link closed:</strong> Kept the persistent Machine-level hold marker (1a) and unchanged wire <code>Status</code> with Doctor warning + refusal text (2a). Closed 3b by rejecting typed <code>--hold</code> on unsupported install subcommands before dispatch and making <code>refresh_after_promotion</code> check <code>listening_server</code> instead of socket existence. Closed the settings-doc cross-link in <code>d796c04d36</code>.</li>
   <li><strong>Unpooled fallback on absent or unreachable history:</strong> <code>PoolLease::drop</code> checks <code>is_readonly("history")</code>, so a connection using the private stand-in (whether because <code>history.db</code> does not exist yet or because opening it hit a recording gap) is dropped instead of pooled. That costs one SQLite reopen per request during the gap and guarantees a reader never gets stuck on a stale empty view once a writer initializes <code>history.db</code>.</li>
   <li><strong>Held Doctor skips host/process checks:</strong> Intentional so verification spawns zero external tools. Use the manual writer inventory (<code>ed2bc9</code>) during the hold, then require <code>lf machine doctor</code> to report <code>ok</code> on <code>store</code>, <code>lf-binaries</code>, and <code>strays</code> immediately after <code>lf server resume</code>.</li>
   <li><strong>Desktop stays closed while held:</strong> <code>resume_switch_app</code> skips reopening Desktop under a hold, and the runbook keeps Desktop quit until resume. Desktop's UI reaction to refused <code>Subscribe</code> calls remains unobserved.</li>
@@ -1870,7 +1937,7 @@ $ lf server status
 
 <h2>Outside findings &amp; open questions</h2>
 
-<p>Everything left outside PR #2192. CI on <code>c89d8284cc</code> is still running the Rust test shards, <code>task-installation</code>, and macOS suites (build, lint, architecture, migration, Python, website, and e2e-smoke have passed) — left to CI. The real-size migrated-copy CLI rehearsal belongs to the cutover step itself.</p>
+<p>Everything left outside PR #2192. On <code>d796c04d36</code>, <code>rust-build</code>, <code>rust-lint</code>, <code>architecture-check</code>, <code>migration-check</code>, <code>python-test</code>, <code>website-test</code>, <code>e2e-smoke</code>, <code>task-installation</code>, and <code>rust-test (library, 0, 5)</code> have passed; the remaining Rust test shards and macOS suites are still running and left to CI. The real-size migrated-copy CLI rehearsal belongs to the cutover step itself.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
@@ -1878,8 +1945,8 @@ $ lf server status
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><code>verification_command</code> (<code>bin/lf.rs:1377</code>) and <code>Start::verification_read</code> (<code>service.rs:930</code>) both deny by default, and <code>served_reads.rs</code> pins the runbook command set. Because <code>Effect::Read</code> includes Git, harness probes, and writable-store operations, giving the server list one home in <code>server/catalog.rs</code> would add a <code>held: bool</code> field on <code>OperationSpec</code> (~30 lines); the CLI list must still stay because local commands run before server admission. <strong>Suggested disposition:</strong> drop unless held mode grows beyond cutover verification.</p>
-  <button data-lf='{"kind":"task.create","directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","request_id":"__LF_REQUEST_ID__","title":"Move held verification read allowlist onto OperationSpec and make live hooks exit 0 under hold","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File bundled held-mode follow-up Task</button>
+  <p><code>verification_command</code> (<code>bin/lf.rs:1377</code>) and <code>Start::verification_read</code> (<code>service.rs:925</code>) both deny by default, and <code>served_reads.rs</code> pins the runbook command set. Because <code>Effect::Read</code> includes Git, harness probes, and writable-store operations — and the server restricts <code>SessionInventory</code> to <code>finished: false</code> — a plain <code>held: bool</code> on <code>OperationSpec</code> cannot capture the full predicate on its own, and the CLI list must still stay because local commands run before server admission. <strong>Suggested disposition:</strong> drop unless held mode grows beyond cutover verification.</p>
+  <button data-lf='{"kind":"work.create","creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Consolidate held verification read rules and make live hooks exit 0 under hold","request":null,"flow":null,"session_id":null,"run":false}'>File bundled held-mode follow-up Task</button>
 </div>
   <div data-choice="f1" data-label="1. &quot;Verification read&quot; allowlist lives in bin/lf.rs, server/service.rs, and the runbook">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1911,7 +1978,7 @@ $ lf server status
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Two items sit in <code data-no-check>ed2bc9</code>, not here: (a) ordinary upgrades without <code>--hold</code> only arm <code>plan_switch_fence</code> on a planning-epoch change; (b) <code>docs/dev/cutover-verification.md</code> links to <code>docs/dev/cutover-writers.md</code>, which lands on <code data-no-check>ed2bc9</code> (absent on this branch; <code>docs/dev/cutover-rollback.md</code> is already present after the sync to <code>5c070389a0</code>). <strong>Suggested disposition:</strong> drop here; verify the link when <code data-no-check>ed2bc9</code> lands.</p>
+  <p>Two items sit in <code data-no-check>ed2bc9</code>, not here: (a) ordinary upgrades without <code>--hold</code> only arm <code>plan_switch_fence</code> on a planning-epoch change; (b) <code>docs/dev/cutover-verification.md</code> links to <code>docs/dev/cutover-writers.md</code>, which lands on <code data-no-check>ed2bc9</code> (absent on this branch; <code>docs/dev/cutover-rollback.md</code> and <code>docs/dev/cutover-settings.md</code> are already synced and cross-linked). <strong>Suggested disposition:</strong> drop here; verify the link when <code data-no-check>ed2bc9</code> lands.</p>
 </div>
   <div data-choice="f3" data-label="3. Sibling cutover boundaries owned by ed2bc9">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1923,13 +1990,13 @@ $ lf server status
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Unobserved Desktop refusal behavior and QA minor observations</span>
+    <span class="lf-decision-title">4. Unobserved Desktop refusal behavior and minor QA notes</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
   <p>Three low-priority notes left outside this PR: (a) Desktop against refused <code>Subscribe</code> calls is unobserved (Desktop stays quit and promotion skips reopening it under a hold); (b) QA observed that after <code>lf server resume</code>, sending <code>SIGTERM</code> to the <em>normal</em> server leaves <code>held.sock</code> in the private tmp dir (the held server never creates it — existing terminal-holder behavior outside this Task); (c) the real-size migrated-copy CLI rehearsal stays on the cutover step so the live Machine and its stores remain untouched here. <strong>Suggested disposition:</strong> drop — none warrants a Task.</p>
 </div>
-  <div data-choice="f4" data-label="4. Unobserved Desktop refusal behavior and QA minor observations">
+  <div data-choice="f4" data-label="4. Unobserved Desktop refusal behavior and minor QA notes">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1939,7 +2006,7 @@ $ lf server status
 
 <h3>Choices before or after merge</h3>
 
-<div data-choice="q1" data-label="1. Disposition of the two deferred held-mode cleanups (OperationSpec.held and exit-0 Session hooks)">
+<div data-choice="q1" data-label="1. Disposition of the two deferred held-mode cleanups (allowlist consolidation and exit-0 Session hooks)">
   <p><strong>1.</strong> Both are safe as built for cutover (agents are stopped and <code>served_reads.rs</code> pins the allowlist).</p>
   <button data-value="1a">1a. Drop both unless held mode expands beyond cutover (Recommended)</button>
   <button data-value="1b">1b. File one bundled follow-up Task after merge</button>
@@ -1951,7 +2018,7 @@ $ lf server status
   <button data-value="2b">2b. Wait for ed2bc9 to land first, then verify all cutover cross-links before merging</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a7874d"},"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","base":"5c070389a01a6b579973806c8ae951d1106e8e04","head":"c89d8284cc","path":".lf/scratch/ship-review.html","build_id":"5d18e30cb17eb6bb","protocol":{"revision":26,"min_revision":26}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","work":{"kind":"task","issue":"a7874d"},"steer":{"kind":"work","work_id":"a7874d10-a7f6-8266-817d-b3c86c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Consolidate held verification read rules and make live hooks exit 0 under hold"}],"base":"a48d252a01386a2d850cea9131a2508f3126abc8","head":"d796c04d36","path":".lf/scratch/ship-review.html","build_id":"55354be53c8cb470","controls":[{"kind":"choice","id":"f1","label":"1. \"Verification read\" allowlist lives in bin/lf.rs, server/service.rs, and the runbook","reference":"`.lf/scratch/ship-review.html` § 1. \"Verification read\" allowlist lives in bin/lf.rs, server/service.rs, and the runbook: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Live Session hooks (__context-block, __run) exit 1 under a hold","reference":"`.lf/scratch/ship-review.html` § 2. Live Session hooks (__context-block, __run) exit 1 under a hold: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Sibling cutover boundaries owned by ed2bc9","reference":"`.lf/scratch/ship-review.html` § 3. Sibling cutover boundaries owned by ed2bc9: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Unobserved Desktop refusal behavior and minor QA notes","reference":"`.lf/scratch/ship-review.html` § 4. Unobserved Desktop refusal behavior and minor QA notes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Disposition of the two deferred held-mode cleanups (allowlist consolidation and exit-0 Session hooks)","reference":"`.lf/scratch/ship-review.html` § 1. Disposition of the two deferred held-mode cleanups (allowlist consolidation and exit-0 Session hooks): ","options":[{"value":"1a","label":"1a. Drop both unless held mode expands beyond cutover (Recommended)","reply":"1a"},{"value":"1b","label":"1b. File one bundled follow-up Task after merge","reply":"1b"}]},{"kind":"choice","id":"q2","label":"2. Merge timing relative to sibling Task ed2bc9 (docs/dev/cutover-writers.md)","reference":"`.lf/scratch/ship-review.html` § 2. Merge timing relative to sibling Task ed2bc9 (docs/dev/cutover-writers.md): ","options":[{"value":"2a","label":"2a. Merge PR #2192 once CI passes; ed2bc9 supplies cutover-writers.md (Recommended)","reply":"2a"},{"value":"2b","label":"2b. Wait for ed2bc9 to land first, then verify all cutover cross-links before merging","reply":"2b"}]}],"protocol":{"revision":35,"min_revision":35}}</script>
 <script>
 (function () {
   "use strict";
@@ -2175,7 +2242,7 @@ $ lf server status
       }
     }
 
-    function arrow(tip, from) {
+    function arrow(tip, from, diff) {
       const dx = tip[0] - from[0];
       const dy = tip[1] - from[1];
       const length = Math.hypot(dx, dy);
@@ -2186,6 +2253,7 @@ $ lf server status
       const y = tip[1] - uy * size;
       const wing = size / 2;
       const head = document.createElementNS(svgNS, "polygon");
+      if (diff) head.setAttribute("data-lf-diff", diff);
       head.setAttribute("points", `${tip} ${x - uy * wing},${y + ux * wing} ${x + uy * wing},${y - ux * wing}`);
       lines.append(head);
     }
@@ -2205,10 +2273,11 @@ $ lf server status
       points.push(b);
       const path = document.createElementNS(svgNS, "path");
       path.setAttribute("d", "M" + points.join(" L"));
-      if (wire.dashed) path.setAttribute("stroke-dasharray", "4 3");
+      if (wire.dashed || wire.diff === "removed") path.setAttribute("stroke-dasharray", "4 3");
+      if (wire.diff) path.setAttribute("data-lf-diff", wire.diff);
       lines.append(path);
-      if (wire.start_arrow) arrow(a, points[1]);
-      if (wire.end_arrow) arrow(b, points[points.length - 2]);
+      if (wire.start_arrow) arrow(a, points[1], wire.diff);
+      if (wire.end_arrow) arrow(b, points[points.length - 2], wire.diff);
     }
     svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     svg.replaceChildren(lines);
@@ -2216,10 +2285,10 @@ $ lf server status
 
   function wireMaps() {
     const redraws = [];
-    for (const lens of mainEl.querySelectorAll(".lf-map-lens[data-lf-edges]")) {
-      const wires = JSON.parse(lens.getAttribute("data-lf-edges"));
+    for (const map of mainEl.querySelectorAll(".lf-map[data-lf-edges]")) {
+      const wires = JSON.parse(map.getAttribute("data-lf-edges"));
       if (!wires.length) continue;
-      const stage = lens.querySelector(".lf-map-stage");
+      const stage = map.querySelector(".lf-map-stage");
       const svg = stage.querySelector(".lf-map-wires");
       const nodes = stage.querySelectorAll(".lf-map-node[data-lf-node]");
       let scheduled = false;
@@ -2568,7 +2637,7 @@ $ lf server status
   function markDisconnected(reason) {
     hostMode = "clipboard";
     serverDisconnected = true;
-    showBanner(reason || "Loopflow server disconnected — run lf page open " + pagePath);
+    showBanner(reason || "Loopflow server disconnected — run lf page show " + pagePath);
     renderDock();
   }
 
@@ -2640,14 +2709,16 @@ $ lf server status
     });
   }
 
-  function sendOperation(operation, requestId) {
+  function sendOperation(operation, key) {
+    // A creation names itself in its body; the server takes no key for it.
+    const idempotencyKey = operation.creation_id ? null : key || null;
     if (desktopHandler) {
       try {
         return Promise.resolve(
           desktopHandler.postMessage({
             type: "operation",
             operation,
-            request_id: requestId || null,
+            idempotency_key: idempotencyKey,
           })
         ).then((result) => {
           if (result && result.error) throw new Error(result.error);
@@ -2669,9 +2740,7 @@ $ lf server status
           type: "request",
           id,
           operation,
-          select: null,
-          sender: null,
-          request_id: requestId || null,
+          idempotency_key: idempotencyKey,
         }));
       } catch (error) {
         pending.delete(id);
@@ -2833,7 +2902,7 @@ $ lf server status
   function summarizeOperation(op) {
     const parts = [op.kind || "operation"];
     for (const [k, v] of Object.entries(op)) {
-      if (k === "kind" || k === "directory" || k === "request_id" || v === null || v === false || v === "") {
+      if (k === "kind" || k === "directory" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
         continue;
       }
       if (Array.isArray(v) && v.length === 0) continue;
@@ -2844,14 +2913,14 @@ $ lf server status
 
   function materializeOperation(template, requestId) {
     const copy = JSON.parse(JSON.stringify(template));
-    if (copy.request_id === "__LF_REQUEST_ID__") copy.request_id = requestId;
+    if (copy.creation_id === "__LF_CREATION_ID__") copy.creation_id = requestId;
     return copy;
   }
 
   function formatReceipt(kind, result) {
     if (result && typeof result === "object") {
       const taskId = resultTaskId(result);
-      if (kind === "task.create" && taskId) return "Filed " + taskId;
+      if (kind === "work.create" && taskId) return "Filed " + taskId;
       if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
       if (taskId) return kind + " → " + taskId;
       if (result.sentence) return result.sentence;
@@ -3675,17 +3744,13 @@ $ lf server status
   }
 
   function buildSteerOperation(message) {
-    if (work.kind === "task" && work.issue) {
-      return { kind: "task.steer", directory, issue: work.issue, message };
-    }
     return {
-      kind: "session.steer",
-      directory,
-      session: work.kind === "session" ? work.session || null : null,
-      wave: work.kind === "wave" ? work.wave || null : null,
-      task: null,
-      message,
+      kind: "steer.send",
+      target: stamp.steer,
+      body: message,
       delivery: "immediate",
+      work_id: null,
+      machine: null,
     };
   }
 

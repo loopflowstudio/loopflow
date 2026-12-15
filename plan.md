@@ -96,3 +96,9 @@ Concept review 2026-12-15 at 5ee9a0d10e: advance. No review targets. Compress (c
 ## Ship review follow-up, 2026-12-15
 
 CI follow-up for #2192 complete in 5ee9a0d10e. The focused integration test passed. Isolated help resolved hol to server hold and rejected holde. Only the discovery assertion failed at 493ba9a199, with three macOS checks pending. Keep auto off and stop for review.
+
+## Integration review after 2b4d0a1ca1
+
+3cbaecc280 fixed job 152916011328. Reproduced 37 statements and verified 1 on idle checkout and after ordinary writes. Twelve focused storage tests and three isolated served_reads tests passed, including history initialization in place, replacement, removal, reader floors and held startup. No live operations. Keep auto off for review.
+
+Sync note for #2197 at 34bbb0851c, still outside main 943e4a5edc. A merge preview with main is clean. With #2197 keep FileId and file_id in history.rs and use them in its independent reader, dropping the old with_spend_reader. In sqlite.rs use validate_read_connection before fresh attach and enable query_only after private schema creation. In sqlite/usage_rollups.rs keep the uninitialized check inside usage_snapshot before querying turns. Check both_history_readers_stay_query_only_on_reuse_and_reopen, readers_follow_history, pool::tests:: and held_server after sync. Held mode must keep skipping plan sync and rollup refresh. Leave publication to review-and-publish.

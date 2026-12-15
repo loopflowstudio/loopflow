@@ -71,3 +71,7 @@ Keep the hold marker, commands, startup ordering and Doctor results unchanged. U
 ## Compress after discovery fix
 
 Keep the CLI and wire checks distinct. The server permits unfinished Session inventory only, which an operation-wide catalog flag cannot express on its own. Keep the installer lock order, pre-bind shell capture and read-only history initialization order. Use C.2.2 for the public name check and link it from the settings checklist.
+
+## Reader checkout after 2b4d0a1ca1
+
+Reuse a private schema only for a confirmed missing history.db. Reopen for an existing but uninitialized file, even at zero bytes. SQLite can initialize the file in place and commit into its WAL. Checking file identity on checkout keeps ordinary writes cheap without an extra SQL probe.

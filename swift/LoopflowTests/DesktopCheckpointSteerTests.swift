@@ -110,7 +110,7 @@ struct DesktopCheckpointSteerTests {
             #expect(try staleDock.inspect().find(text: "This checkpoint is no longer waiting.").string()
                     == "This checkpoint is no longer waiting.")
 
-            // Verify offline Machine shows "Hold answer · …" and Cancel action for held replies.
+            // Verify offline Machine labels options with "Hold answer · …".
             let offlineStop = WaitingStop(
                 machine: "offline-machine",
                 work: stop.work,
@@ -210,8 +210,7 @@ struct DesktopCheckpointSteerTests {
 
             // Wait past the simulated 50 ms RTT window to confirm zero .session previewSteer RPCs fired.
             try await Task.sleep(for: .milliseconds(80))
-            let sessionPreviews = await transport.previewCalls
-            #expect(sessionPreviews.isEmpty)
+            #expect(await transport.previewCalls.isEmpty)
 
             // Switching to a .work target fires previewSteer for that work.
             host.rootView = WorkSessionComposerView(store: store, selection: workSelection)

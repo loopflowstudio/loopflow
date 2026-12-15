@@ -93,11 +93,10 @@ public struct CheckpointCard: View {
                 Text(verbatim: detail).font(Typography.meta).foregroundStyle(palette.textSecondary)
             }
             #if os(macOS)
-            CheckpointOptionsAndReceiptLayout(optionSpacing: Spacing.xs, receiptSpacing: Spacing.sm) {
+            CheckpointOptionsAndReceiptLayout(hasReceipt: answer.receipt != nil) {
                 options(answer)
                 if let receipt = answer.receipt {
                     receiptRow(receipt, action: answer.action)
-                        .layoutValue(key: CheckpointReceiptRoleKey.self, value: true)
                 }
             }
             #else
@@ -174,17 +173,10 @@ public struct CheckpointCard: View {
 }
 
 #if os(macOS)
-private struct CheckpointReceiptRoleKey: LayoutValueKey {
-    static let defaultValue = false
-}
-
 private struct CheckpointOptionsAndReceiptLayout: Layout {
-    let optionSpacing: CGFloat
-    let receiptSpacing: CGFloat
+    let hasReceipt: Bool
 
     struct Cache {
-        var optionCount: Int
-        var hasReceipt: Bool
         var optionSizes: [CGSize]
         var optionsWidth: CGFloat
         var optionsHeight: CGFloat
@@ -192,29 +184,17 @@ private struct CheckpointOptionsAndReceiptLayout: Layout {
     }
 
     func makeCache(subviews: Subviews) -> Cache {
-        let hasReceipt = subviews.last?[CheckpointReceiptRoleKey.self] == true
-        let optionCount = hasReceipt ? subviews.count - 1 : subviews.count
-        var optionSizes: [CGSize] = []
-        optionSizes.reserveCapacity(optionCount)
-        var optionsWidth: CGFloat = 0
-        var optionsHeight: CGFloat = 0
-        for index in 0..<optionCount {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            optionSizes.append(size)
-            optionsWidth += size.width
-            optionsHeight = max(optionsHeight, size.height)
-        }
-        if optionCount > 1 {
-            optionsWidth += optionSpacing * CGFloat(optionCount - 1)
-        }
-        let receiptNaturalSize = hasReceipt ? subviews[optionCount].sizeThatFits(.unspecified) : nil
+        let receiptPresent = hasReceipt && !subviews.isEmpty
+        let optionCount = receiptPresent ? subviews.count - 1 : subviews.count
+        let optionSizes = (0..<optionCount).map { subviews[$0].sizeThatFits(.unspecified) }
+        let optionsWidth = optionSizes.reduce(0) { $0 + $1.width }
+            + Spacing.xs * CGFloat(max(optionCount - 1, 0))
+        let optionsHeight = optionSizes.reduce(0) { max($0, $1.height) }
         return Cache(
-            optionCount: optionCount,
-            hasReceipt: hasReceipt,
             optionSizes: optionSizes,
             optionsWidth: optionsWidth,
             optionsHeight: optionsHeight,
-            receiptNaturalSize: receiptNaturalSize
+            receiptNaturalSize: receiptPresent ? subviews[optionCount].sizeThatFits(.unspecified) : nil
         )
     }
 
@@ -223,32 +203,27 @@ private struct CheckpointOptionsAndReceiptLayout: Layout {
         let availableWidth = proposal.width ?? .infinity
         let wrappedProposal = ProposedViewSize(width: proposal.width, height: nil)
 
-        if cache.optionCount == 0 {
-            guard cache.hasReceipt else { return .zero }
-            return subviews[0].sizeThatFits(wrappedProposal)
-        }
-
-        if cache.optionsWidth <= availableWidth {
-            guard cache.hasReceipt, let receiptNatural = cache.receiptNaturalSize else {
+        if !cache.optionSizes.isEmpty, cache.optionsWidth <= availableWidth {
+            guard let receiptNatural = cache.receiptNaturalSize else {
                 return CGSize(width: cache.optionsWidth, height: cache.optionsHeight)
             }
-            let inlineWidth = cache.optionsWidth + receiptSpacing + receiptNatural.width
+            let inlineWidth = cache.optionsWidth + Spacing.sm + receiptNatural.width
             if inlineWidth <= availableWidth {
                 return CGSize(width: inlineWidth, height: max(cache.optionsHeight, receiptNatural.height))
             }
-            let receiptWrapped = subviews[cache.optionCount].sizeThatFits(wrappedProposal)
+            let receiptWrapped = subviews[cache.optionSizes.count].sizeThatFits(wrappedProposal)
             return CGSize(
                 width: max(cache.optionsWidth, receiptWrapped.width),
-                height: cache.optionsHeight + optionSpacing + receiptWrapped.height
+                height: cache.optionsHeight + Spacing.xs + receiptWrapped.height
             )
         }
 
         var width: CGFloat = 0
         var height: CGFloat = 0
-        for index in 0..<subviews.count {
+        for index in subviews.indices {
             let size = subviews[index].sizeThatFits(wrappedProposal)
             width = max(width, size.width)
-            if index > 0 { height += optionSpacing }
+            if index > 0 { height += Spacing.xs }
             height += size.height
         }
         return CGSize(width: width, height: height)
@@ -256,14 +231,32 @@ private struct CheckpointOptionsAndReceiptLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard !subviews.isEmpty else { return }
+        // Absorb floating-point rounding between sizeThatFits and placeSubviews so inline rows do not wrap.
         let availableWidth = bounds.width + 1e-4
         let wrappedProposal = ProposedViewSize(width: bounds.width, height: nil)
 
-        if cache.optionCount == 0 {
-            if cache.hasReceipt {
-                let size = subviews[0].sizeThatFits(wrappedProposal)
-                subviews[0].place(
-                    at: CGPoint(x: bounds.minX, y: bounds.minY),
+        if !cache.optionSizes.isEmpty, cache.optionsWidth <= availableWidth {
+            let inlineReceipt = cache.receiptNaturalSize.flatMap {
+                cache.optionsWidth + Spacing.sm + $0.width <= availableWidth ? $0 : nil
+            }
+            let rowHeight = max(cache.optionsHeight, inlineReceipt?.height ?? 0)
+            let midY = bounds.minY + rowHeight / 2
+            var x = bounds.minX
+            for (index, size) in cache.optionSizes.enumerated() {
+                subviews[index].place(at: CGPoint(x: x, y: midY), anchor: .leading, proposal: ProposedViewSize(size))
+                x += size.width + Spacing.xs
+            }
+            if let inlineReceipt {
+                subviews[cache.optionSizes.count].place(
+                    at: CGPoint(x: bounds.minX + cache.optionsWidth + Spacing.sm, y: midY),
+                    anchor: .leading,
+                    proposal: ProposedViewSize(inlineReceipt)
+                )
+            } else if cache.receiptNaturalSize != nil {
+                let receiptView = subviews[cache.optionSizes.count]
+                let size = receiptView.sizeThatFits(wrappedProposal)
+                receiptView.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.minY + cache.optionsHeight + Spacing.xs),
                     anchor: .topLeading,
                     proposal: ProposedViewSize(width: bounds.width, height: size.height)
                 )
@@ -271,61 +264,15 @@ private struct CheckpointOptionsAndReceiptLayout: Layout {
             return
         }
 
-        if cache.optionsWidth <= availableWidth {
-            if cache.hasReceipt, let receiptNatural = cache.receiptNaturalSize,
-               cache.optionsWidth + receiptSpacing + receiptNatural.width <= availableWidth {
-                let rowHeight = max(cache.optionsHeight, receiptNatural.height)
-                let midY = bounds.minY + rowHeight / 2
-                var x = bounds.minX
-                for index in 0..<cache.optionCount {
-                    let size = cache.optionSizes[index]
-                    subviews[index].place(
-                        at: CGPoint(x: x, y: midY),
-                        anchor: .leading,
-                        proposal: ProposedViewSize(size)
-                    )
-                    x += size.width + optionSpacing
-                }
-                let receiptX = bounds.minX + cache.optionsWidth + receiptSpacing
-                subviews[cache.optionCount].place(
-                    at: CGPoint(x: receiptX, y: midY),
-                    anchor: .leading,
-                    proposal: ProposedViewSize(receiptNatural)
-                )
-                return
-            }
-
-            let midY = bounds.minY + cache.optionsHeight / 2
-            var x = bounds.minX
-            for index in 0..<cache.optionCount {
-                let size = cache.optionSizes[index]
-                subviews[index].place(
-                    at: CGPoint(x: x, y: midY),
-                    anchor: .leading,
-                    proposal: ProposedViewSize(size)
-                )
-                x += size.width + optionSpacing
-            }
-            if cache.hasReceipt {
-                let receiptSize = subviews[cache.optionCount].sizeThatFits(wrappedProposal)
-                subviews[cache.optionCount].place(
-                    at: CGPoint(x: bounds.minX, y: bounds.minY + cache.optionsHeight + optionSpacing),
-                    anchor: .topLeading,
-                    proposal: ProposedViewSize(width: bounds.width, height: receiptSize.height)
-                )
-            }
-            return
-        }
-
         var y = bounds.minY
-        for index in 0..<subviews.count {
+        for index in subviews.indices {
             let size = subviews[index].sizeThatFits(wrappedProposal)
             subviews[index].place(
                 at: CGPoint(x: bounds.minX, y: y),
                 anchor: .topLeading,
                 proposal: ProposedViewSize(width: bounds.width, height: size.height)
             )
-            y += size.height + optionSpacing
+            y += size.height + Spacing.xs
         }
     }
 }

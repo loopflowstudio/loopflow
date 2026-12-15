@@ -36,7 +36,7 @@ final class WorkComposer {
         }
     }
     private var steerMachine: String?
-    private var retracting = false {
+    @ObservationIgnored private var retracting = false {
         didSet { updateBusy() }
     }
     private(set) var hasDraft = false
@@ -190,16 +190,15 @@ struct WorkSessionComposerView: View {
         let draftTarget = showsField ? composer.draftTarget : nil
         let target = draftTarget ?? defaultTarget
         if target != nil || composer.receipt != nil {
-            let state = target.map(targetState)
             Composer {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if let target, let state {
+                    if let target {
+                        let resolved = resolve(target)
                         WorkSteerHeaderRow(
                             store: store,
                             composer: composer,
                             target: target,
-                            reach: state.reach,
-                            previewScope: state.previewScope,
+                            resolved: resolved,
                             showsClearDraft: draftTarget != nil && draftTarget != defaultTarget
                         )
                         WorkSteerInputRow(
@@ -207,7 +206,7 @@ struct WorkSessionComposerView: View {
                             selection: selection,
                             composer: composer,
                             target: target,
-                            canSend: state.canSend,
+                            canSend: resolved.canSend,
                             focusRequest: focusRequest
                         )
                     }
@@ -219,23 +218,13 @@ struct WorkSessionComposerView: View {
         }
     }
 
-    private func targetState(for target: WorkSteerTarget) -> (
-        reach: WorkTreeProjection.SteerReach?,
-        canSend: Bool,
-        previewScope: WorkSteerPreviewScope?
-    ) {
+    private func resolve(_ target: WorkSteerTarget) -> ResolvedSteerTarget {
         switch target.destination {
         case .work(let id):
-            let reach = store.projection.steerReach(for: id)
-            let scope = WorkSteerPreviewScope(
-                work: id,
-                machine: target.machine,
-                sessions: reach.sessions.map(\.value.id).sorted()
-            )
-            return (reach, !reach.sessions.isEmpty, scope)
+            return .work(id, store.projection.steerReach(for: id))
         case .session(let id):
-            let canSend = target.machine.map { store.projection.hasLiveSession(.init(machine: $0, id: id)) } ?? false
-            return (nil, canSend, nil)
+            let live = target.machine.map { store.projection.hasLiveSession(.init(machine: $0, id: id)) } ?? false
+            return .session(id, live: live)
         }
     }
 
@@ -257,23 +246,38 @@ struct WorkSessionComposerView: View {
     }
 }
 
-private struct WorkSteerPreviewScope: Equatable {
-    let work: WorkId
-    let machine: String?
-    let sessions: [String]
+private enum ResolvedSteerTarget {
+    case work(WorkId, WorkTreeProjection.SteerReach)
+    case session(String, live: Bool)
+
+    var canSend: Bool {
+        switch self {
+        case .work(_, let reach): !reach.sessions.isEmpty
+        case .session(_, let live): live
+        }
+    }
 }
 
 private struct WorkSteerHeaderRow: View {
+    private struct PreviewScope: Equatable {
+        let work: WorkId
+        let machine: String?
+        let sessions: [String]
+    }
+
     let store: WorkStore
     let composer: WorkComposer
     let target: WorkSteerTarget
-    let reach: WorkTreeProjection.SteerReach?
-    let previewScope: WorkSteerPreviewScope?
+    let resolved: ResolvedSteerTarget
     let showsClearDraft: Bool
 
     @Environment(\.palette) private var palette
-    @State private var preview: SteerReaders?
-    @State private var previewedWork: WorkId?
+    @State private var preview: (work: WorkId, readers: SteerReaders)?
+
+    private var previewScope: PreviewScope? {
+        guard case .work(let id, let reach) = resolved else { return nil }
+        return PreviewScope(work: id, machine: target.machine, sessions: reach.sessions.map(\.value.id).sorted())
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
@@ -286,28 +290,22 @@ private struct WorkSteerHeaderRow: View {
         }
         .font(Typography.meta)
         .task(id: previewScope) {
-            if previewedWork != nil { previewedWork = nil }
             if preview != nil { preview = nil }
             guard let previewScope else { return }
             do {
                 let result = try await store.previewSteer(.work(workId: previewScope.work), on: previewScope.machine)
                 try Task.checkCancellation()
-                preview = result
-                previewedWork = previewScope.work
+                preview = result.map { (previewScope.work, $0) }
             } catch {
-                if !Task.isCancelled {
-                    // The fleet still shows which Machines we could contact.
-                    previewedWork = previewScope.work
-                }
+                // The fleet still shows which Machines we could contact.
             }
         }
     }
 
     @ViewBuilder private var targetLine: some View {
-        switch target.destination {
-        case .work(let id):
-            let reach = reach ?? store.projection.steerReach(for: id)
-            let readers = previewedWork == id ? preview?.sessions : nil
+        switch resolved {
+        case .work(let id, let reach):
+            let readers = preview?.work == id ? preview?.readers.sessions : nil
             let sessions = readers.map { readers in reach.sessions.filter { report in readers.contains { $0.session == report.value.id } } }
                 ?? reach.sessions
             let groups = Dictionary(grouping: sessions, by: \.machine)
@@ -333,7 +331,7 @@ private struct WorkSteerHeaderRow: View {
                         .foregroundStyle(palette.textTertiary)
                 }
             }
-        case .session(let id):
+        case .session(let id, _):
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Steer · \(target.title)").font(Typography.textStrong)
                 if let machine = target.machine {

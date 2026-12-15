@@ -20,3 +20,9 @@
 - The receipt and its delivery types now live alongside the stored steer. The execution module re-exports them unchanged. This lets SQLite persist a typed conservative answer without copying a wire shape or serializing the incoming message.
 - New answer cache fingerprints include the scoped digest and the outer operation hash. A legacy row with no durable record can still answer its operation after access checks. It cannot prove the original sender or support post-expiry recovery.
 - On an unreadable key lookup stop with uncertainty. A different write kind can be reusing an admitted steer key, so the durable lookup applies to every keyed write. SQLite EXPLAIN on the two shipped migrations used the request_id primary keys for both reads and completion and the answered_at index for the sweep.
+
+## Forwarding
+
+- A Machine pin naming the gateway keeps the save there, matching preview. A remote owner can still learn the comment through normal planning sync. The move test checks no gateway steer before exchange and no additional copy afterward, since exchange itself can replicate direction.
+- A competing writer seeing a pending dispatch reports uncertainty until the caller explicitly retries. A completed or locally committed winner can be adopted immediately. First refusals use the scoped answer cache. Recovery failures cannot disprove an earlier save.
+- Routing opens a read-only registry. The first fixture run showed zero keyed frames because that connection cannot reserve. Use the writable answer store for the reservation. The network wait holds no SQLite transaction.

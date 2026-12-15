@@ -50,6 +50,8 @@ public final class TerminalLink {
 
     let task: MobileTask
     public let target: TerminalTarget
+    public let replies: TerminalReplies
+    public private(set) var address: TerminalAddress?
     public private(set) var state: State = .opening
     public private(set) var startupStep: String?
     /// Draws terminal bytes; `true` clears the screen first.
@@ -82,6 +84,7 @@ public final class TerminalLink {
         self.client = client
         self.task = task
         self.target = target
+        replies = client.terminalReplies(for: task.id)
         self.timing = timing
     }
 
@@ -121,6 +124,7 @@ public final class TerminalLink {
             attachment = link
             try await link.attach(size: size)
             guard opening == generation else { return }
+            address = link.address
             sentSize = size
             startsShell = false
             events = Task { [weak self] in
@@ -205,6 +209,18 @@ public final class TerminalLink {
         if echo == nil { echo = timing?.begin(.echo) }
         do { try attachment?.send(bytes) }
         catch { fail("That may not have been delivered. Reconnect and check before sending it again.") }
+    }
+
+    public func reply(_ text: String, bracketed: Bool) -> Bool {
+        guard state == .live, let attachment else { return false }
+        do {
+            guard try attachment.reply(text, bracketed: bracketed) else { return false }
+            if echo == nil { echo = timing?.begin(.echo) }
+            return true
+        } catch {
+            fail("Couldn’t queue the reply. Reconnect before sending it again.")
+            return false
+        }
     }
 
     /// The last view let go. A queued grid update or retry must not reopen this link.

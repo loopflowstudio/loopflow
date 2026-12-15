@@ -32,6 +32,8 @@ struct MobileControlConnectionTests {
         do {
             let attachment = try await client.terminalAttachment(.shell, task: "task_phone") { current }
             #expect(next == "redeem")
+            #expect(attachment.address == .shell(machine: "paired-machine", workspace: WorkspaceId(rawValue: "ws_replacement"),
+                                                shellID: "mobile-task_phone"))
             attachment.close()
         } catch {
             if next == "closed" { #expect(error is CancellationError) }
@@ -148,7 +150,7 @@ private actor PhoneControlPeer: ServerCarrier {
                 } else if kind == .string("work.show") {
                     try Self.fixture("contract_work", key: "detail")
                 } else if kind == .string("workspace.ls") {
-                    try Self.fixture("contract_workspace")
+                    try Self.workspaces(moved: attaches > 0)
                 } else {
                     ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live"]
                 }
@@ -160,6 +162,16 @@ private actor PhoneControlPeer: ServerCarrier {
 
     func receive() async -> Data? {
         await responses.first { _ in true }
+    }
+
+    private static func workspaces(moved: Bool) throws -> [String: Any] {
+        var result = try fixture("contract_workspace")
+        if moved {
+            var rows = try #require(result["workspaces"] as? [[String: Any]])
+            rows[0]["id"] = "ws_replacement"
+            result["workspaces"] = rows
+        }
+        return result
     }
 
     private static func fixture(_ name: String, key: String? = nil) throws -> [String: Any] {

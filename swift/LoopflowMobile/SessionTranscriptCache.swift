@@ -28,23 +28,45 @@ struct SessionTranscriptCache: Sendable {
         var pending: [PendingSessionSteer] = []
     }
 
-    private var draftDirectory: URL {
+    var draftDirectory: URL {
         support.appending(path: "Loopflow/session-chat-\(Self.component(machineID))")
     }
 
     func loadDraft(_ id: String) throws -> Draft {
-        do {
-            let draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: file(draftDirectory, id)))
-            guard draft.pending.allSatisfy({ $0.sessionID == id && $0.machineID == machineID }) else {
-                throw RegistryQueryError("The saved steers belong to a different Machine or Session.")
-            }
-            return draft
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return Draft()
+        let draft = try load(Draft.self, file: .chat(id)) ?? Draft()
+        guard draft.pending.allSatisfy({ $0.sessionID == id && $0.machineID == machineID }) else {
+            throw RegistryQueryError("The saved steers belong to a different Machine or Session.")
         }
+        return draft
     }
 
     func saveDraft(_ draft: Draft, sessionID: String) throws {
+        try save(draft, file: .chat(sessionID))
+    }
+
+    enum File {
+        case chat(String)
+        case terminal(String)
+
+        var name: String {
+            switch self {
+            case .chat(let session): component(session) + ".json"
+            case .terminal(let work): "terminal-" + component(work) + ".json"
+            }
+        }
+    }
+
+    func load<T: Decodable>(_ type: T.Type, file: File) throws -> T? {
+        do {
+            let data = try Data(contentsOf: draftDirectory.appending(path: file.name))
+            return try JSONDecoder().decode(type, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    func save(_ value: some Encodable, file: File) throws {
+        let data = try JSONEncoder().encode(value)
         var directory = draftDirectory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         #if os(iOS)
@@ -52,9 +74,9 @@ struct SessionTranscriptCache: Sendable {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        try JSONEncoder().encode(draft).write(to: file(directory, sessionID), options: [.atomic, .completeFileProtection])
+        try data.write(to: directory.appending(path: file.name), options: [.atomic, .completeFileProtection])
         #else
-        try JSONEncoder().encode(draft).write(to: file(directory, sessionID), options: .atomic)
+        try data.write(to: directory.appending(path: file.name), options: .atomic)
         #endif
     }
 
@@ -66,10 +88,6 @@ struct SessionTranscriptCache: Sendable {
         do { try tails.forget() }
         catch { failure = failure ?? error }
         if let failure { throw failure }
-    }
-
-    private func file(_ directory: URL, _ id: String) -> URL {
-        directory.appending(path: Self.component(id) + ".json")
     }
 
     /// Keep opaque IDs distinct without treating server-provided characters as a path.

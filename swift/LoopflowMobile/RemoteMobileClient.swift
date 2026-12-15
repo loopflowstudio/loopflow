@@ -26,6 +26,22 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     private var connectionID: UUID?
     private weak var linkObserver: PendingChanges?
 
+    private var terminalCache: SessionTranscriptCache?
+    private var repliesByTask: [String: TerminalReplies] = [:]
+
+    public func terminalReplies(for task: String) -> TerminalReplies {
+        if let replies = repliesByTask[task] { return replies }
+        let replies = TerminalReplies(cache: terminalCache, task: task)
+        repliesByTask[task] = replies
+        return replies
+    }
+
+    public func invalidateTerminalReplies() {
+        terminalCache = nil
+        for replies in repliesByTask.values { replies.invalidate() }
+        repliesByTask.removeAll()
+    }
+
     public func reportControlLink(to observer: PendingChanges) {
         linkObserver = observer
     }
@@ -37,6 +53,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     init(savedMachine: SavedMachine, endpoint: ServerEndpoint,
          openTerminal: @escaping @MainActor (URL, String) async throws -> any TerminalCarrier = MachineSocket.terminal) {
         self.savedMachine = savedMachine
+        terminalCache = SessionTranscriptCache(machineID: savedMachine.machineID)
         self.endpoint = endpoint
         self.openTerminal = openTerminal
     }
@@ -160,14 +177,14 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// while the attachment handshake is still waiting for the holder.
     func terminalAttachment(_ terminal: TerminalTarget, task: String,
                             isCurrent: () -> Bool) async throws -> RemoteAttachment {
-        func redeem(_ ticket: Ticket) async throws -> RemoteAttachment {
+        func redeem(_ resolved: (ticket: Ticket, address: TerminalAddress)) async throws -> RemoteAttachment {
             guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
-            let carrier = try await openTerminal(savedMachine.endpoint, ticket.ticket)
+            let carrier = try await openTerminal(savedMachine.endpoint, resolved.ticket.ticket)
             guard isCurrent(), !Task.isCancelled else {
                 carrier.close()
                 throw CancellationError()
             }
-            return RemoteAttachment(carrier)
+            return RemoteAttachment(carrier, address: resolved.address, replies: terminalReplies(for: task))
         }
 
         guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
@@ -187,15 +204,19 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
-    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> Ticket {
+    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> (ticket: Ticket, address: TerminalAddress) {
         let operation: ServerOperation
+        let address: TerminalAddress
         switch terminal {
-        case .session(let id): operation = .sessionAttach(session: id, task: task)
+        case .session(let id):
+            address = .session(id)
+            operation = .sessionAttach(session: id, task: task)
         case .shell:
             let shell = try await shell(task: task)
+            address = .shell(machine: shell.machine, workspace: shell.0, shellID: shell.shellID)
             operation = .workspaceShellAttach(shell.0, machine: shell.machine, shellID: shell.shellID)
         }
-        do { return try await request(operation).decode(Ticket.self) }
+        do { return (try await request(operation).decode(Ticket.self), address) }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
     }
 
@@ -393,6 +414,10 @@ final class RemoteAttachment {
     }, onCancel: { [weak self] in
         Task { @MainActor in self?.close() }
     })
+    let address: TerminalAddress
+    private let replies: TerminalReplies
+    private var pendingReplies: Set<UUID> = []
+    private var covered: (request: UInt64, ids: Set<UUID>)?
     private let connection: any TerminalCarrier
     private var decoder = OwnerStream()
     private var pendingEvents: ArraySlice<TerminalEvent> = []
@@ -406,8 +431,10 @@ final class RemoteAttachment {
     private var closed = false
     private var attachDeadline: Task<Void, Never>?
 
-    init(_ connection: any TerminalCarrier) {
+    init(_ connection: any TerminalCarrier, address: TerminalAddress, replies: TerminalReplies) {
         self.connection = connection
+        self.address = address
+        self.replies = replies
         (writes, outgoing) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(64))
     }
 
@@ -443,6 +470,25 @@ final class RemoteAttachment {
         try enqueue(OwnerStream.input(bytes))
     }
 
+    /// A reply as the Session should receive it: one paste, then Return, so a
+    /// multi-line reply arrives whole. Nil when nothing printable is left.
+    static func replyBytes(_ text: String, bracketed: Bool) -> Data? {
+        let clean = String(text.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
+        })
+        guard !clean.isEmpty else { return nil }
+        let body = bracketed ? "\u{1b}[200~\(clean)\u{1b}[201~" : clean.replacingOccurrences(of: "\n", with: " ")
+        return Data((body + "\r").utf8)
+    }
+
+    func reply(_ text: String, bracketed: Bool) throws -> Bool {
+        guard !closed, decoder.ready, let bytes = Self.replyBytes(text, bracketed: bracketed) else { return false }
+        return try replies.submit(text, to: address) { id in
+            try send(bytes)
+            pendingReplies.insert(id)
+        }
+    }
+
     func resize(columns: Int, rows: Int) throws {
         guard !closed, decoder.sizing else { return }
         nextRequest += 1
@@ -452,6 +498,9 @@ final class RemoteAttachment {
     func close() {
         guard !closed else { return }
         closed = true
+        replies.disconnected(pendingReplies)
+        pendingReplies.removeAll()
+        covered = nil
         connection.close()
         writer?.cancel()
         heartbeat?.cancel()
@@ -474,6 +523,11 @@ final class RemoteAttachment {
                 let bytes = try await connection.receiveBytes()
                 guard !closed, !Task.isCancelled else { break }
                 pendingEvents = ArraySlice(try decoder.receive(bytes))
+                if let covered, decoder.answeredHeartbeat == covered.request {
+                    replies.confirmed(covered.ids)
+                    pendingReplies.subtract(covered.ids)
+                    self.covered = nil
+                }
                 if decoder.ready && !decoder.awaitingAttachment { attachDeadline?.cancel() }
                 await Task.yield()
             } catch { fail("Session connection closed. Reconnect for a fresh screen; input was not retried.") }
@@ -503,8 +557,7 @@ final class RemoteAttachment {
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
                 guard let self, !closed else { return }
                 do {
-                    nextRequest += 1
-                    try enqueue(decoder.heartbeatRequest(id: nextRequest))
+                    try sendHeartbeat()
                 } catch {
                     fail("Session connection closed. Reconnect for a fresh screen; input was not retried.")
                     return
@@ -513,14 +566,20 @@ final class RemoteAttachment {
         }
     }
 
+    /// The owner processes frames in order. Only replies ahead of this request
+    /// have reached the owner when it answers, regardless of output or socket writes.
+    func sendHeartbeat() throws {
+        nextRequest += 1
+        try enqueue(decoder.heartbeatRequest(id: nextRequest))
+        covered = (nextRequest, pendingReplies)
+    }
+
     private func enqueue(_ bytes: Data) throws {
-        guard !closed, pendingBytes + bytes.count <= 65536 else {
+        guard !closed, pendingBytes + bytes.count <= 65536,
+              case .enqueued = outgoing.yield(bytes) else {
             throw RegistryQueryError("The connection cannot keep up with input")
         }
         pendingBytes += bytes.count
-        if case .dropped = outgoing.yield(bytes) {
-            throw RegistryQueryError("The connection cannot keep up with input")
-        }
     }
 
     private func fail(_ reason: String) {

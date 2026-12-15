@@ -63,7 +63,8 @@ extension DesktopKey {
 @MainActor
 final class TerminalActions {
     fileprivate weak var controller: SessionTerminalController?
-    func reply(_ text: String) { controller?.reply(text) }
+    @discardableResult
+    func reply(_ text: String) -> Bool { controller?.reply(text) ?? false }
     func press(_ key: DesktopKey) { controller?.press(key) }
 }
 
@@ -189,22 +190,10 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
         latest.configuration?.baseForegroundColor = UIColor(theme.palette.accentInk)
     }
 
-    /// A reply as the Session should receive it: one paste, then Return, so a
-    /// multi-line reply arrives whole. Nil when nothing printable is left.
-    static func replyBytes(_ text: String, bracketed: Bool) -> Data? {
-        let clean = String(text.unicodeScalars.filter {
-            !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
-        })
-        guard !clean.isEmpty else { return nil }
-        let body = bracketed ? "\u{1b}[200~\(clean)\u{1b}[201~" : clean.replacingOccurrences(of: "\n", with: " ")
-        return Data(body.utf8)
-    }
-
-    func reply(_ text: String) {
-        guard let paste = Self.replyBytes(text, bracketed: terminal.bracketedPaste) else { return }
-        link.send(paste)
-        link.send(Data([13]))
+    func reply(_ text: String) -> Bool {
+        guard link.reply(text, bracketed: terminal.bracketedPaste) else { return false }
         showLatest()
+        return true
     }
 
     func press(_ key: DesktopKey) { terminal.press(usage: key.usage) }

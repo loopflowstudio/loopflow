@@ -216,6 +216,7 @@ final class TaskFeed {
 
     /// Removes what this Machine's readings left on the phone.
     func forget() throws {
+        client.invalidateTerminalReplies()
         pendingChanges.invalidate()
         stop()
         saved.forget()

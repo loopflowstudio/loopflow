@@ -87,5 +87,7 @@ Ship review follow-up 2026-12-15 (Q1a Q2a Q3b) in 727c216f5e, 27dc21750b, 238ace
 ## Deferred findings
 
 - An ordinary upgrade without an explicit hold lets the old server write during migration (`plan_switch_fence` arms only on a planning-epoch change). Owned by `ed2bc9`; arming the fence on any pending store migration would make stop-migrate-hold one sequence.
-- "Verification read" is listed in `verification_command` (`bin/lf.rs:1377`), in `service::admit` (`service.rs:963`) and in the runbook. Both code lists deny by default. `Effect::Read` does not mean effect-free (Git, harness probes, writable-store server operations), so a `held: bool` on `OperationSpec` would give the server list one home in `server/catalog.rs`. About 30 lines. The CLI list stays.
+- "Verification read" is listed in `verification_command` (`bin/lf.rs:1377`), in `Start::verification_read` (`service.rs:930`) and in the runbook. Both code lists deny by default. `Effect::Read` does not mean effect-free (Git, harness probes, writable-store server operations), so a `held: bool` on `OperationSpec` would give the server list one home in `server/catalog.rs`. About 30 lines. The CLI list stays.
 - Not observed: `__context-block` and `__run` from a live Session exit 1 with the held message. Harmless for the cutover (agents stopped). Before recommending `lf server hold` on a working Machine, check on a temp home and make hook entry points exit 0.
+
+Concept review 2026-12-15 at 717c290525: advance. No review targets. The `--hold` subcommand mismatch and the leftover-socket start are closed in 727c216f5e. Tests not re-run in this pass.

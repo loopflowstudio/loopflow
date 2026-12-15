@@ -63,3 +63,7 @@ Assumed the released `0.16.1+a9c2ac935` `lf install` passes its environment to `
 - After sync to 5c070389a0 the rollback checklist and script are present. The ed2bc9 writer checklist is still a required checkout path. Use its manual inventory while held, then check lf-binaries and strays after resume. Use the staged x-revision for all protocol checks (35 on this base, 36 on #2193).
 - On an isolated home, normal machine state and session ls can initialize history. Work ls leaves it alone. The held CLI must leave it absent or empty through all three commands.
 - A missing file and a database with no schema can both represent new history. Preserve real schema errors on partial databases. A reader must see later initialization on the next open. Only the private stand-in accepts schema writes before query_only is enabled.
+
+## Compress after review
+
+Keep the hold marker, commands, startup ordering and Doctor results unchanged. Use the existing test environment lock for the released installer's inherited flag. Keep private history separate from real read-only attachments and treat only a completely empty schema as new.

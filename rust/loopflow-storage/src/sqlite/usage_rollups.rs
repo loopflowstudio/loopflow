@@ -255,9 +255,17 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(());
         };
-        let Some(stamp) = self.history.pending_rollup(&path) else {
+        // A Personal cursor can race the sync worker. Serialize snapshots in
+        // publication order, without holding the planning connection to scan.
+        let mut published = self
+            .history
+            .rolled_up
+            .lock()
+            .expect("rollup stamp poisoned");
+        let stamp = crate::history::FileStamp::read(&path);
+        if published.as_ref() == Some(&stamp) {
             return Ok(());
-        };
+        }
         let machine = self.saved_local_machine()?.id;
         let Some((generation, mut current)) = self.history.rollup_reader.read(&path, |conn| {
             optional_history(|| derive(conn, &path, &machine))
@@ -290,7 +298,7 @@ impl SqliteStore {
             }
         }
         if changed.is_empty() && current.is_empty() && stamps.is_empty() {
-            self.history.mark_rolled_up(stamp);
+            *published = Some(stamp);
             return Ok(());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -308,7 +316,7 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
-        self.history.mark_rolled_up(stamp);
+        *published = Some(stamp);
         Ok(())
     }
 }
@@ -765,6 +773,73 @@ mod tests {
             opened,
             "refresh reuses its reader across writes"
         );
+    }
+
+    #[test]
+    fn overlapping_refreshes_keep_new_counts_and_new_buckets_in_the_same_generation() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::sync::mpsc;
+
+        let root = tempfile::tempdir().unwrap();
+        let background = open(root.path(), "machine");
+        let cursor = open(root.path(), "machine");
+        turn(&background, "first", None, Some(0.5));
+
+        // Pause after deriving the older snapshot, before reading stored buckets
+        // or taking a SQLite write lock that would exclude the cursor.
+        let (derived, paused) = mpsc::channel();
+        let (resume, wait) = mpsc::channel::<()>();
+        let mut once = Some(derived);
+        background
+            .conn
+            .lock()
+            .unwrap()
+            .authorizer(Some(move |ctx: AuthContext<'_>| {
+                if matches!(
+                    ctx.action,
+                    AuthAction::Read {
+                        table_name: TABLE,
+                        ..
+                    }
+                ) {
+                    if let Some(derived) = once.take() {
+                        derived.send(()).unwrap();
+                        let _ = wait.recv();
+                    }
+                }
+                Authorization::Allow
+            }))
+            .unwrap();
+
+        std::thread::scope(|scope| {
+            scope.spawn(move || background.refresh_local_usage_rollups().unwrap());
+            paused.recv().unwrap();
+            turn(&cursor, "second", None, Some(0.25));
+            turn(&cursor, "new agent", None, None);
+            assert_eq!(
+                cursor.session_usage("fixture").unwrap().input_tokens,
+                Some(36)
+            );
+
+            // If the cursor can overtake the background scan, force that order.
+            // Otherwise let the older publication finish before the cursor's.
+            let can_overtake = cursor.history.rolled_up.try_lock().is_ok();
+            let hold_background = can_overtake.then_some(resume);
+            cursor.refresh_local_usage_rollups().unwrap();
+            drop(hold_background);
+        });
+        let conn = cursor.conn.lock().unwrap();
+        let mut query = conn
+            .prepare("SELECT turn_count, cost_usd FROM usage_daily_rollups ORDER BY cost_usd")
+            .unwrap();
+        let buckets = query
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, Option<f64>>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(buckets, [(1, None), (2, Some(0.75))]);
     }
 
     #[test]

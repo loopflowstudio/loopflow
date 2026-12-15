@@ -260,8 +260,9 @@ const BUSY: Duration = Duration::from_millis(50);
 pub struct HistoryFile {
     store: Option<PathBuf>,
     state: Mutex<WriterState>,
-    /// What `history.db` looked like when usage rollups last matched it.
-    rolled_up: Mutex<Option<FileStamp>>,
+    /// Hold from the stamp check through publication. Two stores can share
+    /// history while using different planning connections.
+    pub(crate) rolled_up: Mutex<Option<FileStamp>>,
     /// A rollup scans all turns. Keep its lock out of Session and Work reads.
     pub(crate) rollup_reader: HistoryReader,
     pub(crate) usage_reader: HistoryReader,
@@ -318,8 +319,20 @@ impl HistoryReader {
 
 /// Modification time and length of `history.db` and its WAL: any writer, in
 /// any process, moves one of them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct FileStamp([Option<(std::time::SystemTime, u64)>; 2]);
+
+impl FileStamp {
+    pub(crate) fn read(store: &Path) -> Self {
+        let history = history_path(store);
+        let wal = history.with_extension("db-wal");
+        let read = |path: &Path| {
+            let meta = std::fs::metadata(path).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        };
+        Self([read(&history), read(&wal)])
+    }
+}
 
 #[derive(Debug, Default)]
 struct WriterState {
@@ -328,23 +341,6 @@ struct WriterState {
 }
 
 impl HistoryFile {
-    /// Skip the scan until history or its WAL changes.
-    pub(crate) fn pending_rollup(&self, store: &Path) -> Option<FileStamp> {
-        let history = history_path(store);
-        let wal = history.with_extension("db-wal");
-        let read = |path: &Path| {
-            let meta = std::fs::metadata(path).ok()?;
-            Some((meta.modified().ok()?, meta.len()))
-        };
-        let stamp = FileStamp([read(&history), read(&wal)]);
-        let previous = self.rolled_up.lock().expect("rollup stamp poisoned");
-        (previous.as_ref() != Some(&stamp)).then_some(stamp)
-    }
-
-    pub(crate) fn mark_rolled_up(&self, stamp: FileStamp) {
-        *self.rolled_up.lock().expect("rollup stamp poisoned") = Some(stamp);
-    }
-
     /// This process's writer of the history beside the store at `store`, or a
     /// writer of none for a store without a file.
     pub(crate) fn beside(store: Option<&Path>) -> Arc<Self> {

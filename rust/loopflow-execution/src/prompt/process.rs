@@ -756,6 +756,7 @@ Test skill body.
 
         let mut config = default_test_config();
         config.setting_layers = Some(vec![crate::config::ConfigDeclarations {
+            skipped_tracker: false,
             position: crate::config::settings::Position::PersonalGlobal,
             source: crate::config::ConfigSource::Personal,
             scope: crate::config::settings::SettingScope::Global,

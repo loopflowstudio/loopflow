@@ -158,13 +158,36 @@ impl<'a> Pair<'a> {
     }
 }
 
-fn recovery(lost_provider_reply: bool) {
+enum Failure {
+    TrackedYaml,
+    TrackedDirectory,
+    Private,
+    Global,
+    PrivateOverAsana,
+}
+
+fn recovery(failure: Failure) {
     with_planning_task(|runtime, fixture, repo, task, state| {
+        let tracked = repo.join(".lf/config.yaml");
+        let path = match failure {
+            Failure::TrackedYaml | Failure::TrackedDirectory => tracked.clone(),
+            Failure::Private | Failure::PrivateOverAsana => repo.join(".lf/config.local.yaml"),
+            Failure::Global => fixture.directory.path().join("config.yaml"),
+        };
+        if path != tracked {
+            fs::rename(&tracked, &path).unwrap();
+        }
+        if matches!(failure, Failure::PrivateOverAsana) {
+            fs::write(&tracked, "planning: {provider: asana, team: design}").unwrap();
+        }
+        assert_eq!(
+            tracker::configured_tracker(repo).unwrap(),
+            Some(TrackerKind::Linear)
+        );
         let pair = Pair::new(&fixture.store.sqlite, repo, &task.id);
-        let path = repo.join(".lf/config.yaml");
         let original = fs::read(&path).unwrap();
         let page = pair.page();
-        if lost_provider_reply {
+        if matches!(failure, Failure::TrackedDirectory) {
             fs::remove_file(&path).unwrap();
             fs::create_dir(&path).unwrap();
             pair.assert_refused(repo);
@@ -173,7 +196,11 @@ fn recovery(lost_provider_reply: bool) {
             fs::write(&path, "planning: [synthetic-private\n").unwrap();
             pair.assert_refused(repo);
         }
-        fs::write(&path, original).unwrap();
+        fs::write(&path, &original).unwrap();
+        assert_eq!(
+            tracker::configured_tracker(repo).unwrap(),
+            Some(TrackerKind::Linear)
+        );
         // Commit at the Hub but drop the response before acknowledging locally.
         assert!(apply_here(pair.hub, &page).unwrap().not_taken.is_empty());
         assert_eq!(pair.receipt(), Some(page.sender_seq));
@@ -193,10 +220,17 @@ fn recovery(lost_provider_reply: bool) {
                 repo.to_str().unwrap(),
             ))
         };
+        let lost_provider_reply = !matches!(failure, Failure::TrackedYaml);
         state.blocking_lock().field_reply_lost = lost_provider_reply;
         drain();
         if lost_provider_reply {
             assert_eq!(pair.history()[0].phase, ActionPhase::Sent);
+            assert_eq!(state.blocking_lock().field_writes, 1);
+            // The link suffices for the write. Readback checks the Team
+            // binding from the repository file, even for a personal selection.
+            if path != tracked {
+                fs::write(&tracked, original).unwrap();
+            }
             state.blocking_lock().field_reads_blocked = false;
             drain();
         }
@@ -215,12 +249,27 @@ fn recovery(lost_provider_reply: bool) {
 
 #[test]
 fn malformed_yaml_then_lost_hub_reply() {
-    recovery(false);
+    recovery(Failure::TrackedYaml);
 }
 
 #[test]
 fn unreadable_file_then_lost_hub_and_tracker_replies() {
-    recovery(true);
+    recovery(Failure::TrackedDirectory);
+}
+
+#[test]
+fn malformed_private_tracker_then_lost_replies() {
+    recovery(Failure::Private);
+}
+
+#[test]
+fn malformed_global_tracker_then_lost_replies() {
+    recovery(Failure::Global);
+}
+
+#[test]
+fn malformed_private_tracker_cannot_fall_back_to_asana() {
+    recovery(Failure::PrivateOverAsana);
 }
 
 #[test]
@@ -346,16 +395,18 @@ fn only_the_effective_tracker_must_be_valid() {
         fs::write(&global, "tracker: {asana: {team: design}}").unwrap();
         fs::write(&tracked, bad).unwrap();
         pair.assert_refused(repo);
-        fs::write(&global, bad).unwrap();
         fs::write(&tracked, "tracker: {asana: {team: design}}").unwrap();
-        assert_eq!(
-            tracker::configured_tracker(repo).unwrap(),
-            Some(TrackerKind::Asana)
-        );
+        for shadowed in [bad, "repo:\n  tracker: [synthetic-private"] {
+            fs::write(&global, shadowed).unwrap();
+            assert_eq!(
+                tracker::configured_tracker(repo).unwrap(),
+                Some(TrackerKind::Asana)
+            );
+        }
         fs::write(&tracked, bad).unwrap();
         fs::write(
             repo.join(".lf/config.local.yaml"),
-            "repo: {tracker: {linear: {team: team-1}}}\ngraph: []",
+            "repo: {tracker: {linear: {team: team-1}}}\ngraph: []\nskills:\n  tracker: [broken",
         )
         .unwrap();
         pair.sync().unwrap();

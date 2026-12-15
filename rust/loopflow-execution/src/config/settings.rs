@@ -1099,6 +1099,7 @@ pub(crate) fn resolve_with(
     }
     let invocation = [
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Environment,
             scope: SettingScope::Global,
             position: Position::Invocation,
@@ -1106,6 +1107,7 @@ pub(crate) fn resolve_with(
             value: outside.environment.clone(),
         },
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::CommandLine,
             scope: SettingScope::Global,
             position: Position::Invocation,
@@ -1134,9 +1136,12 @@ pub(crate) fn resolve_with(
                         .map_err(|error| invalid(error.to_string()))?;
                 }
             }
+            if stored.get("planning").is_some() {
+                layer.skipped_tracker = false;
+            }
             super::files::remove_leaves(&mut layer.value, &stored);
         }
-        let mut planning = if file_filtered {
+        let planning = if file_filtered {
             filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope)
         } else {
             super::normalize_preferences(&mut layer.value);
@@ -1158,6 +1163,14 @@ pub(crate) fn resolve_with(
                 }
             }
         }
+        let mut tracker_error = if layer.skipped_tracker {
+            Some(true)
+        } else {
+            planning.map(|declaration| {
+                layer.value.get("planning") != Some(&declaration)
+                    && serde_yaml_ng::from_value::<super::TrackerConfig>(declaration).is_err()
+            })
+        };
         for (target, value) in targets(&layer.value, skill) {
             candidates.push((
                 layer.position.clone(),
@@ -1170,7 +1183,7 @@ pub(crate) fn resolve_with(
                     target,
                     value: value.clone(),
                 },
-                planning.take(),
+                tracker_error.take(),
             ));
         }
     }
@@ -1194,11 +1207,10 @@ pub(crate) fn resolve_with(
     let mut ranks = BTreeMap::new();
     let mut merged = Value::Mapping(Default::default());
     let mut invalid_tracker = false;
-    for (position, mut candidate, planning) in candidates {
+    for (position, mut candidate, tracker_error) in candidates {
         // Like planning itself, each higher declaration replaces the last.
-        if let Some(declaration) = planning {
-            invalid_tracker = candidate.value.get("planning") != Some(&declaration)
-                && serde_yaml_ng::from_value::<super::TrackerConfig>(declaration).is_err();
+        if let Some(error) = tracker_error {
+            invalid_tracker = error;
         }
         let mut values = std::mem::replace(&mut candidate.value, Value::Null);
         if let Some(map) = values.as_mapping_mut() {
@@ -1419,6 +1431,7 @@ pub fn resolve(config: &Config, skill: Option<&Skill>) -> Result<ResolvedSetting
     }
     resolve_layers(
         &[ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Repository,
             scope: SettingScope::Repository,
             position: Position::RepoGit(0, None),
@@ -1571,6 +1584,7 @@ mod tests {
 
     fn layer(kind: ConfigSource, scope: SettingScope, text: &str) -> ConfigDeclarations {
         ConfigDeclarations {
+            skipped_tracker: false,
             position: super::Position::file(kind, scope, 0),
             source: kind,
             scope,
@@ -2008,6 +2022,31 @@ mod tests {
             resolved.explain("yolo", None).unwrap().layers[1].value,
             ConfigValue::Cleared
         );
+    }
+
+    #[test]
+    fn my_work_can_clear_a_malformed_global_tracker() {
+        use crate::config::{environment::EnvVarGuard, resolved_with_work_settings};
+        use loopflow_model::id::WorkId;
+        use loopflow_storage::sqlite::WorkSettings;
+
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        std::fs::write(home.path().join("config.yaml"), "planning: [broken").unwrap();
+        let resolve = |work| resolved_with_work_settings(None, None, work, None).unwrap();
+        assert!(resolve(&[]).invalid_tracker);
+        let cleared = resolve(&[WorkSettings {
+            id: WorkId::personal_root(),
+            repository_id: None,
+            short_name: None,
+            values: Default::default(),
+            cleared: vec!["planning".into()],
+            local: Default::default(),
+            legacy_imported: false,
+        }]);
+        assert!(!cleared.invalid_tracker);
+        assert_eq!(cleared.config.planning_transport(), None);
     }
 
     #[test]

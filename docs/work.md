@@ -639,10 +639,15 @@ plan records.
   `Hub mini`, the error, and `1 unsent`. Any other edits in the same upload
   wait with the title.
 
-  Fix the settings on mini (for example, correct invalid YAML in the hub's
-  `.lf/config.yaml`). The laptop retries automatically. Run
-  `lf machine hub sync` on the laptop to retry now. A repository with no
-  tracker configured still syncs between Machines.
+  On mini, check the tracker entry in `.lf/config.local.yaml`, the repository's
+  `.lf/config.yaml` and `~/.lf/config.yaml` (or `$LF_HOME/config.yaml`).
+  The laptop retries automatically. Run `lf machine hub sync` there to retry
+  now. A repository with no tracker configured still syncs between Machines.
+
+  If Linear received the edit but the hub lost the reply, the hub needs the
+  [Linear Team ID](#linear-or-asana-two-way-sync) in the repository's
+  `.lf/config.yaml` to confirm the edit. A personal setting alone can't
+  establish which Team owns the repository.
 - **Unbound repository on the hub:** if the hub has no checkout bound to this
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf repo --bind <id>` command to run in the hub's clone, and only that

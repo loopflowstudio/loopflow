@@ -90,6 +90,13 @@ final class SessionChatTests: XCTestCase {
 
     func testMobileHomeChatAndCompanion() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        // Start the Simulator's WebKit processes while capturing the native scenes.
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let browser = WKWebView(frame: .zero, configuration: configuration)
+        browser.loadHTMLString("", baseURL: nil)
+        defer { browser.stopLoading() }
+
         for (scene, theme, size) in [
             ("waiting", ThemeDefinition.light, DynamicTypeSize.large),
             ("work", .dark, .large), ("chat", .light, .large), ("brief", .dark, .large),
@@ -116,9 +123,12 @@ final class SessionChatTests: XCTestCase {
             try await capture(view, name: "mobile-" + scene, width: 375) { window in
                 if scene == "pages" {
                     try await Self.until {
-                        guard let page = self.webView(in: window), !page.isLoading else { return false }
-                        return (try? await page.evaluateJavaScript("document.querySelector('h1')?.textContent") as? String) == "Draft recovery"
+                        guard let page = self.webView(in: window) else { return false }
+                        return page.url != nil && !page.isLoading
                     }
+                    let page = try XCTUnwrap(self.webView(in: window))
+                    let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
+                    XCTAssertEqual(heading as? String, "Draft recovery")
                     let reads = await fixture.server.fileReads
                     XCTAssertEqual(reads, ["study.html"])
                 }
@@ -629,16 +639,17 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNoThrow(try workspace.inspect().find(button: "Use terminal here"))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
 
-        try await ViewHosting.host(workspace.environment(\.scenePhase, .active)) {
+        do {
+            ViewHosting.host(view: workspace.environment(\.scenePhase, .active))
+            defer { ViewHosting.expel() }
             let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
             try await Self.until { stream.isLive }
             XCTAssertNoThrow(try workspace.inspect().find(text: "Live from mini"))
             XCTAssertNoThrow(try workspace.inspect().find(button: "Send"))
             try await Self.until { stream.model.canHandoffReading }
             try workspace.inspect().find(button: "Continue on Mac").tap()
-            try await Self.until {
-                (try? workspace.inspect().find(text: "Reading position saved for Mac. This Session keeps running here.")) != nil
-            }
+            try await Self.until { stream.model.continuityNotice != nil }
+            XCTAssertNoThrow(try workspace.inspect().find(text: "Reading position saved for Mac. This Session keeps running here."))
             let handoffs = await fixture.server.readingHandoffs
             XCTAssertEqual(handoffs.count, 1)
             let handoff = try XCTUnwrap(handoffs.first)
@@ -809,11 +820,12 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
-    private static func until(for limit: Duration = .seconds(5), _ condition: () async -> Bool) async throws {
+    private static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
+                              _ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + limit
         while await !condition() {
             guard ContinuousClock.now < deadline else {
-                throw RegistryQueryError("Expected the Machine reading to arrive")
+                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
             }
             try await Task.sleep(for: .milliseconds(10))
         }

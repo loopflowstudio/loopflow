@@ -241,4 +241,14 @@ lf config                                    # interactive Skill→Agent routing
 lf config show|get|set|unset|explain|catalog|user
 lf repo [--bind <ID> | --relocate <ID>]      # inspect or bind this checkout's repository identity
 lf repo path|tracker|ci                      # checkout path, hub/tracker status, and CI repair summary
+lf repo reconcile --db <COPY> --peer-db <PEER> --from <ID> --to <ID> [--backup <PATH>] [--dry-run]
+                  [--preserve-spoke-abandonment <WORK_ID> | --reoffer-spoke-fields <HUB_BACKUP> [--confirm-spoke-cancellation <WORK_ID>]]
 ```
+
+`lf repo reconcile` requires offline copies with shared non-root Work IDs.
+It refuses the current Machine's store and prints plain text only.
+After each hub move, preview `--reoffer-spoke-fields` on the spoke with the
+repaired hub as `--peer-db`. Confirm each cancellation by full Work ID.
+Use fresh backup paths and finish all checks before the first exchange.
+See [Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)
+for the preview, verification and rollback procedure.

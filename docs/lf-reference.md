@@ -217,7 +217,7 @@ lf machine auth forward modal-1 --work LOO-12  # refresh configured `forward.fil
 lf machine state [--subscribe --json]        # live Work, Workspaces, and Sessions across Machines
 lf machine doctor [--plan|--retention|--prune] # health audit, provider retention, or store pruning (shortcut: `lf doctor`)
 lf machine pool …                            # manage owned Machine pools
-lf machine ondemand [… | end <label>]        # manage on-demand rental templates and return live rentals
+lf machine ondemand [… | end <label> [--force]] # manage on-demand rentals; return clean ones or `--force` discard
 ```
 
 To share this Machine's display name in teammate ownership entries, declare

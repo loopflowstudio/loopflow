@@ -570,6 +570,7 @@ fn local_holdings_with_home(
         let heads = checked_out_heads.get(repo);
         inspect_repo_branches(repo, heads, &mut unpushed, &mut unknown);
         inspect_repo_stashes(repo, &mut unpushed, &mut unknown);
+        inspect_repo_pruned(repo, &mut unpushed, &mut unknown);
     }
 
     Ok(RemoteHoldings {
@@ -901,19 +902,23 @@ fn discover_checkouts(
             .repository_path(&workspace.repo_id)?
             .map(|path| normalize_path(Path::new(&path)))
             .is_some_and(|repo| inspected_repositories.contains(&repo));
-        let cleanly_departed = if repo_inspected {
+        let cleanly_retired = if repo_inspected {
             match workspace.work_id.as_ref() {
                 Some(task) => {
-                    let (here, ownership) = sqlite.saved_task_ownership(task)?;
-                    ownership.owner_elsewhere(&here).is_some()
-                        && sqlite.task_move_in_flight(task)?.is_none()
+                    if sqlite.task_move_in_flight(task)?.is_some() {
+                        false
+                    } else {
+                        let (here, ownership) = sqlite.saved_task_ownership(task)?;
+                        ownership.owner_elsewhere(&here).is_some()
+                            || sqlite.task(task)?.is_some_and(|t| t.completed_at.is_some())
+                    }
                 }
                 None => false,
             }
         } else {
             false
         };
-        if !cleanly_departed {
+        if !cleanly_retired {
             unknown.push(format!(
                 "{} missing live Workspace",
                 workspace.path.display()
@@ -1029,7 +1034,9 @@ fn scan_workspace_root(
         if !is_dir_entry(&slot, unknown) {
             continue;
         }
-        register_candidate(&slot, false, repositories, extra_checkouts, unknown);
+        if register_candidate(&slot, false, repositories, extra_checkouts, unknown) {
+            continue;
+        }
         let children = match std::fs::read_dir(&slot) {
             Ok(entries) => entries,
             Err(error) => {
@@ -1083,7 +1090,7 @@ fn register_candidate(
     repositories: &mut BTreeSet<PathBuf>,
     extra_checkouts: &mut BTreeSet<PathBuf>,
     unknown: &mut Vec<String>,
-) {
+) -> bool {
     let dot_git = path.join(".git");
     match std::fs::symlink_metadata(&dot_git) {
         Ok(_) => {}
@@ -1094,14 +1101,14 @@ fn register_candidate(
                     path.display()
                 ));
             }
-            return;
+            return false;
         }
         Err(error) => {
             unknown.push(format!(
                 "{} could not inspect .git: {error}",
                 path.display()
             ));
-            return;
+            return true;
         }
     }
     let meta = match std::fs::metadata(&dot_git) {
@@ -1111,7 +1118,7 @@ fn register_candidate(
                 "{} could not inspect .git: {error}",
                 path.display()
             ));
-            return;
+            return true;
         }
     };
     let canonical = match path.canonicalize() {
@@ -1121,7 +1128,7 @@ fn register_candidate(
                 "{} could not resolve checkout path: {error}",
                 path.display()
             ));
-            return;
+            return true;
         }
     };
     if meta.is_dir() {
@@ -1144,6 +1151,7 @@ fn register_candidate(
     } else {
         unknown.push(format!("{} unsupported .git entry", path.display()));
     }
+    true
 }
 
 fn git_common_dir_for_holdings(path: &Path) -> Result<PathBuf, String> {
@@ -1458,6 +1466,20 @@ fn inspect_repo_stashes(repo: &Path, unpushed: &mut Vec<String>, unknown: &mut V
         }
         Err(error) => unknown.push(format!(
             "{} could not check stashes: {error}",
+            repo.display()
+        )),
+    }
+}
+
+fn inspect_repo_pruned(repo: &Path, unpushed: &mut Vec<String>, unknown: &mut Vec<String>) {
+    match count_rev_list(repo, &["--glob=refs/lf/pruned/*", "--not", "--remotes"]) {
+        Ok(0) => {}
+        Ok(count) => unpushed.push(format!(
+            "{} {count} commit(s) saved under refs/lf/pruned/",
+            repo.display()
+        )),
+        Err(error) => unknown.push(format!(
+            "{} could not check refs/lf/pruned/: {error}",
             repo.display()
         )),
     }
@@ -2039,6 +2061,183 @@ mod tests {
                 .any(|item| item.contains("loo-571") && item.contains("prunable worktree")),
             "{holdings:?}"
         );
+    }
+
+    #[test]
+    fn completed_task_with_removed_worktree_returns_clean() {
+        let fx = repo_with_linked_worktree();
+        let head = git(&fx.worktree, &["rev-parse", "HEAD"]);
+        let now = time::OffsetDateTime::now_utc();
+        let task = loopflow_model::durable::TaskId::new();
+        fx.store
+            .seed_unplaced_task(&loopflow_storage::work::task::Task {
+                parent_task_id: None,
+                id: task.clone(),
+                revision: 0,
+                identifier: "LOO-572".into(),
+                title: "Completed task".into(),
+                description: String::new(),
+                rank: 0,
+                assignee: None,
+                due_date: None,
+                state: Some("completed".into()),
+                completed_at: Some("2026-12-15T15:00:00Z".into()),
+                tracker_id: None,
+                tracker_synced_at: None,
+                tracker_writeback: loopflow_storage::work::task::LinearWritebackState::Current,
+                wave_id: None,
+                repository_id: fx.repo_id.clone(),
+                project_id: None,
+                worktree: None,
+                workspace_slug: String::new(),
+                branch: "feature/loo-570".into(),
+                base_commit: head.clone(),
+                parent_pr_id: None,
+                created_at: now,
+                updated_at: now,
+                observation: loopflow_storage::work::task::Observation::NotRequired,
+            });
+        crate::store::ownership::claim_task(&fx.store, &task).unwrap();
+        let ws = fx
+            .store
+            .reserve_workspace(
+                &fx.repo_id,
+                &fx.worktree,
+                "feature/loo-570",
+                &head,
+                "loo-570",
+                None,
+            )
+            .unwrap();
+        fx.store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE workspaces SET work_id=?1 WHERE id=?2",
+                rusqlite::params![task.as_str(), ws.id.as_str()],
+            )
+            .unwrap();
+        assert!(fx
+            .store
+            .task(&task)
+            .unwrap()
+            .unwrap()
+            .completed_at
+            .is_some());
+
+        // `lf wt prune` removes the worktree cleanly while leaving `workspaces.ended_at IS NULL` on owned rows.
+        git(
+            &fx.repo,
+            &["worktree", "remove", fx.worktree.to_str().unwrap()],
+        );
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(holdings.unpushed.is_empty(), "{holdings:?}");
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
+    }
+
+    #[test]
+    fn depth_one_checkout_with_git_submodule_under_workspaces_dir_returns_clean() {
+        let fx = repo_with_linked_worktree();
+        let sub_origin = fx._root.path().join("sub-origin.git");
+        let sub_seed = fx._root.path().join("sub-seed");
+        let depth_one = fx.home.join(".lf/workspaces/depth-one-checkout");
+        let depth_one_origin = fx._root.path().join("depth-one-origin.git");
+
+        std::process::Command::new("git")
+            .args(["init", "--bare", "-b", "main"])
+            .arg(&sub_origin)
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .args(["clone"])
+            .arg(&sub_origin)
+            .arg(&sub_seed)
+            .status()
+            .unwrap();
+        std::fs::write(sub_seed.join("lib.txt"), "sub\n").unwrap();
+        git(&sub_seed, &["add", "lib.txt"]);
+        git(&sub_seed, &["commit", "-m", "init submodule"]);
+        git(&sub_seed, &["push", "-u", "origin", "main"]);
+
+        std::process::Command::new("git")
+            .args(["init", "--bare", "-b", "main"])
+            .arg(&depth_one_origin)
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .args(["clone"])
+            .arg(&depth_one_origin)
+            .arg(&depth_one)
+            .status()
+            .unwrap();
+        std::fs::write(depth_one.join("README.md"), "top\n").unwrap();
+        git(&depth_one, &["add", "README.md"]);
+        git(&depth_one, &["commit", "-m", "init top"]);
+        git(
+            &depth_one,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                sub_origin.to_str().unwrap(),
+                "vendor-sub",
+            ],
+        );
+        git(&depth_one, &["commit", "-m", "add submodule"]);
+        git(&depth_one, &["push", "-u", "origin", "main"]);
+
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(holdings.unpushed.is_empty(), "{holdings:?}");
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
+    }
+
+    #[test]
+    fn refs_lf_pruned_commits_refuse_give_back_while_scratch_and_turns_stay_clean() {
+        let fx = repo_with_linked_worktree();
+        let tree = git(&fx.repo, &["rev-parse", "HEAD^{tree}"]);
+        let scratch_commit = git(&fx.repo, &["commit-tree", &tree, "-m", "scratch snapshot"]);
+        let turn_commit = git(&fx.repo, &["commit-tree", &tree, "-m", "turn snapshot"]);
+        git(
+            &fx.repo,
+            &["update-ref", "refs/lf/scratch/loo-570", &scratch_commit],
+        );
+        git(
+            &fx.repo,
+            &["update-ref", "refs/lf/turns/loo-570/1", &turn_commit],
+        );
+
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(holdings.unpushed.is_empty(), "{holdings:?}");
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
+
+        // A `refs/lf/pruned/*` ref pointing at a local-only commit saved by `lf wt prune`
+        // must refuse unforced give-back.
+        let head = git(&fx.repo, &["rev-parse", "HEAD"]);
+        let pruned_commit = git(
+            &fx.repo,
+            &["commit-tree", &tree, "-p", &head, "-m", "pruned local work"],
+        );
+        let short = &pruned_commit[..12];
+        git(
+            &fx.repo,
+            &[
+                "update-ref",
+                &format!("refs/lf/pruned/feature/old-work/{short}"),
+                &pruned_commit,
+            ],
+        );
+
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings
+                .unpushed
+                .iter()
+                .any(|item| item.contains("1 commit(s) saved under refs/lf/pruned/")),
+            "{holdings:?}"
+        );
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
     }
 
     #[test]

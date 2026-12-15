@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import closing
+from html import unescape
 from pathlib import Path
 
 from benchmarks import desktop_latency
@@ -61,19 +62,21 @@ def test_desktop_relay_preserves_large_bidirectional_payloads() -> None:
         asyncio.run(exercise(Path(directory)))
 
 
-def test_native_desktop_reports_incompatible_lf_before_build(tmp_path, monkeypatch, capsys):
-    binary, source, report = (tmp_path / name for name in ("lf", "source.db", "report.html"))
+def _benchmark_cli(tmp_path, monkeypatch, *flags):
+    binary, source, report = (tmp_path / name for name in ("lf", "private.db", "report.html"))
     binary.touch(mode=0o700)
     source.touch()
     monkeypatch.setenv("LOOPFLOW_TEST_LF", str(binary))
     monkeypatch.setattr(desktop_latency.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(desktop_latency.platform, "mac_ver", lambda: ("26.0", (), ""))
     monkeypatch.setattr(
-        sys,
-        "argv",
-        ["desktop_latency.py", "--native", "--db", str(source), "--report", str(report)],
+        sys, "argv", ["desktop_latency.py", *flags, "--db", str(source), "--report", str(report)]
     )
+    return binary, report
 
+
+def test_native_desktop_reports_incompatible_lf_before_build(tmp_path, monkeypatch, capsys):
+    binary, report = _benchmark_cli(tmp_path, monkeypatch, "--native")
     desktop = json.loads(
         (desktop_latency.REPO / "tests/fixtures/dto/server_schema.json").read_text()
     )
@@ -106,6 +109,12 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
     local, relay = tmp_path / "local.sock", tmp_path / "relay.sock"
     tried = []
     prefixes = []
+    toggles = {
+        "tui_to_chat_draw": 15,
+        "chat_to_tui_draw": 10,
+        "loaded_tui_to_chat_draw": 23,
+        "loaded_chat_to_tui_draw": 16,
+    }
 
     def command(_filter, _env, _output, *, optimized, transport, atomic_temp_prefix):
         assert optimized
@@ -124,29 +133,15 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
         staging = tmp_path / f"{prefixes[-1].name}owned"
         staging.mkdir()
         tried.append((trial["socket"], trial["checkpointWork"]))
-        durations = dict.fromkeys(desktop_latency.NATIVE_METRICS, 1.0)
-        durations.update(open_echo_draw=5.0, open_echo_action=20.0)
-        durations["outliner_return_draw"] = 23.0
-        durations.update(
-            outliner_scroll_draw=9.0,
-            tui_to_chat_draw=15.0,
-            chat_to_tui_draw=10.0,
-            loaded_tui_to_chat_draw=23.0,
-            loaded_chat_to_tui_draw=16.0,
-            toggle_pty_resizes=0,
-        )
+        durations = dict.fromkeys(desktop_latency.NATIVE_METRICS, 1.0) | toggles
+        durations.update(open_echo_action=20.0, outliner_return_draw=23.0, toggle_pty_resizes=0)
         if trial["socket"] == str(relay):
             del durations["cached_tree_draw"]
             if len(tried) == 2:
                 durations["outliner_scroll_draw"] = False
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
-            json.dumps(
-                {
-                    "display": True,
-                    "measurements": durations,
-                }
-            )
+            json.dumps({"display": True, "measurements": durations})
         )
         return subprocess.CompletedProcess(command, 0)
 
@@ -182,17 +177,11 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
     missing = rows["cached_tree_draw_rtt_50ms"]
     assert not missing.values and missing.errors == 2
     assert missing.columns()[:3] == ["unavailable"] * 3
-    assert rows["outliner_scroll_draw_local"].values == [9.0, 9.0]
+    assert rows["outliner_scroll_draw_rtt_50ms"].values == [1.0]
     assert rows["outliner_return_draw_local"].values == [23.0, 23.0]
-    assert rows["open_echo_action_local"].values == [20.0, 20.0]
-    for name, ms in [
-        ("tui_to_chat", 15),
-        ("chat_to_tui", 10),
-        ("loaded_tui_to_chat", 23),
-        ("loaded_chat_to_tui", 16),
-    ]:
-        assert rows[f"{name}_draw_local"].values == [ms, ms]
-        assert rows[f"{name}_draw_rtt_50ms"].values == [ms, ms]
+    for name, ms in toggles.items():
+        for route in ("local", "rtt_50ms"):
+            assert rows[f"{name}_{route}"].values == [ms, ms]
     assert rows["toggle_pty_resizes_local"].values == [0, 0]
     assert rows["toggle_pty_resizes_rtt_50ms"].values == [1, 1]
     assert failures == [
@@ -205,12 +194,34 @@ def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(
     assert "first_compositor_capture_local" not in rows
 
 
-def test_every_budget_has_a_measurement_and_missing_server_phases_fail():
+def test_every_native_budget_has_a_measurement():
     budgets = json.loads(desktop_latency.BUDGETS_PATH.read_text())
     assert budgets["desktop_native"].keys() <= desktop_latency.NATIVE_METRICS.keys()
-    assert desktop_latency._check_budgets(
-        {"quiet": dict(cpu_percent=12, threads=10, spawns=0, store_opens=1)}, 10, "desktop_server"
-    ) == ["desktop_server: missing db_writes phase."]
+
+
+def test_server_rows_show_which_limits_failed():
+    rows = {}
+    quiet = dict(cpu_percent=12, threads=28, spawns=45, store_opens=4, elapsed_s=35, frames=2)
+    writes = dict(cpu_percent=5, threads=27, spawns=1, store_opens=2, elapsed_s=10, frames=19)
+    assert desktop_latency._server_samples({"quiet": quiet, "db_writes": writes}, rows) == [
+        "quiet: threads 28 >= 28",
+        "quiet: store_opens 4 > 2",
+        "db_writes: spawns 1 > 0",
+    ]
+    assert {name for name, row in rows.items() if "exceeds ceiling" in row.columns()} == {
+        "server_threads_quiet",
+        "server_store_opens_quiet",
+        "server_spawns_db_writes",
+    }
+    assert "within ceiling, misses target" in rows["server_cpu_quiet"].columns()
+    assert "meets target" in rows["server_cpu_db_writes"].columns()
+    quiet.update(threads=27, store_opens=2)
+    assert desktop_latency._server_samples({"quiet": quiet}, rows) == [
+        "desktop_server: missing db_writes phase."
+    ]
+    for name, row in rows.items():
+        if name.endswith("_db_writes"):
+            assert row.errors == 1 and not row.values
 
 
 def test_report_compares_the_same_samples_to_distinct_limits(tmp_path, capsys):
@@ -222,15 +233,14 @@ def test_report_compares_the_same_samples_to_distinct_limits(tmp_path, capsys):
         "steer_echo_action_local": sample(metrics["steer_echo_action"], [0.3]),
         "open_echo_draw_local": sample(metrics["open_echo_draw"], [20], ceiling=700),
         "palette_query_draw_local": sample(metrics["palette_query_draw"], [16.7]),
-        "server_cpu_quiet": sample(
-            desktop_latency.Metric("server", "quiet", target=1, unit="%"), [1], ceiling=12
-        ),
         "checkpoint_ack_local": sample(metrics["checkpoint_ack"], [65]),
         "toggle_pty_resizes_local": sample(metrics["toggle_pty_resizes"], [0]),
     }
+    reading = dict(cpu_percent=1, threads=27, spawns=0, store_opens=2, elapsed_s=35, frames=2)
+    assert not desktop_latency._server_samples({"quiet": reading, "db_writes": reading}, rows)
     desktop_latency._report(report, "fixture", rows, [])
     output = capsys.readouterr().out
-    for text in [output, report.read_text().replace("&amp;", "&")]:
+    for text in [output, unescape(report.read_text())]:
         assert "#2164 ceiling" in text and "fb32aa target" in text
         echo, rest = text.split("Drawn frames")
         draws, rest = rest.split("Server & SQLite phases")
@@ -250,15 +260,7 @@ def test_report_compares_the_same_samples_to_distinct_limits(tmp_path, capsys):
 
 
 def test_server_only_report_disclaims_native_responsiveness(tmp_path, monkeypatch, capsys):
-    binary, source, report = (tmp_path / name for name in ("lf", "private.db", "report.html"))
-    binary.touch(mode=0o700)
-    source.touch()
-    monkeypatch.setenv("LOOPFLOW_TEST_LF", str(binary))
-    monkeypatch.setattr(desktop_latency.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(desktop_latency.platform, "mac_ver", lambda: ("26.0", (), ""))
-    monkeypatch.setattr(
-        sys, "argv", ["desktop_latency.py", "--db", str(source), "--report", str(report)]
-    )
+    _, report = _benchmark_cli(tmp_path, monkeypatch)
     monkeypatch.setattr(desktop_latency.subprocess, "check_output", lambda *a, **kw: "fixture")
 
     async def server_only(*_):

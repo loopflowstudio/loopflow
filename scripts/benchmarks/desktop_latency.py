@@ -34,6 +34,7 @@ from typing import Literal
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.server_idle import (  # noqa: E402
     BUDGETS_PATH,
+    SERVER_COUNTERS,
     ServerPeer,
     _check_budgets,
     _measure_phase,
@@ -66,16 +67,14 @@ class Metric:
     detail: str
     target: float | None = None
     source: str = "copied store"
-    unit: Literal["ms", "%", "calls"] = "ms"
+    unit: str = "ms"
+    comparison: Literal["<", "≤"] = "<"
 
     def limit(self, value: float | None) -> str:
-        if value is None:
-            return "—"
-        op = {"ms": "<", "%": "≤", "calls": ""}[self.unit]
-        return f"{op}{value:g} {self.unit}"
+        return "—" if value is None else f"{self.comparison}{value:g} {self.unit}"
 
     def exceeds(self, value: float, limit: float) -> bool:
-        return value >= limit if self.unit == "ms" else value > limit
+        return value >= limit if self.comparison == "<" else value > limit
 
 
 STEER = "synthetic Session on the copied Machine"
@@ -105,7 +104,9 @@ NATIVE_METRICS = {
     "tui_to_chat_draw": Metric("draw", "TUI to waiting Chat", 16, TOGGLE),
     "loaded_chat_to_tui_draw": Metric("draw", "loaded Chat to TUI", 16, TOGGLE),
     "loaded_tui_to_chat_draw": Metric("draw", "TUI to loaded Chat", 16, TOGGLE),
-    "toggle_pty_resizes": Metric("count", "redundant size calls after mount", 0, TOGGLE, "calls"),
+    "toggle_pty_resizes": Metric(
+        "count", "redundant size calls after mount", 0, TOGGLE, "calls", "≤"
+    ),
 }
 NO_CAPTURE = "screen capture disabled to protect private store content"
 UNAVAILABLE = {
@@ -742,6 +743,26 @@ def _measure_native(
     return failures
 
 
+def _server_samples(phases: dict, samples: dict[str, Samples]) -> list[str]:
+    budgets = json.loads(BUDGETS_PATH.read_text())
+    for phase, limits in budgets["desktop_server"].items():
+        reading = phases.get(phase)
+        source = WRITER_LOAD if phase == "db_writes" else "copied store"
+        detail = ""
+        if reading is not None:
+            detail = f"{reading['elapsed_s']:.1f}s, {reading['frames']} subscription frames"
+        for field, (unit, comparison) in SERVER_COUNTERS.items():
+            name = "cpu" if field == "cpu_percent" else field
+            target = budgets["server_idle"][phase]["max_cpu_percent"] if name == "cpu" else None
+            samples[f"server_{name}_{phase}"] = Samples(
+                Metric("server", detail, target, source, unit, comparison),
+                [reading[field]] if reading is not None else [],
+                errors=int(reading is None),
+                ceiling=limits[f"max_{field}"],
+            )
+    return _check_budgets(phases, WRITE_SECONDS, "desktop_server")
+
+
 def _measure(
     machine: Machine,
     server: Server,
@@ -751,36 +772,25 @@ def _measure(
     samples: dict[str, Samples],
     facts: dict[str, int],
 ) -> list[str]:
+    def first_reading(peer: ServerPeer, operation: dict, name: str) -> dict:
+        start = time.monotonic()
+        frame = _subscribe(peer, operation, name)
+        metric = Metric("server", _sql_work(frame))
+        samples[f"{name}_first_reading"] = Samples(metric, [(time.monotonic() - start) * 1000])
+        return frame
+
     with _connect(server.socket, server.revision) as (probe, _):
-        start = time.monotonic()
-        state = _subscribe(probe, MACHINE_STATE, "machine")
-        samples["machine_state_first_reading"] = Samples(
-            Metric("server", _sql_work(state)),
-            [(time.monotonic() - start) * 1000],
-        )
+        first_reading(probe, MACHINE_STATE, "machine_state")
     with _connect(server.socket, server.revision) as (feed, _):
-        start = time.monotonic()
-        tree = _subscribe(feed, WORK_TREE, "tree")
-        works = tree["body"]["works"]
+        works = first_reading(feed, WORK_TREE, "work_tree")["body"]["works"]
         facts["source_active_works"] = len(works)
-        samples["work_tree_first_reading"] = Samples(
-            Metric("server", _sql_work(tree)),
-            [(time.monotonic() - start) * 1000],
-        )
         work = _prepare_workload(machine, args.min_works, works)
         facts["active_works"] = len(works) + max(1, args.min_works - len(works))
         detail_work = works[-1]["id"] if works else work
-        start = time.monotonic()
-        frame = _subscribe(feed, MACHINES_STATE, "fleet")
-        samples["fleet_first_reading"] = Samples(
-            Metric("server", _sql_work(frame)),
-            [(time.monotonic() - start) * 1000],
-        )
-        live = [
-            item["reading"]["value"] for item in frame["body"] if item["reading"]["kind"] == "live"
-        ]
+        fleet = first_reading(feed, MACHINES_STATE, "fleet")["body"]
+        live = [item["reading"]["value"] for item in fleet if item["reading"]["kind"] == "live"]
         facts["live_machines"] = len(live)
-        facts["unreachable_machines"] = len(frame["body"]) - len(live)
+        facts["unreachable_machines"] = len(fleet) - len(live)
         if len(live) != (2 if args.peer_db else 1):
             raise RuntimeError("copied fleet did not produce the expected live Machine readings")
         facts["machine_execution_works"] = sum(len(machine["works"]) for machine in live)
@@ -824,35 +834,12 @@ def _measure(
         except (OSError, RuntimeError) as error:
             site = traceback.extract_tb(error.__traceback__)[-1].name
             violations.append(f"Server phases incomplete in {site} ({type(error).__name__}).")
-        budgets = json.loads(BUDGETS_PATH.read_text())
-        for phase, limits in budgets["desktop_server"].items():
-            reading = phases.get(phase)
-            detail = ""
-            if reading is not None:
-                detail = (
-                    f"{reading['elapsed_s']:.1f}s, {reading['threads']} threads, "
-                    f"{reading['spawns']} spawns, {reading['store_opens']} opens, "
-                    f"{reading['frames']} subscription frames"
-                )
-            metric = Metric(
-                "server",
-                detail,
-                budgets["server_idle"][phase]["max_cpu_percent"],
-                source=WRITER_LOAD if phase == "db_writes" else "copied store",
-                unit="%",
-            )
-            samples[f"server_cpu_{phase}"] = Samples(
-                metric,
-                [reading["cpu_percent"]] if reading else [],
-                errors=int(reading is None),
-                ceiling=limits["max_cpu_percent"],
-            )
+        violations += _server_samples(phases, samples)
         # Count warnings from both stderr and the resident Machine journal when
         # present, using the latter as the source of truth for server logs.
         facts["startup_slow_write_warnings"], facts["slow_write_warnings"] = _slow_write_counts(
             _server_log(machine), steady_log_start
         )
-    violations += _check_budgets(phases, WRITE_SECONDS, "desktop_server")
     if args.native:
         with _connect(server.socket, server.revision) as (seed, welcome):
             # The measured requests above have already made the server read itself.
@@ -866,7 +853,7 @@ def _measure(
             endpoints,
             work,
             native_tree,
-            frame["body"],
+            fleet,
             args.runs,
             samples,
         )
@@ -942,8 +929,7 @@ def _report(path: Path, context: str, samples: dict[str, Samples], notes: list[s
         rows = [[name, *row.columns()] for name, row in samples.items() if row.metric.kind in kinds]
         if rows:
             tables.append((title, headings, rows))
-    unavailable = [[name, reason] for name, reason in UNAVAILABLE.items()]
-    tables.append(("Unavailable observations", ["metric", "reason"], unavailable))
+    tables.append(("Unavailable observations", ["metric", "reason"], list(UNAVAILABLE.items())))
 
     print(context)
     for title, columns, rows in tables:
@@ -1008,24 +994,14 @@ def _version(*command: str) -> str:
 
 
 def _command(args: argparse.Namespace) -> str:
-    # Store and output paths can identify private Machines. Retain the flags
-    # and numeric parameters necessary to repeat the measurement.
-    command = ["uv", "run", "python", "scripts/benchmarks/desktop_latency.py", "--db", "$DB"]
+    # Source and report paths can identify private Machines.
+    command = "uv run python scripts/benchmarks/desktop_latency.py --db $DB"
     if args.peer_db:
-        command.extend(["--peer-db", "$PEER_DB"])
-    command.extend(
-        [
-            "--runs",
-            str(args.runs),
-            "--rtt-ms",
-            f"{args.rtt_ms:g}",
-            "--min-works",
-            str(args.min_works),
-        ]
-    )
+        command += " --peer-db $PEER_DB"
+    command += f" --runs {args.runs} --rtt-ms {args.rtt_ms:g} --min-works {args.min_works}"
     if args.native:
-        command.append("--native")
-    return " ".join(command + ["--report", "$REPORT"])
+        command += " --native"
+    return command + " --report $REPORT"
 
 
 def main() -> int:
@@ -1096,10 +1072,8 @@ def main() -> int:
         context += " · Swift release"
     notes = [_command(args)]
     if not args.native:
-        notes.append(
-            "Native responsiveness not measured. This run supports no Desktop responsiveness claim."
-        )
-    elif not any(row.metric.kind != "server" for row in samples.values()):
+        notes.append("Native responsiveness not measured. Use --native on a display host.")
+    elif all(row.metric.kind == "server" for row in samples.values()):
         violations.append("Native trial did not start.")
     notes.extend(violations)
     notes.extend(f"{name}: {value}" for name, value in facts.items())

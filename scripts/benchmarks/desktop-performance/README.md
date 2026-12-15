@@ -206,18 +206,18 @@ The command uses `$DB`, `$PEER_DB` and `$REPORT` in place of private paths.
 Each measured row names its source, either the copied store or a synthetic
 fixture. The driver adds a disposable Work for navigation and attendance.
 
-- **UI echo** measures synchronous optimistic state changes for Attend,
-  Unattend, Steer and Checkpoint answers.
-- **Drawn frames** measures through AppKit layout and drawing. Cached tree
-  timing starts at cache decode in a running process.
-- **Server & SQLite phases** shows first readings, request times, write-lock
-  waits and one CPU sample per phase. The quiet phase covers a fallback
-  read period. During writes, six connections update Session rows at 4 Hz
-  each. Lock wait ends when `BEGIN IMMEDIATE` succeeds.
-- **Receipts & counts** separates Steer and Checkpoint replies from UI
-  echo and reports redundant PTY resizes.
-- **Unavailable observations** gives a reason for each missing observation,
-  including frame presentation and dropped frames.
+- **UI echo** times optimistic state changes for Attend, Unattend, Steer
+  and Checkpoint answers.
+- **Drawn frames** includes AppKit layout and drawing. Cached tree timing
+  starts at cache decode in a running process.
+- **Server & SQLite phases** reports first readings, requests and waits
+  for `BEGIN IMMEDIATE`. Each phase has separate rows for CPU, peak threads,
+  spawns and store opens. Quiet covers a fallback read period. During writes,
+  six connections update Session rows at 4 Hz each.
+- **Receipts & counts** reports Steer and Checkpoint replies and redundant
+  PTY resizes.
+- **Unavailable observations** explains gaps such as presentation times
+  and dropped frames.
 
 Compare runs with matching builds, store populations and RTT settings.
 A missing budgeted server phase or fewer than `--runs` samples for any

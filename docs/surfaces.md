@@ -349,7 +349,7 @@ to review changes, read files and follow the workflow beside your conversation.
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
-| **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
+| **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden. The count includes **My Work** when its row is hidden above its children. |
 | **⌘W** | Unattend the current Work and open the nearest attended ancestor or **All Work**. On **All Work** or a Page you aren't attending, close the window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |

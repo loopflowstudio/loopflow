@@ -2037,11 +2037,7 @@ fn resume_switch_app(receipt: &loopflow_execution::installation::SwitchReceipt) 
     if !receipt.app_was_running {
         return Ok(());
     }
-    let home = receipt
-        .target
-        .store
-        .parent()
-        .context("switch store has no Machine home")?;
+    let home = switch_home(&receipt.target.store)?;
     if installation::server::start_mode(home)? == installation::server::StartMode::Held {
         return Ok(());
     }
@@ -2401,8 +2397,12 @@ fn advance_fenced_store(
     }
 }
 
+fn switch_home(store: &Path) -> Result<&Path> {
+    store.parent().context("switch store has no Machine home")
+}
+
 fn lock_switch_server(store: &Path) -> Result<EpochFence> {
-    EpochFence::lock(store.parent().context("switch store has no Machine home")?)
+    EpochFence::lock(switch_home(store)?)
 }
 
 fn hold_installation(store: &Path) -> Result<EpochFence> {
@@ -3203,10 +3203,7 @@ fn include_installed_app<'a>(
 
 fn refresh_after_promotion() -> Result<()> {
     let database = store::production_database_path();
-    let home = database
-        .parent()
-        .expect("the production database has a Machine home");
-    if let Some(socket) = listening_server(home)? {
+    if let Some(socket) = listening_server(switch_home(&database)?)? {
         probe_promoted_server(&socket, None)?;
     }
     Ok(())
@@ -3220,11 +3217,7 @@ fn listening_server(home: &Path) -> Result<Option<PathBuf>> {
 }
 
 fn start_fenced_server(receipt: &SwitchReceipt) -> Result<()> {
-    let home = receipt
-        .target
-        .store
-        .parent()
-        .context("switch store has no Machine home")?;
+    let home = switch_home(&receipt.target.store)?;
     let socket = loopflow_execution::machine::socket_path_at(home)?;
     let expected = if receipt.activation.app.is_some() {
         receipt

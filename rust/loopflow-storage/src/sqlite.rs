@@ -339,7 +339,7 @@ impl SqliteStore {
     }
 }
 
-fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
+fn read_only_connection(path: &Path) -> StoreResult<Connection> {
     let conn = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -350,6 +350,12 @@ fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
     crate::instrumentation::record_connection_open();
     crate::instrumentation::observe_sqlite(&conn);
     conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
+    Ok(conn)
+}
+
+fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
+    let conn = read_only_connection(path)?;
+    // A missing history needs its private schema before query_only.
     crate::history::attach(&conn, path);
     conn.pragma_update(None, "query_only", true)?;
     Ok(conn)
@@ -450,16 +456,8 @@ fn copy_test_store(path: &Path) -> StoreResult<()> {
 
 /// Open a registry read-only without migrating it.
 fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    )?;
-    conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
-    crate::instrumentation::record_connection_open();
-    crate::instrumentation::observe_sqlite(&conn);
-    conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+    let conn = read_only_connection(path)?;
+    conn.pragma_update(None, "query_only", true)?;
     Ok(conn)
 }
 

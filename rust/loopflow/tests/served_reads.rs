@@ -3901,31 +3901,27 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
         );
         assert!(!running.socket.with_file_name("held.sock").exists());
         check_held_requests(repo, &peer, rename());
-        for args in [
-            &["server", "status"][..],
-            &["machine", "doctor", "--json"],
-            &["work", "ls", "--json"],
-            &["machine", "state", "--json"],
-            &["ready", "--json"],
-            &["session", "ls", "--json"],
-            &["worktree", "ls", "--json"],
-            &["config", "show", "--json"],
-        ] {
+        let verify = |args: &[&str]| {
             let result: Value = serde_json::from_str(&cli(args)).unwrap();
-            if args[1] == "doctor" {
-                assert_eq!(result["checks"][0]["status"], "ok", "{result}");
-                assert_eq!(result["checks"][1]["name"], "verification-hold");
-                assert_eq!(result["checks"][1]["status"], "warn");
-            }
-            if args[1] == "state" {
-                assert_eq!(result[0]["reading"]["kind"], "live", "{result}");
-                assert_eq!(
-                    result[1]["reading"]["reason"], "held for store verification",
-                    "{result}"
-                );
-            }
             assert_eq!(versions(), before, "{args:?}");
-        }
+            result
+        };
+        verify(&["server", "status"]);
+        let doctor = verify(&["machine", "doctor", "--json"]);
+        assert_eq!(doctor["checks"][0]["status"], "ok", "{doctor}");
+        assert_eq!(doctor["checks"][1]["name"], "verification-hold");
+        assert_eq!(doctor["checks"][1]["status"], "warn");
+        verify(&["work", "ls", "--json"]);
+        let machines = verify(&["machine", "state", "--json"]);
+        assert_eq!(machines[0]["reading"]["kind"], "live", "{machines}");
+        assert_eq!(
+            machines[1]["reading"]["reason"], "held for store verification",
+            "{machines}"
+        );
+        verify(&["ready", "--json"]);
+        verify(&["session", "ls", "--json"]);
+        verify(&["worktree", "ls", "--json"]);
+        verify(&["config", "show", "--json"]);
         let rejected = isolated_lf(repo, home, &["work", "create", "should-fail"])
             .wait_with_output()
             .unwrap();

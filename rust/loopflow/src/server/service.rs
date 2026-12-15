@@ -377,15 +377,11 @@ pub(super) async fn run(
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
     let (remote_control, remote_requests) = mpsc::channel(8);
-    let (loopback_server, loopback_handle, terminals) = if let Some(environment) = environment {
-        let (loopback_server, loopback_handle) = match super::loopback::Loopback::bind(&path).await
-        {
-            Ok((server, handle)) => (Some(server), Ok(handle)),
-            Err(error) => {
-                tracing::warn!(%error, "Browser review pages are unavailable");
-                (None, Err(format!("{error:#}")))
-            }
-        };
+    let (server, loopback, plan) = if let Some(environment) = environment {
+        let loopback = super::loopback::Loopback::bind(&path)
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "Browser review pages are unavailable"))
+            .map_err(|error| format!("{error:#}"));
         super::maintenance::start();
         // Covers a hand-edited file, and a `config set` that ran before the store existed.
         if let Err(error) = loopflow_execution::store::copy_public_name() {
@@ -396,27 +392,26 @@ pub(super) async fn run(
         ));
         // Held terminals keep running in their holders whether or not this server
         // can host them; without a registry their views wait for the next server.
-        let terminals = match Registry::open(&executable_sha256, environment) {
-            Ok(terminals) => Some(terminals),
-            Err(error) => {
+        let terminals = Registry::open(&executable_sha256, environment)
+            .inspect_err(|error| {
                 tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
-                None
-            }
-        };
+            })
+            .ok();
         super::recovery::start(terminals.clone());
-        (loopback_server, loopback_handle, terminals)
-    } else {
-        (None, Err(HELD.to_owned()), None)
-    };
-    let server = Server::new(mode, instance.clone(), executable_sha256, terminals);
-    let plan = if normal {
-        super::plan_sync::start(server.stop.clone())
+        let server = Server::new(mode, instance.clone(), executable_sha256, terminals);
+        let plan = super::plan_sync::start(server.stop.clone())
             .inspect_err(
                 |error| tracing::warn!(%error, "plan synchronization worker did not start"),
             )
-            .ok()
+            .ok();
+        (server, loopback, plan)
     } else {
-        None
+        let server = Server::new(mode, instance.clone(), executable_sha256, None);
+        (server, Err(HELD.to_owned()), None)
+    };
+    let (loopback_server, loopback_handle) = match loopback {
+        Ok((listener, handle)) => (Some(listener), Ok(handle)),
+        Err(error) => (None, Err(error)),
     };
     let local_authority = LocalAuthority {
         remote: remote_control,
@@ -1052,6 +1047,8 @@ pub(super) async fn session<C: Carrier>(
         sessions,
         ..
     } = listed.server;
+    let held = listed.server.mode == StartMode::Held;
+    let peers = (!held).then_some(&listed.server.peers);
     let terminals = &hosted.terminals;
     let _session = sessions.token();
     let outgoing = listed.outbox.clone();
@@ -1259,7 +1256,6 @@ pub(super) async fn session<C: Carrier>(
             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
             continue;
         }
-        let held = listed.server.mode == StartMode::Held;
         if held && (listed.machine || !start.verification_read()) {
             send(lines, &error(Some(id), ErrorCode::Unavailable, HELD)).await?;
             continue;
@@ -1268,7 +1264,7 @@ pub(super) async fn session<C: Carrier>(
             Origin::Peer(scope)
         } else {
             Origin::Local {
-                peers: (!held).then(|| listed.server.peers.clone()),
+                peers: peers.cloned(),
                 subscriptions: subscriptions.clone(),
             }
         };

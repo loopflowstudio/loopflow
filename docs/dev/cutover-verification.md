@@ -56,10 +56,10 @@ Run these checks on each stopped Machine before promoting the candidate.
 
 ### Preserve `machines.public_name`
 
-The first normal boot of the new build copies `machine.public` from
-`~/.lf/config.yaml` into `machines.public_name` — overwriting an existing SQLite
-value with `NULL` if `machine.public` is absent from config. Check both before
-cutover.
+The first normal boot copies `machine.public` from `~/.lf/config.yaml` into
+`machines.public_name`. A missing key clears the SQLite value. Check both
+before cutover. See [Personal settings cutover](cutover-settings.md) for
+the other Step 6 checks.
 
 ```bash
 sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" \

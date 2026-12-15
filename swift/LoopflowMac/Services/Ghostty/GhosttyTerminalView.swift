@@ -874,8 +874,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             row = max(0, row - step)
         }
         if offset != original {
-            // A retained surface may have received output since its last draw.
-            performBinding(original >= bottom ? "scroll_to_bottom" : "scroll_to_row:\(original)")
+            // scroll_to_bottom queues IO and can undo the next search. scroll_to_row
+            // runs synchronously and clamps past the last row to the live bottom,
+            // even if output has advanced since the last scrollbar callback.
+            let restore = original >= bottom ? Int.max : original
+            performBinding("scroll_to_row:\(restore)")
         }
         return original
     }

@@ -28,7 +28,7 @@ struct TerminalFeedbackTests {
         let view = pool.view(for: terminal)
         defer { pool.release(terminal) }
         view.workingDirectory = NSTemporaryDirectory()
-        view.command = try #require(buildGhosttyShellCommand(argv: ["/bin/sh", "-c", script], env: [:]))
+        view.command = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", script], env: [:])
         view.setFrameSize(CGSize(width: 320, height: 360))
         view.createSurface(manager: manager)
         // Offscreen surfaces do not get display callbacks. Draw them here so
@@ -52,9 +52,15 @@ struct TerminalFeedbackTests {
             return model
         }
         let missing = chat(reading: "This passage does not exist in the terminal.")
+        // Output can advance before the next scrollbar callback. A miss must
+        // restore the live bottom before another search can move the viewport.
+        let extra = "One more line\r\n"
+        ghostty_surface_process_output(surface, extra, UInt(extra.utf8.count))
+        let latest = terminalViewport(view)
+        try #require(latest.contains(below) && latest.contains("One more line"))
         pool.enterTerminal(terminal, from: missing)
         #expect(view.scrollbar?.offset == bottom)
-        #expect(terminalViewport(view).contains(below))
+        #expect(terminalViewport(view) == latest)
 
         let found = chat(reading: passage)
         pool.enterTerminal(terminal, from: found)
@@ -63,10 +69,11 @@ struct TerminalFeedbackTests {
             return view.scrollbar.map { $0.offset < bottom } == true && terminalViewport(view).contains(passage)
         }
         let detached = try #require(view.scrollbar?.offset)
+        let reading = terminalViewport(view)
 
         pool.enterTerminal(terminal, from: missing)
         #expect(view.scrollbar?.offset == detached)
-        #expect(terminalViewport(view).contains(passage))
+        #expect(terminalViewport(view) == reading)
     }
 
     @Test("Link hover classifies the target or refusal and changes the cursor")

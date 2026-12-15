@@ -1252,7 +1252,25 @@ mod tests {
     use rusqlite::Connection;
     use std::path::{Path, PathBuf};
 
-    struct TestHub<'a, F>(&'a SqliteStore, F);
+    mod reconcile_repository;
+
+    struct TestHub<'a, F> {
+        store: &'a SqliteStore,
+        changes: F,
+        uploaded: usize,
+        downloaded: usize,
+    }
+
+    impl<'a, F> TestHub<'a, F> {
+        fn new(store: &'a SqliteStore, changes: F) -> Self {
+            Self {
+                store,
+                changes,
+                uploaded: 0,
+                downloaded: 0,
+            }
+        }
+    }
 
     impl<F> PlanCarrierClient for TestHub<'_, F>
     where
@@ -1263,20 +1281,23 @@ mod tests {
         }
 
         fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
-            apply_here(self.0, &request)
+            self.uploaded += request.records.len();
+            apply_here(self.store, &request)
         }
 
         fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
-            self.1(self.0, &request)
+            let page = (self.changes)(self.store, &request)?;
+            self.downloaded += page.records.len();
+            Ok(page)
         }
 
         fn tracker(&mut self, repository: &RepositoryId) -> Result<TrackerReading> {
-            tracker_here(self.0, repository)
+            tracker_here(self.store, repository)
         }
 
         fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()> {
             loopflow_execution::repository::location::checkout_of(
-                self.0,
+                self.store,
                 repository,
                 Some(&origin),
             )?;
@@ -1322,7 +1343,7 @@ mod tests {
             &spoke,
             spoke_repo,
             &machine.id,
-            &mut TestHub(&hub, changes_here),
+            &mut TestHub::new(&hub, changes_here),
         )
         .unwrap();
         assert_eq!(spoke.task(&task).unwrap().unwrap().title, "from hub");
@@ -1482,22 +1503,23 @@ mod tests {
             peer_path,
             ..
         } = &recovery;
-        let mut disconnected = TestHub(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
-            recovery.assert_held(&peer, None);
-            anyhow::ensure!(
-                request.since.is_none(),
-                "hub unavailable after the first page"
-            );
-            let page = changes_here(hub, request)?;
-            assert!(page.more);
-            Ok(page)
-        });
+        let mut disconnected =
+            TestHub::new(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+                recovery.assert_held(&peer, None);
+                anyhow::ensure!(
+                    request.since.is_none(),
+                    "hub unavailable after the first page"
+                );
+                let page = changes_here(hub, request)?;
+                assert!(page.more);
+                Ok(page)
+            });
         let error = exchange(&peer, REPO, hub_id, &mut disconnected).unwrap_err();
         assert_eq!(error.to_string(), "hub unavailable after the first page");
         drop(peer);
 
         let peer = opening::open_sqlite(peer_path).unwrap();
-        let mut refusing = TestHub(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+        let mut refusing = TestHub::new(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
             recovery.assert_held(&peer, None);
             let mut page = changes_here(hub, request)?;
             if !page.more {
@@ -1513,7 +1535,7 @@ mod tests {
         assert_eq!(error.downcast_ref::<super::NotTaken>().unwrap().count, 1);
         recovery.assert_held(&peer, None);
 
-        let mut clean = TestHub(hub, changes_here);
+        let mut clean = TestHub::new(hub, changes_here);
         exchange(&peer, REPO, hub_id, &mut clean).unwrap();
         recovery.assert_recovered(&peer);
     }
@@ -1613,7 +1635,7 @@ mod tests {
         let hub_id = hub.saved_local_machine().unwrap().id;
         let channel = super::PERSONAL_CHANNEL;
         let work = WorkId::personal_root();
-        let mut client = TestHub(&hub, changes_here);
+        let mut client = TestHub::new(&hub, changes_here);
         exchange(&spoke, channel, &hub_id, &mut client).unwrap();
         spoke
             .edit_work_settings(&work, None, |settings| {
@@ -1723,7 +1745,7 @@ mod tests {
             &mut |action| replica_here(&rental, PLAN_PROTOCOL_VERSION, &hub_id, action),
         )
         .unwrap();
-        let mut client = TestHub(&hub, changes_here);
+        let mut client = TestHub::new(&hub, changes_here);
         exchange(&spoke, super::PERSONAL_CHANNEL, &hub_id, &mut client).unwrap();
         exchange(&spoke, spoke_repo, &hub_id, &mut client).unwrap();
         let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
@@ -2097,18 +2119,19 @@ mod tests {
                 .unwrap());
         };
         bind(&previous);
-        exchange(&spoke, repo, &peer, &mut TestHub(&hub, changes_here)).unwrap();
+        exchange(&spoke, repo, &peer, &mut TestHub::new(&hub, changes_here)).unwrap();
         let held = spoke.plan_carrier(repo).unwrap().unwrap();
         assert!(held.bootstrapped);
         assert!(held.seen_seq.unwrap() > 0);
         bind(&previous);
         assert_eq!(spoke.plan_carrier(repo).unwrap().unwrap(), held);
 
-        let mut in_flight = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
-            let page = changes_here(hub, request)?;
-            bind(&current);
-            Ok(page)
-        });
+        let mut in_flight =
+            TestHub::new(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+                let page = changes_here(hub, request)?;
+                bind(&current);
+                Ok(page)
+            });
         let error = exchange(&spoke, repo, &peer, &mut in_flight).unwrap_err();
         assert!(error.to_string().contains("no longer bound"), "{error}");
         let reset = spoke.plan_carrier(repo).unwrap().unwrap();
@@ -2117,7 +2140,7 @@ mod tests {
         assert_eq!(reset.error, None);
 
         let mut cursors = Vec::new();
-        let mut client = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+        let mut client = TestHub::new(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
             assert_eq!(request.scope.repository_id(), Some(current.clone()));
             cursors.push(request.since);
             changes_here(hub, request)
@@ -2143,7 +2166,7 @@ mod tests {
             .unwrap();
         let task = TaskId::new();
         let mut seen = Vec::new();
-        let mut client = TestHub(&store, |_: &SqliteStore, request: &PlanChangesRequest| {
+        let mut client = TestHub::new(&store, |_: &SqliteStore, request: &PlanChangesRequest| {
             seen.push(request.since);
             let first = request.since.is_none();
             Ok(PlanChangesResponse {

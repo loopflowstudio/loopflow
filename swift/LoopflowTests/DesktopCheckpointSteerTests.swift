@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import LoopflowDesign
 import Observation
+import os
 import SwiftUI
 import Testing
 import ViewInspector
@@ -128,51 +129,54 @@ struct DesktopCheckpointSteerTests {
             let target = WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil)
             let composer = WorkComposer()
 
-            var hasDraftChanges = 0
-            func observeHasDraft() {
+            let hasDraftChanges = OSAllocatedUnfairLock(initialState: 0)
+            @MainActor func observeHasDraft() {
                 withObservationTracking {
-                    MainActor.assumeIsolated { _ = composer.hasDraft }
+                    _ = composer.hasDraft
                 } onChange: {
-                    Task { @MainActor in hasDraftChanges += 1 }
+                    hasDraftChanges.withLock { $0 += 1 }
                 }
             }
 
             observeHasDraft()
             composer.edit("A", to: target)
-            await Task.yield()
             #expect(composer.hasDraft)
-            #expect(hasDraftChanges == 1)
+            #expect(hasDraftChanges.withLock { $0 } == 1)
 
             observeHasDraft()
             composer.edit("AB", to: target)
             composer.edit("ABC", to: target)
-            await Task.yield()
             #expect(composer.hasDraft)
-            #expect(hasDraftChanges == 1)
+            #expect(hasDraftChanges.withLock { $0 } == 1)
 
             composer.edit("", to: target)
-            await Task.yield()
             #expect(!composer.hasDraft)
-            #expect(hasDraftChanges == 2)
+            #expect(hasDraftChanges.withLock { $0 } == 2)
 
             // Busy should flip on .sending and .saved, and stay quiet across .saved -> .steer updates.
+            let busyChangesDuringSubmit = OSAllocatedUnfairLock(initialState: 0)
+            withObservationTracking {
+                _ = composer.busy
+            } onChange: {
+                busyChangesDuringSubmit.withLock { $0 += 1 }
+            }
             composer.edit("Track this steer", to: target)
             await composer.submit(to: store)
             let steerID = try #require(composer.steerID)
             #expect(!composer.busy)
+            #expect(busyChangesDuringSubmit.withLock { $0 } == 1)
 
-            var busyChangesDuringTrack = 0
+            let busyChangesDuringTrack = OSAllocatedUnfairLock(initialState: 0)
             withObservationTracking {
-                MainActor.assumeIsolated { _ = composer.busy }
+                _ = composer.busy
             } onChange: {
-                Task { @MainActor in busyChangesDuringTrack += 1 }
+                busyChangesDuringTrack.withLock { $0 += 1 }
             }
             let observer = Task { await composer.trackSteer(steerID, from: store) }
             defer { observer.cancel() }
             try await awaitWorkChange { composer.steer != nil }
-            await Task.yield()
             #expect(!composer.busy)
-            #expect(busyChangesDuringTrack == 0)
+            #expect(busyChangesDuringTrack.withLock { $0 } == 0)
         }
     }
 

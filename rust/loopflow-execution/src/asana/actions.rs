@@ -24,6 +24,9 @@ use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, TaskLink, TrackerAction};
 use loopflow_storage::sqlite::work_tree::WorkRow;
 
+const UNKNOWN_COMMENT: &str =
+    "No story ID was saved. Check the Task in Asana before posting again.";
+
 const PROJECT_EDITS: &str =
     "Asana mirrors a Project when it is created; later Project edits stay local";
 
@@ -76,9 +79,8 @@ impl AsanaClient {
                 )
                 .await
             }
-            (ActionOwner::Task(task), ActionKind::Comment) => {
-                self.look_comments(store, task, action).await
-            }
+            // Reading the thread can prove neither authorship nor non-delivery.
+            (ActionOwner::Task(_), ActionKind::Comment) => return Err(UNKNOWN_COMMENT.into()),
             (ActionOwner::Task(task), _) => match remote_task(store, task).await {
                 Ok(external) => self.look_task(store, repo, &external).await,
                 Err(error) => Err(error),
@@ -234,7 +236,6 @@ impl AsanaClient {
         }
     }
 
-    /// Asana stories carry no caller identity: a comment showing ours is ours.
     async fn task_comment(
         &self,
         store: &Store,
@@ -246,11 +247,14 @@ impl AsanaClient {
             .comment_body()
             .ok_or_else(|| message("comment action holds no body"))?;
         match self
-            .sync_comment(&external, &super::comment_markdown(&visible_text(body)))
+            .post_story(&external, &super::comment_markdown(&visible_text(body)))
             .await
         {
-            Ok(()) => Ok(Sent::acknowledged(None, action.subject.clone())),
-            Err(error) => Ok(Sent::failed(error)),
+            Ok(gid) => Ok(Sent::acknowledged(None, Some(gid))),
+            Err(error) => Ok(match Sent::failed(error) {
+                Sent::Unknown(_) => Sent::Unknown(UNKNOWN_COMMENT.into()),
+                refused => refused,
+            }),
         }
     }
 
@@ -268,7 +272,7 @@ impl AsanaClient {
         let state = action.value["state"].as_str().unwrap_or("Open");
         let body = format!("[GitHub PR #{number}]({url}) — {state}");
         match self
-            .sync_comment(&external, &super::comment_markdown(&body))
+            .sync_pr_story(&external, &super::comment_markdown(&body))
             .await
         {
             Ok(()) => Ok(Sent::acknowledged(None, None)),
@@ -322,31 +326,6 @@ impl AsanaClient {
         Ok(Some(
             observed_task(store, repo, TrackerKind::Asana, &item).await?,
         ))
-    }
-
-    async fn look_comments(
-        &self,
-        store: &Store,
-        task: &TaskId,
-        action: &TrackerAction,
-    ) -> OpsResult<Option<Observed>> {
-        let external = remote_task(store, task).await?;
-        let claimed = action
-            .comment_body()
-            .map(|body| super::comment_markdown(&visible_text(body)));
-        let event = self.fetch_issue(&external).await.map_err(message)?;
-        let mut comments = Vec::new();
-        for comment in event.comments {
-            if Some(&comment.body) == claimed.as_ref() {
-                comments.extend(action.subject.clone());
-            }
-            comments.push(comment.body);
-        }
-        Ok(Some(Observed {
-            revision: Some(event.revision),
-            comments,
-            ..Observed::default()
-        }))
     }
 }
 

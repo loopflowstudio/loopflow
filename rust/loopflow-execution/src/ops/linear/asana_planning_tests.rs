@@ -4,11 +4,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::ops::tracker::drain::{drain_repository, Scope};
+use crate::ops::tracker_events::{refresh_repository, refresh_task_comments};
 use axum::extract::{Path as Segment, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Json;
+use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase, Resolution};
 use loopflow_storage::work::task::Task;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
@@ -20,12 +23,22 @@ const TEAM: &str = "1100000000000001";
 /// The gid the stand-in gives the repository's team project when Loopflow creates it.
 const PROJECT: &str = "1200000000000001";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StoryFailure {
+    BeforeAppend,
+    AfterAppend,
+    RateLimit,
+}
+
 #[derive(Default)]
 struct Asana {
     /// The team's projects.
     projects: Vec<Value>,
     tasks: BTreeMap<String, Value>,
     stories: BTreeMap<String, Vec<Value>>,
+    story_posts: usize,
+    story_reads: usize,
+    next_story_failure: Option<StoryFailure>,
     creations: usize,
     clock: u32,
     offline: bool,
@@ -230,7 +243,8 @@ async fn remove(State(state): State<Shared>, Segment(gid): Segment<String>) -> R
 }
 
 async fn stories(State(state): State<Shared>, Segment(gid): Segment<String>) -> Response {
-    let asana = state.lock().await;
+    let mut asana = state.lock().await;
+    asana.story_reads += 1;
     let Some(id) = owner(&asana, &gid) else {
         return missing();
     };
@@ -243,6 +257,13 @@ async fn comment(
     Json(body): Json<Value>,
 ) -> Response {
     let mut asana = state.lock().await;
+    asana.story_posts += 1;
+    let failure = asana.next_story_failure.take();
+    match failure {
+        Some(StoryFailure::BeforeAppend) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Some(StoryFailure::RateLimit) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        _ => {}
+    }
     let created = asana.tick();
     let id = external(&gid);
     let thread = asana.stories.entry(id).or_default();
@@ -252,6 +273,9 @@ async fn comment(
         "created_by": {"gid": "100", "name": "Loopflow"},
     });
     thread.push(story.clone());
+    if failure == Some(StoryFailure::AfterAppend) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     data(story)
 }
 
@@ -417,6 +441,8 @@ fn asana_status_title_and_comments_write_back_to_the_mirrored_task() {
             false,
         )
         .unwrap();
+        let original = fixture.store.task_comments(&saved.id).unwrap().comments;
+        assert!(original[0].body.contains("<!-- loopflow-steer:"));
         // A later delivery pass and observation neither repost nor echo it.
         runtime.block_on(crate::ops::tracker_events::sync_repository(
             &fixture.store,
@@ -439,14 +465,13 @@ fn asana_status_title_and_comments_write_back_to_the_mirrored_task() {
             "<body>Delivered <strong>once</strong></body>"
         );
         let comments = fixture.store.task_comments(&saved.id).unwrap();
-        assert_eq!(comments.comments.len(), 1);
+        assert_eq!(comments.comments, original);
         assert!(comments.pending_sync.is_empty());
     });
 }
 
 #[test]
 fn asana_acknowledges_an_edit_whose_html_round_trip_changes_the_markdown() {
-    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
     use loopflow_storage::work::task::TaskUpdate;
 
     with_asana(|_, fixture, repo, _| {
@@ -522,7 +547,6 @@ fn asana_confirms_field_edits_when_the_project_lookup_fails() {
 
 #[test]
 fn asana_readback_retires_a_rendered_edit_and_sends_the_next_one() {
-    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
     use loopflow_storage::work::task::TaskUpdate;
 
     with_asana(|runtime, fixture, repo, state| {
@@ -1094,6 +1118,276 @@ fn owned_asana_projects_in_one_team_receive_their_own_direction() {
                 .unwrap()
                 .iter()
                 .any(|t| t.title == "Already in the replacement project"));
+        });
+    });
+}
+
+fn comment_task(fixture: &Fixture, repo: &Path) -> Task {
+    let saved = crate::ops::task::task_create(
+        repo,
+        None,
+        Some("Discuss retries".into()),
+        None,
+        Default::default(),
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    fixture.store.sqlite.task(&saved.id).unwrap().unwrap()
+}
+
+async fn coworker_story(state: &Shared, task: &Task, text: &str) {
+    let mut asana = state.lock().await;
+    let created = asana.tick();
+    let id = task.tracker_id.as_ref().unwrap().as_str();
+    asana.stories.entry(id.to_owned()).or_default().push(json!({
+        "gid": "7001", "created_at": created, "html_text": format!("<body>{text}</body>"),
+        "resource_subtype": "comment_added", "created_by": {"gid": "200", "name": "Alex"},
+    }));
+    // Keep this Task visible past the scope watermark on repeated explicit syncs.
+    asana.tasks.get_mut(id).unwrap()["modified_at"] = json!("2099-01-01T00:00:00Z");
+}
+
+async fn observe_thread(
+    fixture: &Fixture,
+    repo: &str,
+    task: &Task,
+    state: &Shared,
+    ids: &[&str],
+    pending: &[&str],
+) {
+    let owner = ActionOwner::Task(task.id.clone());
+    for _ in 0..2 {
+        let before = state.lock().await.story_reads;
+        refresh_task_comments(&fixture.store, task).await.unwrap();
+        assert!(state.lock().await.story_reads > before);
+        fixture.assert_thread(task, ids, pending);
+
+        let before = state.lock().await.story_reads;
+        assert!(refresh_repository(&fixture.store, repo, Scope::Only(&owner)).await);
+        assert!(state.lock().await.story_reads > before);
+        fixture.assert_thread(task, ids, pending);
+    }
+}
+
+#[test]
+fn distinct_comment_ids_keep_both_asana_stories_and_a_coworkers_identical_reply() {
+    with_asana(|runtime, fixture, repo, state| {
+        let task = comment_task(fixture, repo);
+        let repo = repo.to_str().unwrap();
+        runtime.block_on(async {
+            let first = fixture.save_retry(&task);
+            let second = fixture.save_retry(&task);
+            assert_ne!(first, second);
+            drain_repository(&fixture.store, repo, Scope::All)
+                .await
+                .unwrap();
+            fixture.assert_thread(&task, &[&first, &second], &[]);
+            let actions = fixture.comment_actions(&task);
+            assert_eq!(actions.len(), 2);
+            {
+                let asana = state.lock().await;
+                assert_eq!(asana.story_posts, 2);
+                let stories = &asana.stories[task.tracker_id.as_ref().unwrap().as_str()];
+                assert_eq!(stories.len(), 2);
+                assert_ne!(stories[0]["gid"], stories[1]["gid"]);
+                for ((action, story), id) in actions.iter().zip(stories).zip([&first, &second]) {
+                    assert_eq!(action.subject.as_ref(), Some(id));
+                    assert_eq!(action.phase, ActionPhase::Confirmed);
+                    assert_eq!(action.remote_id.as_deref(), story["gid"].as_str());
+                    assert_eq!(story["html_text"], "<body>retry</body>");
+                }
+            }
+            coworker_story(&state, &task, "retry").await;
+            observe_thread(
+                fixture,
+                repo,
+                &task,
+                &state,
+                &[&first, &second, "7001"],
+                &[],
+            )
+            .await;
+            assert_eq!(state.lock().await.story_posts, 2);
+        });
+    });
+}
+
+#[test]
+fn distinct_comment_ids_keep_the_second_asana_send_uncertain() {
+    for failure in [StoryFailure::AfterAppend, StoryFailure::BeforeAppend] {
+        with_asana(|runtime, fixture, repo, state| {
+            let task = comment_task(fixture, repo);
+            let repo = repo.to_str().unwrap();
+            runtime.block_on(async {
+                let drain = || drain_repository(&fixture.store, repo, Scope::All);
+                let first = fixture.save_retry(&task);
+                drain().await.unwrap();
+                state.lock().await.next_story_failure = Some(failure);
+                let second = fixture.save_retry(&task);
+                drain().await.unwrap();
+                let check = || {
+                    let actions = fixture.comment_actions(&task);
+                    assert_eq!(actions.len(), 2);
+                    assert_eq!(actions[0].phase, ActionPhase::Confirmed);
+                    assert_eq!(actions[1].phase, ActionPhase::Sent);
+                    assert_eq!(actions[1].subject.as_ref(), Some(&second));
+                    assert_eq!(actions[1].remote_id, None);
+                    let error = actions[1].error.as_deref().unwrap();
+                    assert!(error.contains("story ID"), "{error}");
+                };
+                check();
+                drain().await.unwrap();
+                check();
+                fixture.assert_thread(&task, &[&first, &second], &[&second]);
+                coworker_story(&state, &task, "change the timeout").await;
+                observe_thread(
+                    fixture,
+                    repo,
+                    &task,
+                    &state,
+                    &[&first, &second, "7001"],
+                    &[&second],
+                )
+                .await;
+                check();
+                let asana = state.lock().await;
+                assert_eq!(asana.story_posts, 2);
+                let stories = &asana.stories[task.tracker_id.as_ref().unwrap().as_str()];
+                let committed = stories
+                    .iter()
+                    .filter(|s| s["html_text"] == "<body>retry</body>")
+                    .count();
+                assert_eq!(
+                    committed,
+                    if failure == StoryFailure::AfterAppend {
+                        2
+                    } else {
+                        1
+                    }
+                );
+            });
+        });
+    }
+}
+
+#[test]
+fn distinct_comment_ids_do_not_claim_an_asana_story_for_a_sent_comment() {
+    with_asana(|runtime, fixture, repo, state| {
+        let task = comment_task(fixture, repo);
+        let id = fixture.save_retry(&task);
+        let sent = fixture.comment_actions(&task).pop().unwrap();
+        assert!(fixture.store.sqlite.attempt_tracker_action(&sent).unwrap());
+        runtime.block_on(async {
+            coworker_story(&state, &task, "retry").await;
+            observe_thread(
+                fixture,
+                repo.to_str().unwrap(),
+                &task,
+                &state,
+                &[&id],
+                &[&id],
+            )
+            .await;
+            assert_eq!(state.lock().await.story_posts, 0);
+        });
+    });
+}
+
+#[test]
+fn distinct_comment_ids_preserve_legacy_asana_echo_suppression_without_claiming_a_new_send() {
+    with_asana(|runtime, fixture, repo, state| {
+        let task = comment_task(fixture, repo);
+        let first = fixture.save_retry(&task);
+        let old = fixture.comment_actions(&task).pop().unwrap();
+        fixture
+            .store
+            .sqlite
+            .resolve_tracker_action(
+                &old.id,
+                &Resolution::Confirmed {
+                    revision: None,
+                    remote_id: Some(first.clone()),
+                },
+            )
+            .unwrap();
+        runtime.block_on(async {
+            coworker_story(&state, &task, "retry").await;
+            refresh_task_comments(&fixture.store, &task).await.unwrap();
+            fixture.assert_thread(&task, &[&first], &[]);
+            let second = fixture.save_retry(&task);
+            drain_repository(&fixture.store, repo.to_str().unwrap(), Scope::All)
+                .await
+                .unwrap();
+            assert_eq!(state.lock().await.story_posts, 1);
+            observe_thread(
+                fixture,
+                repo.to_str().unwrap(),
+                &task,
+                &state,
+                &[&first, &second],
+                &[],
+            )
+            .await;
+            let actions = fixture.comment_actions(&task);
+            assert_eq!(actions[0].remote_id.as_ref(), Some(&first));
+            assert_eq!(actions[1].remote_id.as_deref(), Some("81"));
+        });
+    });
+}
+
+#[test]
+fn distinct_comment_ids_retry_a_rate_limited_asana_post() {
+    with_asana(|runtime, fixture, repo, state| {
+        let task = comment_task(fixture, repo);
+        let id = fixture.save_retry(&task);
+        runtime.block_on(async {
+            state.lock().await.next_story_failure = Some(StoryFailure::RateLimit);
+            let drain = || drain_repository(&fixture.store, repo.to_str().unwrap(), Scope::All);
+            drain().await.unwrap();
+            assert_eq!(fixture.comment_actions(&task)[0].phase, ActionPhase::Queued);
+            fixture.assert_thread(&task, &[&id], &[&id]);
+            drain().await.unwrap();
+            assert_eq!(
+                fixture.comment_actions(&task)[0].phase,
+                ActionPhase::Confirmed
+            );
+            assert_eq!(state.lock().await.story_posts, 2);
+            fixture.assert_thread(&task, &[&id], &[]);
+        });
+    });
+}
+
+#[test]
+fn distinct_comment_ids_manual_sync_neither_resends_nor_confirms_by_text() {
+    for matching_story in [false, true] {
+        with_asana(|runtime, fixture, repo, state| {
+            let task = comment_task(fixture, repo);
+            let id = fixture.save_retry(&task);
+            // Simulate interruption after recording the attempt, before saving a reply.
+            let sent = fixture.comment_actions(&task).pop().unwrap();
+            assert!(fixture.store.sqlite.attempt_tracker_action(&sent).unwrap());
+            if matching_story {
+                runtime.block_on(coworker_story(&state, &task, "retry"));
+            }
+            let status = crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
+            assert!(status.contains("story ID"), "{status}");
+            fixture.assert_thread(&task, &[&id], &[&id]);
+            assert_eq!(runtime.block_on(state.lock()).story_posts, 0);
+        });
+    }
+}
+
+#[test]
+fn distinct_comment_ids_keep_an_incoming_asana_story_separate_from_a_queued_comment() {
+    with_asana(|runtime, fixture, repo, state| {
+        let task = comment_task(fixture, repo);
+        let id = fixture.save_retry(&task);
+        runtime.block_on(async {
+            coworker_story(&state, &task, "retry").await;
+            refresh_task_comments(&fixture.store, &task).await.unwrap();
+            fixture.assert_thread(&task, &[&id, "7001"], &[&id]);
+            assert_eq!(fixture.comment_actions(&task)[0].phase, ActionPhase::Queued);
         });
     });
 }

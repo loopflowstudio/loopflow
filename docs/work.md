@@ -918,9 +918,10 @@ Tracker: linear. 3 open · 1 recently retired.
   Linear uses the ID Loopflow sends for each one. Asana assigns its own ID
   and returns it in the reply. If that reply is lost, the comment stays
   pending. Even a manual sync won't resend it or confirm it by matching text.
-  Check the thread in Asana before posting again. Until Loopflow knows the
-  ID, it can't tell an identical comment on that Task from a copy of yours,
-  so it won't forward that comment to agents as a steer.
+  Check the thread in Asana before posting again. If Loopflow lacks the
+  story ID, it can't tell an identical comment on that Task from a copy of
+  yours. It leaves that comment in Asana and won't forward it as a steer.
+  This also applies to older comments confirmed without a story ID.
 - **Retired.** When the tracker shows a different value after an unconfirmed
   send, its value stands. The retirement appears for one day. A newer queued
   edit still goes out. This applies whether the hub is here or on another

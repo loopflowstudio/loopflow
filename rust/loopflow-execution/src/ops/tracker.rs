@@ -429,16 +429,6 @@ impl Tracker {
         }
     }
 
-    /// Asana comments carry no caller identity, so a Loopflow comment is its
-    /// visible text as the tracker reads it back. Linear comments keep their
-    /// Loopflow ids.
-    pub(crate) fn claimed_comment(&self, body: &str) -> Option<String> {
-        match self {
-            Self::Asana(_) => Some(crate::asana::comment_markdown(&visible_text(body))),
-            _ => None,
-        }
-    }
-
     pub(crate) async fn issue_ownership(
         &self,
         id: &str,
@@ -534,7 +524,7 @@ async fn asana(store: &Store, repo: &Path, team: &str) -> OpsResult<Tracker> {
 }
 
 /// A comment without Loopflow's hidden `<!-- loopflow-… -->` markers, which
-/// trackers without comment IDs would otherwise show.
+/// Asana would otherwise show.
 pub(crate) fn visible_text(body: &str) -> String {
     let mut text = String::new();
     let mut rest = body;

@@ -6,7 +6,7 @@
 //! Exactly-once, the baseline, and the monotonic-revision guard all live in the
 //! store; refresh supplies events without proposing a second write.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -52,7 +52,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
         return Ok(());
     }
     let mut event = client.fetch_issue(issue.as_str()).await.map_err(message)?;
-    claim_local_comments(store, &task, &client, &mut event)?;
+    exclude_asana_echoes(store, &task, &client, &mut event)?;
     // Linear's team feed accepts tracker edits into Work. Asana has
     // none, so an exact Asana read applies the change: a renamed or completed task
     // updates the Task while queued edits remain ready to send.
@@ -84,28 +84,30 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
     Ok(())
 }
 
-/// Asana comments carry no caller identity. A comment showing a
-/// Loopflow comment's visible text is that comment: delivery settles and nothing
-/// echoes back.
-fn claim_local_comments(
+/// Leave confirmed stories on their original local comments, including hidden
+/// markers. Possible echoes without a story ID cannot safely steer the Task
+/// or settle a send. A matching queued comment has never left this Machine.
+fn exclude_asana_echoes(
     store: &Store,
     task: &Task,
     client: &super::tracker::Tracker,
     event: &mut loopflow_storage::planning::TrackerEvent,
 ) -> OpsResult<()> {
-    if matches!(client, super::tracker::Tracker::Linear(_)) {
+    if event.comments.is_empty() || !matches!(client, super::tracker::Tracker::Asana(_)) {
         return Ok(());
     }
-    let local = store.task_comments(&task.id).map_err(message)?.comments;
-    for comment in &mut event.comments {
-        if let Some(saved) = local.iter().find(|saved| {
-            uuid::Uuid::parse_str(&saved.id).is_ok()
-                && client.claimed_comment(&saved.body).as_deref() == Some(comment.body.as_str())
-        }) {
-            comment.id = saved.id.clone();
-            comment.body = saved.body.clone();
-        }
-    }
+    let receipts = store
+        .sqlite
+        .asana_comment_receipts(&task.id)
+        .map_err(message)?;
+    let possible_echoes: HashSet<_> = receipts
+        .unidentified_bodies
+        .iter()
+        .map(|body| crate::asana::comment_markdown(&super::tracker::visible_text(body)))
+        .collect();
+    event.comments.retain(|story| {
+        !receipts.story_ids.contains(&story.id) && !possible_echoes.contains(&story.body)
+    });
     Ok(())
 }
 
@@ -222,7 +224,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
         .await?;
         if let Some(task) = store.get_task_by_issue(&issue.id).await.map_err(message)? {
             let mut event = event;
-            claim_local_comments(store, &task, &client, &mut event)?;
+            exclude_asana_echoes(store, &task, &client, &mut event)?;
             store
                 .apply_tracker_event(&task.id, event, now, planning_connected)
                 .await

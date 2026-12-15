@@ -315,9 +315,8 @@ impl AsanaClient {
         Ok(())
     }
 
-    /// Post `text` once. Asana stories carry no caller identity, so a Loopflow
-    /// comment is its visible text on the task: an existing match is the delivery.
-    pub(crate) async fn sync_comment(&self, issue: &str, text: &str) -> TrackerResult<()> {
+    /// Managed PR updates have one story per rendered state.
+    async fn sync_pr_story(&self, issue: &str, text: &str) -> TrackerResult<()> {
         let task: Task = self
             .send(Method::GET, &format!("/tasks/external:{issue}"), None)
             .await?;
@@ -329,14 +328,19 @@ impl AsanaClient {
         {
             return Ok(());
         }
-        let _: Story = self
+        self.post_story(issue, text).await?;
+        Ok(())
+    }
+
+    async fn post_story(&self, issue: &str, text: &str) -> TrackerResult<String> {
+        let story: Story = self
             .send(
                 Method::POST,
                 &format!("/tasks/external:{issue}/stories"),
                 Some(json!({"html_text": rich_text::to_html(text)})),
             )
             .await?;
-        Ok(())
+        Ok(story.gid)
     }
 
     pub async fn fetch_issue(&self, id: &str) -> TrackerResult<TrackerEvent> {

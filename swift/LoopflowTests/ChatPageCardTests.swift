@@ -67,7 +67,29 @@ struct ChatPageCardTests {
             .init(key: nil, conversation: conversation, state: .ended, items: [a]),
             .init(key: nil, conversation: conversation, state: .ended, items: [b, c, d]),
         ], activity: .essential)
-        #expect(timeline.reviewPages == [.item(b.key): [path]])
+        #expect(timeline.scrollTargets([], hasOlder: false, includePages: true) == [
+            .row(.item(a.key)), .row(.item(b.key)), .page(path),
+        ])
+    }
+
+    @Test func scrollTargetsKeepPagesAndDiffsOutOfTheMessageIndex() throws {
+        let first = command(1, "lf page show .lf/scratch/z.html")
+        let second = command(2, "lf page show \(path)")
+        let timeline = ChatTimelineProjection(turns: [
+            .init(key: first.key, conversation: .init(harness: "codex", agentSessionID: "agent"),
+                  state: .ended, items: [first, second], startedAt: "1970-01-01T00:00:10Z"),
+        ], activity: .essential)
+        let prelude = try turnDiffInterval(at: 5)
+        let a = try turnDiffInterval(at: 20, turn: first.key)
+        let b = try turnDiffInterval(at: 30, turn: first.key)
+        let diffs = [b, prelude, a, b]
+        #expect(timeline.scrollTargets(diffs, hasOlder: false, includePages: true) == [
+            .diff(prelude), .row(.item(second.key)), .page(path), .page(".lf/scratch/z.html"), .diff(a), .diff(b),
+        ])
+        #expect(timeline.scrollTargets(diffs, hasOlder: true, includePages: false) == [
+            .row(.item(second.key)), .diff(a), .diff(b),
+        ])
+        #expect(timeline.indexByID == [.item(second.key): 0])
     }
 
     private func command(_ index: UInt64, _ text: String) -> ChatItem {

@@ -343,6 +343,37 @@ supply its value. **Reset** removes the key.
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
 
+### YAML syntax errors
+
+When reading personal, local or legacy Wave settings, Loopflow skips malformed
+entries and warns on stderr with the file and line number. It leaves the file
+untouched and omits setting values from the warning.
+
+In this example, `<tab>` stands for a literal tab in `~/.lf/config.yaml`.
+
+```text
+skills:
+  design:
+<tab>agents: [claude:opus, codex]
+  implement:
+    agents: [codex, claude]
+```
+
+`lf config show --skill implement` reports `config.yaml:3: skipping malformed
+YAML entry with invalid tab indentation`. The `implement` Skill keeps Codex
+first and Claude as its fallback. Other valid settings under `design` would
+survive too. Here `design` has no settings left, so it inherits its route.
+
+Use spaces for indentation. A tab on a block header can make the next lines
+look like its children. Loopflow skips them with the header to avoid assigning
+settings to the wrong Skill. If the header comes first, this can skip the
+whole block. Valid tabs in quoted strings, flow collections and block scalar
+bodies keep their YAML meaning.
+
+Repository defaults in `.lf/config.yaml` and edits to YAML files require valid
+YAML. Fix syntax errors before using `lf config set` or `lf config unset` on
+a file-backed setting.
+
 ## Which value wins
 
 Each setting resolves strictly by position in the Work tree, from highest to

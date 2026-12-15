@@ -196,7 +196,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable planning detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`) with no local path, Workspace, or Run. |
-| `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` covers it. |
+| `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
 | `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
@@ -279,10 +279,18 @@ Every `request` frame carries three distinct identities with separate roles:
   same body recovers the outcome without an envelope `idempotency_key`.
 
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
-envelope `idempotency_key` and are not safe to retry automatically. When a write
-is forwarded to another Machine, the response envelope's `revisions` carries the
-owning Machine's revisions so clients can fence against that owner's next
-`MachineState.read_at`.
+envelope `idempotency_key` and are not safe to retry automatically.
+
+A successful write returns `revisions: { "planning": N }` with the owning
+Machine's revision after the write, even if the counter stayed put. Forwarded
+writes carry the owner's revision too. Desktop keeps the Attend preview until
+the owner's live `MachineState.read_at` reaches `N`. Mobile joins the paired
+Machine's live state with `WorkList.revisions` and uses the lower revision.
+Changes to `sessions`, `history`, or other domains never delay release.
+
+A refused write also returns `{ "planning": N }` if `planning` advanced while
+it ran. Otherwise it returns `revisions: null` and clients roll back immediately.
+Reads also return `revisions: null`.
 
 ```json
 {
@@ -324,6 +332,7 @@ owning Machine's revisions so clients can fence against that owner's next
     "execution": {
       "work_id": "task_00000000000040008000000000000015",
       "attended": true,
+      "auto": false,
       "status": "waiting",
       "failed": false,
       "primary_run": null,

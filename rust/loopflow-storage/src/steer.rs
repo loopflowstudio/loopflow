@@ -58,6 +58,16 @@ pub struct SteerMessage<'a> {
     pub request: Option<&'a crate::sqlite::steer_receipts::SteerRequest>,
 }
 
+impl<'a> SteerMessage<'a> {
+    pub fn unkeyed(text: &'a str, delivery: SteerDeliveryMode) -> Self {
+        Self {
+            text,
+            delivery,
+            request: None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum ScopeAddress<'a> {
     Session(&'a str),

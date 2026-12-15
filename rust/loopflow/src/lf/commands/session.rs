@@ -245,11 +245,7 @@ pub fn steer(
     json: bool,
 ) -> anyhow::Result<()> {
     use loopflow_execution::engine::session::SteerScope;
-    let direction = loopflow_storage::steer::SteerMessage {
-        text: message,
-        delivery,
-        request: None,
-    };
+    let direction = loopflow_storage::steer::SteerMessage::unkeyed(message, delivery);
     let directory = super::work_route::selected_directory(cli)?;
     let (store, session) = loopflow_execution::runtime::block_on(async {
         let store = open_shared_store().await?;
@@ -284,7 +280,13 @@ pub fn steer(
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
             let receipt = super::write::steer_task(
-                &repo, issue, wave, direction, super::write::SteerSource::Local, None, &mut Default::default(),
+                &repo,
+                issue,
+                wave,
+                direction,
+                super::write::SteerSource::Local,
+                None,
+                &mut Default::default(),
             )?;
             match json {
                 true => println!("{}", serde_json::to_string(&receipt)?),

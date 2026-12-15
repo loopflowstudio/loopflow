@@ -36,7 +36,7 @@ use super::wire::{
     MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
 };
 use crate::lf::commands::read::Read;
-use crate::lf::commands::write::WriteContext;
+use crate::lf::commands::write::{WriteContext, WriteResult};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::PeerScope;
 use loopflow_execution::transport::registry::Registry;
@@ -2291,9 +2291,13 @@ async fn operate(
     hosted: Arc<super::HostedSessions>,
 ) -> Answer {
     let measured = matches!(&operation, Operation::Measured(_));
-    let remembered = idempotency_key
-        .as_ref()
-        .map(|key| Remembered::new(key.clone(), &operation));
+    let remembered = idempotency_key.map(|key| {
+        let peer = match &origin {
+            Origin::Peer(PeerScope::Sender(sender)) => Some(&sender.repository),
+            _ => None,
+        };
+        Remembered::new(key, &operation, peer)
+    });
     let operation = match operation {
         Operation::Write(change)
         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {
@@ -2304,16 +2308,11 @@ async fn operate(
             let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
             return tokio::task::spawn_blocking(move || {
                 let _held = reservation;
-                let peer = match &origin {
-                    Origin::Peer(PeerScope::Sender(sender)) => {
-                        if let Err(error) = change.check_peer_steer(sender) {
-                            return Answer::read(Err(Error::written(&error)));
-                        }
-                        Some(&sender.repository)
+                if let Origin::Peer(PeerScope::Sender(sender)) = &origin {
+                    if let Err(error) = change.check_peer_steer(sender) {
+                        return Answer::read(Err(Error::written(&error)));
                     }
-                    _ => None,
-                };
-                let remembered = remembered.map(|answer| answer.bind(&change, peer));
+                }
                 effect(
                     target,
                     remembered.as_ref(),
@@ -2323,20 +2322,21 @@ async fn operate(
                     measured,
                     |context| {
                         let steering = hosted.steering();
-                        Ok(serde_json::to_value(match origin {
+                        match origin {
                             Origin::Local { peers, .. } => {
+                                let key = context.key;
                                 change.run_with(steering, context, |machine, sender, write| {
-                                    peers.save(machine, sender, write, idempotency_key)
-                                })?
+                                    peers.save(machine, sender, write, key.map(str::to_owned))
+                                })
                             }
                             Origin::Peer(PeerScope::Sender(sender)) => {
-                                change.run_here(&sender, steering, context)?
+                                change.run_here(&sender, steering, context)
                             }
-                            Origin::Peer(PeerScope::Resident) => change.run_resident(steering)?,
+                            Origin::Peer(PeerScope::Resident) => change.run_resident(steering),
                             Origin::Peer(PeerScope::Repository(_)) => {
                                 unreachable!("peer_read rejects writes")
                             }
-                        })?)
+                        }
                     },
                 )
             })
@@ -3115,7 +3115,7 @@ fn effect(
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
     measured: bool,
-    run: impl FnOnce(&mut WriteContext<'_>) -> Result<serde_json::Value>,
+    run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult>,
 ) -> Answer {
     super::answers::write(remembered, measured, |context| {
         let mut diagnostics = Vec::new();

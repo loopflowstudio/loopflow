@@ -29,15 +29,10 @@ use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, Task
 use loopflow_storage::sqlite::work_tree::WorkLink;
 use loopflow_storage::steer::{SteerDeliveryMode, SteerMessage};
 
-#[derive(Debug)]
-pub(crate) struct WriteKey {
-    pub raw: String,
-    pub steer: Option<SteerRequest>,
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct WriteContext<'a> {
-    pub key: Option<&'a WriteKey>,
+    pub key: Option<&'a str>,
+    pub request: Option<&'a SteerRequest>,
     pub store: Option<loopflow_storage::sqlite::SqliteStore>,
     pub dispatch: Option<SteerDispatch>,
     pub owner: Option<Revisions>,
@@ -104,7 +99,7 @@ impl WriteContext<'_> {
                     machine: Some(destination.clone()),
                 },
                 PeerScope::write(Some(sender)),
-                self.key.map(|key| key.raw.clone()),
+                self.key.map(str::to_owned),
                 ErrorCode::OutcomeUnknown,
                 Some(until),
             )
@@ -119,7 +114,7 @@ impl WriteContext<'_> {
     }
 
     fn reserve(&mut self, dispatch: SteerDispatch) -> anyhow::Result<()> {
-        if let Some(request) = self.key.and_then(|key| key.steer.as_ref()) {
+        if let Some(request) = self.request {
             self.store
                 .as_ref()
                 .context("cannot reserve the steer without its answer store")?
@@ -513,7 +508,7 @@ writes! {
     } => WorkAttendance;
     { work_id, attended, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, context.key.map(|key| key.raw.as_str()))
+        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, context.key)
     })?,
 
     /// Turn the Task's auto setting on or off on the
@@ -579,7 +574,7 @@ writes! {
         let message = SteerMessage {
             text: body,
             delivery: *delivery,
-            request: context.key.and_then(|key| key.steer.as_ref()),
+            request: context.request,
         };
         send_steer(target, message, source, steering, context)?
     },

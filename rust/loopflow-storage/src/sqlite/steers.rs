@@ -812,11 +812,7 @@ impl SqliteStore {
         self.save_scope_steer(
             ScopeAddress::Wave(wave),
             author,
-            SteerMessage {
-                text,
-                delivery,
-                request: None,
-            },
+            SteerMessage::unkeyed(text, delivery),
         )
     }
 
@@ -830,11 +826,7 @@ impl SqliteStore {
         self.save_scope_steer(
             ScopeAddress::Repository(repo),
             author,
-            SteerMessage {
-                text,
-                delivery,
-                request: None,
-            },
+            SteerMessage::unkeyed(text, delivery),
         )
     }
 
@@ -848,11 +840,7 @@ impl SqliteStore {
         self.save_scope_steer(
             ScopeAddress::Session(session),
             author,
-            SteerMessage {
-                text,
-                delivery,
-                request: None,
-            },
+            SteerMessage::unkeyed(text, delivery),
         )
     }
 

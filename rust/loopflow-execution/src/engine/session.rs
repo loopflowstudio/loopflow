@@ -38,12 +38,10 @@ pub async fn steer(
             local.as_deref().unwrap_or("attribution unresolved")
         }
     };
-    let wave;
-    let repo;
-    let session;
-    let address = match scope {
+    let save = |address: ScopeAddress<'_>| store.sqlite.save_scope_steer(address, author, message);
+    let steer = match scope {
         SteerScope::Session(id) => {
-            session = crate::ops::session::session_by_id(store, id)
+            let session = crate::ops::session::session_by_id(store, id)
                 .await
                 .map_err(written)?
                 .ok_or_else(|| {
@@ -68,26 +66,23 @@ pub async fn steer(
                 return Err(Error::new(ErrorCode::Invalid, message)
                     .with(serde_json::json!({ "session": session.id })));
             }
-            ScopeAddress::Session(&session.id)
+            save(ScopeAddress::Session(&session.id))
         }
         SteerScope::Wave(name) => {
-            wave = crate::work::wave::context::resolve_in(store, directory, Some(name))
+            let wave = crate::work::wave::context::resolve_in(store, directory, Some(name))
                 .await
                 .map_err(written)?;
-            ScopeAddress::Wave(wave.id())
+            save(ScopeAddress::Wave(wave.id()))
         }
         SteerScope::Repository => {
             let root = crate::repo::discover_repo_root(directory)
                 .map_err(written)?
                 .unwrap_or_else(|| directory.to_path_buf());
-            repo = crate::repository::discover(&root).map_err(written)?;
-            ScopeAddress::Repository(&repo)
+            let repo = crate::repository::discover(&root).map_err(written)?;
+            save(ScopeAddress::Repository(&repo))
         }
-    };
-    let steer = store
-        .sqlite
-        .save_scope_steer(address, author, message)
-        .map_err(written)?;
+    }
+    .map_err(written)?;
     Ok(SteerReceipt {
         identifier: None,
         delivery: SteerDelivery::saved(&steer.id, read_delivery(&store.sqlite, &steer.id)),

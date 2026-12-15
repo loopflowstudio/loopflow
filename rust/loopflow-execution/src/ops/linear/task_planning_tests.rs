@@ -1459,11 +1459,10 @@ async fn steer_from_sibling(selector: &str, text: &str) {
             let receipt = crate::engine::task::steer(
                 &store,
                 &task,
-                loopflow_storage::steer::SteerMessage {
+                loopflow_storage::steer::SteerMessage::unkeyed(
                     text,
-                    delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
-                    request: None,
-                },
+                    loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+                ),
                 None,
                 Some((owner, "owner is not registered here".into())),
                 |_, _| unreachable!("the remote Machine has the readers"),

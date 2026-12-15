@@ -260,7 +260,7 @@ public struct SessionChatView: View {
             position.scrollTo(id: ChatTimelineTarget.row(match.row), anchor: .center)
         }
         .onChange(of: model.focusedTurn) { _, key in
-            guard let key, let row = model.timeline.anchor(for: key), !visible.rows.contains(row.id) else { return }
+            guard let key, let row = model.timeline.anchor(for: key), !visible.targets.contains(.row(row.id)) else { return }
             position.scrollTo(id: ChatTimelineTarget.row(row.id), anchor: .center)
         }
         .onChange(of: model.latestJump) {
@@ -664,53 +664,31 @@ public struct SessionChatView: View {
     }
 }
 
-enum ChatTimelineTarget: Hashable {
-    case row(ChatTimelineProjection.Row.ID)
-    case page(String)
-    case diff(SessionTurnDiff)
-}
-
-extension ChatTimelineProjection {
-    func scrollTargets(_ diffs: [SessionTurnDiff], hasOlder: Bool, includePages: Bool) -> [ChatTimelineTarget] {
-        let intervals = placing(diffs, hasOlder: hasOlder)
-        var targets: [ChatTimelineTarget] = []
-        targets.reserveCapacity(rows.count + diffs.count)
-        for diff in intervals[nil] ?? [] { targets.append(.diff(diff)) }
-        for row in rows {
-            let id = row.id
-            targets.append(.row(id))
-            if includePages, let pages = reviewPages[id] {
-                for path in pages { targets.append(.page(path)) }
-            }
-            for diff in intervals[id] ?? [] { targets.append(.diff(diff)) }
-        }
-        return targets
-    }
-}
-
 @MainActor @Observable
 private final class ChatVisibleRows {
     var targets: [ChatTimelineTarget] = []
-    var rows: [ChatTimelineProjection.Row.ID] {
-        targets.compactMap {
-            if case .row(let id) = $0 { return id }
-            return nil
-        }
-    }
     private var workItems: Set<ChatItemKey> = []
 
     func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
         if isVisible { workItems.insert(key) } else { workItems.remove(key) }
     }
 
-    func bottomItem(in model: SessionChatModel) -> ChatItemKey? {
-        rows.compactMap { model.timeline.indexByID[$0] }.sorted(by: >).lazy.compactMap { index in
-            let row = model.timeline.rows[index]
-            if case .work(let burst) = row.content, model.isExpanded(burst) {
-                return burst.items.last { self.workItems.contains($0.key) }?.key ?? burst.id
-            }
-            return row.lastItemKey
-        }.first
+    func readingPosition(in model: SessionChatModel) -> (firstTurn: ChatTurn?, bottomItem: ChatItemKey?) {
+        let timeline = model.timeline
+        let indices = targets.compactMap { target -> Int? in
+            guard case .row(let id) = target else { return nil }
+            return timeline.indexByID[id]
+        }
+        let firstTurn = indices.min().map { timeline.turns[timeline.rows[$0].turnIndex] }
+        // Rules and seams can start a turn, but only items can be handed off.
+        guard let last = indices.lazy.filter({ timeline.rows[$0].itemKey != nil }).max() else {
+            return (firstTurn, nil)
+        }
+        let row = timeline.rows[last]
+        if case .work(let burst) = row.content, model.isExpanded(burst) {
+            return (firstTurn, burst.items.last { workItems.contains($0.key) }?.key ?? burst.id)
+        }
+        return (firstTurn, row.lastItemKey)
     }
 }
 
@@ -727,20 +705,18 @@ private struct ChatReadingOverlay: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        answering(rows: visible.rows)
-            .onChange(of: visible.bottomItem(in: model)) { _, key in
-                model.lastVisibleKey = key
-            }
+        let position = visible.readingPosition(in: model)
+        answering(position.firstTurn)
+            .onChange(of: position.bottomItem) { _, key in model.lastVisibleKey = key }
     }
 
     @ViewBuilder
-    private func answering(rows: [ChatTimelineProjection.Row.ID]) -> some View {
-        if let first = rows.compactMap({ model.timeline.indexByID[$0] }).min() {
-            let turn = model.timeline.turns[model.timeline.rows[first].turnIndex]
+    private func answering(_ turn: ChatTurn?) -> some View {
+        if let turn {
             if let prompt = turn.answeringPrompt,
                case .request(_, let body) = prompt.content {
                 let target = ChatTimelineProjection.Row.ID.item(prompt.key)
-                if !rows.contains(target) {
+                if !visible.targets.contains(.row(target)) {
                     let title = body.text.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init) ?? ""
                     Button {
                         model.setFollowingLatest(false)

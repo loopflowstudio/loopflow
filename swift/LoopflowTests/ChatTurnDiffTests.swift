@@ -22,14 +22,12 @@ struct ChatTurnDiffTests {
         let betweenTurns = try turnDiffInterval(at: 20, reason: "Missing checkout")
         let joined = try turnDiffInterval(at: 35, turn: first.key)
         let later = try turnDiffInterval(at: 45)
-        let placed = try timeline.placing(
-            [later, joined, beforeWindow, betweenTurns, joined, turnDiffInterval(at: 2, turn: older.key), turnDiffInterval(at: 50, files: 0)],
-            hasOlder: true
-        )
-        #expect(placed[nil] == nil)
-        #expect(placed[.item(answer.key)] == [betweenTurns, joined])
-        #expect(placed[.item(second.key)] == [later])
-        #expect(timeline.placing([beforeWindow], hasOlder: false)[nil] == [beforeWindow])
+        let diffs = try [later, joined, beforeWindow, betweenTurns, joined,
+                         turnDiffInterval(at: 2, turn: older.key), turnDiffInterval(at: 50, files: 0)]
+        #expect(timeline.scrollTargets(diffs, hasOlder: true, includePages: false) == [
+            .row(.item(first.key)), .row(.item(answer.key)), .diff(betweenTurns), .diff(joined),
+            .row(.item(second.key)), .diff(later),
+        ])
         #expect(ChatTurnDiffCard.summary(betweenTurns) == "Snapshot skipped: Missing checkout")
         #expect(ChatTurnDiffCard.summary(joined) == "Checkout changes observed between snapshots · 1 file · +1 −1")
     }

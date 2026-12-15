@@ -67,7 +67,9 @@ struct ChatPageCardTests {
             .init(key: nil, conversation: conversation, state: .ended, items: [a]),
             .init(key: nil, conversation: conversation, state: .ended, items: [b, c, d]),
         ], activity: .essential)
-        #expect(timeline.reviewPages == [.item(b.key): [path]])
+        #expect(timeline.scrollTargets([], hasOlder: false, includePages: true) == [
+            .row(.item(a.key)), .row(.item(b.key)), .page(path),
+        ])
     }
 
     @Test func scrollTargetsKeepPagesAndDiffsOutOfTheMessageIndex() throws {

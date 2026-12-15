@@ -81,9 +81,9 @@ struct SessionChatViewTests {
         #expect(!model.isFollowingLatest)
     }
 
-    private func visibleMessage(_ text: String, in scroll: NSScrollView) -> NSTextField? {
+    private func messageIsVisible(_ text: String, in scroll: NSScrollView) -> Bool {
         let clip = scroll.contentView
-        return descendants(clip, NSTextField.self).first {
+        return descendants(clip, NSTextField.self).contains {
             $0.stringValue == text && !$0.visibleRect.isEmpty && clip.bounds.intersects($0.convert($0.bounds, to: clip))
         }
     }
@@ -98,10 +98,8 @@ struct SessionChatViewTests {
         let actions: SessionChatActions
 
         var body: some View {
-            VStack {
-                if mode.showingChat { SessionChatView(model: model, actions: actions) }
-                else { Color.clear }
-            }
+            if mode.showingChat { SessionChatView(model: model, actions: actions) }
+            else { Color.clear }
         }
     }
 
@@ -122,7 +120,7 @@ struct SessionChatViewTests {
             model.lastVisibleKey = nil
             _ = window.measureFrame { mode.showingChat = true }
             let scroll = try #require(model.transcriptScroll.scrollView(in: window))
-            #expect(visibleMessage(latest, in: scroll) != nil)
+            #expect(messageIsVisible(latest, in: scroll))
             #expect(model.lastVisibleKey == items.last?.key)
             return try #require(descendants(window.contentView, NSTextView.self).first {
                 SessionChatModel.isComposerResponder($0) && $0.isEditable && !$0.visibleRect.isEmpty
@@ -197,7 +195,7 @@ struct SessionChatViewTests {
             model.openFind()
             model.queryFind(passage)
             try await settle(window, "Find scrolls to the passage above the patch") {
-                model.find?.current?.key == rows[10].key && visibleMessage(passage, in: scroll) != nil
+                model.find?.current?.key == rows[10].key && messageIsVisible(passage, in: scroll)
             }
             model.closeFind()
         }
@@ -213,7 +211,7 @@ struct SessionChatViewTests {
             try await settle(window, "only the expanded patch in the viewport", showing: {
                 "clip \(scroll.contentView.bounds), visible \(String(describing: model.lastVisibleKey)), saved \(String(describing: saved))"
             }) {
-                visibleMessage(passage, in: scroll) == nil && model.lastVisibleKey == nil
+                !messageIsVisible(passage, in: scroll) && model.lastVisibleKey == nil
             }
             #expect(saved == rows[10].key)
         }
@@ -224,7 +222,7 @@ struct SessionChatViewTests {
         model.focusTurn(-1)
         model.focusTurn(10 - (rows.count - 1))
         try await settle(window, "keyboard focus returns to the passage") {
-            model.focusedTurn == rows[10].key && visibleMessage(passage, in: scroll) != nil
+            model.focusedTurn == rows[10].key && messageIsVisible(passage, in: scroll)
                 && model.lastVisibleKey == rows[10].key
         }
         try await scrollIntoPatch()
@@ -236,7 +234,7 @@ struct SessionChatViewTests {
         defer { restored.contentView = nil }
         try await settle(restored, "reading passage after the expanded patch collapses") {
             guard let reader = model.transcriptScroll.scrollView(in: restored) else { return false }
-            return visibleMessage(passage, in: reader) != nil && model.lastSeenKey == rows[10].key
+            return messageIsVisible(passage, in: reader) && model.lastSeenKey == rows[10].key
         }
     }
 
@@ -254,10 +252,10 @@ struct SessionChatViewTests {
         let window = host(SessionChatView(model: model, actions: actions()))
         defer { window.contentView = nil }
         let scroll = try #require(model.transcriptScroll.scrollView(in: window))
-        try await settle(window, "first paragraph") { visibleMessage("Streaming paragraph 1", in: scroll) != nil }
+        try await settle(window, "first paragraph") { messageIsVisible("Streaming paragraph 1", in: scroll) }
         update(10, hasOlder: true)
         try await settle(window, "same-key growth follows the last paragraph") {
-            visibleMessage("Streaming paragraph 10", in: scroll) != nil
+            messageIsVisible("Streaming paragraph 10", in: scroll)
         }
         try #require(model.scrollTranscript(for: .pageUp, in: window))
         try await settle(window, "detached from the streaming reply") {
@@ -269,13 +267,13 @@ struct SessionChatViewTests {
         })
         let passage = anchor.stringValue
         _ = window.measureFrame { update(18, hasOlder: true) }
-        #expect(visibleMessage(passage, in: scroll) != nil)
+        #expect(messageIsVisible(passage, in: scroll))
         _ = window.measureFrame { update(18, hasOlder: false) }
-        #expect(visibleMessage(passage, in: scroll) != nil)
+        #expect(messageIsVisible(passage, in: scroll))
         #expect(!model.isFollowingLatest)
         model.jumpToLatest()
         try await settle(window, "Latest after older history and streaming growth") {
-            visibleMessage("Streaming paragraph 18", in: scroll) != nil && model.lastVisibleKey == model.latestKey
+            messageIsVisible("Streaming paragraph 18", in: scroll) && model.lastVisibleKey == model.latestKey
         }
     }
 

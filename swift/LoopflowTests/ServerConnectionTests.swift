@@ -7,6 +7,18 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct ServerConnectionTests {
+    @Test func statusSocketFitsTheUnixAddressIncludingItsTerminator() {
+        let home = URL(fileURLWithPath: "/tmp/isolated/app-home")
+        let preferred = ServerConnection.statusSocket(in: home)
+        #expect(preferred.deletingLastPathComponent().deletingLastPathComponent().path == home.path)
+        #expect(preferred.lastPathComponent == "status.sock")
+        let capacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+        let long = home.appendingPathComponent(String(repeating: "é", count: capacity / 3))
+        let fallback = ServerConnection.statusSocket(in: long)
+        #expect(fallback.path.hasPrefix("/tmp/lf-view-"))
+        #expect(fallback.path.utf8.count < capacity)
+    }
+
     @Test(arguments: [
         nil,
         "Session terminal replaced; reattach by Session.",

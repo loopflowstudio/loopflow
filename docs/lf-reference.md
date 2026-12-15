@@ -144,10 +144,11 @@ all five of which elide to top level.
 lf run EXP-12 pursue                                          # admit a named Flow Run (`lf run start EXP-12 pursue`)
 lf run EXP-12 --flow .lf/scratch/flow.yaml --request-id r1    # admit an ephemeral Flow Run
 lf run ls --work EXP-12 --current                             # list Runs for EXP-12 (`--limit N`, `--after ID`)
-lf run show RUN_ID                                            # inspect one Run, including step session_id, exit_code, and error
-lf run show RUN_ID --json                                     # same Run and step failure fields as JSON
+lf run show RUN_ID                                            # inspect one Run, including checkpoint IDs, generations, and answers
+lf run show RUN_ID --json                                     # same Run and step fields as JSON
 lf run EXP-12 --generation 1                                  # continue only the checkpoint stop you reviewed
 lf run RUN_ID@1 --decision iterate                            # choose a loop's next move at that stop
+lf run STEP_ID --generation 1 [--work EXP-12]                 # answer one exact checkpoint step (`--work` routes to another Machine)
 lf run pause RUN_ID                                           # hold the Run and keep the conversation open
 lf run pause RUN_ID --stop                                    # stop the current Run so another can start
 lf run EXP-12                                                 # continue the primary Run
@@ -168,13 +169,20 @@ Read commands print concise plain text by default and carry the same facts in `-
   dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus
   `--final`, `--input`, `--context`, `--instructions`, `--transcript`).
 - `lf run show <run-id>` surfaces each step's `session_id`, `exit_code`, and
-  `error` in both plain text and `--json`.
+  `error`, plus the step ID, generation, and recorded answer for each checkpoint.
+  With `--json`, read `id`, `stop.generation`, and `stop.answer` on the checkpoint
+  step. An unanswered step has a null `stop.answer`.
 
 Each admission creates a Run recording its frozen Flow definition, steps,
-attempts, exit codes, and errors. A stopped or failed Run is history and never
-resumes in place: inspect it with `lf run show <run-id>`, fix the cause, and
-run `lf run <work>` to continue from the step it stopped on. To allow or hold
-automatic checkpoint continuation and merge on a Work, set its auto mark with
+attempts, exit codes, and errors. `RUN_ID@N` addresses generation N in one
+Run. `WORK --generation N` checks all primary Runs of that Work on the Machine,
+including replaced Runs. If history is unavailable or the generation matches
+several checkpoints, the command stops. For a duplicate with a waiting step,
+the error gives the [exact reply command](orchestration.md#where-a-person-takes-part).
+
+A stopped or failed Run stays in history. Inspect it with `lf run show <run-id>`,
+fix the cause, and run `lf run <work>` to continue from the step it stopped on.
+To allow or hold automatic checkpoint continuation and merge, use
 `lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the
 mark without starting a Run; `--auto off` also disarms any auto-merge armed on
 GitHub, and `lf run pause <run-id>` disarms without writing a hold mark).
@@ -189,10 +197,11 @@ mini
     lf run run_8f2a@1
 ```
 
-`lf ready` lists checkpoints addressed to you and blocked landings across this
-Machine and registered peers, using Machine labels rather than raw IDs, with an
-inspect hint and copy-pasteable `lf run` commands (`<work> --generation <n>`
-here, `<run-id>@<n>` for another Machine). Pass `--subscribe --json` to stream updates.
+`lf ready` groups your checkpoints and blocked landings by Machine label.
+It prints an inspection hint and a reply command for each checkpoint.
+Local replies use `<work> --generation <n>` or the step ID if that number is
+ambiguous. Remote replies use `<run-id>@<n>`. Pass `--subscribe --json` to
+stream updates.
 
 ```bash
 lf machine ls                                # saved Machines plus local Machine marked `(this machine)`

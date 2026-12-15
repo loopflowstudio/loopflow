@@ -15,30 +15,31 @@ pub struct StoreRevisions {
     pub history: i64,
 }
 
-/// Every domain's revision, by name, as clients see them: a write's answer
-/// carries the domains it advanced, a reading the domains it was read at. A
-/// domain added to `store_revisions` appears here without a type change.
+/// A reading carries the revisions it saw in its snapshot. A write answers
+/// with the planning revision that Work readings need to reach.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
 pub struct Revisions(pub BTreeMap<String, i64>);
 
 impl Revisions {
-    /// The domains `self` advanced past `before`, at their value in `self`.
-    pub fn advanced_since(&self, before: &Self) -> Self {
-        Self(
-            self.0
-                .iter()
-                .filter(|(domain, revision)| before.0.get(*domain) < Some(revision))
-                .map(|(domain, revision)| (domain.clone(), *revision))
-                .collect(),
-        )
+    /// The domain shared by MachineState and WorkList.
+    pub const PLANNING: &str = "planning";
+
+    pub fn planning(revision: i64) -> Self {
+        Self(BTreeMap::from([(Self::PLANNING.to_owned(), revision)]))
+    }
+
+    /// Older owners and remembered answers may include unrelated domains.
+    pub fn into_fence(mut self) -> Option<Self> {
+        self.0.retain(|domain, _| domain == Self::PLANNING);
+        (!self.0.is_empty()).then_some(self)
     }
 
     /// The wake test's fixed domains; a domain not yet created reads 0.
     pub fn to_store_revisions(&self) -> StoreRevisions {
         let domain = |name: &str| self.0.get(name).copied().unwrap_or(0);
         StoreRevisions {
-            planning: domain("planning"),
+            planning: domain(Self::PLANNING),
             sessions: domain("sessions"),
             graphs: domain("graphs"),
             processes: domain("processes"),

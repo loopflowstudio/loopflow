@@ -150,7 +150,7 @@ const OLDER_PROTOCOL: &str = "Loopflow server closed the connection without answ
 pub struct Response {
     pub trace_id: loopflow_model::id::TraceId,
     pub result: serde_json::Value,
-    /// What a write advanced on the answering Machine; `None` for a read.
+    /// The owning Machine's planning revision after a write. Absent for reads.
     pub revisions: Option<loopflow_model::revisions::Revisions>,
 }
 

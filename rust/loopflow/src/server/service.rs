@@ -23,7 +23,7 @@ use tokio_util::codec::{Framed, LinesCodec, LinesCodecError};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::answers::{Answer, Fence, Remembered};
+use super::answers::{Answer, Remembered};
 use super::catalog::{self, Callers, Effect, OperationSpec, PeerContext, Replay, Runs};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
@@ -35,12 +35,13 @@ use super::wire::{
     ServerOperation, SessionAttached, SessionStarted, Status, Welcome, MAX_BULK, MAX_CONNECTIONS,
     MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
 };
-use crate::lf::commands::{read::Read, write::Write};
+use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::installation::server::{start_mode, ServerStart, HELD};
 use loopflow_execution::machine::client::PeerScope;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
+use loopflow_model::revisions::Revisions;
 
 /// How long a connection has to send its first message.
 const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -2365,20 +2366,14 @@ async fn operate(
                 Ok(target) => target,
                 Err(error) => return Answer::read(Err(unavailable(error))),
             };
-            let fence = Fence {
-                shows: matches!(change, Write::WorkAttend { .. }).then_some("planning"),
-                ..Fence::default()
-            };
-            let owner = fence.owner.clone();
             return effect(
                 target,
                 remembered,
-                fence,
                 id,
                 instance,
                 trace_id,
                 measured,
-                move || {
+                move |owner| {
                     let _held = reservation;
                     let steering = hosted.steering();
                     Ok(serde_json::to_value(match origin {
@@ -2386,15 +2381,13 @@ async fn operate(
                             steering,
                             idempotency_key.as_deref(),
                             |machine, sender, write| {
-                                let response = peers.as_ref().context(HELD)?.save(
+                                let mut response = peers.as_ref().context(HELD)?.save(
                                     machine,
                                     sender,
                                     write,
                                     idempotency_key.clone(),
                                 )?;
-                                if let Some(revisions) = &response.revisions {
-                                    let _ = owner.set(revisions.clone());
-                                }
+                                *owner = response.revisions.take();
                                 Ok(response)
                             },
                         )?,
@@ -3176,25 +3169,23 @@ async fn session_boundary(
 /// disconnection releases the client; the effect finishes, and a repeat under
 /// its request ID gets this answer. Diagnostics the shared functions print go
 /// to the request's log.
-#[allow(clippy::too_many_arguments)]
 async fn effect(
     target: serde_json::Value,
     remembered: Option<Remembered>,
-    fence: Fence,
     id: &str,
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
     measured: bool,
-    run: impl FnOnce() -> Result<serde_json::Value> + Send + 'static,
+    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value> + Send + 'static,
 ) -> Answer {
     let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
     tokio::task::spawn_blocking(move || {
-        super::answers::write(remembered, fence, || {
+        super::answers::write(remembered, |owner| {
             let mut diagnostics = Vec::new();
             let result = measured_result(measured, || {
                 loopflow_execution::journal::request::run(&trace_id, &target, || {
                     loopflow_execution::journal::request::answer_first(|| {
-                        loopflow_execution::journal::request::diagnostics(&mut diagnostics, run)
+                        loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(owner))
                     })
                 })
             });

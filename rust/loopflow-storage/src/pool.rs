@@ -1,5 +1,5 @@
 //! Process-wide SQLite connection pool keyed by database identity `(canonical
-//! path, dev, ino)` and access mode (`Write` vs `ReadOnly`).
+//! path, dev, ino)`, history file identity and access mode (`Write` vs `ReadOnly`).
 //!
 //! Pooled entries carry `(Connection, Arc<HistoryFile>, Option<ValidatedStamp>)`
 //! and never `token_key`, which callers supply per hand-out. `PoolLease::drop`
@@ -42,6 +42,7 @@ pub(crate) struct PoolKey {
     pub(crate) path: PathBuf,
     pub(crate) dev: u64,
     pub(crate) ino: u64,
+    pub(crate) history_id: Option<crate::history::FileId>,
     pub(crate) mode: PoolMode,
 }
 
@@ -68,6 +69,7 @@ impl PoolKey {
             path: canonical,
             dev,
             ino,
+            history_id: crate::history::file_id(path).ok()?,
             mode,
         })
     }
@@ -169,10 +171,15 @@ impl Drop for PoolLease {
         let Ok(conn) = mutex.into_inner() else {
             return;
         };
-        // Only real history is attached read-only. A private empty schema
-        // would hide any history initialized before the next open.
-        if !conn.is_autocommit() || !matches!(conn.is_readonly("history"), Ok(true)) {
+        if !conn.is_autocommit() {
             return;
+        }
+        // Only cache a private schema while the file is absent. An existing
+        // empty file can gain tables without changing its inode.
+        match (self.key.history_id, conn.is_readonly("history")) {
+            (Some(_), Ok(true)) => {}
+            (None, Ok(false)) if self.key.mode == PoolMode::ReadOnly => {}
+            _ => return,
         }
         // Skip pooling if the database file was removed or replaced on disk.
         if PoolKey::for_path(&self.key.path, self.key.mode).as_ref() != Some(&self.key) {

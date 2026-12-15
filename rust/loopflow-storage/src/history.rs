@@ -273,6 +273,15 @@ pub struct HistoryFile {
 /// to the file does not.
 pub(crate) type FileId = (u64, u64);
 
+pub(crate) fn file_id(store: &Path) -> std::io::Result<Option<FileId>> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::metadata(history_path(store)) {
+        Ok(meta) => Ok(Some((meta.dev(), meta.ino()))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Modification time and length of `history.db` and its WAL: any writer, in
 /// any process, moves one of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,10 +315,7 @@ impl HistoryFile {
         open: impl FnOnce(&Path) -> StoreResult<Connection>,
         read: impl FnOnce(&mut Connection) -> StoreResult<T>,
     ) -> StoreResult<T> {
-        use std::os::unix::fs::MetadataExt;
-        let id = std::fs::metadata(history_path(path))
-            .ok()
-            .map(|meta| (meta.dev(), meta.ino()));
+        let id = file_id(path).ok().flatten();
         let mut slot = self.spend_reader.lock().expect("spend reader poisoned");
         if slot.as_ref().is_none_or(|(held, _)| *held != id) {
             *slot = Some((id, open(path)?));
@@ -601,7 +607,7 @@ mod tests {
         let path = home.path().join("loopflow.db");
         crate::test_database::copy(&path).unwrap();
         let read = || SqliteStore::open_read_only(&path, crate::test_fixture::key).unwrap();
-        {
+        for _ in 0..2 {
             let store = read();
             let conn = store.conn.lock().unwrap();
             let count: i64 = conn
@@ -625,6 +631,57 @@ mod tests {
             })
             .unwrap();
         assert_eq!(turn, "first");
+    }
+
+    #[test]
+    fn readers_follow_history_initialized_in_place_then_replaced_and_removed() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        let history = history_path(&path);
+        std::fs::write(&history, []).unwrap();
+        let read = |expected: Option<u64>| {
+            let store = SqliteStore::open_read_only_validated(
+                &path,
+                true,
+                false,
+                &crate::test_fixture::build(),
+                &crate::test_fixture::observers(),
+                crate::test_fixture::key,
+            )
+            .unwrap();
+            assert_eq!(store.session_usage("s").unwrap().input_tokens, expected);
+            let conn = store.conn.lock().unwrap();
+            let tokens: Option<u64> = conn
+                .query_row("SELECT SUM(input_tokens) FROM history.turns", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(tokens, expected);
+            assert!(conn.execute("CREATE TEMP TABLE probe(x)", []).is_err());
+        };
+        let initialize = |file: &std::path::Path, tokens: i64| {
+            let conn = Connection::open(file).unwrap();
+            super::upgrade(&conn).unwrap();
+            conn.execute(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,input_tokens)
+                 VALUES('s','chat','first',?1)",
+                [tokens],
+            )
+            .unwrap();
+        };
+
+        read(None);
+        assert_eq!(std::fs::metadata(&history).unwrap().len(), 0);
+        initialize(&history, 12);
+        read(Some(12));
+        let replacement = home.path().join("replacement.db");
+        initialize(&replacement, 34);
+        std::fs::rename(replacement, &history).unwrap();
+        read(Some(34));
+        std::fs::remove_file(&history).unwrap();
+        read(None);
+        assert!(!history.exists());
     }
 
     #[test]

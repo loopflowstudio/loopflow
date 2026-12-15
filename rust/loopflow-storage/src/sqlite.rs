@@ -732,7 +732,7 @@ impl SqliteStore {
             .flatten()
             .and_then(|key| crate::pool::take(&key).map(|conn| (key, conn)));
 
-        let (mut conn, history, key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
+        let (mut conn, history, mut key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
             crate::instrumentation::rearm_sqlite(&pooled.conn);
             pooled.conn.busy_timeout(busy)?;
             if let Some(stamp) = &mut pooled.validated {
@@ -791,6 +791,10 @@ impl SqliteStore {
         }
         if fresh_conn {
             crate::history::attach(&conn, path);
+            // The first writable open may have just created history.db.
+            if let Some(key) = key.as_mut().filter(|key| key.history_id.is_none()) {
+                key.history_id = crate::history::file_id(path).ok().flatten();
+            }
         }
         Ok(Self::with_pooled(conn, token_key, history, key, stamp))
     }

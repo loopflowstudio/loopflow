@@ -1,0 +1,111 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/10] Emitting module LoopflowMobile
+[5/10] Compiling LoopflowMobile MobileReadyFeed.swift
+[6/11] Compiling LoopflowMobile SessionTranscriptCache.swift
+[7/12] Compiling LoopflowMobile TerminalReplies.swift
+[8/13] Emitting module LoopflowMac
+[8/12] Linking LoopflowMac
+[9/12] Applying LoopflowMac
+[11/15] Compiling LoopflowTests MobileReadyLiveTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/MobileReadyTests.swift:165:16: warning: 'online' mutated after capture by sendable closure
+151 |         var sends: [String] = []
+152 |         var reads = 0
+153 |         var online = true
+    |             `- note: variable defined here
+154 |         let feed = phone(connected: { online }, submit: { value, _, _ in
+    |                                     | `- note: capturing use
+    |                                     `- note: variable captured by sendable closure
+155 |             sends.append(value)
+156 |             if sends.count == 2 { throw URLError(.networkConnectionLost) }
+    :
+163 |         online = false
+164 |         await feed.answer("land", at: target)
+165 |         online = true
+    |                `- warning: 'online' mutated after capture by sendable closure
+166 |         feed.apply([try live(removeLand: true)])
+167 |         await feed.answer("land", at: target)
+[12/15] Compiling LoopflowTests MobileReadyTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/MobileReadyTests.swift:165:16: warning: 'online' mutated after capture by sendable closure
+151 |         var sends: [String] = []
+152 |         var reads = 0
+153 |         var online = true
+    |             `- note: variable defined here
+154 |         let feed = phone(connected: { online }, submit: { value, _, _ in
+    |                                     | `- note: capturing use
+    |                                     `- note: variable captured by sendable closure
+155 |             sends.append(value)
+156 |             if sends.count == 2 { throw URLError(.networkConnectionLost) }
+    :
+163 |         online = false
+164 |         await feed.answer("land", at: target)
+165 |         online = true
+    |                `- warning: 'online' mutated after capture by sendable closure
+166 |         feed.apply([try live(removeLand: true)])
+167 |         await feed.answer("land", at: target)
+[13/16] Compiling LoopflowTests TerminalRepliesTests.swift
+[14/16] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[14/16] Write Objects.LinkFileList
+[15/16] Linking LoopflowSwiftPackageTests
+Build complete! (12.50s)
+Test Suite 'Selected tests' started at 2026-12-15 14:59:57.586.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 14:59:57.587.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 14:59:57.588.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 14:59:57.588.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MobileReadyTests started.
+◇ Suite WorkAttentionTests started.
+◇ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() started.
+◇ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() started.
+◇ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() started.
+◇ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() started.
+◇ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() started.
+◇ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() started.
+◇ Test waitingUsesMachineStepAndGenerationEvenWhenQuestionsMatch() started.
+✔ Test waitingUsesMachineStepAndGenerationEvenWhenQuestionsMatch() passed after 0.070 seconds.
+✔ Suite WorkAttentionTests passed after 0.070 seconds.
+✔ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() passed after 0.081 seconds.
+✔ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() passed after 0.081 seconds.
+✔ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() passed after 0.082 seconds.
+✔ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() passed after 0.105 seconds.
+✔ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() passed after 0.106 seconds.
+✔ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() passed after 0.132 seconds.
+✔ Suite MobileReadyTests passed after 0.132 seconds.
+✔ Test run with 7 tests in 2 suites passed after 0.132 seconds.

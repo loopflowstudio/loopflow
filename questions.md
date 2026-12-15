@@ -19,3 +19,9 @@
 ## Pass 2
 
 - The active Run is still on code. Build through the terminal controller and its admission result here. Bind the fields and show local recovery in the mobile flow. Keep per-Work terminal records on the paired RemoteMobileClient so both the existing TaskFeed and links can use the same owner, including offline. Keep the Chat draft paths unchanged.
+
+## Pass 3
+
+- Keep the paired Machine’s unpresented checkpoints together in one protected checkpoints.json. An empty Waiting list still needs all their exact targets after relaunch. Reject duplicate keys and foreign or unreadable files before dispatch. Retire a pin when its settled result is presented. An explicit Dismiss also counts as presentation.
+- The active code Run owns the shared reply model, paired feed, persistence and transport checks. Leave the Waiting, no-Session and Chat view changes and screenshots on mobile. The existing Desktop dock resumes live choices after a waiting read.
+- Device evidence gap for 591524. iOS 26.2 Simulator returned nil for FileAttributeKey.protectionKey. The isolated control in .lf/scratch/protection.swift printed “none nil”, “complete nil”, “atomic-complete nil”. Backup exclusion, restoration and Forget passed. Keep the .complete assertion for a device run. Do not claim device lock behavior from the Simulator.

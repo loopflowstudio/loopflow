@@ -193,12 +193,13 @@ to review changes, read files and follow the workflow beside your conversation.
   attending it. The row can still appear if it groups attended children or
   matches a status filter.
 
-  When you stop attending the current Work, Desktop opens the nearest
-  attended ancestor or **All Work**. If you attend both **platform** and
-  **wire-server** above, **⌘W** on **wire-server** opens **platform**.
-  Press **⌘[** to return to your draft without attending **wire-server** again.
-  If the Machine refuses, Desktop undoes the attendance change. It also
-  reopens the previous page unless you've made another selection.
+  Unattending the current Work opens the nearest attended ancestor or
+  **All Work**. If you attend both **platform** and **wire-server** above,
+  **⌘W** on **wire-server** opens **platform**. Press **⌘[** to return to
+  your draft without attending **wire-server** again.
+
+  If the Machine refuses, Desktop restores attendance. It also reopens the
+  previous page unless you selected another page or reselected **All Work**.
   See [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
   that exact set: every unended Work across live reports in `waiting` state (an

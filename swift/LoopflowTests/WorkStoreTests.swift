@@ -60,15 +60,14 @@ struct WorkStoreTests {
         let walks = store.projection.entryWalks
         store.selectSidebarWork(parent, ordered: order, extending: false, toggling: false)
         #expect(store.canvas == .work(parent))
-        #expect(store.navigationTargets == order.map { .work($0) })
-        store.step(.back)
-        #expect(store.canvas == .work(child.id))
         #expect(store.sidebarEntries.map(\.id) == order)
         #expect(store.projection.entryWalks == walks)
 
         store.toggleSidebarBranch(parent)
-        #expect(store.sidebarEntries.last?.hidesActive == true)
-        store.step(.forward)
+        store.step(.back)
+        #expect(store.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
+        store.step(.back)
+        #expect(store.canvas == .allWork)
         #expect(store.sidebarEntries.last?.hidesActive == false)
         await store.flushPreferences()
     }
@@ -310,7 +309,6 @@ struct WorkStoreTests {
             #expect(!store.attendedWork.contains(work))
             #expect(!store.navigationTargets.contains(page))
             #expect(store.canvas == .allWork)
-            #expect(store.canvas.selection == nil)
 
             if navigateToAllWork { store.navigate(to: .init(place: .allWork)) }
             #expect(!(await closing.value))
@@ -318,7 +316,6 @@ struct WorkStoreTests {
             #expect(store.attendedWork.contains(work))
             #expect(store.navigationTargets.contains(page))
             #expect(store.canvas == (navigateToAllWork ? .allWork : page))
-            #expect(store.canvas.selection == (navigateToAllWork ? nil : .work(work)))
             #expect(store.canSetAttended(work))
             #expect(store.notices.current?.text == "Unattend · Owner refused the change")
         }

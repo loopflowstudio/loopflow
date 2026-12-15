@@ -2,7 +2,7 @@
 //! inline; only a bounded reading scope retains answers and dependencies.
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
@@ -1213,16 +1213,16 @@ pub fn active() -> bool {
 
 /// Resolve a proposed file edit through the ordinary readers without publishing
 /// the draft in the serving Machine's observation cache.
-pub(crate) fn preview_files<T>(files: &BTreeMap<PathBuf, String>, read: impl FnOnce() -> T) -> T {
+pub(crate) fn preview_file<T>(path: &Path, text: &str, read: impl FnOnce() -> T) -> T {
     let cache = Cache::default();
-    let now = SystemTime::now();
-    for (path, text) in files {
-        let fact = Fact::File(absolute(path));
-        cache.entries.lock().expect("private preview cache").insert(
-            fact.clone(),
-            FactSlot::new(fact, Entry::new(Some(Answer::File(Ok(text.clone()))), now)),
-        );
-    }
+    let fact = Fact::File(absolute(path));
+    cache.entries.lock().expect("private preview cache").insert(
+        fact.clone(),
+        FactSlot::new(
+            fact,
+            Entry::new(Some(Answer::File(Ok(text.to_owned()))), SystemTime::now()),
+        ),
+    );
     Arc::new(cache).read_once(read)
 }
 

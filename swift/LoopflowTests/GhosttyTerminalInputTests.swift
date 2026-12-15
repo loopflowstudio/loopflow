@@ -199,10 +199,12 @@ struct GhosttyTerminalMountTests {
         let pool = GhosttySurfacePool()
         let identity = TerminalIdentity.shell("remount-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let terminal = pool.view(for: identity)
+        // A split can propose a fractional width that AppKit aligns to a pixel.
         let content = GhosttyTerminalView(
-            workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"], env: [:],
+            workingDirectory: terminalTemporaryDirectory().path, argv: ["/bin/cat"], env: [:],
             terminal: identity, surfacePool: pool
         )
+        .padding(.trailing, 0.1)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 400),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let root = NSView(frame: window.contentLayoutRect)
@@ -218,6 +220,8 @@ struct GhosttyTerminalMountTests {
         try await Task.sleep(for: .milliseconds(100))
         let surface = try #require(terminal.surface)
         #expect(terminal.window === window)
+        #expect(terminal.frame.size == root.bounds.size)
+        #expect(terminal.surfaceResizeCount == 1)
 
         // A split mounts its new subtree before SwiftUI retires the old subtree.
         let newMount = NSHostingView(rootView: AnyView(content))
@@ -242,6 +246,12 @@ struct GhosttyTerminalMountTests {
         #expect(terminal.window === window)
         #expect(terminal.isDescendant(of: newMount))
         #expect(terminal.surface == surface)
+        #expect(terminal.surfaceResizeCount == 1)
+
+        newMount.setFrameSize(NSSize(width: 480, height: 400))
+        root.layoutSubtreeIfNeeded()
+        #expect(terminal.frame.size == newMount.bounds.size)
+        #expect(terminal.surfaceResizeCount == 2)
     }
 }
 

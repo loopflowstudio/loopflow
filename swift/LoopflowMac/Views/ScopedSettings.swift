@@ -4,7 +4,7 @@ import Loopflow
 import SwiftUI
 
 struct ScopedSettings: View {
-    @Bindable var model: ScopedSettingsModel
+    let model: ScopedSettingsModel
     let pane: SettingsPane
     let checkouts: [String]
     let projects: SettingsProjects
@@ -101,18 +101,13 @@ struct ScopedSettings: View {
                 if let file = model.file {
                     SettingsGroup {
                         if pane == .project {
-                            Text(file.readPath).font(Typography.mono).foregroundStyle(palette.textSecondary).textSelection(.enabled)
+                            Text(file.path).font(Typography.mono).foregroundStyle(palette.textSecondary).textSelection(.enabled)
                         }
                         Button(pane == .project ? "Open file…" : "Open ~/.lf/config.yaml") {
                             openFile(file)
                         }
-                        .help(file.readPath)
+                        .help(file.path)
                         .settingsRow(highlightedFileKey, highlighted: highlightedKey)
-                        if file.readPath != file.path {
-                            SettingRow("First change saves to") {
-                                Text(file.path).font(Typography.mono).textSelection(.enabled)
-                            }
-                        }
                     }
                 }
             } else if model.reading.isLoading { ProgressView("Loading settings") }
@@ -150,13 +145,6 @@ struct ScopedSettings: View {
             } else {
                 SettingProvenance(title: definition.title, value: definition.displayText(for: effective.value), effective: effective, definition: definition)
                     .settingsRow(key, highlighted: highlightedKey)
-                if key == "machine", model.work.target == .general {
-                    Text("Machine placement is a personal preference.").foregroundStyle(palette.textSecondary)
-                    if let owner = scope.files.first(where: { $0.owner?.isWave == model.destination.isWave &&
-                        $0.owner != .personalGlobal && $0.slots[key] != nil })?.owner {
-                        Button("Switch Save in to \(owner.title)") { model.destination = owner }
-                    }
-                }
             }
         }
     }
@@ -192,14 +180,6 @@ struct ScopedSettings: View {
                 Button("Inspect general work") { model.work.target = .general }
             }
             if let checkout = model.work.checkout {
-                let owners = model.reading.value?.files.compactMap(\.owner).filter {
-                    $0 != .personalGlobal && $0.isWave == (model.work.wave != nil)
-                } ?? []
-                if !owners.isEmpty {
-                    SettingsPicker(title: "Save in", value: model.destination.title, selection: $model.destination) {
-                        ForEach(owners) { Text($0.title).tag($0) }
-                    }
-                }
                 SettingsTargetPicker(model: model, checkout: checkout).id(checkout)
             }
         }

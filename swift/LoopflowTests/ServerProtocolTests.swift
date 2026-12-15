@@ -545,6 +545,7 @@ struct ServerProtocolTests {
 
     @Test func plainRequestsMatchTheSharedFixtures() throws {
         let personal = JSONValue.object(["kind": .string("personal_global")])
+        let wave = JSONValue.object(["kind": .string("personal_wave"), "repo": .string("/project"), "wave": .string("product")])
         let session = "session_00000000000040008000000000000000"
         let directory = "/Users/test/code/loopflow"
         let operations: [(String, ServerOperation)] = [
@@ -554,7 +555,7 @@ struct ServerProtocolTests {
             ("config_theme", .config(.configTheme(value: nil))),
             ("config_scope", .read(.configScope(directory: directory, workId: nil, target: .general))),
             ("config_preview", .config(.configPreview(destination: personal, key: "key", expected: [], change: .set("value")))),
-            ("config_promote", .config(.configPromote(destination: personal, key: "key", work: nil, action: .dismiss))),
+            ("config_promote", .config(.configPromote(destination: wave, key: "context.diff", work: nil, action: .preview))),
             ("creation_get", .read(.creationGet(requestID: "creation-1", task: nil, machine: nil))),
             ("machine_doctor", .read(.machineDoctor)),
             ("machine_ls", .read(.machineLs)),

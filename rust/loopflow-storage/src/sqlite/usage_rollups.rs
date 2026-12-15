@@ -257,22 +257,26 @@ impl SqliteStore {
         };
         // A Personal cursor can race the sync worker. Serialize snapshots in
         // publication order, without holding the planning connection to scan.
-        let mut published = self
-            .history
-            .rolled_up
-            .lock()
-            .expect("rollup stamp poisoned");
+        let mut rollups = self.history.rollups.lock().expect("rollups poisoned");
         let stamp = crate::history::FileStamp::read(&path);
-        if published.as_ref() == Some(&stamp) {
+        if rollups.published.as_ref() == Some(&stamp) {
             return Ok(());
         }
         let machine = self.saved_local_machine()?.id;
-        let Some((generation, mut current)) = self.history.rollup_reader.read(&path, |conn| {
-            optional_history(|| derive(conn, &path, &machine))
-        })?
-        else {
-            return Ok(());
-        };
+        let reader = crate::history::reader(&mut rollups.reader, &path)?;
+        if let Some((generation, current)) = optional_history(|| derive(reader, &path, &machine))? {
+            self.publish_rollups(&machine, &generation, current)?;
+            rollups.published = Some(stamp);
+        }
+        Ok(())
+    }
+
+    fn publish_rollups(
+        &self,
+        machine: &MachineId,
+        generation: &str,
+        mut current: HashMap<RollupKey, UsageRollupState>,
+    ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut changed = Vec::new();
         let mut stamps = Vec::new();
@@ -283,8 +287,8 @@ impl SqliteStore {
             ))?;
             let mut stored = query.query([machine.as_str()])?;
             while let Some(row) = stored.next()? {
-                let key = bucket_key(row, &machine)?;
-                let covered = row.get_ref(4)?.as_str().ok() == Some(generation.as_str());
+                let key = bucket_key(row, machine)?;
+                let covered = row.get_ref(4)?.as_str().ok() == Some(generation);
                 let next = match current.remove(&key) {
                     Some(next) => next,
                     None if covered => UsageRollupState::default(),
@@ -298,12 +302,11 @@ impl SqliteStore {
             }
         }
         if changed.is_empty() && current.is_empty() && stamps.is_empty() {
-            *published = Some(stamp);
             return Ok(());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for (key, state) in changed.into_iter().chain(current) {
-            save(&tx, &key, &state, WriteOrigin::Local, Some(&generation))?;
+            save(&tx, &key, &state, WriteOrigin::Local, Some(generation))?;
         }
         if !stamps.is_empty() {
             let mut stamp = tx.prepare_cached(&format!(
@@ -316,7 +319,6 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
-        *published = Some(stamp);
         Ok(())
     }
 }
@@ -512,6 +514,20 @@ fn usage_window(scope: Option<&WorkId>) -> String {
 }
 
 impl SqliteStore {
+    fn usage_snapshot<T>(
+        &self,
+        path: &Path,
+        read: impl FnOnce(&Connection) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        let mut slot = self
+            .history
+            .usage_reader
+            .lock()
+            .expect("usage reader poisoned");
+        let snapshot = crate::history::reader(&mut slot, path)?.savepoint()?;
+        read(&snapshot)
+    }
+
     /// Spend under any Work ID, including My Work and Org Areas that are
     /// outside repository-relative selectors.
     pub fn work_spend(&self, id: &WorkId) -> StoreResult<WorkSpend> {
@@ -520,10 +536,9 @@ impl SqliteStore {
                 machines: Vec::new(),
             });
         };
-        self.history.usage_reader.read(&path, |conn| {
-            let snapshot = conn.savepoint()?;
+        self.usage_snapshot(&path, |snapshot| {
             Ok(WorkSpend {
-                machines: subtree_spend(&snapshot, &path, id)?,
+                machines: subtree_spend(snapshot, &path, id)?,
             })
         })
     }
@@ -534,10 +549,9 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(TokenUsage::UNREPORTED);
         };
-        let usage = self.history.usage_reader.read(&path, |conn| {
-            let snapshot = conn.savepoint()?;
+        let usage = self.usage_snapshot(&path, |snapshot| {
             optional_history(|| {
-                attach_history(&snapshot, &path)?;
+                attach_history(snapshot, &path)?;
                 let sql =
                     format!("SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1");
                 Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
@@ -823,7 +837,7 @@ mod tests {
 
             // If the cursor can overtake the background scan, force that order.
             // Otherwise let the older publication finish before the cursor's.
-            let can_overtake = cursor.history.rolled_up.try_lock().is_ok();
+            let can_overtake = cursor.history.rollups.try_lock().is_ok();
             let hold_background = can_overtake.then_some(resume);
             cursor.refresh_local_usage_rollups().unwrap();
             drop(hold_background);
@@ -880,19 +894,14 @@ mod tests {
         drop(store);
 
         let check = || {
-            for reader in [&history.rollup_reader, &history.usage_reader] {
-                reader
-                    .read(&path, |conn| {
-                        assert!(conn.is_readonly(rusqlite::MAIN_DB)?);
-                        let query_only: bool =
-                            conn.pragma_query_value(None, "query_only", |row| row.get(0))?;
-                        assert!(query_only);
-                        let error = conn.execute("CREATE TEMP TABLE probe(x)", []).unwrap_err();
-                        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::ReadOnly));
-                        Ok(())
-                    })
-                    .unwrap();
-            }
+            let check_reader = |slot: &mut Option<crate::history::HistoryReader>| {
+                let conn = crate::history::reader(slot, &path).unwrap();
+                assert!(conn.is_readonly(rusqlite::MAIN_DB).unwrap());
+                let error = conn.execute("CREATE TEMP TABLE probe(x)", []).unwrap_err();
+                assert_eq!(error.sqlite_error_code(), Some(ErrorCode::ReadOnly));
+            };
+            check_reader(&mut history.rollups.lock().unwrap().reader);
+            check_reader(&mut history.usage_reader.lock().unwrap());
         };
         check();
         let opened = thread_opens();

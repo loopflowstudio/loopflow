@@ -136,7 +136,7 @@ pub struct SqliteStore {
     pub token_key: token_crypto::TokenKeySource,
     #[cfg(not(feature = "test-support"))]
     pub(crate) token_key: token_crypto::TokenKeySource,
-    /// This connection's writer of `history.db`, opened at its first write.
+    /// Shared readers and writer for the history beside this store.
     #[cfg(feature = "test-support")]
     pub history: Arc<crate::history::HistoryFile>,
     #[cfg(not(feature = "test-support"))]

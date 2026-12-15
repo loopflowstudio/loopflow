@@ -267,8 +267,14 @@ struct WorkOutlinerTable: NSViewRepresentable {
                 advanceHeightEpoch(resetDisplayedHeights: false)
             }
 
+            var rowsToRefresh = IndexSet(integersIn: table.visibleRowIndices(limit: totalRowCount))
+            table.enumerateAvailableRowViews { _, rowIndex in
+                if rowIndex >= 0 && rowIndex < totalRowCount {
+                    rowsToRefresh.insert(rowIndex)
+                }
+            }
             var changedHeights = IndexSet()
-            for rowIndex in table.visibleRowIndices(limit: totalRowCount) {
+            for rowIndex in rowsToRefresh {
                 refreshVisibleRow(
                     rowIndex,
                     in: table,
@@ -425,6 +431,9 @@ struct WorkOutlinerTable: NSViewRepresentable {
             scroll.reflectScrolledClipView(scroll.contentView)
             isRestoringProgrammatically = false
             restoringOffset = nil
+            if verifiedRowsAtCurrentEpoch < totalRowCount {
+                syncVisibleRowHeightsIfNeeded()
+            }
         }
 
         private func handleBoundsDidChange() {
@@ -987,7 +996,8 @@ private final class OutlinerRowView: NSTableCellView {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        attendanceButton.resetHover()
+        workButton.prepareForReuse()
+        attendanceButton.prepareForReuse()
     }
 
     func hitTestInteractive(_ pointInCell: NSPoint) -> NSView? {
@@ -1039,8 +1049,7 @@ private final class OutlinerRowView: NSTableCellView {
         label.textColor = tablePalette.textSecondary
         let lines = maxLines ?? 0
         if label.maximumNumberOfLines != lines { label.maximumNumberOfLines = lines }
-        let breakMode: NSLineBreakMode = maxLines != nil ? .byTruncatingTail : .byWordWrapping
-        if label.lineBreakMode != breakMode { label.lineBreakMode = breakMode }
+        if label.lineBreakMode != .byWordWrapping { label.lineBreakMode = .byWordWrapping }
         label.cell?.truncatesLastVisibleLine = maxLines != nil
         if label.toolTip != tooltip { label.toolTip = tooltip }
         if label.isHidden { label.isHidden = false }
@@ -1208,6 +1217,12 @@ private final class OutlinerWorkButton: NSControl {
         updateFocusRingFrame(size: bounds.size)
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        trackingMouseDown = false
+        focusRingLayer.isHidden = true
+    }
+
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted { focusRingLayer.isHidden = false }
@@ -1328,7 +1343,9 @@ private final class OutlinerAttendanceButton: NSButton {
         }
     }
 
-    func resetHover() {
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        focusRingLayer.isHidden = true
         guard isHovered else { return }
         isHovered = false
         applyVisualState()

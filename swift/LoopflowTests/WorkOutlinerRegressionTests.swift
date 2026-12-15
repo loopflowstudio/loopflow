@@ -8,6 +8,21 @@ import ViewInspector
 @testable import Loopflow
 @testable import LoopflowMac
 
+@MainActor @Observable
+private final class OutlinerThemeModel {
+    var palette: LoopflowPalette = .dark
+}
+
+private struct OutlinerThemeHost: View {
+    let store: WorkStore
+    let model: OutlinerThemeModel
+
+    var body: some View {
+        WorkOutlinerView(store: store)
+            .environment(\.palette, model.palette)
+    }
+}
+
 @MainActor
 @Suite(.serialized)
 struct WorkOutlinerRegressionTests {
@@ -634,6 +649,78 @@ struct WorkOutlinerRegressionTests {
         #expect(store.switcher.mode == nil)
         #expect(store.switcher.results.isEmpty && store.switcher.rows.isEmpty)
         #expect(filter.currentEditor() === window.firstResponder)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func outlinerRefreshesPreparedOffscreenRowsAndWrapsTwoLineStateLabels() async throws {
+        let fixture = try WorkFixtureTransport(workCount: 80, nestedTail: false)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try seedWorkCache(await fixture.snapshot(), in: directory)
+        let store = WorkStore(transport: fixture, directory: directory)
+        store.navigate(to: .init(place: .allWork))
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange {
+                store.machines.count == 2 && store.machines.keys.allSatisfy { store.isLive($0) }
+            }
+
+            let themeModel = OutlinerThemeModel()
+            let (window, host) = mountWindow(
+                OutlinerThemeHost(store: store, model: themeModel),
+                size: CGSize(width: 1150, height: 600)
+            )
+            defer { teardownWindow(window) }
+            flushLayout(window)
+
+            let scroll = try #require(host.tallestScrollView)
+            let table = try #require(scroll.documentView as? NSTableView)
+
+            // 1. State labels with maxLines == 2 keep word-wrapping enabled so line 2 renders before tail truncation.
+            let waitingWork = try #require(store.projection.waiting.first?.work)
+            let waitingRow = try #require(store.projection.entries(.all).firstIndex { $0.id == waitingWork })
+            let waitingCell = try #require(table.view(atColumn: 0, row: waitingRow, makeIfNecessary: false))
+            let stateLabel = try #require(waitingCell.firstDescendant(ofType: NSTextField.self) {
+                !$0.isEditable && !$0.isHidden && $0.maximumNumberOfLines == 2
+            })
+            #expect(stateLabel.lineBreakMode == .byWordWrapping)
+            #expect(stateLabel.cell?.truncatesLastVisibleLine == true)
+
+            // 2. Offscreen prepared rows (AppKit responsive scrolling overdraw) update on theme switch and live evidence.
+            scrollTo(200, in: scroll, window: window)
+            let visibleRange = table.rows(in: table.visibleRect)
+            let preparedRow = visibleRange.location + visibleRange.length + 2
+            let preparedCell = try #require(table.view(atColumn: 0, row: preparedRow, makeIfNecessary: true))
+            #expect(!NSLocationInRange(preparedRow, visibleRange))
+
+            themeModel.palette = .light
+            flushLayout(window)
+            let expectedLightText = NSColor(LoopflowPalette.light.text).usingColorSpace(.sRGB)
+            let preparedTitle = try #require(preparedCell.firstDescendant(ofType: NSTextField.self) {
+                !$0.isEditable && !$0.isHidden && !$0.stringValue.isEmpty
+            })
+            #expect(preparedTitle.textColor?.usingColorSpace(.sRGB) == expectedLightText)
+
+            let preparedWork = store.projection.entries(.all)[preparedRow].id
+            let laptopId = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
+            let state = try #require(store.machines[laptopId]?.state)
+            var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+            var works = try #require(body["works"] as? [[String: Any]])
+            var template = try #require(works.first)
+            template["work_id"] = preparedWork.rawValue
+            template["sentence"] = "Prepared row updated live."
+            works.append(template)
+            body["works"] = works
+            let updated = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
+            await fixture.publishState(.live(value: updated), to: laptopId)
+            try await awaitWorkChange {
+                store.projection.states[preparedWork]?.contains { $0.value.sentence == "Prepared row updated live." } == true
+            }
+            flushLayout(window)
+            #expect(visibleStaticLabels(in: preparedCell).contains("Prepared row updated live."))
+        }
     }
 
     /// Opt-in paired benchmark matching the 81791a22f9 synthetic baseline table in `.lf/scratch/plan.md`.

@@ -2,16 +2,151 @@ import LoopflowDesign
 import Loopflow
 import SwiftUI
 
+struct WorkRowPresentation: Equatable {
+    struct StateItem: Equatable {
+        let id: String
+        let text: String
+        let maxLines: Int?
+        let tooltip: String?
+        let evidence: String?
+
+        static func from(_ report: WorkTreeProjection.Report<WorkExecution>, showEvidence: Bool) -> Self {
+            let sentence = report.value.sentence
+            let evidenceText = workEvidence(report)
+            return Self(
+                id: report.machine,
+                text: sentence.hasPrefix("Checked out at /") ? "Checked out" : sentence,
+                maxLines: 2,
+                tooltip: "\(sentence) · \(evidenceText)",
+                evidence: showEvidence ? evidenceText : nil
+            )
+        }
+    }
+
+    struct FlowItem: Equatable {
+        let machine: String
+        let position: WorkTreeProjection.RunPosition?
+        let name: String?
+        let tooltip: String
+    }
+
+    struct CheckpointItem: Equatable {
+        let id: String
+        let question: String
+        let tooltip: String
+    }
+
+    struct Attendance: Equatable {
+        let workId: WorkId
+        let isAttended: Bool
+        let isEnabled: Bool
+
+        var symbol: String { isAttended ? "pin.slash" : "pin" }
+        var title: String { isAttended ? "Unattend" : "Attend" }
+    }
+
+    let id: ViewAddress.Place
+    let workId: WorkId?
+    let title: String
+    let subtitle: String?
+    let clampedDepth: Int
+    let states: [StateItem]
+    let flows: [FlowItem]
+    let checkpoints: [CheckpointItem]
+    let attendance: Attendance?
+
+    @MainActor
+    init(
+        entry: WorkTreeProjection.Entry,
+        store: WorkStore,
+        flowName: (WorkTreeProjection.RunPosition) -> String?
+    ) {
+        let reports = store.projection.states[entry.id] ?? []
+        let title = entry.work.title
+        let subtitle = entry.work.shortName.flatMap {
+            $0.caseInsensitiveCompare(title) != .orderedSame ? $0 : nil
+        }
+        var states: [StateItem] = []
+        var flows: [FlowItem] = []
+        var checkpoints: [CheckpointItem] = []
+        for report in reports {
+            states.append(.from(report, showEvidence: report.cachedAt != nil || reports.count > 1))
+            let evidence = workEvidence(report)
+            if let status = report.value.primaryRun {
+                let position = report.cachedAt == nil
+                    ? WorkTreeProjection.RunPosition(machine: report.machine, status: status)
+                    : nil
+                let name = position.flatMap(flowName)
+                flows.append(FlowItem(machine: report.machine, position: position, name: name, tooltip: evidence))
+            }
+            for checkpoint in report.value.checkpoints where checkpoint.answer == nil {
+                checkpoints.append(CheckpointItem(
+                    id: "\(report.machine):\(checkpoint.runStepId)",
+                    question: checkpoint.question,
+                    tooltip: evidence
+                ))
+            }
+        }
+        self.id = .work(entry.id)
+        self.workId = entry.id
+        self.title = title
+        self.subtitle = subtitle
+        self.clampedDepth = min(entry.depth, 5)
+        self.states = states
+        self.flows = flows
+        self.checkpoints = checkpoints
+        self.attendance = Attendance(
+            workId: entry.id,
+            isAttended: store.isAttended(entry.id),
+            isEnabled: store.canSetAttended(entry.id)
+        )
+    }
+
+    init(unbound place: ViewAddress.Place, title: String, detail: String) {
+        self.id = place
+        self.workId = nil
+        self.title = title
+        self.subtitle = nil
+        self.clampedDepth = 0
+        self.states = [StateItem(id: "unbound", text: detail, maxLines: nil, tooltip: nil, evidence: nil)]
+        self.flows = []
+        self.checkpoints = []
+        self.attendance = nil
+    }
+
+    @MainActor
+    init(
+        row: WorkTable.Row,
+        store: WorkStore,
+        flowName: (WorkTreeProjection.RunPosition) -> String?
+    ) {
+        switch row {
+        case .work(let entry):
+            self.init(entry: entry, store: store, flowName: flowName)
+        case .unbound(let place, let title, let detail):
+            self.init(unbound: place, title: title, detail: detail)
+        }
+    }
+}
+
 struct WorkOutlinerView: View {
     let store: WorkStore
     @State private var filter = WorkStatusFilter.all
     @State private var query = ""
+    @Environment(\.palette) private var palette
 
     private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
+        let _ = store.attendedWork
+        let _ = store.machines
         let entries = store.projection.entries(filter, search: search)
-        let rows = entries.map(WorkTable.Row.work) + unboundRows
+        let unbound = unboundRows
+        let isEmpty = entries.isEmpty && unbound.isEmpty
+        let fields = WorkTable.fields(entries: entries, unboundCount: unbound.count, projection: store.projection)
+        let columns = WorkTable.columns(for: fields)
+        let limits = store.projection.providerLimits
+
         VStack(alignment: .leading, spacing: Spacing.md) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.md) {
@@ -26,23 +161,40 @@ struct WorkOutlinerView: View {
             .padding(.horizontal, Spacing.paneInset)
             .padding(.top, Spacing.md)
 
-            ScrollView {
+            if !limits.isEmpty {
                 VStack(alignment: .leading, spacing: Spacing.md) {
-                    let limits = store.projection.providerLimits
                     ForEach(limits.indices, id: \.self) { index in
                         let report = limits[index]
                         InlineCallout(report.value.sentence, detail: workEvidence(report), tone: .warning)
                     }
-                    if rows.isEmpty {
-                        StateView(search.isEmpty ? "No Work in this view" : "No matching Work", compact: true)
-                    } else {
-                        WorkTable(store: store, rows: rows)
-                    }
                 }
                 .padding(.horizontal, Spacing.paneInset)
-                .padding(.bottom, Spacing.md)
             }
-            .workVisitScroll(store, canvas: .allWork)
+
+            VStack(alignment: .leading, spacing: 0) {
+                if !isEmpty {
+                    DataTableHeader(columns: columns)
+                        .padding(.horizontal, Spacing.paneInset)
+                }
+                ZStack(alignment: .topLeading) {
+                    WorkOutlinerTable(
+                        store: store,
+                        entries: entries,
+                        unboundRows: unbound,
+                        fields: fields,
+                        tablePalette: OutlinerTablePalette(palette)
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(isEmpty ? 0 : 1)
+                    .allowsHitTesting(!isEmpty)
+                    .accessibilityHidden(isEmpty)
+
+                    if isEmpty {
+                        StateView(search.isEmpty ? "No Work in this view" : "No matching Work", compact: true)
+                            .padding(.horizontal, Spacing.paneInset)
+                    }
+                }
+            }
         }
     }
 
@@ -96,20 +248,53 @@ struct WorkTable: View {
         }
     }
 
-    enum Field: String { case work = "Work", state = "State", flow = "Flow", checkpoints = "Checkpoints", attendance = "" }
+    enum Field: String {
+        case work = "Work"
+        case state = "State"
+        case flow = "Flow"
+        case checkpoints = "Checkpoints"
+        case attendance = ""
+
+        var fixedWidth: CGFloat? { self == .attendance ? HitTarget.minimum : nil }
+    }
 
     let store: WorkStore
     let rows: [Row]
     var compact = false
     @Environment(\.palette) private var palette
 
-    var body: some View {
-        DataTable(rows, columns: fields.map { field in
-            .init(field, field.rawValue, width: field == .attendance ? HitTarget.minimum : nil)
-        }, cell: cell)
+    static func columns(for fields: [Field]) -> [DataTableColumn<Field>] {
+        fields.map { .init($0, $0.rawValue, width: $0.fixedWidth) }
     }
 
-    private var fields: [Field] {
+    static func fields(
+        entries: [WorkTreeProjection.Entry],
+        unboundCount: Int,
+        projection: WorkTreeProjection,
+        compact: Bool = false
+    ) -> [Field] {
+        var hasState = unboundCount > 0
+        var hasFlow = false
+        var hasCheckpoints = false
+        let hasWork = !entries.isEmpty
+        for entry in entries {
+            guard let reports = projection.states[entry.id], !reports.isEmpty else { continue }
+            hasState = true
+            if !compact {
+                for report in reports {
+                    if !hasFlow && report.value.primaryRun != nil { hasFlow = true }
+                    if !hasCheckpoints && report.value.checkpoints.contains(where: { $0.answer == nil }) {
+                        hasCheckpoints = true
+                    }
+                }
+            }
+            if hasState && (compact || (hasFlow && hasCheckpoints)) { break }
+        }
+        return assembleFields(hasState: hasState, hasFlow: hasFlow, hasCheckpoints: hasCheckpoints,
+                              hasWork: hasWork, compact: compact)
+    }
+
+    static func fields(rows: [Row], projection: WorkTreeProjection, compact: Bool = false) -> [Field] {
         var hasState = false
         var hasFlow = false
         var hasCheckpoints = false
@@ -118,15 +303,33 @@ struct WorkTable: View {
             switch row {
             case .work(let entry):
                 hasWork = true
-                for report in store.projection.states[entry.id] ?? [] {
+                if let reports = projection.states[entry.id], !reports.isEmpty {
                     hasState = true
-                    hasFlow = hasFlow || report.value.primaryRun != nil
-                    hasCheckpoints = hasCheckpoints || report.value.checkpoints.contains { $0.answer == nil }
+                    if !compact {
+                        for report in reports {
+                            if !hasFlow && report.value.primaryRun != nil { hasFlow = true }
+                            if !hasCheckpoints && report.value.checkpoints.contains(where: { $0.answer == nil }) {
+                                hasCheckpoints = true
+                            }
+                        }
+                    }
                 }
             case .unbound:
                 hasState = true
             }
+            if hasWork && hasState && (compact || (hasFlow && hasCheckpoints)) { break }
         }
+        return assembleFields(hasState: hasState, hasFlow: hasFlow, hasCheckpoints: hasCheckpoints,
+                              hasWork: hasWork, compact: compact)
+    }
+
+    private static func assembleFields(
+        hasState: Bool,
+        hasFlow: Bool,
+        hasCheckpoints: Bool,
+        hasWork: Bool,
+        compact: Bool
+    ) -> [Field] {
         var fields: [Field] = [.work]
         if hasState { fields.append(.state) }
         if hasFlow && !compact { fields.append(.flow) }
@@ -135,11 +338,17 @@ struct WorkTable: View {
         return fields
     }
 
+    var body: some View {
+        DataTable(rows, columns: Self.columns(for: Self.fields(rows: rows, projection: store.projection, compact: compact)),
+                  cell: cell)
+    }
+
     @ViewBuilder private func cell(_ row: Row, _ field: Field) -> some View {
+        let presentation = WorkRowPresentation(row: row, store: store, flowName: { _ in nil })
         switch row {
-        case .unbound(_, let title, let detail):
+        case .unbound(_, _, let detail):
             switch field {
-            case .work: link(row.id, title: title, subtitle: nil, depth: 0)
+            case .work: link(presentation)
             case .state: Text(verbatim: detail).foregroundStyle(palette.textSecondary)
             default: Color.clear
             }
@@ -147,17 +356,19 @@ struct WorkTable: View {
             let reports = store.projection.states[entry.id] ?? []
             switch field {
             case .work:
-                link(row.id, title: entry.work.title, subtitle: entry.work.shortName, depth: entry.depth)
+                link(presentation)
                     .contextMenu { attendance(entry.id) }
             case .state:
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     ForEach(reports, id: \.machine) { report in
-                        let sentence = report.value.sentence
-                        Text(verbatim: sentence.hasPrefix("Checked out at /") ? "Checked out" : sentence)
-                            .lineLimit(2)
-                            .help("\(sentence) · \(workEvidence(report))")
-                        if report.cachedAt != nil || reports.count > 1 {
-                            Text(workEvidence(report)).font(Typography.meta)
+                        let item = WorkRowPresentation.StateItem.from(
+                            report, showEvidence: report.cachedAt != nil || reports.count > 1
+                        )
+                        Text(verbatim: item.text)
+                            .lineLimit(item.maxLines)
+                            .help(item.tooltip ?? "")
+                        if let evidence = item.evidence {
+                            Text(evidence).font(Typography.meta)
                         }
                         if compact {
                             if report.value.primaryRun != nil {
@@ -183,29 +394,28 @@ struct WorkTable: View {
                 .foregroundStyle(palette.textSecondary)
             case .checkpoints:
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    ForEach(reports, id: \.machine) { report in
-                        ForEach(report.value.checkpoints.filter { $0.answer == nil }, id: \.runStepId) { checkpoint in
-                            Text(checkpoint.question).help(workEvidence(report))
-                        }
+                    ForEach(presentation.checkpoints, id: \.id) { checkpoint in
+                        Text(checkpoint.question).help(checkpoint.tooltip)
                     }
                 }
                 .foregroundStyle(palette.textSecondary)
             case .attendance:
-                let attended = store.isAttended(entry.id)
-                RexIconButton(attended ? "pin.slash" : "pin", attended ? "Unattend" : "Attend") {
-                    setAttendance(entry.id, attended: attended)
+                if let attendance = presentation.attendance {
+                    RexIconButton(attendance.symbol, attendance.title) {
+                        setAttendance(attendance.workId, attended: attendance.isAttended)
+                    }
+                    .disabled(!attendance.isEnabled)
                 }
-                .disabled(!store.canSetAttended(entry.id))
             }
         }
     }
 
-    private func link(_ selection: ViewAddress.Place, title: String, subtitle: String?, depth: Int) -> some View {
-        let indent = CGFloat(min(depth, 5)) * Spacing.sm
-        return Button { store.navigate(to: .init(place: selection)) } label: {
+    private func link(_ presentation: WorkRowPresentation) -> some View {
+        let indent = CGFloat(presentation.clampedDepth) * Spacing.sm
+        return Button { store.navigate(to: .init(place: presentation.id)) } label: {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(verbatim: title).foregroundStyle(palette.text)
-                if let subtitle, subtitle.caseInsensitiveCompare(title) != .orderedSame {
+                Text(verbatim: presentation.title).foregroundStyle(palette.text)
+                if let subtitle = presentation.subtitle {
                     Text(verbatim: subtitle).font(Typography.meta).foregroundStyle(palette.textSecondary)
                 }
             }
@@ -213,7 +423,7 @@ struct WorkTable: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(title)
+        .help(presentation.title)
         .padding(.leading, indent)
     }
 

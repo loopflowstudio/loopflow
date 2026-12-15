@@ -14,7 +14,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use rusqlite::Connection;
 
 use crate::history::HistoryFile;
-use crate::StoreResult;
 
 /// Prepared statement LRU cache size per pooled connection (rusqlite default is 16).
 pub(crate) const STATEMENT_CACHE_CAPACITY: usize = 256;
@@ -102,7 +101,7 @@ fn is_accessible(path: &Path, mode: PoolMode) -> bool {
 
 /// Plain readers share connections with validated readers. A floor check alone
 /// cannot establish schema integrity or that every shared migration was applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Validation {
     ReaderFloor,
     Current,
@@ -111,11 +110,16 @@ pub(crate) enum Validation {
 /// What a pooled connection last validated against this binary's schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ValidatedStamp {
-    data_version: i64,
-    schema: (i64, i64, i64),
-    validation: Validation,
+    ledger: (i64, i64),
+    schema: Option<ValidatedSchema>,
     /// Plaintext provider tokens were already checked/migrated on this DB.
     pub(crate) tokens_migrated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ValidatedSchema {
+    data_version: i64,
+    schema_version: i64,
 }
 
 pub(crate) struct PooledConn {
@@ -281,30 +285,32 @@ fn idle_count(path: &Path, mode: PoolMode) -> usize {
         .unwrap_or(0)
 }
 
-/// Fast-path checkout validation:
-/// 1. `PRAGMA data_version` (<1 µs shm read): unchanged means no other
-///    connection committed anything since this connection last validated.
-/// 2. If `data_version` changed, check `(PRAGMA schema_version,
-///    schema_migrations count & max rowid)` (<5 µs): unchanged means no DDL
-///    or data-only migration occurred.
 pub(crate) fn is_stamp_fresh(
     conn: &Connection,
     stamp: &mut ValidatedStamp,
     required: Validation,
 ) -> bool {
-    if stamp.validation < required {
-        return false;
+    // Reader floors are recorded by appending to the ledger. Check it directly
+    // so ordinary writes cost no extra statements. Leave any stronger schema
+    // stamp untouched: a later validated reader still needs to detect DDL.
+    if required == Validation::ReaderFloor {
+        return ledger_fingerprint(conn).ok() == Some(stamp.ledger);
     }
+    let Some(schema) = &mut stamp.schema else {
+        return false;
+    };
     let Ok(data_version) = read_data_version(conn) else {
         return false;
     };
-    if data_version == stamp.data_version {
+    if data_version == schema.data_version {
         return true;
     }
-    if read_schema_fingerprint(conn).ok() != Some(stamp.schema) {
+    if read_schema_version(conn).ok() != Some(schema.schema_version)
+        || ledger_fingerprint(conn).ok() != Some(stamp.ledger)
+    {
         return false;
     }
-    stamp.data_version = data_version;
+    schema.data_version = data_version;
     true
 }
 
@@ -315,29 +321,36 @@ pub(crate) fn stamp_for(
     validation: Validation,
     tokens_migrated: bool,
 ) -> Option<ValidatedStamp> {
+    let schema = match validation {
+        Validation::ReaderFloor => None,
+        Validation::Current => Some(ValidatedSchema {
+            data_version: read_data_version(conn).ok()?,
+            schema_version: read_schema_version(conn).ok()?,
+        }),
+    };
     Some(ValidatedStamp {
-        data_version: read_data_version(conn).ok()?,
-        schema: read_schema_fingerprint(conn).ok()?,
-        validation,
+        ledger: ledger_fingerprint(conn).ok()?,
+        schema,
         tokens_migrated,
     })
 }
 
-fn read_data_version(conn: &Connection) -> StoreResult<i64> {
-    Ok(conn.pragma_query_value(None, "data_version", |row| row.get(0))?)
+fn read_data_version(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.pragma_query_value(None, "data_version", |row| row.get(0))
 }
 
-fn read_schema_fingerprint(conn: &Connection) -> StoreResult<(i64, i64, i64)> {
-    let schema_version: i64 = conn.pragma_query_value(None, "schema_version", |row| row.get(0))?;
+fn read_schema_version(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.pragma_query_value(None, "schema_version", |row| row.get(0))
+}
+
+fn ledger_fingerprint(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
     // Separate aggregates let SQLite use its count shortcut and a last-row
-    // lookup instead of walking the entire ledger after each ordinary commit.
-    let (count, max_rowid): (i64, i64) = conn.query_row(
+    // lookup instead of walking the entire ledger.
+    let mut stmt = conn.prepare_cached(
         "SELECT (SELECT COUNT(*) FROM schema_migrations),
                 COALESCE((SELECT MAX(rowid) FROM schema_migrations), 0)",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    Ok((schema_version, count, max_rowid))
+    stmt.query_row([], |row| Ok((row.get(0)?, row.get(1)?)))
 }
 
 #[cfg(test)]
@@ -602,6 +615,50 @@ mod tests {
         .unwrap();
         assert_eq!(conn_handle(&after_ddl), handle);
         after_ddl.health_check().unwrap();
+    }
+
+    #[test]
+    fn ordinary_writes_do_not_add_reader_checkout_statements() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        let writer = Connection::open(&path).unwrap();
+        crate::instrumentation::enable_request_tracing();
+        let read = || drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
+        read();
+        let (_, idle) = crate::instrumentation::capture(read);
+        let rows = writer
+            .execute("UPDATE machines SET observed_at = observed_at + 1", [])
+            .unwrap();
+        assert!(rows > 0);
+        let (_, changed) = crate::instrumentation::capture(read);
+        assert_eq!(idle.statements, 1);
+        assert_eq!(changed.statements, idle.statements);
+    }
+
+    #[test]
+    fn a_plain_checkout_cannot_hide_ddl_from_a_validated_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        let validated = || {
+            SqliteStore::open_read_only_validated(
+                &path,
+                true,
+                false,
+                &test_fixture::build(),
+                &test_fixture::observers(),
+                fixed_key,
+            )
+        };
+        drop(validated().unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .execute("CREATE TABLE unexpected (id INTEGER)", [])
+            .unwrap();
+        drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
+        let error = validated().unwrap_err().to_string();
+        assert!(error.contains("schema differs"), "{error}");
     }
 
     #[test]

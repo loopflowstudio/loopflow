@@ -201,6 +201,7 @@ fn planning_statements_do_not_grow_with_its_tasks() {
     let (fewer, _) = planning_statements(home.path(), repo.path());
     create(4);
     let (statements, plan) = planning_statements(home.path(), repo.path());
+    eprintln!("plan.list statements: two tasks={fewer}, six tasks={statements}");
     assert_eq!(statements, fewer);
     let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
     assert_eq!(

@@ -8,7 +8,7 @@ import Testing
 import ViewInspector
 @testable import LoopflowMac
 
-@Suite("Settings navigation and preferences")
+@Suite("Settings navigation and preferences", .serialized)
 @MainActor
 struct SettingsWorkflowTests {
     @Test func sidebarSeparatesPersonalPreferencesFromProjectConfiguration() throws {
@@ -111,11 +111,11 @@ struct SettingsWorkflowTests {
             #expect(try picker.selectedValue(ConfigurationScope.Authored.self) == rebase)
             #expect(throws: (any Error).self) { try picker.find(text: "Rebase (from My repository settings)") }
 
-            model.destination = .sharedRepository
-            #expect(try row().find(ViewType.Picker.self).selectedValue(ConfigurationScope.Authored.self) == .present(.string("squash")))
+            #expect(model.file?.owner == .personalRepository)
+            #expect(throws: (any Error).self) { try pane.inspect().find(text: "Save in") }
+            #expect(throws: (any Error).self) { try row().find(button: "Move to Shared Repository…") }
             _ = try row().find(text: "Rebase · My repository settings")
 
-            model.destination = .personalRepository
             try row().find(button: "Reset").tap()
             try await waitFor { !model.saving && model.file?.slots["merge_method"]?.declared == .absent }
             let inherited = try row().find(ViewType.Picker.self)
@@ -125,6 +125,8 @@ struct SettingsWorkflowTests {
             try #require(notices.current?.action).perform()
             try await waitFor { model.file?.slots["merge_method"]?.declared == rebase }
             #expect(try row().find(ViewType.Picker.self).selectedValue(ConfigurationScope.Authored.self) == rebase)
+            #expect(try String(contentsOf: folder.appending(path: "config.yaml"), encoding: .utf8) == "merge_method: squash\n")
+            #expect(try String(contentsOf: folder.appending(path: "config.local.yaml"), encoding: .utf8).contains("rebase"))
         }
     }
 
@@ -146,7 +148,6 @@ struct SettingsWorkflowTests {
         let personal = ScopedSettingsModel(location: location)
         let project = ScopedSettingsModel(location: location)
         project.select(checkout: repo.path)
-        project.destination = .sharedRepository
 
         do {
             async let _: Void = personal.observe()
@@ -156,33 +157,37 @@ struct SettingsWorkflowTests {
             try await waitFor { personal.file != nil && project.file != nil }
             let personalPath = try #require(personal.file).path
             #expect(!personal.catalogue.isEmpty && !project.catalogue.isEmpty)
-            #expect(project.file?.slots["chrome"]?.declared == .present(.bool(true)))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(true))
 
             await server.stop()
             try await waitFor { personal.reading.failure != nil && project.reading.failure != nil }
             #expect(personal.editsDisabled && project.editsDisabled)
             #expect(personal.file?.path == personalPath)
-            #expect(project.file?.slots["chrome"]?.declared == .present(.bool(true)))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(true))
 
             try Data("chrome: false\n".utf8).write(to: config)
             _ = try await server.status()
             try await waitFor { !personal.editsDisabled && !project.editsDisabled }
             let chrome = try #require(project.file?.declaration("chrome"))
-            #expect(chrome.slot.declared == .present(.bool(false)))
-            #expect(await project.apply(.reset, to: chrome, notices: NoticeCenter(), manager: nil))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(false))
+            #expect(chrome.slot.declared == .absent)
+            #expect(await project.apply(.set("true"), to: chrome, notices: NoticeCenter(), manager: nil))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(true))
+            let override = try #require(project.file?.declaration("chrome"))
+            #expect(await project.apply(.reset, to: override, notices: NoticeCenter(), manager: nil))
             #expect(project.file?.slots["chrome"]?.declared == .absent)
-            #expect(try !String(contentsOf: config, encoding: .utf8).contains("chrome"))
+            #expect(try String(contentsOf: config, encoding: .utf8) == "chrome: false\n")
         } catch { await server.stop(); throw error }
         await server.stop()
     }
 
-    @Test func sharedCheckoutKeepsItsDestinationThroughValidationAndGlobalMachineEdits() async throws {
+    @Test func personalCheckoutKeepsItsDestinationThroughValidationAndGlobalMachineEdits() async throws {
         try await withThemeServer { location, paths in
             let home = paths.config.deletingLastPathComponent().resolvingSymlinksInPath()
             let repo = home.appending(path: "project")
             let folder = repo.appending(path: ".lf")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data("chrome: null\n".utf8).write(to: folder.appending(path: "config.yaml"))
+            try Data("chrome: null\n".utf8).write(to: folder.appending(path: "config.local.yaml"))
             let model = ScopedSettingsModel(location: location)
             model.select(checkout: repo.path)
             let notices = NoticeCenter()
@@ -202,8 +207,7 @@ struct SettingsWorkflowTests {
                              "\(model.reading.failure ?? "Waiting for the checkout")")
                 try await Task.sleep(for: .milliseconds(20))
             }
-            try pane(.project).inspect().find(ViewType.Picker.self).select(value: ConfigurationDestination.sharedRepository)
-            let shared = try #require(model.file)
+            let local = try #require(model.file)
             let agents = try pane(.project).inspect()
             _ = try agents.find(text: "Effective agent order")
             let chrome = try agents.find(viewWithId: "chrome").find(ViewType.Picker.self)
@@ -215,17 +219,18 @@ struct SettingsWorkflowTests {
             }
             #expect(try chrome.selectedValue(ConfigurationScope.Authored.self) == .present(.null))
 
-            let defaultGraph = try #require(shared.declaration("wave.graph"))
+            let defaultGraph = try #require(local.declaration("wave.graph"))
             #expect(await !model.apply(.set("no-such-graph"), to: defaultGraph, notices: notices, manager: nil))
             let graph = try pane(.project).inspect().find(viewWithId: "wave.graph")
             let typo = try #require(model.errors[defaultGraph.id])
             _ = try graph.find(text: typo.message)
-            #expect(typo.recovery == nil)
+            #expect(!typo.isConflict)
             #expect(try !graph.find(ViewType.TextField.self).isDisabled())
 
-            _ = try agents.find(button: "Switch Save in to My repository settings")
+            let machine = try agents.find(viewWithId: "machine").find(ScopedSettingRow.self).actualView()
+            #expect(machine.declaration.owner == .personalRepository)
             _ = try agents.find(button: "Open file…")
-            let config = try shared.prepareForOpening()
+            let config = try local.prepareForOpening()
             #expect(try String(contentsOf: config, encoding: .utf8) == "chrome: null\n")
             let global = try #require(personal.file)
             let globalURL = try global.prepareForOpening()
@@ -248,7 +253,7 @@ struct SettingsWorkflowTests {
             navigation.search = "yolo"
             try window.inspect().find(viewWithId: "settings-sidebar").find(viewWithId: "project.yolo").find(ViewType.Button.self).tap()
             #expect(navigation.pane == .project && navigation.highlightedKey == "yolo")
-            #expect(model.file?.owner == .sharedRepository)
+            #expect(model.file?.owner == .personalRepository)
             let machines = try pane(.machines).inspect()
             _ = try machines.find(button: "Open ~/.lf/config.yaml")
             #expect(machines.findAll(ViewType.TextEditor.self).isEmpty)
@@ -259,7 +264,7 @@ struct SettingsWorkflowTests {
             let saved = await personal.apply(.set(machineID), to: hub.declaration, notices: notices, manager: nil)
             try #require(saved, "\(personal.errors[hub.declaration.id]?.message ?? personal.reading.failure ?? "Plan hub unavailable")")
             #expect(notices.current?.text == "Saved Plan hub")
-            #expect(model.destination == .sharedRepository)
+            #expect(model.file?.path == local.path)
             #expect(model.file?.hasOverrides == true)
             #expect(try String(contentsOf: home.appending(path: "config.yaml"), encoding: .utf8).contains(machineID))
             #expect(model.errors[defaultGraph.id] != nil)

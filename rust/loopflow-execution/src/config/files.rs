@@ -1,4 +1,4 @@
-//! One editor for personal and shared preference files. Locks protect LF writers;
+//! Read shared defaults and edit personal preferences. Locks protect LF writers;
 //! a content comparison also detects hand edits made while an edit is prepared.
 pub mod edit;
 
@@ -97,11 +97,6 @@ pub enum Destination {
         #[serde(rename = "repo")]
         repository: PathBuf,
         wave: String,
-    }, // Released Desktop requests may still decode this destination.
-    SharedWave {
-        #[serde(rename = "repo")]
-        repository: PathBuf,
-        wave: String,
     },
     /// A setting declared on Work, which no file holds.
     Work {
@@ -118,6 +113,21 @@ pub struct ResolvedDestination {
     pub repository: Option<PathBuf>,
     pub wave: Option<String>,
 }
+
+/// Only personal files can be targets of checked edits and moves.
+#[derive(Debug)]
+pub(crate) struct Editable(ResolvedDestination);
+
+impl std::ops::Deref for Editable {
+    type Target = ResolvedDestination;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub(crate) const SHARED_READ_ONLY: &str =
+    ".lf/config.yaml is read-only to lf; edit the file in Git";
 
 impl ResolvedDestination {
     pub(crate) fn read(&self) -> Result<Value> {
@@ -149,14 +159,13 @@ impl Destination {
             Self::PersonalGlobal {} | Self::Work { .. } => None,
             Self::PersonalRepository { repository }
             | Self::SharedRepository { repository }
-            | Self::PersonalWave { repository, .. }
-            | Self::SharedWave { repository, .. } => Some(repository),
+            | Self::PersonalWave { repository, .. } => Some(repository),
         }
     }
 
     pub fn wave(&self) -> Option<&str> {
         match self {
-            Self::PersonalWave { wave, .. } | Self::SharedWave { wave, .. } => Some(wave),
+            Self::PersonalWave { wave, .. } => Some(wave),
             Self::PersonalGlobal {}
             | Self::PersonalRepository { .. }
             | Self::SharedRepository { .. }
@@ -165,10 +174,7 @@ impl Destination {
     }
 
     pub fn is_shared(&self) -> bool {
-        matches!(
-            self,
-            Self::SharedRepository { .. } | Self::SharedWave { .. }
-        )
+        matches!(self, Self::SharedRepository { .. })
     }
 
     pub fn from_cli(repo: &Path, wave: Option<&str>, global: bool, shared: bool) -> Result<Self> {
@@ -185,6 +191,11 @@ impl Destination {
             (_, false, Some(wave)) => Self::PersonalWave { repository, wave },
             (_, true, Some(_)) => anyhow::bail!("--shared selects repository settings"),
         })
+    }
+
+    pub(crate) fn editable(&self) -> Result<Editable> {
+        ensure!(!self.is_shared(), SHARED_READ_ONLY);
+        self.resolve().map(Editable)
     }
 
     pub fn resolve(&self) -> Result<ResolvedDestination> {
@@ -204,7 +215,6 @@ impl Destination {
             Self::PersonalWave { repository, wave } => {
                 (repository, Some(wave), ConfigSource::Personal)
             }
-            Self::SharedWave { .. } => anyhow::bail!("Wave settings are stored with Work"),
             Self::Work { .. } => anyhow::bail!("Work settings are not a file"),
         };
         ensure!(!repository.as_os_str().is_empty(), "select a repository");
@@ -411,23 +421,18 @@ impl SettingsSource {
         })
     }
 
-    pub(crate) fn verify(&self, path: &Path, text: &str) -> Result<()> {
-        let current = Self::read(path)?;
+    pub(crate) fn write(&self, text: &str) -> Result<()> {
+        let path = &self.path;
+        if path.ends_with(PRIVATE_FILE) {
+            protect_private_file(path)?;
+        }
         ensure!(
-            current.text == text,
+            Self::read(path)?.text == self.text,
             Error::conflict(format!(
                 "{} changed during this edit; retry with the current file",
                 path.display()
             ))
         );
-        Ok(())
-    }
-
-    pub(crate) fn write(&self, path: &Path, text: &str) -> Result<()> {
-        if path.ends_with(PRIVATE_FILE) {
-            protect_private_file(path)?;
-        }
-        self.verify(path, &self.text)?;
         if text != self.text {
             atomic_write(path, text)?;
         }
@@ -626,7 +631,7 @@ impl LockedFile {
     fn update_text<T>(&self, change: impl FnOnce(&str) -> Result<(String, T)>) -> Result<T> {
         let original = SettingsSource::read(&self.path)?;
         let (text, result) = change(&original.text)?;
-        original.write(&self.path, &text)?;
+        original.write(&text)?;
         Ok(result)
     }
 }

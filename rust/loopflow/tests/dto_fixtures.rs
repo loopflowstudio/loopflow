@@ -1292,12 +1292,11 @@ fn retention_summary_keeps_states_expiries_and_policies_exactly() {
 }
 
 #[test]
-fn wave_added_receipt_round_trips_with_its_leftover() {
+fn wave_added_receipt_round_trips() {
     use loopflow_execution::ops::wave_lifecycle::WaveAdded;
     let json = include_str!("../../../tests/fixtures/dto/wave_added.json");
     let added: WaveAdded = serde_json::from_str(json).unwrap();
     assert!(added.created);
-    assert_eq!(added.summary.len(), 1);
     assert_eq!(
         serde_json::to_value(&added).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

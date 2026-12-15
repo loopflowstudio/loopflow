@@ -19,32 +19,6 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "const": "resume",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "dismiss",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
               "const": "confirm",
               "type": "string"
             },
@@ -245,50 +219,6 @@
           "required": [
             "kind",
             "value"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Availability": {
-      "oneOf": [
-        {
-          "properties": {
-            "kind": {
-              "const": "none",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "destination": {
-              "$ref": "#/$defs/Destination"
-            },
-            "kind": {
-              "const": "move",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "destination"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "resume",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
           ],
           "type": "object"
         }
@@ -2514,27 +2444,6 @@
         },
         {
           "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "shared_wave",
-              "type": "string"
-            },
-            "repo": {
-              "type": "string"
-            },
-            "wave": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "repo",
-            "wave"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
           "description": "A setting declared on Work, which no file holds.",
           "properties": {
             "kind": {
@@ -2746,21 +2655,6 @@
           "type": "string"
         }
       ]
-    },
-    "FilePreview": {
-      "properties": {
-        "patch": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "patch"
-      ],
-      "type": "object"
     },
     "FlowSelector": {
       "oneOf": [
@@ -4348,42 +4242,6 @@
           "required": [
             "kind",
             "receipt"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "pending",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "recovered",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "dismissed",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
           ],
           "type": "object"
         }
@@ -9416,21 +9274,22 @@
     },
     "Review": {
       "properties": {
-        "changes": {
-          "items": {
-            "$ref": "#/$defs/FilePreview"
-          },
-          "type": "array"
-        },
         "effective": {
           "$ref": "#/$defs/EffectiveSetting"
+        },
+        "patch": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
         },
         "receipt": {
           "$ref": "#/$defs/Receipt"
         }
       },
       "required": [
-        "changes",
+        "path",
+        "patch",
         "effective",
         "receipt"
       ],
@@ -9662,7 +9521,7 @@
       ]
     },
     "Scope": {
-      "description": "One resolver reading for the selected work and each editable declaration.",
+      "description": "One resolver reading for the selected work and its contributing files.",
       "properties": {
         "files": {
           "items": {
@@ -9688,12 +9547,10 @@
         "destination": {
           "$ref": "#/$defs/Destination"
         },
-        "path": {
-          "description": "Destination for checked edits.",
-          "type": "string"
+        "editable": {
+          "type": "boolean"
         },
-        "read_path": {
-          "description": "Document supplying these slots, or the destination when no document exists.",
+        "path": {
           "type": "string"
         },
         "slots": {
@@ -9706,8 +9563,8 @@
       },
       "required": [
         "destination",
+        "editable",
         "path",
-        "read_path",
         "slots"
       ],
       "type": "object"
@@ -13504,6 +13361,9 @@
     },
     "Slot": {
       "properties": {
+        "can_promote": {
+          "type": "boolean"
+        },
         "declared": {
           "$ref": "#/$defs/Authored"
         },
@@ -13515,16 +13375,13 @@
         },
         "key": {
           "type": "string"
-        },
-        "promotion": {
-          "$ref": "#/$defs/Availability"
         }
       },
       "required": [
         "key",
         "declared",
         "entries",
-        "promotion"
+        "can_promote"
       ],
       "type": "object"
     },
@@ -20303,16 +20160,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Preview, confirm or undo a move to the next broader configuration file.",
+          "description": "Preview, confirm or undo a move from personal Wave to personal repository settings.",
           "examples": [
             {
               "action": {
-                "kind": "dismiss"
+                "kind": "preview"
               },
               "destination": {
-                "kind": "personal_global"
+                "kind": "personal_wave",
+                "repo": "/project",
+                "wave": "product"
               },
-              "key": "key",
+              "key": "context.diff",
               "kind": "config.promote",
               "work_id": null
             }
@@ -20413,8 +20272,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 35,
-  "x-revision": 35,
+  "x-min-revision": 36,
+  "x-revision": 36,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

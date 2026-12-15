@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 35 uses Work identities in checkout changes, diffs and creation receipts.
-pub const REVISION: u32 = 35;
-pub const MIN_REVISION: u32 = 35;
+/// Revision 36 reports file editability and limits moves to personal settings.
+pub const REVISION: u32 = 36;
+pub const MIN_REVISION: u32 = 36;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

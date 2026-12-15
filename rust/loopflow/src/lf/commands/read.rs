@@ -1700,7 +1700,7 @@ mod tests {
             "read",
             to_value(from_value::<Read>(fixture["read"].clone()).unwrap()).unwrap(),
         );
-        for name in ["write", "preview", "promote", "dismiss"] {
+        for name in ["write", "preview", "promote"] {
             check(
                 name,
                 to_value(
@@ -1713,13 +1713,17 @@ mod tests {
             "scope",
             to_value(from_value::<Scope>(fixture["scope"].clone()).unwrap()).unwrap(),
         );
-        for name in ["move_result", "dismissed"] {
-            let outcome = from_value::<loopflow_execution::engine::config::promotion::Outcome>(
-                fixture[name].clone(),
-            )
-            .unwrap();
-            check(name, to_value(outcome).unwrap());
-        }
+        let outcome = from_value::<loopflow_execution::engine::config::promotion::Outcome>(
+            fixture["move_result"].clone(),
+        )
+        .unwrap();
+        check("move_result", to_value(outcome).unwrap());
+        let mut incomplete = fixture["scope"].clone();
+        incomplete["files"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("editable");
+        assert!(from_value::<Scope>(incomplete).is_err());
         check(
             "receipt",
             to_value(from_value::<Applied>(fixture["receipt"].clone()).unwrap()).unwrap(),

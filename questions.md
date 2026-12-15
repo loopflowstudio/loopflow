@@ -14,3 +14,9 @@
 ## Shipping docs
 
 - Treat the Mobile section of `docs/surfaces.md` as part of b998f9. Change only the Desktop sections here. The one-day warning also appears under Mobile and needs reconciliation when both changes ship.
+
+## Direct recovery
+
+- The receipt and its delivery types now live alongside the stored steer. The execution module re-exports them unchanged. This lets SQLite persist a typed conservative answer without copying a wire shape or serializing the incoming message.
+- New answer cache fingerprints include the scoped digest and the outer operation hash. A legacy row with no durable record can still answer its operation after access checks. It cannot prove the original sender or support post-expiry recovery.
+- On an unreadable key lookup stop with uncertainty. A different write kind can be reusing an admitted steer key, so the durable lookup applies to every keyed write. SQLite EXPLAIN on the two shipped migrations used the request_id primary keys for both reads and completion and the answered_at index for the sweep.

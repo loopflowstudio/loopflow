@@ -275,7 +275,7 @@ private struct WorkSteerHeaderRow: View {
     @State private var preview: (work: WorkId, readers: SteerReaders)?
 
     private var previewScope: PreviewScope? {
-        guard case .work(let id, let reach) = resolved else { return nil }
+        guard case .work(let id, let reach) = resolved, !reach.sessions.isEmpty else { return nil }
         return PreviewScope(work: id, machine: target.machine, sessions: reach.sessions.map(\.value.id).sorted())
     }
 

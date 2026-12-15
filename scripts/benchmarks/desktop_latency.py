@@ -1006,7 +1006,9 @@ def _command(args: argparse.Namespace) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", type=Path, default=Path.home() / ".lf" / "loopflow.db")
+    parser.add_argument(
+        "--db", type=Path, required=True, help="SQLite snapshot to copy for the benchmark"
+    )
     parser.add_argument("--peer-db", type=Path)
     parser.add_argument("--rtt-ms", type=float, default=0)
     parser.add_argument("--runs", type=int, default=5)

@@ -226,7 +226,7 @@ records the available samples and error counts.
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--db <path>` | `~/.lf/loopflow.db` | Source SQLite store copied read-only into a disposable `LF_HOME` |
+| `--db <path>` | required | SQLite snapshot copied read-only into a disposable `LF_HOME` |
 | `--peer-db <path>` | none | Optional second store copied and launched as an isolated peer Machine in the same fleet |
 | `--rtt-ms <ms>` | `0` | Simulated round-trip delay added by an in-process local Unix-socket byte relay (loopback only, no network listener) |
 | `--runs <n>` | `5` | Measured iterations per metric per route (use at least `5` for alternating comparisons) |
@@ -434,8 +434,7 @@ The driver added one Work to each copy for navigation and attendance.
 - Release `lf 0.16.1+7caf75348 (build 7caf75348 on v0.16.1)`, observed wire 35,
   executable SHA-256 `8ebe9c1ed8255396181169434dd984aacbe5d3ef407dd2aff3859f61ea56498e`.
 
-Use separate reports and explicit snapshot paths. Omitting `--db` currently
-selects the default Machine store and can display its copied content.
+Use a separate report for each snapshot.
 
 ```sh
 export LOOPFLOW_TEST_LF="$PWD/target/release/lf"

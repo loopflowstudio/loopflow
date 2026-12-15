@@ -8,6 +8,7 @@ from contextlib import closing
 from html import unescape
 from pathlib import Path
 
+import pytest
 from benchmarks import desktop_latency
 from benchmarks.desktop_latency import _relay
 from desktop_performance import _backup_database
@@ -60,6 +61,18 @@ def test_desktop_relay_preserves_large_bidirectional_payloads() -> None:
 
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="lf-desktop-test-") as directory:
         asyncio.run(exercise(Path(directory)))
+
+
+@pytest.mark.parametrize("flags", [[], ["--native"]])
+def test_desktop_latency_requires_explicit_db(tmp_path, monkeypatch, capsys, flags):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["desktop_latency.py", *flags])
+
+    with pytest.raises(SystemExit) as error:
+        desktop_latency.main()
+
+    assert error.value.code == 2
+    assert "--db" in capsys.readouterr().err.splitlines()[-1]
 
 
 def _benchmark_cli(tmp_path, monkeypatch, *flags):

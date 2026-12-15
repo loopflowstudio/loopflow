@@ -2,29 +2,13 @@ import LoopflowDesign
 import Loopflow
 import SwiftUI
 
-struct WorkRowPresentation: Equatable {
+struct WorkRowPresentation: Equatable, Identifiable {
     struct StateItem: Equatable {
         let id: String
         let text: String
         let maxLines: Int?
         let tooltip: String?
         let evidence: String?
-
-        static func from(
-            _ report: WorkTreeProjection.Report<WorkExecution>,
-            evidence: String? = nil,
-            showEvidence: Bool
-        ) -> Self {
-            let sentence = report.value.sentence
-            let evidenceText = evidence ?? workEvidence(report)
-            return Self(
-                id: report.machine,
-                text: sentence.hasPrefix("Checked out at /") ? "Checked out" : sentence,
-                maxLines: 2,
-                tooltip: "\(sentence) · \(evidenceText)",
-                evidence: showEvidence ? evidenceText : nil
-            )
-        }
     }
 
     struct FlowItem: Equatable {
@@ -36,6 +20,7 @@ struct WorkRowPresentation: Equatable {
 
     struct CheckpointItem: Equatable {
         let id: String
+        let machine: String
         let question: String
         let tooltip: String
     }
@@ -59,6 +44,16 @@ struct WorkRowPresentation: Equatable {
     let checkpoints: [CheckpointItem]
     let attendance: Attendance?
 
+    static func clampedDepth(_ depth: Int) -> Int {
+        min(depth, 5)
+    }
+
+    static func subtitle(for work: Work) -> String? {
+        work.shortName.flatMap {
+            $0.caseInsensitiveCompare(work.title) != .orderedSame ? $0 : nil
+        }
+    }
+
     @MainActor
     init(
         entry: WorkTreeProjection.Entry,
@@ -67,15 +62,19 @@ struct WorkRowPresentation: Equatable {
     ) {
         let reports = store.projection.states[entry.id] ?? []
         let title = entry.work.title
-        let subtitle = entry.work.shortName.flatMap {
-            $0.caseInsensitiveCompare(title) != .orderedSame ? $0 : nil
-        }
         var states: [StateItem] = []
         var flows: [FlowItem] = []
         var checkpoints: [CheckpointItem] = []
         for report in reports {
+            let sentence = report.value.sentence
             let evidence = workEvidence(report)
-            states.append(.from(report, evidence: evidence, showEvidence: report.cachedAt != nil || reports.count > 1))
+            states.append(StateItem(
+                id: report.machine,
+                text: sentence.hasPrefix("Checked out at /") ? "Checked out" : sentence,
+                maxLines: 2,
+                tooltip: "\(sentence) · \(evidence)",
+                evidence: (report.cachedAt != nil || reports.count > 1) ? evidence : nil
+            ))
             if let status = report.value.primaryRun {
                 let position = report.cachedAt == nil
                     ? WorkTreeProjection.RunPosition(machine: report.machine, status: status)
@@ -86,6 +85,7 @@ struct WorkRowPresentation: Equatable {
             for checkpoint in report.value.checkpoints where checkpoint.answer == nil {
                 checkpoints.append(CheckpointItem(
                     id: "\(report.machine):\(checkpoint.runStepId)",
+                    machine: report.machine,
                     question: checkpoint.question,
                     tooltip: evidence
                 ))
@@ -94,8 +94,8 @@ struct WorkRowPresentation: Equatable {
         self.id = .work(entry.id)
         self.workId = entry.id
         self.title = title
-        self.subtitle = subtitle
-        self.clampedDepth = min(entry.depth, 5)
+        self.subtitle = Self.subtitle(for: entry.work)
+        self.clampedDepth = Self.clampedDepth(entry.depth)
         self.states = states
         self.flows = flows
         self.checkpoints = checkpoints
@@ -374,74 +374,70 @@ struct WorkTable: View {
     }
 
     var body: some View {
-        DataTable(rows, columns: Self.columns(for: Self.fields(rows: rows, projection: store.projection, compact: compact)),
-                  cell: cell)
+        let fields = Self.fields(rows: rows, projection: store.projection, compact: compact)
+        let presentations = rows.map { WorkRowPresentation(row: $0, store: store, flowName: { _ in nil }) }
+        DataTable(presentations, columns: Self.columns(for: fields), cell: cell)
     }
 
-    @ViewBuilder private func cell(_ row: Row, _ field: Field) -> some View {
-        let presentation = WorkRowPresentation(row: row, store: store, flowName: { _ in nil })
-        switch row {
-        case .unbound(_, _, let detail):
-            switch field {
-            case .work: link(presentation)
-            case .state: Text(verbatim: detail).foregroundStyle(palette.textSecondary)
-            default: Color.clear
-            }
-        case .work(let entry):
-            let reports = store.projection.states[entry.id] ?? []
-            switch field {
-            case .work:
+    @ViewBuilder private func cell(_ presentation: WorkRowPresentation, _ field: Field) -> some View {
+        switch field {
+        case .work:
+            if let attendance = presentation.attendance {
                 link(presentation)
-                    .contextMenu { attendance(entry.id) }
-            case .state:
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    ForEach(reports, id: \.machine) { report in
-                        let item = WorkRowPresentation.StateItem.from(
-                            report, showEvidence: report.cachedAt != nil || reports.count > 1
-                        )
-                        Text(verbatim: item.text)
-                            .lineLimit(item.maxLines)
-                            .help(item.tooltip ?? "")
-                        if let evidence = item.evidence {
-                            Text(evidence).font(Typography.meta)
+                    .contextMenu { attendanceMenu(attendance) }
+            } else {
+                link(presentation)
+            }
+        case .state:
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                ForEach(presentation.states, id: \.id) { item in
+                    stateLabel(item)
+                    if let evidence = item.evidence {
+                        Text(evidence).font(Typography.meta)
+                    }
+                    if compact {
+                        if let flow = presentation.flows.first(where: { $0.machine == item.id }) {
+                            WorkFlowRunLabel(store: store, flow: flow)
                         }
-                        if compact {
-                            if report.value.primaryRun != nil {
-                                WorkRunRead(store: store, report: report) { run in
-                                    if let run { Text(workFlowName(run)).help(workEvidence(report)) }
-                                }
-                            }
-                            ForEach(report.value.checkpoints.filter { $0.answer == nil }, id: \.runStepId) { checkpoint in
-                                Text(checkpoint.question).help(workEvidence(report))
-                            }
+                        ForEach(presentation.checkpoints.filter { $0.machine == item.id }, id: \.id) { checkpoint in
+                            Text(checkpoint.question).help(checkpoint.tooltip)
                         }
                     }
-                }
-                .foregroundStyle(palette.textSecondary)
-            case .flow:
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    ForEach(reports.filter { $0.value.primaryRun != nil }, id: \.machine) { report in
-                        WorkRunRead(store: store, report: report) { run in
-                            if let run { Text(workFlowName(run)).help(workEvidence(report)) }
-                        }
-                    }
-                }
-                .foregroundStyle(palette.textSecondary)
-            case .checkpoints:
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    ForEach(presentation.checkpoints, id: \.id) { checkpoint in
-                        Text(checkpoint.question).help(checkpoint.tooltip)
-                    }
-                }
-                .foregroundStyle(palette.textSecondary)
-            case .attendance:
-                if let attendance = presentation.attendance {
-                    RexIconButton(attendance.symbol, attendance.title) {
-                        setAttendance(attendance.workId, attended: attendance.isAttended)
-                    }
-                    .disabled(!attendance.isEnabled)
                 }
             }
+            .foregroundStyle(palette.textSecondary)
+        case .flow:
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                ForEach(presentation.flows, id: \.machine) { flow in
+                    WorkFlowRunLabel(store: store, flow: flow)
+                }
+            }
+            .foregroundStyle(palette.textSecondary)
+        case .checkpoints:
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                ForEach(presentation.checkpoints, id: \.id) { checkpoint in
+                    Text(checkpoint.question).help(checkpoint.tooltip)
+                }
+            }
+            .foregroundStyle(palette.textSecondary)
+        case .attendance:
+            if let attendance = presentation.attendance {
+                RexIconButton(attendance.symbol, attendance.title) {
+                    setAttendance(attendance.workId, attended: attendance.isAttended)
+                }
+                .disabled(!attendance.isEnabled)
+            }
+        }
+    }
+
+    @ViewBuilder private func stateLabel(_ item: WorkRowPresentation.StateItem) -> some View {
+        if let tooltip = item.tooltip {
+            Text(verbatim: item.text)
+                .lineLimit(item.maxLines)
+                .help(tooltip)
+        } else {
+            Text(verbatim: item.text)
+                .lineLimit(item.maxLines)
         }
     }
 
@@ -462,13 +458,28 @@ struct WorkTable: View {
         .padding(.leading, indent)
     }
 
-    private func attendance(_ id: WorkId) -> some View {
-        let attended = store.isAttended(id)
-        return Button(attended ? "Unattend" : "Attend") { setAttendance(id, attended: attended) }
-            .disabled(!store.canSetAttended(id))
+    private func attendanceMenu(_ attendance: WorkRowPresentation.Attendance) -> some View {
+        Button(attendance.title) { setAttendance(attendance.workId, attended: attendance.isAttended) }
+            .disabled(!attendance.isEnabled)
     }
 
     private func setAttendance(_ id: WorkId, attended: Bool) {
         if attended { store.unattend(id) } else { store.attend(id) }
+    }
+}
+
+private struct WorkFlowRunLabel: View {
+    let store: WorkStore
+    let flow: WorkRowPresentation.FlowItem
+
+    var body: some View {
+        if let position = flow.position {
+            Group {
+                if let run = store.runReading(at: position)?.value {
+                    Text(workFlowName(run)).help(flow.tooltip)
+                }
+            }
+            .task(id: position) { await store.readRun(at: position) }
+        }
     }
 }

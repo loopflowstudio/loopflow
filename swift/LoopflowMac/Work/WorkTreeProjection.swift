@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Loopflow
+import Synchronization
 
 struct PreparedQuery: Sendable {
     let raw: String
@@ -416,6 +417,9 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
+    private static let nextRevision = Atomic<UInt64>(0)
+
+    let revision: UInt64
     private let memo: EntryMemo
     private let sourceWorks: [Work]
     let machines: [String: MachineReport]
@@ -443,6 +447,7 @@ struct WorkTreeProjection: Sendable {
     /// Carry only Work-tree lists when the source Works have not changed.
     init(works: [Work], machines: [String: MachineReport],
          carrying previous: WorkTreeProjection? = nil) {
+        self.revision = Self.nextRevision.wrappingAdd(1, ordering: .relaxed).newValue
         self.machines = machines
         self.sourceWorks = works
         if let previous, previous.sourceWorks == works {

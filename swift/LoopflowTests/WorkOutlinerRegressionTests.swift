@@ -468,6 +468,192 @@ struct WorkOutlinerRegressionTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func outlinerLiveSessionScrollSkipsSettledHeightsAndResolvedRunsAndBoundsHeightCache() async throws {
+        try await withSyntheticOutliner(workCount: 200, live: true) { store, fixture, window, host in
+            let scroll = try #require(host.tallestScrollView)
+            let table = try #require(scroll.documentView as? NSTableView)
+            let coordinator = try #require(table.delegate as? WorkOutlinerTable.Coordinator)
+            let entries = store.projection.entries(.all)
+            let laptopId = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
+            let studioId = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            let visibleWork = try #require(store.projection.waiting.first?.work)
+
+            // Wait for visible live primaryRun ("build") to resolve.
+            try await eventually("visible row Flow column populates") {
+                flushLayout(window)
+                return visibleStaticLabels(in: table).contains("build")
+            }
+
+            let runRefreshesAfterResolve = coordinator.visibleRunRefreshes
+            let epochAfterInitial = coordinator.heightEpoch
+            let checksBeforeScroll = coordinator.scrollHeightChecks
+
+            // 1. Scrolling while resolved Runs remain visible does not re-invoke refreshVisibleRows or height checks.
+            let baseY = scroll.contentView.bounds.minY
+            for delta in [CGFloat(8), CGFloat(16), CGFloat(4)] {
+                scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY + delta))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                flushLayout(window)
+            }
+            #expect(coordinator.visibleRunRefreshes == runRefreshesAfterResolve)
+            #expect(coordinator.scrollHeightChecks == checksBeforeScroll)
+
+            // 2. Attendance-only update (.sending before any MachineReport) does not bump heightEpoch or trigger scroll re-measures.
+            let (writeStartedStream, writeStarted) = AsyncStream.makeStream(of: Void.self)
+            let (releaseWriteStream, releaseWrite) = AsyncStream.makeStream(of: Void.self)
+            let stateSnapshot = try #require(store.machines[laptopId]?.state)
+            await fixture.handleAttendWrites { workId, attended, _ in
+                writeStarted.yield(())
+                var releaseIterator = releaseWriteStream.makeAsyncIterator()
+                _ = await releaseIterator.next()
+                let updated = try Self.mutateExecution(in: stateSnapshot, workId: workId) { execution in
+                    execution["attended"] = attended
+                }
+                let exec = try #require(updated.works.first { $0.workId == workId })
+                let revisions = Revisions(["planning": (stateSnapshot.readAt.domains["planning"] ?? 0) + 1])
+                await fixture.publishState(.live(value: updated), to: laptopId)
+                return try WorkFixtureTransport.receipt(exec, on: laptopId, revisions: revisions)
+            }
+
+            let attendTask = try #require(store.attend(visibleWork))
+            var startIterator = writeStartedStream.makeAsyncIterator()
+            _ = await startIterator.next()
+            flushLayout(window)
+            #expect(!store.canSetAttended(visibleWork))
+            #expect(coordinator.heightEpoch == epochAfterInitial)
+
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY + 12))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            flushLayout(window)
+            #expect(coordinator.scrollHeightChecks == checksBeforeScroll)
+            #expect(coordinator.visibleRunRefreshes == runRefreshesAfterResolve)
+
+            releaseWrite.yield(())
+            #expect(await attendTask.value)
+            try await awaitWorkChange { store.canSetAttended(visibleWork) && store.isAttended(visibleWork) }
+            flushLayout(window)
+
+            // 3. Repeated live MachineReport mutations on the same row keep heightCache bounded to 1 entry per row.
+            var cacheCountAfterFirstMutation = 0
+            for iteration in 1...5 {
+                let sentence = "Live verification iteration \(iteration) with updated status text."
+                let mutated = try Self.mutateExecution(
+                    in: try #require(store.machines[laptopId]?.state),
+                    workId: visibleWork
+                ) { execution in
+                    execution["sentence"] = sentence
+                }
+                await fixture.publishState(.live(value: mutated), to: laptopId)
+                try await awaitWorkChange {
+                    store.projection.states[visibleWork]?.contains { $0.value.sentence == sentence } == true
+                }
+                flushLayout(window)
+                if iteration == 1 {
+                    cacheCountAfterFirstMutation = coordinator.heightCacheCount
+                }
+            }
+            #expect(coordinator.heightCacheCount == cacheCountAfterFirstMutation)
+            #expect(coordinator.heightCacheCount <= table.numberOfRows)
+
+            // 4. Live MachineReport growing an offscreen row verifies each newly visible row once; settled rows incur 0 repeats.
+            let offscreenIndex = 150
+            let offscreenWork = entries[offscreenIndex].id
+            let initialOffscreenHeight = table.rect(ofRow: offscreenIndex).height
+            let epochBeforeOffscreenReport = coordinator.heightEpoch
+
+            for machineId in [laptopId, studioId] {
+                let state = try #require(store.machines[machineId]?.state)
+                var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+                var works = try #require(body["works"] as? [[String: Any]])
+                var template = try #require(works.first)
+                template["work_id"] = offscreenWork.rawValue
+                template["sentence"] = "Waiting for approval on a long multi-line verification sentence that wraps onto two lines."
+                if var checkpoints = template["checkpoints"] as? [[String: Any]], !checkpoints.isEmpty {
+                    checkpoints[0]["question"] = "Approve multi-line deployment plan with rollout verification steps across both regions?"
+                    checkpoints[0]["answer"] = NSNull()
+                    template["checkpoints"] = checkpoints
+                }
+                works.append(template)
+                body["works"] = works
+                let updated = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
+                await fixture.publishState(.live(value: updated), to: machineId)
+            }
+            try await awaitWorkChange { (store.projection.states[offscreenWork]?.count ?? 0) == 2 }
+            flushLayout(window)
+            #expect(coordinator.heightEpoch > epochBeforeOffscreenReport)
+
+            // Small scroll within already-verified top rows does not re-measure them.
+            let checksBeforeOffscreenScroll = coordinator.scrollHeightChecks
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            flushLayout(window)
+            #expect(coordinator.scrollHeightChecks == checksBeforeOffscreenScroll)
+
+            // Scrolling to offscreen row 150 verifies visible offscreen rows once and expands row 150.
+            table.scrollRowToVisible(offscreenIndex)
+            flushLayout(window)
+            let scrolledOffscreenHeight = table.rect(ofRow: offscreenIndex).height
+            let offscreenCell = try #require(table.view(atColumn: 0, row: offscreenIndex, makeIfNecessary: false))
+            let maxChildBottom = offscreenCell.subviews.filter { !$0.isHidden }.map(\.frame.maxY).max() ?? 0
+            #expect(scrolledOffscreenHeight > initialOffscreenHeight)
+            #expect(scrolledOffscreenHeight >= maxChildBottom)
+            let checksAfterOffscreenVisit = coordinator.scrollHeightChecks
+            let firstVisitChecks = checksAfterOffscreenVisit - checksBeforeOffscreenScroll
+            #expect(firstVisitChecks > 0 && firstVisitChecks < 60)
+
+            // Scrolling back to already-verified top rows and returning to row 150 performs 0 repeat height checks and 0 Run refreshes.
+            let runRefreshesBeforeRoundTrip = coordinator.visibleRunRefreshes
+            let offscreenScrollY = scroll.contentView.bounds.minY
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            flushLayout(window)
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: offscreenScrollY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            flushLayout(window)
+            #expect(coordinator.scrollHeightChecks == checksAfterOffscreenVisit)
+            #expect(coordinator.visibleRunRefreshes == runRefreshesBeforeRoundTrip)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func workTableRendersFullAndCompactModesFromSingleWorkRowPresentation() async throws {
+        try await withSyntheticOutliner(workCount: 20, live: true) { store, _, _, _ in
+            let waitingWorkId = try #require(store.projection.waiting.first?.work)
+            let waitingEntry = try #require(store.projection.entries(.all).first { $0.id == waitingWorkId })
+            let unboundRow = WorkTable.Row.unbound(
+                .session(machineId: "local", id: "sess-1"),
+                "Scratch Session",
+                "Unbound Session · Laptop"
+            )
+
+            // Full mode renders Work, State, Checkpoints, Attendance, and Unbound detail via WorkRowPresentation.
+            let fullTable = WorkTable(store: store, rows: [.work(waitingEntry), unboundRow], compact: false)
+            let fullInspected = try fullTable.inspect()
+            _ = try fullInspected.find(button: waitingEntry.work.title)
+            _ = try fullInspected.find(text: "Land the checked head?")
+            _ = try fullInspected.find(text: "Scratch Session")
+            _ = try fullInspected.find(text: "Unbound Session · Laptop")
+            #expect(fullInspected.findAll(RexIconButton.self).count == 1)
+
+            // Compact mode omits Attendance column and renders open checkpoints inside State column.
+            let compactTable = WorkTable(store: store, rows: [.work(waitingEntry)], compact: true)
+            let compactInspected = try compactTable.inspect()
+            _ = try compactInspected.find(button: waitingEntry.work.title)
+            _ = try compactInspected.find(text: "Land the checked head?")
+            #expect(compactInspected.findAll(RexIconButton.self).isEmpty)
+
+            // Shared WorkRowPresentation helpers enforce depth clamping and case-insensitive subtitle deduplication.
+            #expect(WorkRowPresentation.clampedDepth(8) == 5)
+            #expect(WorkRowPresentation.clampedDepth(2) == 2)
+            let deliveryWork = try #require(store.projection.entries(.all).first { $0.work.title == "Delivery" }?.work)
+            #expect(deliveryWork.shortName?.caseInsensitiveCompare(deliveryWork.title) == .orderedSame)
+            #expect(WorkRowPresentation.subtitle(for: deliveryWork) == nil)
+            #expect(WorkRowPresentation.subtitle(for: waitingEntry.work) == waitingEntry.work.shortName)
+            #expect(WorkRowPresentation.subtitle(for: waitingEntry.work) != nil)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func paletteHandlesThousandPlusWorksQueriesCrossFieldAndEscapeRestore() async throws {
         let count = 1_050
         let fixture = try WorkFixtureTransport(workCount: count, nestedTail: true)

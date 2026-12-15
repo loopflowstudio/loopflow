@@ -557,6 +557,21 @@ and expands:
   `#lf-page` (`operations`), so browser loopback grants authorize only those
   compiled actions.
 
+To update a retry policy, use the note ID from `lf memory ls` in the page's
+repository. If `mem_4d8b` uniquely identifies an active note there, choosing **Run**
+in the browser replaces its text. **Cancel** restores the button without
+sending the edit.
+
+```html
+<button data-lf='{"kind":"memory.edit","id":"mem_4d8b","body":"Allow three retries per Task."}'>Update retry policy</button>
+```
+
+Pages can add, edit, promote, or retire notes only within the registered
+repository for the page's checkout. If a prefix matches multiple notes there,
+use a longer ID. An ID found only in Personal Work or another repository
+appears as missing. To edit a Personal note, use
+[`lf memory edit`](work.md#memory) with its full ID.
+
 Pair `<lf-map>` with `data-panel` inside `.lf-split` (sticky map beside detail
 pane) or `.lf-rail-layout` (persistent topic rail beside content pane); pages
 using either layout widen from 860 px to 1280 px while standard review pages

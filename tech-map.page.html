@@ -1,0 +1,368 @@
+<h1>Loopflow · Release map</h1>
+<div class="lf-tabs"><button type="button" data-show="delta:on">Since v0.16.1</button><button type="button" data-show="delta:off">Current contracts</button></div>
+<p data-panel="delta:on">5a72a43403 → b185b55efd · 102 commits · 1,923 files. Select a node to inspect its contract. Removed nodes show the former owner.</p>
+<p data-panel="delta:off">b185b55efd · 121 public command paths · 118 server operations · 27 Work shortcuts · 3 phone panels.</p>
+<div class="lf-tabs"><button type="button" data-show="view:api">CLI &amp; server</button><button type="button" data-show="view:work">Work &amp; execution</button><button type="button" data-show="view:desktop">Desktop</button><button type="button" data-show="view:mobile">Mobile</button><button type="button" data-show="view:sync">Machines &amp; sync</button><button type="button" data-show="view:upgrade">Release &amp; stores</button></div>
+<section data-panel="view:api"><div class="lf-split"><div class="lf-sticky"><lf-map group="api">
+<lf-node key="cli" title="Command tree" diff="changed" delta="−3 visible" kicker="121 public paths">Commands and shortcuts</lf-node>
+<lf-node key="wire" title="Machine protocol" diff="changed" delta="15 → 36" kicker="118 kinds">CLI and Swift clients</lf-node>
+<lf-node key="catalog" title="Admission" diff="added" delta="one catalog" kicker="100 public">Callers, routing and retry</lf-node>
+<lf-node key="pages" title="Review pages" diff="added" delta="page grants">Browser actions</lf-node>
+<lf-node key="reads" title="Reads" diff="changed" delta="−2 arms" kicker="47 read arms">Trees and streams</lf-node>
+<lf-node key="writes" title="Writes" diff="changed" delta="−18 arms" kicker="40 write arms">Results and receipts</lf-node>
+<lf-node key="legacy" title="Old spellings" diff="removed" delta="−1 table">Compatibility table</lf-node>
+<lf-tier>legacy cli</lf-tier>
+<lf-tier>wire</lf-tier>
+<lf-tier>catalog pages</lf-tier>
+<lf-tier>reads writes</lf-tier>
+<lf-edge from="legacy" to="cli" diff="removed"/>
+<lf-edge from="cli" to="wire" diff="changed"/>
+<lf-edge from="wire" to="catalog" diff="added"/>
+<lf-edge from="pages" to="catalog" diff="added"/>
+<lf-edge from="catalog" to="reads" diff="changed"/>
+<lf-edge from="catalog" to="writes" diff="changed"/>
+</lf-map></div><div class="lf-pane">
+<section data-panel="api:cli"><h2>Command tree</h2><p>20 visible roots include Work, Run, Flow, Skill and Workspace delivery. Navigation first tries exact commands, then resolves eligible descendants. Hidden work checkout also has a reserved root spelling. The release notes incorrectly promise work reply.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:8">8. Skill selection</a></li><li><a href="tech-topics.html#topic:10">10. Upgrade instructions</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srccli:t0">Owners</button><button type="button" data-show="srccli:t1">Root flags</button><button type="button" data-show="srccli:t2">Answer</button><button type="button" data-show="srccli:t3">Flow</button></div>
+<div data-panel="srccli:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow/src/lf/mod.rs" lines="470-476" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow/src/lf/mod.rs" lines="637-648" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srccli:t1"><lf-file path="rust/loopflow/src/lf/mod.rs" lines="37-55" changes="inline"></lf-file></div>
+<div data-panel="srccli:t2"><lf-file path="rust/loopflow/src/lf/mod.rs" lines="1865-1879" changes="inline"></lf-file></div>
+<div data-panel="srccli:t3"><lf-file path="rust/loopflow/src/lf/mod.rs" lines="1337-1348" changes="inline"></lf-file></div>
+</section>
+<section data-panel="api:wire"><h2>Machine protocol</h2><p>The CLI also has local reads and install commands. Server clients agree on 36 before sending a request. Desktop and Mobile share the Swift revision. The tag spoke 10 through 15.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">1. First boot</a></li><li><a href="tech-topics.html#topic:10">10. Upgrade instructions</a></li></ul>
+<p><button type="button" data-show="view:mobile mobile:identity">Check the phone identity</button></p>
+<div class="lf-tabs"><button type="button" data-show="srcwire:t0">Envelope</button><button type="button" data-show="srcwire:t1">Rust</button><button type="button" data-show="srcwire:t2">Swift</button><button type="button" data-show="srcwire:t3">Hello</button></div>
+<div data-panel="srcwire:t0"><lf-file path="rust/loopflow/src/server/wire.rs" lines="9-20" changes="inline"></lf-file></div>
+<div data-panel="srcwire:t1"><lf-file path="rust/loopflow-execution/src/machine/wire.rs" lines="22-24" changes="inline"></lf-file></div>
+<div data-panel="srcwire:t2"><lf-file path="swift/Loopflow/Services/ServerProtocol.swift" lines="3-9" changes="inline"></lf-file></div>
+<div data-panel="srcwire:t3"><lf-file path="rust/loopflow-execution/src/machine/wire.rs" lines="130-145" changes="inline"></lf-file></div>
+</section>
+<section data-panel="api:catalog"><h2>Admission</h2><p>One row per operation limits carriers, names the executing Machine and defines retry semantics. Audience governs visibility. Measured calls inherit the wrapped policy. A peer does not implicitly own the Work.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:5">5. Write replay</a></li><li><a href="tech-topics.html#topic:9">9. Page permissions</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srccatalog:t0">Policy</button><button type="button" data-show="srccatalog:t1">Routing</button><button type="button" data-show="srccatalog:t2">Replay</button><button type="button" data-show="srccatalog:t3">Callers</button></div>
+<div data-panel="srccatalog:t0"><lf-file path="rust/loopflow/src/server/catalog.rs" lines="117-128" changes="inline"></lf-file></div>
+<div data-panel="srccatalog:t1"><lf-file path="rust/loopflow/src/server/catalog.rs" lines="100-115" changes="inline"></lf-file></div>
+<div data-panel="srccatalog:t2"><lf-file path="rust/loopflow/src/server/catalog.rs" lines="59-69" changes="inline"></lf-file></div>
+<div data-panel="srccatalog:t3"><lf-file path="rust/loopflow/src/server/catalog.rs" lines="19-30" changes="inline"></lf-file></div>
+</section>
+<section data-panel="api:pages"><h2>Review pages</h2><p>A loopback grant binds bytes and declared actions. Work checks use repository membership. Memory actions compare the directory and later resolve note ownership separately.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:9">9. Page permissions</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcpages:t0">Grant</button><button type="button" data-show="srcpages:t1">Manifest</button><button type="button" data-show="srcpages:t2">Memory</button></div>
+<div data-panel="srcpages:t0"><lf-file path="rust/loopflow/src/server/loopback.rs" lines="126-130" changes="inline"></lf-file></div>
+<div data-panel="srcpages:t1"><lf-file path="rust/loopflow/src/server/page_grant.rs" lines="16-34" changes="inline"></lf-file></div>
+<div data-panel="srcpages:t2"><lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="243-248" changes="inline"></lf-file></div>
+</section>
+<section data-panel="api:reads"><h2>Reads</h2><p>work.ls returns saved planning. machines.state supplies execution. Run show and list are requests. Both the local inventory and the tree are called lf work ls, with different JSON outside a repository.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:10">10. Upgrade instructions</a></li></ul>
+<p><button type="button" data-show="view:desktop desktop:window">See the Desktop join</button></p>
+<div class="lf-tabs"><button type="button" data-show="srcreads:t0">List</button><button type="button" data-show="srcreads:t1">Swift</button><button type="button" data-show="srcreads:t2">Work tree</button></div>
+<div data-panel="srcreads:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow/src/lf/commands/read.rs" lines="324-331" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow/src/lf/commands/read.rs" lines="228-237" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcreads:t1"><lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="15-27" changes="inline"></lf-file></div>
+<div data-panel="srcreads:t2"><lf-file path="rust/loopflow-model/src/contract/work.rs" lines="10-15" changes="inline"></lf-file></div>
+</section>
+<section data-panel="api:writes"><h2>Writes</h2><p>The 40 shared writes include Run admission and checkpoint reply. Server operations add writes such as opening Sessions. Request IDs for creation, stop identity and cached answers have different lifetimes.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:5">5. Write replay</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcwrites:t0">Reply</button><button type="button" data-show="srcwrites:t1">Swift</button><button type="button" data-show="srcwrites:t2">Receipt</button><button type="button" data-show="srcwrites:t3">Attend</button></div>
+<div data-panel="srcwrites:t0"><lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="284-301" changes="inline"></lf-file></div>
+<div data-panel="srcwrites:t1"><lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="169-181" changes="inline"></lf-file></div>
+<div data-panel="srcwrites:t2"><lf-file path="rust/loopflow-storage/src/sqlite/command_answers.rs" lines="9-20" changes="inline"></lf-file></div>
+<div data-panel="srcwrites:t3"><lf-file path="rust/loopflow-storage/src/migrations/work_attend_receipts.sql" lines="1-8" changes="inline"></lf-file></div>
+</section>
+<section data-panel="api:legacy"><h2>Old spellings</h2><p>The one-release table mapped old paths to canonical commands. The current parser keeps selected Clap aliases and exact hidden callbacks.</p>
+<div class="lf-tabs"><button type="button" data-show="srclegacy:t0">Moved</button><button type="button" data-show="srclegacy:t1">Owners</button></div>
+<div data-panel="srclegacy:t0"><lf-file path="rust/loopflow/src/lf/aliases.rs" lines="8-16" rev="base"></lf-file></div>
+<div data-panel="srclegacy:t1"><lf-file path="rust/loopflow/src/lf/mod.rs" lines="470-485" rev="base"></lf-file></div>
+</section>
+</div></div></section>
+<section data-panel="view:work"><div class="lf-split"><div class="lf-sticky"><lf-map group="work">
+<lf-node key="work" title="Work tree" diff="added" delta="typed Work" kicker="4 statuses">Plan and execution</lf-node>
+<lf-node key="space" title="Workspace" diff="added" delta="Workspace IDs">Checkout and delivery</lf-node>
+<lf-node key="run" title="Flow and Run" diff="added" delta="admission ID">Admission and recovery</lf-node>
+<lf-node key="session" title="Session" diff="changed" delta="+thread claims">Conversation and input</lf-node>
+<lf-node key="stop" title="Checkpoint" diff="added" delta="generation">Question and winner</lf-node>
+<lf-node key="oldwork" title="Task graph" diff="removed" delta="writer retired">Replaced ownership</lf-node>
+<lf-tier>oldwork work</lf-tier>
+<lf-tier>space run</lf-tier>
+<lf-tier>session stop</lf-tier>
+<lf-edge from="oldwork" to="work" diff="removed"/>
+<lf-edge from="work" to="space" diff="added"/>
+<lf-edge from="work" to="run" diff="added"/>
+<lf-edge from="space" to="session" diff="changed"/>
+<lf-edge from="run" to="session" diff="added"/>
+<lf-edge from="run" to="stop" diff="added"/>
+</lf-map></div><div class="lf-pane">
+<section data-panel="work:work"><h2>Work tree</h2><p>One parent tree supplies identity, rank, end and optional repository, tracker, document and chat bindings. Each Machine separately reports attendance and Run state. A missing peer cannot establish that a Run stopped.</p>
+<div class="lf-tabs"><button type="button" data-show="srcwork:t0">Work</button><button type="button" data-show="srcwork:t1">Swift</button><button type="button" data-show="srcwork:t2">Execution</button><button type="button" data-show="srcwork:t3">Statuses</button></div>
+<div data-panel="srcwork:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="46-46" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow-model/src/contract/work.rs" lines="21-40" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcwork:t1"><lf-file path="swift/Loopflow/Models/Contract/WorkContract.swift" lines="23-34" changes="inline"></lf-file></div>
+<div data-panel="srcwork:t2"><lf-file path="rust/loopflow-model/src/contract/machine_state.rs" lines="56-74" changes="inline"></lf-file></div>
+<div data-panel="srcwork:t3"><lf-file path="rust/loopflow-model/src/contract/machine_state.rs" lines="77-85" changes="inline"></lf-file></div>
+</section>
+<section data-panel="work:space"><h2>Workspace</h2><p>A Machine owns the Git path, branch, base and stack. A Work can have several Workspaces. PR landing and CI incidents belong to those slots. Check the recorded head before settling delivery.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:3">3. Rental return</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcspace:t0">Placement</button><button type="button" data-show="srcspace:t1">Delivery</button><button type="button" data-show="srcspace:t2">Storage</button></div>
+<div data-panel="srcspace:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="32-32" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow-model/src/contract/workspace.rs" lines="18-40" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcspace:t1"><lf-file path="rust/loopflow-model/src/contract/workspace.rs" lines="44-65" changes="inline"></lf-file></div>
+<div data-panel="srcspace:t2"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="65-65" changes="inline"></lf-file></div>
+</section>
+<section data-panel="work:run"><h2>Flow and Run</h2><p>A creation ID names the admission across disconnects. Attempts carry a compiled Flow and steps. A running process and an integrated change are different facts.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:4">4. Move and recovery</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcrun:t0">Admission</button><button type="button" data-show="srcrun:t1">Attempts</button><button type="button" data-show="srcrun:t2">Position</button></div>
+<div data-panel="srcrun:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="237-245" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow-model/src/contract/run.rs" lines="12-25" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcrun:t1"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="10-11" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="12-13" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcrun:t2"><lf-file path="rust/loopflow-model/src/contract/run.rs" lines="85-101" changes="inline"></lf-file></div>
+</section>
+<section data-panel="work:session"><h2>Session</h2><p>Session identity outlives terminal attachment. The provider thread is claimed separately. The saved primary can remain after a terminal exits. Usage and continuity are distinct from liveness.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:4">4. Move and recovery</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcsession:t0">Storage</button><button type="button" data-show="srcsession:t1">Binding</button><button type="button" data-show="srcsession:t2">Status</button><button type="button" data-show="srcsession:t3">Draft</button></div>
+<div data-panel="srcsession:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="100-100" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="120-125" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcsession:t1"><lf-file path="rust/loopflow-model/src/contract/session.rs" lines="13-26" changes="inline"></lf-file></div>
+<div data-panel="srcsession:t2"><lf-file path="rust/loopflow-model/src/contract/session.rs" lines="41-47" changes="inline"></lf-file></div>
+<div data-panel="srcsession:t3"><lf-file path="rust/loopflow-model/src/contract/session_continuity.rs" lines="11-26" changes="inline"></lf-file></div>
+</section>
+<section data-panel="work:stop"><h2>Checkpoint</h2><p>A Run step and generation identify the decision. The wire permits null generation to address the current stop. Swift sends an exact generation. Reopening allocates a fresh stop and ambiguous historical shortcuts fail closed.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:7">7. Mobile reconnect</a></li><li><a href="tech-topics.html#topic:10">10. Upgrade instructions</a></li></ul>
+<p><button type="button" data-show="view:mobile mobile:inbox">Follow a Mobile answer</button></p>
+<div class="lf-tabs"><button type="button" data-show="srcstop:t0">Reply</button><button type="button" data-show="srcstop:t1">Swift</button><button type="button" data-show="srcstop:t2">Address</button><button type="button" data-show="srcstop:t3">History</button></div>
+<div data-panel="srcstop:t0"><lf-file path="rust/loopflow-model/src/contract/run.rs" lines="193-209" changes="inline"></lf-file></div>
+<div data-panel="srcstop:t1"><lf-file path="swift/Loopflow/Models/Contract/RunContract.swift" lines="473-481" changes="inline"></lf-file></div>
+<div data-panel="srcstop:t2"><lf-file path="swift/Loopflow/Services/CheckpointReply.swift" lines="4-14" changes="inline"></lf-file></div>
+<div data-panel="srcstop:t3"><lf-file path="rust/loopflow-storage/src/migrations/fresh_reopened_checkpoint_generation.sql" lines="1-6" changes="inline"></lf-file></div>
+</section>
+<section data-panel="work:oldwork"><h2>Task graph</h2><p>The old Task graph and checkout served the single Task path. Some legacy rows still exist for the staged migration. Removed here means retired from active ownership.</p>
+<div class="lf-tabs"><button type="button" data-show="srcoldwork:t0">Task graph</button><button type="button" data-show="srcoldwork:t1">Checkout</button><button type="button" data-show="srcoldwork:t2">Graph</button></div>
+<div data-panel="srcoldwork:t0"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="15-15" rev="base"></lf-file></div>
+<div data-panel="srcoldwork:t1"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="32-32" rev="base"></lf-file></div>
+<div data-panel="srcoldwork:t2"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="10-11" rev="base"></lf-file></div>
+</section>
+</div></div></section>
+<section data-panel="view:desktop"><div class="lf-split"><div class="lf-sticky"><lf-map group="desktop">
+<lf-node key="actions" title="Work actions" diff="added" delta="WorkAction" kicker="27 bindings">Keyboard, menu, palette</lf-node>
+<lf-node key="places" title="Navigation" diff="added" delta="typed places" kicker="4 places">All Work and detail</lf-node>
+<lf-node key="window" title="Work window" diff="added" delta="fleet projection" kicker="15 draw paths">Cached tree and live fleet</lf-node>
+<lf-node key="waiting" title="Waiting" diff="added" delta="landing items" kicker="2 item types">Stops and landing</lf-node>
+<lf-node key="companion" title="Companion" diff="added" delta="5 modes" kicker="5 modes">Inspect the checkout</lf-node>
+<lf-node key="dashboard" title="Dashboard" diff="removed" delta="registry retired">Former command registry</lf-node>
+<lf-tier>dashboard actions</lf-tier>
+<lf-tier>places</lf-tier>
+<lf-tier>window waiting</lf-tier>
+<lf-tier>companion</lf-tier>
+<lf-edge from="dashboard" to="actions" diff="removed"/>
+<lf-edge from="actions" to="places" diff="added"/>
+<lf-edge from="places" to="window" diff="added"/>
+<lf-edge from="places" to="waiting" diff="added"/>
+<lf-edge from="window" to="companion" diff="added"/>
+</lf-map></div><div class="lf-pane">
+<section data-panel="desktop:actions"><h2>Work actions</h2><p>The key monitor uses all 27 bindings. Go omits reverse cycling and has 15. The palette removes Search and adds two triage actions for 16 candidates before enablement. Sidebar numbers are keyboard-only here.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:11">11. Desktop performance</a></li></ul>
+<p><button type="button" data-show="view:desktop desktop:places">Follow a shortcut</button></p>
+<div class="lf-tabs"><button type="button" data-show="srcactions:t0">Action</button><button type="button" data-show="srcactions:t1">Groups</button><button type="button" data-show="srcactions:t2">Palette</button></div>
+<div data-panel="srcactions:t0"><lf-component name="before-after"><slot name="before"><lf-file path="swift/LoopflowMac/DesktopActions.swift" lines="194-202" rev="base"></lf-file></slot><slot name="after"><lf-file path="swift/LoopflowMac/Work/WorkActions.swift" lines="6-10" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcactions:t1"><lf-file path="swift/LoopflowMac/Work/WorkActions.swift" lines="69-73" changes="inline"></lf-file></div>
+<div data-panel="srcactions:t2"><lf-file path="swift/LoopflowMac/Work/WorkPalette.swift" lines="10-20" changes="inline"></lf-file></div>
+</section>
+<section data-panel="desktop:places"><h2>Navigation</h2><p>One history address selects All Work, Work, Workspace or Session. File and review links can select a target inside it. The Settings window has seven pane identifiers.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:11">11. Desktop performance</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcplaces:t0">Place</button><button type="button" data-show="srcplaces:t1">Target</button><button type="button" data-show="srcplaces:t2">Settings</button></div>
+<div data-panel="srcplaces:t0"><lf-file path="swift/Loopflow/Models/ViewAddress.swift" lines="13-17" changes="inline"></lf-file></div>
+<div data-panel="srcplaces:t1"><lf-file path="swift/Loopflow/Models/ViewAddress.swift" lines="62-69" changes="inline"></lf-file></div>
+<div data-panel="srcplaces:t2"><lf-file path="swift/LoopflowMac/Views/SettingsWindow.swift" lines="5-12" changes="inline"></lf-file></div>
+</section>
+<section data-panel="desktop:window"><h2>Work window</h2><p>WorkStore joins work.ls with machines.state, overlays pending attendance, and retains visits and composers. Cache, action echo, drawing and server confirmation measure different parts of an interaction.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:5">5. Write replay</a></li><li><a href="tech-topics.html#topic:11">11. Desktop performance</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcwindow:t0">Projection</button><button type="button" data-show="srcwindow:t1">Panes</button><button type="button" data-show="srcwindow:t2">Swift DTO</button></div>
+<div data-panel="srcwindow:t0"><lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="25-36" changes="inline"></lf-file></div>
+<div data-panel="srcwindow:t1"><lf-file path="swift/LoopflowMac/Work/WorkCanvasHost.swift" lines="5-8" changes="inline"></lf-file></div>
+<div data-panel="srcwindow:t2"><lf-file path="swift/Loopflow/Models/Contract/MachineState.swift" lines="64-76" changes="inline"></lf-file></div>
+</section>
+<section data-panel="desktop:waiting"><h2>Waiting</h2><p>Next Waiting Work can visit a question or landing. A reply uses the reporting Machine. The dock can hold an answer while offline. The terminal program status does not select Waiting.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:7">7. Mobile reconnect</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcwaiting:t0">Inbox</button><button type="button" data-show="srcwaiting:t1">Dock</button><button type="button" data-show="srcwaiting:t2">Reply state</button></div>
+<div data-panel="srcwaiting:t0"><lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="4-11" changes="inline"></lf-file></div>
+<div data-panel="srcwaiting:t1"><lf-file path="swift/LoopflowMac/Work/WorkCheckpointDock.swift" lines="5-9" changes="inline"></lf-file></div>
+<div data-panel="srcwaiting:t2"><lf-file path="swift/Loopflow/Services/CheckpointReply.swift" lines="44-50" changes="inline"></lf-file></div>
+</section>
+<section data-panel="desktop:companion"><h2>Companion</h2><p>Brief, Changes, Files, Workflow and Pages share a mode enum. Shell has its own dock. Multiple matching checkouts require a destination decision.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:11">11. Desktop performance</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srccompanion:t0">Modes</button><button type="button" data-show="srccompanion:t1">Resolution</button></div>
+<div data-panel="srccompanion:t0"><lf-file path="swift/Loopflow/Design/CompanionMode.swift" lines="1-3" changes="inline"></lf-file></div>
+<div data-panel="srccompanion:t1"><lf-file path="swift/LoopflowMac/Work/WorkCompanionStore.swift" lines="43-51" changes="inline"></lf-file></div>
+</section>
+<section data-panel="desktop:dashboard"><h2>Dashboard</h2><p>DesktopActions.swift, the Dashboard and the desktop command group were retired. Old menu counts do not measure the Work window.</p>
+<div class="lf-tabs"><button type="button" data-show="srcdashboard:t0">Action</button><button type="button" data-show="srcdashboard:t1">CLI</button></div>
+<div data-panel="srcdashboard:t0"><lf-file path="swift/LoopflowMac/DesktopActions.swift" lines="194-202" rev="base"></lf-file></div>
+<div data-panel="srcdashboard:t1"><lf-file path="rust/loopflow/src/lf/mod.rs" lines="541-544" rev="base"></lf-file></div>
+</section>
+</div></div></section>
+<section data-panel="view:mobile"><div class="lf-split"><div class="lf-sticky"><lf-map group="mobile">
+<lf-node key="identity" title="Pairing">Machine and device</lf-node>
+<lf-node key="deck" title="Phone deck" diff="added" delta="Waiting home" kicker="3 panels">Waiting, Work and inspection</lf-node>
+<lf-node key="chat" title="Chat" diff="added" delta="continuity">Reconnect and drafts</lf-node>
+<lf-node key="inbox" title="Mobile replies" diff="added" delta="reply card" kicker="3 placements">Exact stop, local receipt</lf-node>
+<lf-node key="terminal" title="Terminal" diff="changed" delta="+Chat switch" kicker="2 targets">Live input and Shell</lf-node>
+<lf-node key="pending" title="Pending edits" diff="changed" delta="planning fence">Undo and retry</lf-node>
+<lf-node key="panes" title="Task panes" diff="removed" delta="picker retired">Earlier phone navigation</lf-node>
+<lf-tier>identity</lf-tier>
+<lf-tier>panes deck</lf-tier>
+<lf-tier>chat inbox</lf-tier>
+<lf-tier>terminal pending</lf-tier>
+<lf-edge from="identity" to="deck" diff="changed"/>
+<lf-edge from="panes" to="deck" diff="removed"/>
+<lf-edge from="deck" to="chat" diff="added"/>
+<lf-edge from="deck" to="inbox" diff="added"/>
+<lf-edge from="chat" to="terminal" diff="changed"/>
+<lf-edge from="deck" to="pending" diff="changed"/>
+</lf-map></div><div class="lf-pane">
+<section data-panel="mobile:identity"><h2>Pairing</h2><p>A scan saves the endpoint and Machine ID. Replacing the endpoint checks the original identity. Default admission accepts another untagged device of the same Tailscale owner. This policy predates the rewrite.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:9">9. Page permissions</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcidentity:t0">Saved</button><button type="button" data-show="srcidentity:t1">Owner</button></div>
+<div data-panel="srcidentity:t0"><lf-file path="swift/LoopflowMobile/MachineConnection.swift" lines="5-9" changes="inline"></lf-file></div>
+<div data-panel="srcidentity:t1"><lf-file path="rust/loopflow-execution/src/machine/mobile.rs" lines="4-19" changes="inline"></lf-file></div>
+</section>
+<section data-panel="mobile:deck"><h2>Phone deck</h2><p>Waiting and Work share the list panel. A selected Work with a primary Session opens Chat, otherwise Companion. Five modes plus Shell and seven sheet destinations cover inspection. Overview opens Sessions separately.</p>
+<div class="lf-tabs"><button type="button" data-show="srcdeck:t0">Panels</button><button type="button" data-show="srcdeck:t1">Sheets</button><button type="button" data-show="srcdeck:t2">Tools</button></div>
+<div data-panel="srcdeck:t0"><lf-component name="before-after"><slot name="before"><lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="37-38" rev="base"></lf-file></slot><slot name="after"><lf-file path="swift/LoopflowMobile/MobilePanelDeck.swift" lines="8-19" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcdeck:t1"><lf-file path="swift/LoopflowMobile/MobileSheetStack.swift" lines="7-16" changes="inline"></lf-file></div>
+<div data-panel="srcdeck:t2"><lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="8-10" changes="inline"></lf-file></div>
+</section>
+<section data-panel="mobile:chat"><h2>Chat</h2><p>The control connection reopens independently of terminals. A transcript follows Work or a Machine. A saved draft revision and the pending send ID protect different things. Test typing a second draft while the first is unresolved.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:5">5. Write replay</a></li><li><a href="tech-topics.html#topic:7">7. Mobile reconnect</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcchat:t0">Route</button><button type="button" data-show="srcchat:t1">Draft</button><button type="button" data-show="srcchat:t2">Link</button></div>
+<div data-panel="srcchat:t0"><lf-file path="swift/LoopflowMobile/SessionTranscriptStream.swift" lines="6-12" changes="inline"></lf-file></div>
+<div data-panel="srcchat:t1"><lf-file path="rust/loopflow-model/src/contract/session_continuity.rs" lines="16-26" changes="inline"></lf-file></div>
+<div data-panel="srcchat:t2"><lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="17-27" changes="inline"></lf-file></div>
+</section>
+<section data-panel="mobile:inbox"><h2>Mobile replies</h2><p>Waiting detail and the Work Chat fallback share ReadyCheckpointView. Session Chat also submits the same operation. It owns local reply state, so losing the view can hide an unresolved outcome even when the server chose one winner.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:7">7. Mobile reconnect</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcinbox:t0">Card</button><button type="button" data-show="srcinbox:t1">Address</button><button type="button" data-show="srcinbox:t2">Feed</button></div>
+<div data-panel="srcinbox:t0"><lf-file path="swift/LoopflowiOS/MobileReadyView.swift" lines="153-158" changes="inline"></lf-file></div>
+<div data-panel="srcinbox:t1"><lf-file path="swift/Loopflow/Services/CheckpointReply.swift" lines="5-14" changes="inline"></lf-file></div>
+<div data-panel="srcinbox:t2"><lf-file path="swift/LoopflowMobile/MobileReadyFeed.swift" lines="8-14" changes="inline"></lf-file></div>
+</section>
+<section data-panel="mobile:terminal"><h2>Terminal</h2><p>A separate attachment carries raw bytes and size changes. Closing cancels the writer. An input accepted into a local queue can still be absent from the remote terminal.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:7">7. Mobile reconnect</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcterminal:t0">Targets</button><button type="button" data-show="srcterminal:t1">State</button><button type="button" data-show="srcterminal:t2">Carrier</button></div>
+<div data-panel="srcterminal:t0"><lf-file path="swift/LoopflowMobile/TerminalLink.swift" lines="16-19" changes="inline"></lf-file></div>
+<div data-panel="srcterminal:t1"><lf-file path="swift/LoopflowMobile/TerminalLink.swift" lines="33-36" changes="inline"></lf-file></div>
+<div data-panel="srcterminal:t2"><lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="5-11" changes="inline"></lf-file></div>
+</section>
+<section data-panel="mobile:pending"><h2>Pending edits</h2><p>Optimistic writes wait for a planning revision. Each request has its own retry task. A matching revision cannot guarantee the order of Complete and Undo after a blip.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:7">7. Mobile reconnect</a></li></ul>
+<p><button type="button" data-show="view:api api:writes">Compare receipt lifetimes</button></p>
+<div class="lf-tabs"><button type="button" data-show="srcpending:t0">Requests</button><button type="button" data-show="srcpending:t1">Link</button></div>
+<div data-panel="srcpending:t0"><lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="8-22" changes="inline"></lf-file></div>
+<div data-panel="srcpending:t1"><lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="42-53" changes="inline"></lf-file></div>
+</section>
+<section data-panel="mobile:panes"><h2>Task panes</h2><p>The former Task pane picker exposed Session, Files, Changes and Shell. Mobile now keeps the selected Work while sliding between panels.</p>
+<lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="37-40" rev="base"></lf-file></section>
+</div></div></section>
+<section data-panel="view:sync"><div class="lf-split"><div class="lf-sticky"><lf-map group="sync">
+<lf-node key="owner" title="Ownership" diff="changed" delta="Work routes">Claim and route</lf-node>
+<lf-node key="fleet" title="Offline reads" diff="added" delta="typed readings" kicker="3 states">Freshness and spend</lf-node>
+<lf-node key="move" title="Work move" diff="changed" delta="+move ID">Packet and receipt</lf-node>
+<lf-node key="hub" title="Plan exchange" diff="changed" delta="v1 → v4">One sequence per page</lf-node>
+<lf-node key="rental" title="Rental return" diff="changed" delta="Work handoff">Last copy of a checkout</lf-node>
+<lf-node key="tracker" title="Tracker delivery" diff="changed" delta="Work links" kicker="2 providers">Linked issue effects</lf-node>
+<lf-tier>owner fleet</lf-tier>
+<lf-tier>move hub</lf-tier>
+<lf-tier>rental tracker</lf-tier>
+<lf-edge from="owner" to="move" diff="changed"/>
+<lf-edge from="owner" to="hub" diff="changed"/>
+<lf-edge from="fleet" to="hub" diff="changed"/>
+<lf-edge from="move" to="rental" diff="changed"/>
+<lf-edge from="hub" to="tracker" diff="changed"/>
+</lf-map></div><div class="lf-pane">
+<section data-panel="sync:owner"><h2>Ownership</h2><p>Stable Work and Machine IDs join tracker and local facts. Claims route to the Hub. An observed owner and a local primary reservation have different scopes. Source and destination need a common move identity.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:2">2. Hub convergence</a></li><li><a href="tech-topics.html#topic:4">4. Move and recovery</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcowner:t0">Facts</button><button type="button" data-show="srcowner:t1">Owner</button></div>
+<div data-panel="srcowner:t0"><lf-file path="rust/loopflow-storage/src/sqlite/task_ownership.rs" lines="394-402" changes="inline"></lf-file></div>
+<div data-panel="srcowner:t1"><lf-file path="rust/loopflow-model/src/contract/work.rs" lines="97-106" changes="inline"></lf-file></div>
+</section>
+<section data-panel="sync:fleet"><h2>Offline reads</h2><p>The fleet returns a timestamped cache or an unreachable reason when live facts fail. Usage marks incomplete prices. Check Skill totals separately because a Work spend row carries its own sync time.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:2">2. Hub convergence</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcfleet:t0">Reading</button><button type="button" data-show="srcfleet:t1">Per Machine</button><button type="button" data-show="srcfleet:t2">Totals</button></div>
+<div data-panel="srcfleet:t0"><lf-file path="rust/loopflow-model/src/contract/system.rs" lines="23-36" changes="inline"></lf-file></div>
+<div data-panel="srcfleet:t1"><lf-file path="rust/loopflow-model/src/contract/work.rs" lines="191-206" changes="inline"></lf-file></div>
+<div data-panel="srcfleet:t2"><lf-file path="rust/loopflow-model/src/contract/usage.rs" lines="31-45" changes="inline"></lf-file></div>
+</section>
+<section data-panel="sync:move"><h2>Work move</h2><p>The packet joins the claim, stopped Run, Session, checkout and pending steers. Arrival is keyed by move ID. The selector still asks only for direct Task steers.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:4">4. Move and recovery</a></li></ul>
+<p><button type="button" data-show="view:work work:run">Check admission identity</button></p>
+<div class="lf-tabs"><button type="button" data-show="srcmove:t0">Transfer</button><button type="button" data-show="srcmove:t1">Receipt</button><button type="button" data-show="srcmove:t2">Instruction</button></div>
+<div data-panel="srcmove:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow-execution/src/ops/human_session/moves.rs" lines="72-83" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow-execution/src/ops/work_move/packet.rs" lines="83-102" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srcmove:t1"><lf-file path="rust/loopflow-storage/src/sqlite/work_moves.rs" lines="47-61" changes="inline"></lf-file></div>
+<div data-panel="srcmove:t2"><lf-file path="rust/loopflow-storage/src/steer.rs" lines="39-47" changes="inline"></lf-file></div>
+</section>
+<section data-panel="sync:hub"><h2>Plan exchange</h2><p>Bootstrapped spokes usually send before pulling. The Hub stores the last receipt by channel and sender. A cleared page can be restaged under a fresh sequence. Compare actual lifecycle fields after idle sync.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:2">2. Hub convergence</a></li><li><a href="tech-topics.html#topic:6">6. Tracker writes</a></li></ul>
+<p><button type="button" data-show="view:upgrade upgrade:ledger">Inspect the migration boundary</button></p>
+<div class="lf-tabs"><button type="button" data-show="srchub:t0">Upload</button><button type="button" data-show="srchub:t1">Queue</button><button type="button" data-show="srchub:t2">Carrier</button><button type="button" data-show="srchub:t3">Status</button></div>
+<div data-panel="srchub:t0"><lf-component name="before-after"><slot name="before"><lf-file path="rust/loopflow-model/src/plan.rs" lines="13-20" rev="base"></lf-file></slot><slot name="after"><lf-file path="rust/loopflow-model/src/plan.rs" lines="79-86" changes="inline"></lf-file></slot></lf-component></div>
+<div data-panel="srchub:t1"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="85-92" changes="inline"></lf-file></div>
+<div data-panel="srchub:t2"><lf-file path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="121-135" changes="inline"></lf-file></div>
+<div data-panel="srchub:t3"><lf-file path="rust/loopflow-model/src/contract/system.rs" lines="80-93" changes="inline"></lf-file></div>
+</section>
+<section data-panel="sync:rental"><h2>Rental return</h2><p>A due or explicitly ended rental relies on the unpushed list. The final transfer names a commit and includes scratch. It has no payload for ordinary working tree edits.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:3">3. Rental return</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcrental:t0">Decision</button><button type="button" data-show="srcrental:t1">Checkout</button></div>
+<div data-panel="srcrental:t0"><lf-file path="rust/loopflow-storage/src/rental.rs" lines="825-844" changes="inline"></lf-file></div>
+<div data-panel="srcrental:t1"><lf-file path="rust/loopflow-execution/src/ops/work_move/packet.rs" lines="147-156" changes="inline"></lf-file></div>
+</section>
+<section data-panel="sync:tracker"><h2>Tracker delivery</h2><p>Linear and Asana share durable planning actions. A successful plan receipt alone cannot confirm an enqueue, a provider write or comment identity. Follow the linked issue through readback.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:6">6. Tracker writes</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srctracker:t0">Connectors</button><button type="button" data-show="srctracker:t1">Links</button><button type="button" data-show="srctracker:t2">Queue</button></div>
+<div data-panel="srctracker:t0"><lf-file path="rust/loopflow-execution/src/ops/tracker.rs" lines="319-325" changes="inline"></lf-file></div>
+<div data-panel="srctracker:t1"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="33-33" changes="inline"></lf-file></div>
+<div data-panel="srctracker:t2"><lf-file path="rust/loopflow-storage/SCHEMA.md" lines="54-54" changes="inline"></lf-file></div>
+</section>
+</div></div></section>
+<section data-panel="view:upgrade"><div class="lf-split"><div class="lf-sticky"><lf-map group="upgrade">
+<lf-node key="package" title="Packages" diff="changed" delta="package job">CI and signed artifacts</lf-node>
+<lf-node key="switch" title="Install switch" diff="changed" delta="+server fence" kicker="6 phases">Activation and boot</lf-node>
+<lf-node key="ledger" title="State ledger" diff="changed" delta="+22 files" kicker="134 inventory rows">Writer compatibility</lf-node>
+<lf-node key="rollback" title="Restore point" diff="added" delta="paired restore" kicker="9 members">State, history and install</lf-node>
+<lf-node key="settings" title="Settings" diff="changed" delta="personal edits" kicker="5 destinations">Precedence and editing</lf-node>
+<lf-tier>package</lf-tier>
+<lf-tier>switch</lf-tier>
+<lf-tier>ledger rollback</lf-tier>
+<lf-tier>settings</lf-tier>
+<lf-edge from="package" to="switch" diff="changed"/>
+<lf-edge from="switch" to="ledger" diff="changed"/>
+<lf-edge from="switch" to="rollback" diff="added"/>
+<lf-edge from="ledger" to="settings" diff="changed"/>
+</lf-map></div><div class="lf-pane">
+<section data-panel="upgrade:package"><h2>Packages</h2><p>Main Packages pins the successful push revision. The reusable workflow builds the binary and signs, notarizes and checks the DMG. The release path supplies a tag. The installed iPhone build needs its own version check.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">1. First boot</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcpackage:t0">Inputs</button><button type="button" data-show="srcpackage:t1">Trigger</button></div>
+<div data-panel="srcpackage:t0"><lf-file path=".github/workflows/package-build.yml" lines="1-11" changes="inline"></lf-file></div>
+<div data-panel="srcpackage:t1"><lf-file path=".github/workflows/main-packages.yml" lines="6-11" changes="inline"></lf-file></div>
+</section>
+<section data-panel="upgrade:switch"><h2>Install switch</h2><p>The receipt records advancement and activation separately. Epoch fencing protects participating servers. At this revision a migrated boot starts recovery and sync without a verification hold.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">1. First boot</a></li></ul>
+<p><button type="button" data-show="view:sync sync:hub">Inspect queued edits</button></p>
+<div class="lf-tabs"><button type="button" data-show="srcswitch:t0">Receipt</button><button type="button" data-show="srcswitch:t1">Phases</button><button type="button" data-show="srcswitch:t2">Server</button></div>
+<div data-panel="srcswitch:t0"><lf-file path="rust/loopflow-execution/src/installation.rs" lines="401-420" changes="inline"></lf-file></div>
+<div data-panel="srcswitch:t1"><lf-file path="rust/loopflow-execution/src/installation.rs" lines="321-336" changes="inline"></lf-file></div>
+<div data-panel="srcswitch:t2"><lf-file path="rust/loopflow-execution/src/installation.rs" lines="377-382" changes="inline"></lf-file></div>
+</section>
+<section data-panel="upgrade:ledger"><h2>State ledger</h2><p>A migration names the minimum reader only when marked. The 22 new SQL files have no such markers. Old binaries can ignore floors entirely. Trigger and table retirement must wait for writer exclusion.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">1. First boot</a></li><li><a href="tech-topics.html#topic:2">2. Hub convergence</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcledger:t0">Catalog</button><button type="button" data-show="srcledger:t1">Provenance</button><button type="button" data-show="srcledger:t2">Partition</button><button type="button" data-show="srcledger:t3">Epoch</button></div>
+<div data-panel="srcledger:t0"><lf-file path="rust/loopflow-storage/src/migration_catalog.rs" lines="75-84" changes="inline"></lf-file></div>
+<div data-panel="srcledger:t1"><lf-file path="rust/loopflow-storage/src/migration_runner.rs" lines="33-41" changes="inline"></lf-file></div>
+<div data-panel="srcledger:t2"><lf-file path="rust/loopflow-storage/src/migrations/work_modalities_and_sync_channel.sql" lines="1-6" changes="inline"></lf-file></div>
+<div data-panel="srcledger:t3"><lf-file path="rust/loopflow-storage/src/migrations/plan_sync_epoch.sql" lines="1-8" changes="inline"></lf-file></div>
+</section>
+<section data-panel="upgrade:rollback"><h2>Restore point</h2><p>A sealed bundle on each Machine includes both stores, installation trees, launch entries and the prior hold. The automated migration clone alone cannot recover the pair.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">1. First boot</a></li></ul>
+<lf-file path="scripts/cutover_rollback.py" lines="24-39" changes="inline"></lf-file></section>
+<section data-panel="upgrade:settings"><h2>Settings</h2><p>The Work tree, repository defaults and personal files contribute to effective settings. Shared YAML remains readable. Personal edits use checked destinations. Verify malformed routing separately from saved overrides.</p>
+<ul class="lf-topic-links"><li><a href="tech-topics.html#topic:6">6. Tracker writes</a></li><li><a href="tech-topics.html#topic:8">8. Skill selection</a></li></ul>
+<div class="lf-tabs"><button type="button" data-show="srcsettings:t0">Targets</button><button type="button" data-show="srcsettings:t1">Edit boundary</button><button type="button" data-show="srcsettings:t2">Source</button></div>
+<div data-panel="srcsettings:t0"><lf-file path="rust/loopflow-execution/src/config/files.rs" lines="83-105" changes="inline"></lf-file></div>
+<div data-panel="srcsettings:t1"><lf-file path="rust/loopflow-execution/src/config/files.rs" lines="108-119" changes="inline"></lf-file></div>
+<div data-panel="srcsettings:t2"><lf-file path="rust/loopflow-model/src/contract/system.rs" lines="40-57" changes="inline"></lf-file></div>
+</section>
+</div></div></section>

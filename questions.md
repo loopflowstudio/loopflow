@@ -1,0 +1,1 @@
+The Work requests compiled review pages and forbids builds. Only lf page build runs here, with no app compilation or test runner. PR status is a separate, time-stamped observation. The release boundary stays at b185b55efd.

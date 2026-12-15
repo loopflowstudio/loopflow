@@ -45,12 +45,21 @@ pub(crate) struct WorktreeLease {
 /// it. Listings ask this of every checkout; reading two files is far cheaper
 /// than starting `git`. Layouts this does not recognize are left to Git.
 #[derive(Debug)]
-pub(crate) struct GitLayout {
+struct GitLayout {
+    root: PathBuf,
     git_dir: PathBuf,
-    pub(crate) common_dir: PathBuf,
+    common_dir: PathBuf,
 }
 
-pub(crate) fn read_layout(repo: &Path) -> Option<GitLayout> {
+#[derive(Debug)]
+enum Located {
+    Found(GitLayout),
+    NotARepository,
+    AskGit,
+}
+
+fn locate(repo: &Path) -> io::Result<Located> {
+    let repo = repo.canonicalize()?;
     // The environment can point Git elsewhere; then only Git knows.
     if [
         "GIT_DIR",
@@ -61,47 +70,65 @@ pub(crate) fn read_layout(repo: &Path) -> Option<GitLayout> {
     .iter()
     .any(|name| std::env::var_os(name).is_some())
     {
-        return None;
+        return Ok(Located::AskGit);
     }
-    let repo = repo.canonicalize().ok()?;
-    let mut found = None;
-    for dir in repo.ancestors() {
-        // Git asks whether a directory is itself a repository before looking
-        // for `.git` in it, as a bare repository is.
-        if dir.join("HEAD").is_file() && dir.join("objects").is_dir() {
-            return None;
+
+    // A missing checkout fails above. Unreadable metadata in an existing
+    // checkout needs Git's interpretation.
+    Ok(locate_on_disk(&repo).unwrap_or(Located::AskGit))
+}
+
+fn locate_on_disk(repo: &Path) -> io::Result<Located> {
+    use crate::observe::{read_to_string, try_exists, try_file_type, try_is_file};
+
+    let is_dir = |path: &Path| try_file_type(path).map(|kind| kind.is_some_and(|k| k.is_dir()));
+    for root in repo.ancestors() {
+        // Inside Git metadata (including a bare repository), Git chooses
+        // among registered working checkouts.
+        if try_is_file(&root.join("HEAD"))? && is_dir(&root.join("objects"))? {
+            return Ok(Located::AskGit);
         }
-        let dot = dir.join(".git");
-        if dot.symlink_metadata().is_ok() {
-            found = Some((dir, dot));
-            break;
+        let dot = root.join(".git");
+        let Some(marker) = try_file_type(&dot)? else {
+            continue;
+        };
+        let git_dir = if marker.is_dir() {
+            dot
+        } else if marker.is_file() {
+            let link = read_to_string(&dot)?;
+            let Some(target) = link.strip_prefix("gitdir: ") else {
+                return Ok(Located::NotARepository);
+            };
+            root.join(target.trim_end_matches(['\r', '\n']))
+        } else {
+            continue;
+        };
+        let common_dir = match read_to_string(&git_dir.join("commondir")) {
+            Ok(relative) => git_dir.join(relative.trim_end_matches(['\r', '\n'])),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => git_dir.clone(),
+            Err(error) => return Err(error),
+        };
+        if !try_is_file(&git_dir.join("HEAD"))?
+            || !is_dir(&common_dir.join("objects"))?
+            || !is_dir(&common_dir.join("refs"))?
+        {
+            // Git walks past an incomplete directory, but a gitfile
+            // explicitly selects its target even when that target is gone.
+            if marker.is_dir() {
+                continue;
+            }
+            return Ok(Located::NotARepository);
         }
+        if try_exists(&common_dir.join("reftable"))? {
+            return Ok(Located::AskGit);
+        }
+        return Ok(Located::Found(GitLayout {
+            root: root.to_owned(),
+            git_dir: git_dir.canonicalize()?,
+            common_dir: common_dir.canonicalize()?,
+        }));
     }
-    let (top, dot) = found?;
-    let git_dir = if dot.is_dir() {
-        dot
-    } else {
-        let link = crate::observe::read_to_string(&dot).ok()?;
-        top.join(link.strip_prefix("gitdir: ")?.trim_end())
-    };
-    let common_dir = match crate::observe::read_to_string(&git_dir.join("commondir")) {
-        Ok(relative) => git_dir.join(relative.trim_end()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => git_dir.clone(),
-        Err(_) => return None,
-    };
-    let (git_dir, common_dir) = (
-        git_dir.canonicalize().ok()?,
-        common_dir.canonicalize().ok()?,
-    );
-    // Git's own test for a repository; reftable refs are not read here.
-    (git_dir.join("HEAD").is_file()
-        && common_dir.join("objects").is_dir()
-        && common_dir.join("refs").is_dir()
-        && !common_dir.join("reftable").exists())
-    .then_some(GitLayout {
-        git_dir,
-        common_dir,
-    })
+    Ok(Located::NotARepository)
 }
 
 impl GitLayout {
@@ -1006,8 +1033,10 @@ pub fn show_file(repo: &Path, rev: &str, path: &str) -> Result<Option<String>, G
 /// Get the SHA for a ref (branch, tag, HEAD, etc.).
 pub fn rev_parse(repo: &Path, refspec: &str) -> Result<String, GitError> {
     if refspec == "HEAD" {
-        if let Some(sha) = read_layout(repo).and_then(|layout| layout.head()) {
-            return Ok(sha);
+        if let Ok(Located::Found(layout)) = locate(repo) {
+            if let Some(sha) = layout.head() {
+                return Ok(sha);
+            }
         }
     }
     let sha = git_stdout(repo, &["rev-parse", refspec])?
@@ -1395,7 +1424,9 @@ mod tests {
         let side = dir.path().join("side");
         fs::create_dir_all(side.join("deep/er")).unwrap();
         let agree = |checkout: &Path| {
-            let layout = read_layout(checkout).expect("layout is read from disk");
+            let Located::Found(layout) = locate(checkout).unwrap() else {
+                panic!("expected a checkout layout on disk");
+            };
             assert_eq!(
                 layout.common_dir,
                 PathBuf::from(git(
@@ -1428,7 +1459,10 @@ mod tests {
         agree(&main);
         // A bare repository is its own Git directory; Git answers for it.
         git(dir.path(), &["clone", "-q", "--bare", "main", "bare.git"]);
-        assert!(read_layout(&dir.path().join("bare.git")).is_none());
+        assert!(matches!(
+            locate(&dir.path().join("bare.git")).unwrap(),
+            Located::AskGit
+        ));
     }
 
     fn init_repo() -> TempDir {

@@ -2,7 +2,7 @@ use crate::error::GitError;
 use crate::git::worktree_name::WorktreeName;
 use crate::git::{
     acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch,
-    git_mutation, git_stdout, is_clean, rev_parse, worktree_remove_owned,
+    git_mutation, git_stdout, is_clean, locate, rev_parse, worktree_remove_owned, Located,
 };
 use crate::naming::git_user;
 use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
@@ -236,9 +236,18 @@ impl From<PlacementPlan> for Worktree {
     }
 }
 
+fn not_a_repository(repo: &Path) -> GitError {
+    GitError::CommandFailed {
+        command: "git rev-parse --git-common-dir".to_owned(),
+        stderr: format!("not a git repository: {}", repo.display()),
+    }
+}
+
 pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
-    if let Some(layout) = crate::git::read_layout(repo) {
-        return Ok(layout.common_dir);
+    match locate(repo)? {
+        Located::Found(layout) => return Ok(layout.common_dir),
+        Located::NotARepository => return Err(not_a_repository(repo)),
+        Located::AskGit => {}
     }
     let output = crate::observe::git(
         repo,
@@ -265,32 +274,22 @@ pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
     }
 }
 
-/// The main checkout a linked worktree belongs to, read from the files Git
-/// keeps: the worktree's `.git` names its Git directory, whose `commondir`
-/// names the shared one, which the main checkout holds as `.git`. `None` for
-/// a submodule, a bare repository or a layout only Git can read.
-fn linked_main_root(root: &Path) -> Option<PathBuf> {
-    let marker = std::fs::read_to_string(root.join(".git")).ok()?;
-    let git_dir = root.join(marker.strip_prefix("gitdir:")?.trim());
-    let shared = std::fs::read_to_string(git_dir.join("commondir")).ok()?;
-    let common = git_dir.join(shared.trim()).canonicalize().ok()?;
-    (common.file_name()? == ".git" && common.is_dir())
-        .then(|| common.parent().map(Path::to_path_buf))?
-}
-
 pub fn main_repo_root(repo: &Path) -> Result<PathBuf, GitError> {
-    match crate::git::worktree_root(repo) {
-        Ok(root) if root.join(".git").is_dir() => return Ok(root),
-        Ok(root) => {
-            // Listing a folder of checkouts asks this once per worktree; launching
-            // Git for each made that read cost a `git worktree list` per checkout.
-            if let Some(main) = linked_main_root(&root) {
-                return Ok(main);
+    match locate(repo)? {
+        Located::Found(layout) => {
+            // A primary checkout (including a submodule) can keep its
+            // metadata elsewhere. Only linked worktrees share a directory.
+            if layout.git_dir == layout.common_dir {
+                return Ok(layout.root);
+            }
+            if layout.common_dir.ends_with(".git") {
+                if let Some(main) = layout.common_dir.parent() {
+                    return Ok(main.to_owned());
+                }
             }
         }
-        // A path that cannot be resolved holds no repository; `git` cannot say otherwise.
-        Err(GitError::Io(error)) => return Err(GitError::Io(error)),
-        Err(_) => {}
+        Located::NotARepository => return Err(not_a_repository(repo)),
+        Located::AskGit => {}
     }
     let worktrees = list_porcelain(repo)?;
     // A bare or separate Git directory can appear first instead of a checkout.
@@ -1460,11 +1459,12 @@ pub fn push_branch_with_upstream(worktree: &Path, branch: &str) -> Result<(), Gi
 #[cfg(test)]
 mod tests {
     use super::{
-        git_common_dir, head_pull_request, parse_graphql_budget, parse_pull_request_nodes,
-        plan_branch_placement, remote_stdout, wave_agent_segment, whole_github_answer,
-        GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode, PullRequestState,
-        RemoteFailure, WorktreePruneReason, WorktreeSegment,
+        git_common_dir, head_pull_request, main_repo_root, parse_graphql_budget,
+        parse_pull_request_nodes, plan_branch_placement, remote_stdout, wave_agent_segment,
+        whole_github_answer, GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode,
+        PullRequestState, RemoteFailure, WorktreePruneReason, WorktreeSegment,
     };
+    use crate::observe::thread_spawns;
     use std::collections::HashMap;
     use std::fs;
     use std::path::Path;
@@ -1507,14 +1507,51 @@ mod tests {
         );
     }
 
+    fn assert_checkout(path: &Path, main: &Path, common: &Path) {
+        let before = thread_spawns();
+        assert_eq!(main_repo_root(path).unwrap(), main.canonicalize().unwrap());
+        assert_eq!(
+            git_common_dir(path).unwrap(),
+            common.canonicalize().unwrap()
+        );
+        assert_eq!(thread_spawns(), before, "discovery spawned Git at {path:?}");
+    }
+
     #[test]
-    fn common_directory_preserves_git_layouts_and_missing_checkouts() {
+    fn discovery_skips_incomplete_directories_but_stops_at_a_dangling_gitfile() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested");
+        fs::create_dir(&path).unwrap();
+        let absent = || {
+            let before = thread_spawns();
+            assert!(main_repo_root(&path).is_err());
+            assert!(git_common_dir(&path).is_err());
+            assert_eq!(thread_spawns(), before);
+        };
+        absent();
+        let dot = path.join(".git");
+        fs::create_dir_all(dot.join("objects")).unwrap();
+        absent();
+
+        git(dir.path(), &["init", "-b", "main"]);
+        assert_checkout(&path, dir.path(), &dir.path().join(".git"));
+        fs::remove_dir_all(&dot).unwrap();
+        fs::write(&dot, "gitdir: missing\n").unwrap();
+        absent();
+    }
+
+    #[test]
+    fn discovery_preserves_git_layouts_and_missing_checkouts() {
         let repo = init_repo();
         git(repo.path(), &["commit", "--allow-empty", "-m", "initial"]);
-        let common = repo.path().join(".git").canonicalize().unwrap();
+        let common = repo.path().join(".git");
         let nested = repo.path().join("nested directory");
         fs::create_dir(&nested).unwrap();
-        assert_eq!(git_common_dir(&nested).unwrap(), common);
+        assert_checkout(&nested, repo.path(), &common);
+        assert_eq!(
+            main_repo_root(&common.join("refs")).unwrap(),
+            repo.path().canonicalize().unwrap()
+        );
 
         let other = tempfile::tempdir().unwrap();
         let checkout = other.path().join("linked checkout");
@@ -1524,19 +1561,96 @@ mod tests {
         );
         let alias = other.path().join("alias");
         std::os::unix::fs::symlink(&checkout, &alias).unwrap();
-        assert_eq!(git_common_dir(&checkout).unwrap(), common);
-        assert_eq!(git_common_dir(&alias).unwrap(), common);
+        assert_checkout(&checkout, repo.path(), &common);
+        assert_checkout(&alias, repo.path(), &common);
         fs::remove_dir_all(&checkout).unwrap();
         assert!(git_common_dir(&checkout).is_err());
         assert!(git_common_dir(&alias).is_err());
-        assert!(git_common_dir(other.path()).is_err());
+        assert!(matches!(
+            main_repo_root(&alias),
+            Err(super::GitError::Io(_))
+        ));
 
         // Absence was not cached: a new repository at the same path is fresh.
         fs::create_dir(&checkout).unwrap();
         git(&checkout, &["init", "-b", "main"]);
-        assert_eq!(
-            git_common_dir(&alias).unwrap(),
-            checkout.join(".git").canonicalize().unwrap()
+        assert_checkout(&alias, &checkout, &checkout.join(".git"));
+    }
+
+    #[test]
+    fn discovery_resolves_submodules_to_their_own_checkout() {
+        let repo = init_repo();
+        let source = init_repo();
+        git(source.path(), &["commit", "--allow-empty", "-m", "initial"]);
+        git(
+            repo.path(),
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                source.path().to_str().unwrap(),
+                "module",
+            ],
+        );
+        let module = repo.path().join("module");
+        assert_checkout(&module, &module, &repo.path().join(".git/modules/module"));
+    }
+
+    #[test]
+    fn discovery_uses_registered_checkouts_for_bare_and_separate_metadata() {
+        let repo = init_repo();
+        git(repo.path(), &["commit", "--allow-empty", "-m", "initial"]);
+        let dir = tempfile::tempdir().unwrap();
+        let bare = dir.path().join("bare.git");
+        git(
+            repo.path(),
+            &["clone", "--bare", ".", bare.to_str().unwrap()],
+        );
+        let separate = dir.path().join("separate");
+        git(
+            repo.path(),
+            &["init", "--separate-git-dir", separate.to_str().unwrap()],
+        );
+        assert_checkout(repo.path(), repo.path(), &separate);
+
+        for metadata in [bare, separate] {
+            git(&metadata, &["worktree", "add", "--detach", "../linked"]);
+            let linked = dir.path().join("linked").canonicalize().unwrap();
+            for path in [&metadata, &metadata.join("refs"), &linked] {
+                assert_eq!(
+                    git_common_dir(path).unwrap(),
+                    metadata.canonicalize().unwrap()
+                );
+                assert_eq!(main_repo_root(path).unwrap(), linked);
+            }
+            git(&metadata, &["worktree", "remove", "../linked"]);
+        }
+    }
+
+    #[test]
+    fn discovery_honors_git_dir() {
+        // Isolate the override from concurrent Git tests.
+        if let Some(expected) = std::env::var_os("LOOPFLOW_TEST_GIT_ROOT") {
+            let root = Path::new(&expected);
+            assert_eq!(main_repo_root(Path::new(".")).unwrap(), root);
+            assert_eq!(git_common_dir(Path::new(".")).unwrap(), root.join(".git"));
+            return;
+        }
+        let repo = init_repo();
+        let other = init_repo();
+        let root = repo.path().canonicalize().unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "git::worktrees::tests::discovery_honors_git_dir"])
+            .current_dir(other.path())
+            .env("LOOPFLOW_TEST_GIT_ROOT", &root)
+            .env("GIT_DIR", root.join(".git"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
         );
     }
 

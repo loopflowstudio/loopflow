@@ -631,6 +631,16 @@ You can file a follow-up anywhere in the repository Work tree on the rental. The
 Before giving the rental back, it copies Session history and drains unsent
 plan records.
 
+- **Unreadable tracker settings.** You rename LOO-412 to “Round invoice totals”
+  on your laptop, but mini can't read the repository's tracker settings.
+  The new title stays on your laptop. Run `lf repo tracker` there to see
+  `Hub mini`, the error, and `1 unsent`. Any other edits in the same upload
+  wait with the title.
+
+  Fix the settings on mini (for example, correct invalid YAML in the hub's
+  `.lf/config.yaml`). The laptop retries automatically. Run
+  `lf machine hub sync` on the laptop to retry now. A repository with no
+  tracker configured still syncs between Machines.
 - **Unbound repository on the hub:** if the hub has no checkout bound to this
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf repo --bind <id>` command to run in the hub's clone, and only that
@@ -709,9 +719,10 @@ Asana subtask.
 
 ### Offline tracker queue
 
-Every tracker edit saves locally first and joins a per-repo outbound queue,
-drained in short batches across commands so you don't burn rate limits. Offline
-edits wait in the queue until you reconnect:
+When the hub accepts a new title for LOO-412, it saves the title and queues
+the Linear update together. Your laptop can show `nothing unsent` while
+Linear is still offline. Check the tracker queue in `lf repo tracker` to see
+which edits still need confirmation. The hub sends them in short batches.
 
 ```text
 $ lf repo tracker
@@ -726,10 +737,17 @@ Tracker: linear. 3 open · 1 recently retired.
   the tracker while it was queued. When the tracker accepts it, Loopflow
   confirms the edit and adopts the tracker's canonical text (such as
   reformatted Markdown).
-- **Waiting to confirm.** When a send's reply is unknown, the hub checks the
-  tracker (at most once every 10 minutes). If the sent value is there, the edit
+- **Waiting to confirm a field edit.** If the reply is lost, the hub checks
+  the tracker at most once every 10 minutes. If the sent value is there, the edit
   is confirmed. If the tracker still holds the value the edit was based on,
   the hub retries. Run `lf work link sync LOO-398` to check now.
+- **Comments.** If you post “retry” twice, Loopflow queues two comments.
+  Linear uses the ID Loopflow sends for each one. Asana assigns its own ID
+  and returns it in the reply. If that reply is lost, the comment stays
+  pending. Even a manual sync won't resend it or confirm it by matching text.
+  Check the thread in Asana before posting again. Until Loopflow knows the
+  ID, it can't tell an identical comment on that Task from a copy of yours,
+  so it won't forward that comment to agents as a steer.
 - **Retired.** When the tracker shows a different value after an unconfirmed
   send, its value stands. The retirement appears for one day. A newer queued
   edit still goes out. This applies whether the hub is here or on another

@@ -50,6 +50,17 @@ Ordinary store opens and diagnostic carrier reads stay permissive. Rebinding a
 checkout to another repository ID resets that path's hub carrier cursor. An
 import in flight for the previous ID cannot commit its cursor after that reset.
 
+If the hub can't read the repository's tracker settings or determine which
+Machine handles the tracker, `plan.apply` returns `unavailable` for the whole
+page. The spoke retains the same page and sequence for retry. A repository
+with no tracker configured needs no tracker action. Personal uploads skip
+this lookup.
+
+When the hub handles the repository's tracker, it commits a linked Task's
+new title, the tracker action, and the upload receipt together. If the reply
+is lost, replay returns the receipt without queuing a second action.
+Tracker confirmation happens separately.
+
 [Hub protocol 2](../../rust/loopflow-model/src/plan.rs) exchanges `Work`,
 `WorkLink`, `WorkMemory`, and `Comment` records with a `kind`, `id`, and typed
 `fields`. Ingress validates every record before applying the page. A mismatched

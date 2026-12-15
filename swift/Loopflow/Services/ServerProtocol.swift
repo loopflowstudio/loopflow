@@ -59,8 +59,8 @@ public struct ServerHello: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey { case revision, client, minRevision = "min_revision" }
 }
 
-/// Each store domain's revision, by name: what a write advanced, or what a
-/// reading was read at. Mirrors Rust's `Revisions`.
+/// A reading's snapshot or the planning revision a write asks it to reach.
+/// Mirrors Rust's `Revisions`.
 public struct Revisions: Codable, Equatable, Sendable {
     public var domains: [String: Int64]
 
@@ -75,14 +75,13 @@ public struct Revisions: Codable, Equatable, Sendable {
         try box.encode(domains)
     }
 
-    /// Whether a reading at `self` shows a write that advanced `answer`: it is
-    /// at or past every domain the write moved.
+    /// A reading must reach every domain named in the answer.
     public func covers(_ answer: Revisions) -> Bool {
         answer.domains.allSatisfy { domain, revision in (domains[domain] ?? 0) >= revision }
     }
 }
 
-/// What a write answered: its result and the revisions it advanced.
+/// A request's result and the revision a Work reading must reach.
 public struct ServerAnswer: Sendable {
     public let result: RawJSON
     /// Nil for reads and server operations.
@@ -107,7 +106,7 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
     public let code: ServerErrorCode?
     public let message: String
     public let data: JSONValue
-    /// Domains that advanced while the write ran, including concurrent writes.
+    /// The planning revision if it advanced while the failed write ran.
     /// Nil when the Machine observed no advance.
     public let revisions: Revisions?
 
@@ -411,7 +410,7 @@ public enum ServerMessage: Sendable {
     case status(ServerStatus)
     /// What the request returned: a read's or write's value, or the ticket for
     /// `session.attach`; null once a subscription is confirmed. `revisions` is
-    /// what a write advanced; nil for reads and server operations.
+    /// the owner's planning revision for writes and nil for reads and server operations.
     case response(id: String, traceID: String, result: RawJSON, revisions: Revisions?)
     case progress(id: String, step: String)
     /// The answer to `attach`: the connection now speaks the viewer protocol

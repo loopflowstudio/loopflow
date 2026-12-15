@@ -156,11 +156,11 @@ public actor ServerLink {
         try await admitted { try await self.requestOnce(operation, requestID: nil, progress: progress) }.result
     }
 
-    /// A write under `requestID`, answered with the revisions it advanced. A
+    /// A write under `requestID`, answered with the owner's planning revision. A
     /// repeat under the same ID, on this or a later connection, gets the same
     /// answer and runs nothing, except that a write carrying its own identity or
     /// precondition is sent without it and judged by its body. A failed write throws a `ServerError` whose
-    /// `revisions` lists domains that advanced while it ran, including other writes.
+    /// `revisions` names planning only if it advanced while the write ran.
     public func write(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
         try await request(.command(change), requestID: change.idempotencyKey(requestID), deadline: nil)
     }

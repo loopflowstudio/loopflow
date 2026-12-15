@@ -107,28 +107,37 @@ struct SessionChatViewTests {
 
     @Test func loadedChatRemount() throws {
         let model = SessionChatModel()
-        let items = (0..<80).map { index in
-            ChatItem(key: .init(sourceGen: "desktop-benchmark", recordLocator: "\(index)", partOrdinal: 0),
-                     content: .message(body: ChatText("Transcript row \(index)")))
-        }
-        let turn = ChatTurn(key: items.first?.key, conversation: .init(harness: "codex", agentSessionID: "session_work_fixture"),
-                            state: .ended, items: items)
         let mode = ChatMount.Mode()
         let window = host(ChatMount(mode: mode, model: model, actions: actions()))
         defer { window.contentView = nil }
-        _ = window.measureFrame { model.apply(.available(ChatTranscript(source: .read, turns: [turn]))) }
-        for mount in 1...2 {
+
+        func mount(_ latest: String) throws -> NSTextView {
+            let items = (0..<80).map { index in
+                ChatItem(key: .init(sourceGen: "desktop-benchmark", recordLocator: "\(index)", partOrdinal: 0),
+                         content: .message(body: ChatText(index == 79 ? latest : "Transcript row \(index)")))
+            }
+            let turn = ChatTurn(key: items.first?.key, conversation: .init(harness: "codex", agentSessionID: "session_work_fixture"),
+                                state: .ended, items: items)
+            model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
             model.lastVisibleKey = nil
             _ = window.measureFrame { mode.showingChat = true }
             let scroll = try #require(model.transcriptScroll.scrollView(in: window))
-            #expect(visibleMessage("Transcript row 79", in: scroll) != nil)
-            #expect(model.lastVisibleKey == items.last?.key, "Mount \(mount)")
-            #expect(descendants(window.contentView, NSTextView.self).contains {
+            #expect(visibleMessage(latest, in: scroll) != nil)
+            #expect(model.lastVisibleKey == items.last?.key)
+            return try #require(descendants(window.contentView, NSTextView.self).first {
                 SessionChatModel.isComposerResponder($0) && $0.isEditable && !$0.visibleRect.isEmpty
             })
-            _ = window.measureFrame { mode.showingChat = false }
-            #expect(model.transcriptScroll.scrollView(in: window) == nil)
         }
+
+        let draft = "Compare the two replies"
+        let editor = try mount("Transcript row 79")
+        editor.insertText(draft, replacementRange: editor.selectedRange())
+        _ = window.measureFrame { mode.showingChat = false }
+        #expect(model.transcriptScroll.scrollView(in: window) == nil)
+
+        // The tail can change without changing its key while Terminal is open.
+        let restored = try mount("Transcript row 79 — updated")
+        #expect(restored.string == draft)
     }
 
     @Test func failedDiffRefreshKeepsThePreviousCardUntilRetry() async throws {

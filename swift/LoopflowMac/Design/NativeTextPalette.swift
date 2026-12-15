@@ -8,11 +8,13 @@ struct OutlinerTablePalette: Equatable {
     let textSecondary: NSColor
     let textTertiary: NSColor
     let hoverFill: NSColor
-    let border: NSColor
     let keyboardFocus: NSColor
     let textFont: NSFont
     let metaFont: NSFont
-    let iconConfiguration: NSImage.SymbolConfiguration
+    let textLineHeight: CGFloat
+    let metaLineHeight: CGFloat
+    let maxTextCharWidth: CGFloat
+    let maxMetaCharWidth: CGFloat
     let pinImage: NSImage?
     let unpinImage: NSImage?
 
@@ -34,14 +36,40 @@ struct OutlinerTablePalette: Equatable {
         textSecondary = NSColor(palette.textSecondary)
         textTertiary = NSColor(palette.textTertiary)
         hoverFill = NSColor(palette.hoverFill)
-        border = NSColor(palette.border)
         keyboardFocus = NSColor(palette.keyboardFocus)
-        textFont = (Typography.textCTFont as NSFont?) ?? .systemFont(ofSize: Typography.textSize)
-        metaFont = (Typography.metaCTFont as NSFont?) ?? .systemFont(ofSize: Typography.metaSize)
+        let textFont = (Typography.textCTFont as NSFont?) ?? .systemFont(ofSize: Typography.textSize)
+        let metaFont = (Typography.metaCTFont as NSFont?) ?? .systemFont(ofSize: Typography.metaSize)
+        self.textFont = textFont
+        self.metaFont = metaFont
+        let manager = NSLayoutManager()
+        textLineHeight = ceil(manager.defaultLineHeight(for: textFont))
+        metaLineHeight = ceil(manager.defaultLineHeight(for: metaFont))
+        maxTextCharWidth = max(1, ("M" as NSString).size(withAttributes: [.font: textFont]).width)
+        maxMetaCharWidth = max(1, ("M" as NSString).size(withAttributes: [.font: metaFont]).width)
         let config = NSImage.SymbolConfiguration(pointSize: Typography.textSize, weight: .regular)
-        iconConfiguration = config
         pinImage = Self.makeSymbol("pin", description: "Attend", configuration: config)
         unpinImage = Self.makeSymbol("pin.slash", description: "Unattend", configuration: config)
+    }
+
+    func fitsSingleLine(_ text: String, isMeta: Bool = false, width: CGFloat) -> Bool {
+        let charWidth = isMeta ? maxMetaCharWidth : maxTextCharWidth
+        return width > 0 && !text.contains("\n") && CGFloat(text.utf8.count) * charWidth <= width
+    }
+
+    func measureTextHeight(_ text: String, isMeta: Bool = false, width: CGFloat, maxLines: Int? = nil) -> CGFloat {
+        let lineHeight = isMeta ? metaLineHeight : textLineHeight
+        guard !text.isEmpty, width > 0 else { return lineHeight }
+        if fitsSingleLine(text, isMeta: isMeta, width: width) {
+            return lineHeight
+        }
+        let font = isMeta ? metaFont : textFont
+        let rect = (text as NSString).boundingRect(
+            with: NSSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        let natural = max(lineHeight, ceil(rect.height))
+        return maxLines.map { min(natural, lineHeight * CGFloat($0)) } ?? natural
     }
 
     private static func makeSymbol(

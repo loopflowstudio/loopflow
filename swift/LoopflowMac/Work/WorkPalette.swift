@@ -1,5 +1,4 @@
 import AppKit
-import Darwin
 import Loopflow
 import LoopflowDesign
 import SwiftUI
@@ -113,8 +112,7 @@ final class WorkPaletteController {
             entries.append(Self.indexPlace(recentPlace, in: projection, buffer: &buffer))
         }
         for action in commands {
-            let prefix = CompanionMode(rawValue: action.title) == nil ? "Command" : "Companion"
-            let range = buffer.appendJoined(prefix, action.title)
+            let range = buffer.appendJoined(Self.commandPrefix(action), action.title)
             entries.append(CatalogEntry(item: .command(action), asciiRange: range))
         }
         for recentPlace in recent.dropFirst(split) {
@@ -123,9 +121,7 @@ final class WorkPaletteController {
         for entry in allEntries {
             let target = ViewAddress.Place.work(entry.id)
             if seen.insert(target).inserted {
-                let work = entry.work
-                let title = work.shortName ?? work.title
-                let range = buffer.appendJoined(title, "Work", work.id.rawValue, work.title, work.repository?.remoteUrl)
+                let range = Self.indexWork(entry.work, buffer: &buffer)
                 entries.append(CatalogEntry(item: .place(target), asciiRange: range))
             }
         }
@@ -231,31 +227,31 @@ final class WorkPaletteController {
         let prepared = PreparedQuery(query)
         var matched: [Result] = []
         matched.reserveCapacity(80)
-        func scan(hayBase: UnsafePointer<UInt8>?, needleBase: UnsafePointer<UInt8>?, needleCount: Int) {
+        catalogBuffer.withScanner(for: prepared.asciiNeedle) { scanner in
             for entry in catalog {
-                let hits: Bool
-                if let range = entry.asciiRange, let hayBase, let needleBase {
-                    hits = range.count >= needleCount
-                        && Darwin.memmem(hayBase + range.lowerBound, range.count, needleBase, needleCount) != nil
+                if scanner.canMatchASCII, let range = entry.asciiRange {
+                    if scanner.contains(in: range) {
+                        matched.append(Self.materialize(entry.item, in: projection))
+                        if matched.count == 80 { break }
+                    }
                 } else {
-                    hits = Self.keywords(for: entry.item, in: projection).localizedStandardContains(query)
-                }
-                if hits {
-                    matched.append(Self.materialize(entry.item, in: projection))
-                    if matched.count == 80 { break }
-                }
-            }
-        }
-        if let needle = prepared.asciiNeedle {
-            catalogBuffer.withBaseAddress { hayBase in
-                needle.withUnsafeBufferPointer { needleBuf in
-                    scan(hayBase: hayBase, needleBase: needleBuf.baseAddress, needleCount: needleBuf.count)
+                    let result = Self.materialize(entry.item, in: projection)
+                    if result.keywords.localizedStandardContains(query) {
+                        matched.append(result)
+                        if matched.count == 80 { break }
+                    }
                 }
             }
-        } else {
-            scan(hayBase: nil, needleBase: nil, needleCount: 0)
         }
         return matched
+    }
+
+    private static func commandPrefix(_ action: WorkAction) -> String {
+        CompanionMode(rawValue: action.title) == nil ? "Command" : "Companion"
+    }
+
+    private static func indexWork(_ work: Work, buffer: inout ASCIISearchBuffer) -> Range<Int>? {
+        buffer.appendJoined(work.shortName ?? work.title, "Work", work.id.rawValue, work.title, work.repository?.remoteUrl)
     }
 
     private static func indexPlace(
@@ -263,32 +259,21 @@ final class WorkPaletteController {
         in projection: WorkTreeProjection,
         buffer: inout ASCIISearchBuffer
     ) -> CatalogEntry {
-        let title = projection.title(for: place)
         let range: Range<Int>? = switch place {
         case .allWork:
-            buffer.appendJoined(title, "Work", "")
+            buffer.appendJoined(projection.title(for: place), "Work", "")
         case .work(let id):
             if let work = projection.work(id) {
-                buffer.appendJoined(title, "Work", id.rawValue, work.title, work.repository?.remoteUrl)
+                indexWork(work, buffer: &buffer)
             } else {
-                buffer.appendJoined(title, "Work", id.rawValue)
+                buffer.appendJoined(projection.title(for: place), "Work", id.rawValue)
             }
         case .workspace(let machine, let id):
-            buffer.appendJoined(title, machineName(machine, in: projection), "Workspace", id.rawValue)
+            buffer.appendJoined(projection.title(for: place), machineName(machine, in: projection), "Workspace", id.rawValue)
         case .session(let machine, let id):
-            buffer.appendJoined(title, machineName(machine, in: projection), "Session", "Conversation", id)
+            buffer.appendJoined(projection.title(for: place), machineName(machine, in: projection), "Session", "Conversation", id)
         }
         return CatalogEntry(item: .place(place), asciiRange: range)
-    }
-
-    private static func keywords(for item: CatalogItem, in projection: WorkTreeProjection) -> String {
-        switch item {
-        case .command(let action):
-            let prefix = CompanionMode(rawValue: action.title) == nil ? "Command " : "Companion "
-            return prefix + action.title
-        case .place(let place):
-            return paletteResult(place, in: projection).keywords
-        }
     }
 
     private static func materialize(_ item: CatalogItem, in projection: WorkTreeProjection) -> Result {
@@ -297,7 +282,7 @@ final class WorkPaletteController {
             let mode = CompanionMode(rawValue: action.title)
             return Result(
                 row: .init(action.title, symbol: mode?.symbol ?? "command", detail: action.key.display),
-                keywords: (mode == nil ? "Command " : "Companion ") + action.title,
+                keywords: "\(commandPrefix(action)) \(action.title)",
                 destination: .command(action)
             )
         case .place(let place):

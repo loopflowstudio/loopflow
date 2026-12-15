@@ -164,7 +164,7 @@ struct WorkOutlinerRegressionTests {
 
             // 1. Live Machine evidence update updates visible row text without tearing down table or stealing focus.
             let updatedSentence = "Verification succeeded on Laptop."
-            let updatedState = try mutateExecution(
+            let updatedState = try Self.mutateExecution(
                 in: try #require(store.machines[laptopId]?.state),
                 workId: visibleWork
             ) { execution in
@@ -187,7 +187,7 @@ struct WorkOutlinerRegressionTests {
                 writeStarted.yield(())
                 var releaseIterator = releaseWriteStream.makeAsyncIterator()
                 _ = await releaseIterator.next()
-                let updated = try Self.mutateExecutionStatic(in: stateSnapshot, workId: workId) { execution in
+                let updated = try Self.mutateExecution(in: stateSnapshot, workId: workId) { execution in
                     execution["attended"] = attended
                 }
                 let exec = try #require(updated.works.first { $0.workId == workId })
@@ -651,15 +651,7 @@ struct WorkOutlinerRegressionTests {
         return result
     }
 
-    private func mutateExecution(
-        in state: MachineState,
-        workId: WorkId,
-        mutate: (inout [String: Any]) -> Void
-    ) throws -> MachineState {
-        try Self.mutateExecutionStatic(in: state, workId: workId, mutate: mutate)
-    }
-
-    private nonisolated static func mutateExecutionStatic(
+    private nonisolated static func mutateExecution(
         in state: MachineState,
         workId: WorkId,
         mutate: (inout [String: Any]) -> Void

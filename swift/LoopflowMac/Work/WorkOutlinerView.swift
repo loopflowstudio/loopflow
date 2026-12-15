@@ -10,9 +10,13 @@ struct WorkRowPresentation: Equatable {
         let tooltip: String?
         let evidence: String?
 
-        static func from(_ report: WorkTreeProjection.Report<WorkExecution>, showEvidence: Bool) -> Self {
+        static func from(
+            _ report: WorkTreeProjection.Report<WorkExecution>,
+            evidence: String? = nil,
+            showEvidence: Bool
+        ) -> Self {
             let sentence = report.value.sentence
-            let evidenceText = workEvidence(report)
+            let evidenceText = evidence ?? workEvidence(report)
             return Self(
                 id: report.machine,
                 text: sentence.hasPrefix("Checked out at /") ? "Checked out" : sentence,
@@ -70,8 +74,8 @@ struct WorkRowPresentation: Equatable {
         var flows: [FlowItem] = []
         var checkpoints: [CheckpointItem] = []
         for report in reports {
-            states.append(.from(report, showEvidence: report.cachedAt != nil || reports.count > 1))
             let evidence = workEvidence(report)
+            states.append(.from(report, evidence: evidence, showEvidence: report.cachedAt != nil || reports.count > 1))
             if let status = report.value.primaryRun {
                 let position = report.cachedAt == nil
                     ? WorkTreeProjection.RunPosition(machine: report.machine, status: status)
@@ -303,12 +307,8 @@ struct WorkTable: View {
                 guard let reports = projection.states[entry.id], !reports.isEmpty else { continue }
                 hasState = true
                 if wantFlow || wantCheckpoints {
-                    for report in reports {
-                        if wantFlow && !hasFlow && report.value.primaryRun != nil { hasFlow = true }
-                        if wantCheckpoints && !hasCheckpoints && report.value.checkpoints.contains(where: { $0.answer == nil }) {
-                            hasCheckpoints = true
-                        }
-                    }
+                    scanReports(reports, wantFlow: wantFlow, wantCheckpoints: wantCheckpoints,
+                                hasFlow: &hasFlow, hasCheckpoints: &hasCheckpoints)
                 }
                 if (!wantState || hasState) && (!wantFlow || hasFlow) && (!wantCheckpoints || hasCheckpoints) { break }
             }
@@ -329,12 +329,8 @@ struct WorkTable: View {
                 if let reports = projection.states[entry.id], !reports.isEmpty {
                     hasState = true
                     if !compact {
-                        for report in reports {
-                            if !hasFlow && report.value.primaryRun != nil { hasFlow = true }
-                            if !hasCheckpoints && report.value.checkpoints.contains(where: { $0.answer == nil }) {
-                                hasCheckpoints = true
-                            }
-                        }
+                        scanReports(reports, wantFlow: true, wantCheckpoints: true,
+                                    hasFlow: &hasFlow, hasCheckpoints: &hasCheckpoints)
                     }
                 }
             case .unbound:
@@ -344,6 +340,22 @@ struct WorkTable: View {
         }
         return assembleFields(hasState: hasState, hasFlow: hasFlow, hasCheckpoints: hasCheckpoints,
                               hasWork: hasWork, compact: compact)
+    }
+
+    private static func scanReports(
+        _ reports: [WorkTreeProjection.Report<WorkExecution>],
+        wantFlow: Bool,
+        wantCheckpoints: Bool,
+        hasFlow: inout Bool,
+        hasCheckpoints: inout Bool
+    ) {
+        for report in reports {
+            if wantFlow && !hasFlow && report.value.primaryRun != nil { hasFlow = true }
+            if wantCheckpoints && !hasCheckpoints && report.value.checkpoints.contains(where: { $0.answer == nil }) {
+                hasCheckpoints = true
+            }
+            if (!wantFlow || hasFlow) && (!wantCheckpoints || hasCheckpoints) { return }
+        }
     }
 
     private static func assembleFields(

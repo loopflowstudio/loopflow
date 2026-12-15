@@ -52,17 +52,6 @@ struct PreparedQuery: Sendable {
     }
 
     static func asciiLowercasedBytes(of string: String) -> [UInt8]? {
-        if let result = string.utf8.withContiguousStorageIfAvailable({ buf -> [UInt8]? in
-            var bytes: [UInt8] = []
-            bytes.reserveCapacity(buf.count)
-            for byte in buf {
-                if byte >= 0x80 { return nil }
-                bytes.append(asciiLowercased(byte))
-            }
-            return bytes
-        }) {
-            return result
-        }
         var bytes: [UInt8] = []
         bytes.reserveCapacity(string.utf8.count)
         for byte in string.utf8 {
@@ -73,56 +62,46 @@ struct PreparedQuery: Sendable {
     }
 
     private static func asciiCaseInsensitiveContains(_ haystack: String, needle: [UInt8]) -> Bool? {
-        if let result = haystack.utf8.withContiguousStorageIfAvailable({ buf -> Bool? in
+        haystack.utf8.withContiguousStorageIfAvailable { buf -> Bool? in
             for byte in buf where byte >= 0x80 { return nil }
             let needleCount = needle.count
             guard buf.count >= needleCount else { return false }
             let first = needle[0]
             let limit = buf.count - needleCount
-            for i in 0...limit {
-                if asciiLowercased(buf[i]) == first {
-                    var j = 1
-                    while j < needleCount && asciiLowercased(buf[i &+ j]) == needle[j] {
-                        j &+= 1
-                    }
-                    if j == needleCount { return true }
+            for i in 0...limit where asciiLowercased(buf[i]) == first {
+                var j = 1
+                while j < needleCount && asciiLowercased(buf[i &+ j]) == needle[j] {
+                    j &+= 1
                 }
+                if j == needleCount { return true }
             }
             return false
-        }) {
-            return result
-        }
-        let utf8 = haystack.utf8
-        var count = 0
-        for byte in utf8 {
-            if byte >= 0x80 { return nil }
-            count += 1
-        }
-        let needleCount = needle.count
-        guard count >= needleCount else { return false }
-        let first = needle[0]
-        let endOffset = count - needleCount
-        var start = utf8.startIndex
-        for _ in 0...endOffset {
-            if asciiLowercased(utf8[start]) == first {
-                var cursor = utf8.index(after: start)
-                var matched = true
-                for j in 1..<needleCount {
-                    if asciiLowercased(utf8[cursor]) != needle[j] {
-                        matched = false
-                        break
-                    }
-                    cursor = utf8.index(after: cursor)
-                }
-                if matched { return true }
-            }
-            start = utf8.index(after: start)
-        }
-        return false
+        } ?? nil
     }
 }
 
 struct ASCIISearchBuffer: Sendable {
+    struct Scanner {
+        private let hayBase: UnsafePointer<UInt8>?
+        private let needleBase: UnsafePointer<UInt8>?
+        private let needleCount: Int
+
+        fileprivate init(hayBase: UnsafePointer<UInt8>?, needleBase: UnsafePointer<UInt8>?, needleCount: Int) {
+            self.hayBase = hayBase
+            self.needleBase = needleBase
+            self.needleCount = needleCount
+        }
+
+        var canMatchASCII: Bool { hayBase != nil && needleBase != nil }
+
+        @inline(__always)
+        func contains(in range: Range<Int>) -> Bool {
+            guard needleCount > 0, range.count >= needleCount,
+                  let hayBase, let needleBase else { return false }
+            return Darwin.memmem(hayBase + range.lowerBound, range.count, needleBase, needleCount) != nil
+        }
+    }
+
     private var bytes: [UInt8] = []
 
     init(minimumCapacity: Int = 0) {
@@ -131,21 +110,9 @@ struct ASCIISearchBuffer: Sendable {
 
     mutating func append(_ string: String) -> Range<Int>? {
         let start = bytes.count
-        if !appendASCII(string) {
+        guard appendASCII(string) else {
             bytes.removeSubrange(start..<bytes.count)
             return nil
-        }
-        return start..<bytes.count
-    }
-
-    mutating func appendJoined(_ parts: [String], separator: UInt8 = 0x20) -> Range<Int>? {
-        let start = bytes.count
-        for (index, part) in parts.enumerated() {
-            if index > 0 { bytes.append(separator) }
-            if !appendASCII(part) {
-                bytes.removeSubrange(start..<bytes.count)
-                return nil
-            }
         }
         return start..<bytes.count
     }
@@ -159,53 +126,36 @@ struct ASCIISearchBuffer: Sendable {
         separator: UInt8 = 0x20
     ) -> Range<Int>? {
         let start = bytes.count
-        guard appendASCII(p1) else {
+        let ok = appendASCII(p1)
+            && appendSeparated(p2, separator: separator)
+            && (p3 == nil || appendSeparated(p3!, separator: separator))
+            && (p4 == nil || appendSeparated(p4!, separator: separator))
+            && (p5 == nil || appendSeparated(p5!, separator: separator))
+        guard ok else {
             bytes.removeSubrange(start..<bytes.count)
             return nil
-        }
-        bytes.append(separator)
-        guard appendASCII(p2) else {
-            bytes.removeSubrange(start..<bytes.count)
-            return nil
-        }
-        if let p3 {
-            bytes.append(separator)
-            guard appendASCII(p3) else {
-                bytes.removeSubrange(start..<bytes.count)
-                return nil
-            }
-        }
-        if let p4 {
-            bytes.append(separator)
-            guard appendASCII(p4) else {
-                bytes.removeSubrange(start..<bytes.count)
-                return nil
-            }
-        }
-        if let p5 {
-            bytes.append(separator)
-            guard appendASCII(p5) else {
-                bytes.removeSubrange(start..<bytes.count)
-                return nil
-            }
         }
         return start..<bytes.count
     }
 
     func contains(_ needle: [UInt8], in range: Range<Int>) -> Bool {
-        guard !needle.isEmpty, range.count >= needle.count else { return false }
+        withScanner(for: needle) { $0.contains(in: range) }
+    }
+
+    func withScanner<R>(for needle: [UInt8]?, _ body: (Scanner) -> R) -> R {
+        guard let needle else {
+            return body(Scanner(hayBase: nil, needleBase: nil, needleCount: 0))
+        }
         return bytes.withUnsafeBufferPointer { hayBuf in
             needle.withUnsafeBufferPointer { needleBuf in
-                guard let hayBase = hayBuf.baseAddress, let needleBase = needleBuf.baseAddress else {
-                    return false
-                }
-                return Darwin.memmem(hayBase + range.lowerBound, range.count, needleBase, needle.count) != nil
+                body(Scanner(hayBase: hayBuf.baseAddress, needleBase: needleBuf.baseAddress, needleCount: needleBuf.count))
             }
         }
     }
 
-    func withBaseAddress<R>(_ body: (UnsafePointer<UInt8>?) -> R) -> R {
-        bytes.withUnsafeBufferPointer { body($0.baseAddress) }
+    private mutating func appendSeparated(_ string: String, separator: UInt8) -> Bool {
+        bytes.append(separator)
+        return appendASCII(string)
     }
 
     private mutating func appendASCII(_ string: String) -> Bool {
@@ -236,61 +186,33 @@ struct WorkSearchIndex: Sendable {
 
     struct Matcher {
         private let query: PreparedQuery
-        private let hayBase: UnsafePointer<UInt8>?
-        private let needleBase: UnsafePointer<UInt8>?
-        private let needleCount: Int
+        private let scanner: ASCIISearchBuffer.Scanner
         private let slots: [WorkId: Slot]
 
-        fileprivate init(
-            query: PreparedQuery,
-            hayBase: UnsafePointer<UInt8>?,
-            needleBase: UnsafePointer<UInt8>?,
-            needleCount: Int,
-            slots: [WorkId: Slot]
-        ) {
+        fileprivate init(query: PreparedQuery, scanner: ASCIISearchBuffer.Scanner, slots: [WorkId: Slot]) {
             self.query = query
-            self.hayBase = hayBase
-            self.needleBase = needleBase
-            self.needleCount = needleCount
+            self.scanner = scanner
             self.slots = slots
         }
 
-        @inline(__always)
-        private func contains(in range: Range<Int>) -> Bool {
-            guard needleCount > 0, range.count >= needleCount,
-                  let hayBase, let needleBase else { return false }
-            return Darwin.memmem(hayBase + range.lowerBound, range.count, needleBase, needleCount) != nil
+        private func matches(_ text: String, range: Range<Int>?) -> Bool {
+            if scanner.canMatchASCII, let range {
+                return scanner.contains(in: range)
+            }
+            return text.localizedStandardContains(query.raw)
         }
 
         func matchesTitleOrShortName(_ work: Work) -> Bool {
             guard !query.isEmpty else { return false }
-            guard let slot = slots[work.id] else {
-                return work.title.localizedStandardContains(query.raw)
-                    || work.shortName?.localizedStandardContains(query.raw) == true
-            }
-            if needleBase != nil {
-                let titleMatch = if let range = slot.titleRange {
-                    contains(in: range)
-                } else {
-                    work.title.localizedStandardContains(query.raw)
-                }
-                if titleMatch { return true }
-                guard let shortName = work.shortName else { return false }
-                if let range = slot.shortNameRange {
-                    return contains(in: range)
-                }
-                return shortName.localizedStandardContains(query.raw)
-            }
-            return work.title.localizedStandardContains(query.raw)
-                || work.shortName?.localizedStandardContains(query.raw) == true
+            let slot = slots[work.id]
+            if matches(work.title, range: slot?.titleRange) { return true }
+            guard let shortName = work.shortName else { return false }
+            return matches(shortName, range: slot?.shortNameRange)
         }
 
         func matchesID(_ work: Work) -> Bool {
             guard !query.isEmpty else { return false }
-            if needleBase != nil, let range = slots[work.id]?.idRange {
-                return contains(in: range)
-            }
-            return work.id.rawValue.localizedStandardContains(query.raw)
+            return matches(work.id.rawValue, range: slots[work.id]?.idRange)
         }
     }
 
@@ -312,19 +234,8 @@ struct WorkSearchIndex: Sendable {
     }
 
     func withMatcher<R>(for query: PreparedQuery, _ body: (Matcher) -> R) -> R {
-        guard let needle = query.asciiNeedle else {
-            return body(Matcher(query: query, hayBase: nil, needleBase: nil, needleCount: 0, slots: slots))
-        }
-        return buffer.withBaseAddress { hayBase in
-            needle.withUnsafeBufferPointer { needleBuf in
-                body(Matcher(
-                    query: query,
-                    hayBase: hayBase,
-                    needleBase: needleBuf.baseAddress,
-                    needleCount: needleBuf.count,
-                    slots: slots
-                ))
-            }
+        buffer.withScanner(for: query.asciiNeedle) { scanner in
+            body(Matcher(query: query, scanner: scanner, slots: slots))
         }
     }
 }
@@ -609,11 +520,7 @@ struct WorkTreeProjection: Sendable {
                 var bestExecution: WorkExecution?
                 for report in reports where report.cachedAt == nil {
                     let execution = report.value
-                    if let current = bestExecution {
-                        if current.statusPriority < execution.statusPriority {
-                            bestExecution = execution
-                        }
-                    } else {
+                    if bestExecution.map({ $0.statusPriority < execution.statusPriority }) ?? true {
                         bestExecution = execution
                     }
                     if execution.status == .waiting {

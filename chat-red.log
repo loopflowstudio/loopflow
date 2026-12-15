@@ -1,0 +1,81 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/7] Emitting module Loopflow
+[4/9] Emitting module LoopflowMobile
+[5/9] Emitting module LoopflowMac
+[5/8] Linking LoopflowMac
+[6/8] Applying LoopflowMac
+[8/10] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[9/10] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+[9/11] Write Objects.LinkFileList
+[10/11] Linking LoopflowSwiftPackageTests
+Build complete! (16.09s)
+Test Suite 'Selected tests' started at 2026-12-15 15:08:08.476.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 15:08:08.477.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 15:08:08.477.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 15:08:08.477.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionTranscriptStreamTests started.
+◇ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() started.
+◇ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+✘ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() recorded an issue at SessionTranscriptStreamTests.swift:694:9: Expectation failed: try fixture.cache.loadDraft(sessionID) == .init(text: "draft", pending: [kept])
+✘ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() recorded an issue at SessionTranscriptStreamTests.swift:695:9: Expectation failed: (fixture.stream().model.submissions.map(\.id) → ["dismissed", "kept"]) == ([kept.id] → ["kept"])
+± inserted ["dismissed"]
+✘ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() failed after 0.007 seconds with 2 issues.
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → false, edit → "identical" at SessionTranscriptStreamTests.swift:460:26: Expectation failed: (reopened.model.submissions → []).first → nil → nil
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → false, edit → "text" at SessionTranscriptStreamTests.swift:460:26: Expectation failed: (reopened.model.submissions → []).first → nil → nil
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → false, edit → "attachment" at SessionTranscriptStreamTests.swift:459:9: Expectation failed: (reopened.model.draft → "Run the tests") == (next.text → "")
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → false, edit → "attachment" at SessionTranscriptStreamTests.swift:460:26: Expectation failed: (reopened.model.submissions → []).first → nil → nil
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → true, edit → "attachment" at SessionTranscriptStreamTests.swift:457:9: Expectation failed: (stream.model.composerDraft → ChatDraft(text: "Run the tests", attachments: [Loopflow.ChatAttachment.paste("A second draft")])) == (next → ChatDraft(text: "", attachments: [Loopflow.ChatAttachment.paste("A second draft")]))
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → true, edit → "attachment" at SessionTranscriptStreamTests.swift:459:9: Expectation failed: (reopened.model.draft → "Run the tests") == (next.text → "")
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → true, edit → "attachment" at SessionTranscriptStreamTests.swift:460:26: Expectation failed: (reopened.model.submissions → []).first → nil → nil
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → true, edit → "identical" at SessionTranscriptStreamTests.swift:457:9: Expectation failed: (stream.model.composerDraft → ChatDraft(text: "Run the tests\n\nRun the tests", attachments: [])) == (next → ChatDraft(text: "Run the tests", attachments: []))
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → true, edit → "identical" at SessionTranscriptStreamTests.swift:460:26: Expectation failed: (reopened.model.submissions → []).first → nil → nil
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → true, edit → "text" at SessionTranscriptStreamTests.swift:457:9: Expectation failed: (stream.model.composerDraft → ChatDraft(text: "Check the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\nCheck the logs.\n\n\nKeep typing", attachments: [])) == (next → ChatDraft(text: "Keep typing", attachments: []))
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) recorded an issue with 2 arguments held → true, edit → "text" at SessionTranscriptStreamTests.swift:460:26: Expectation failed: (reopened.model.submissions → []).first → nil → nil
+✘ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) with 6 test cases failed after 0.221 seconds with 11 issues.
+✘ Suite SessionTranscriptStreamTests failed after 0.221 seconds with 13 issues.
+✘ Test run with 2 tests in 1 suite failed after 0.222 seconds with 13 issues.

@@ -25,3 +25,9 @@
 - Keep the paired Machine’s unpresented checkpoints together in one protected checkpoints.json. An empty Waiting list still needs all their exact targets after relaunch. Reject duplicate keys and foreign or unreadable files before dispatch. Retire a pin when its settled result is presented. An explicit Dismiss also counts as presentation.
 - The active code Run owns the shared reply model, paired feed, persistence and transport checks. Leave the Waiting, no-Session and Chat view changes and screenshots on mobile. The existing Desktop dock resumes live choices after a waiting read.
 - Device evidence gap for 591524. iOS 26.2 Simulator returned nil for FileAttributeKey.protectionKey. The isolated control in .lf/scratch/protection.swift printed “none nil”, “complete nil”, “atomic-complete nil”. Backup exclusion, restoration and Forget passed. Keep the .complete assertion for a device run. Do not claim device lock behavior from the Simulator.
+
+## Pass 4
+
+- Keep the existing pre-upgrade local route and immediate delivery for saved steers without a Work or delivery mode. A Work-bound resend must match its original Work. A failed copy is dismissible only.
+- If storage becomes readable after a new unsent edit, use the existing stageDraft behavior to keep the current edit first and append the recovered draft. This applies only to unsent text. Failed and unconfirmed submissions remain separate.
+- This code pass removed the redundant submission-ID persistence observer. The visible two-line receipt limit, storage retry control and client replacement bindings still need the mobile flow. The active code Run cannot start another Run on this Work.

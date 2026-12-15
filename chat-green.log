@@ -1,0 +1,481 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[3/7] Write swift-version--58304C5D6DBC2206.txt
+[5/9] Compiling Loopflow SessionChatModel.swift
+[6/9] Emitting module Loopflow
+[7/23] Compiling Loopflow ChatTurnDiffCard.swift
+[8/23] Compiling Loopflow HarnessModelSwitcherView.swift
+[9/23] Compiling Loopflow SessionChatView.swift
+[10/23] Compiling Loopflow SessionContinuityController.swift
+[11/23] Compiling Loopflow SessionLiveTailController.swift
+[12/23] Compiling Loopflow SharedFindPasteboardMac.swift
+[13/23] Compiling Loopflow TranscriptScroll.swift
+[14/23] Compiling Loopflow ChatCheckpointCard.swift
+[15/23] Compiling Loopflow ChatComposerInputMac.swift
+[16/23] Compiling Loopflow ChatComposerView.swift
+[17/23] Compiling Loopflow ChatReadingControls.swift
+[18/23] Compiling Loopflow ChatReadingInteraction.swift
+[19/23] Compiling Loopflow ChatSelectionCiteMac.swift
+[20/23] Compiling Loopflow ChatTimelineRowViews.swift
+[21/32] Emitting module LoopflowMobile
+[22/32] Compiling LoopflowMac GhosttyTerminalView.swift
+[23/32] Compiling LoopflowMac SessionTranscriptStore.swift
+[24/33] Compiling LoopflowMobile SessionTranscriptStream.swift
+[25/33] Emitting module LoopflowMac
+[28/36] Compiling LoopflowMac WorkActions.swift
+[29/36] Compiling LoopflowMac WorkPalette.swift
+[30/36] Compiling LoopflowMac WorkSessionComposerView.swift
+[31/36] Compiling LoopflowMac WorkSessionDeckView.swift
+[31/36] Write Objects.LinkFileList
+[32/36] Linking LoopflowMac
+[33/36] Applying LoopflowMac
+[35/45] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[36/52] Compiling LoopflowTests ChatCheckpointTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[37/52] Compiling LoopflowTests ChatControlFeedbackTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[38/52] Compiling LoopflowTests ChatPageCardTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[39/52] Compiling LoopflowTests ChatTurnDiffTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[40/52] Compiling LoopflowTests DesktopLatencyMeasurement.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[41/52] Compiling LoopflowTests GhosttyModifierInputTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[42/52] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[43/52] Compiling LoopflowTests SessionChatModelTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[44/52] Compiling LoopflowTests SessionChatViewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/SessionChatViewTests.swift:1483:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1481 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1482 |         _ = NSApplication.shared
+1483 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1484 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1485 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:93:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 91 |             }
+ 92 | 
+ 93 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 95 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:530:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+528 |             defer { window.resignKey(); window.contentView = nil }
+529 |             window.makeKey()
+530 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+531 |             window.layoutIfNeeded()
+532 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:610:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+608 |             status.receive(.report(prompt), incarnation: status.incarnation)
+609 | 
+610 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+611 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+612 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[45/52] Compiling LoopflowTests SessionContinuityControllerTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/SessionChatViewTests.swift:1483:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1481 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1482 |         _ = NSApplication.shared
+1483 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1484 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1485 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:93:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 91 |             }
+ 92 | 
+ 93 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 95 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:530:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+528 |             defer { window.resignKey(); window.contentView = nil }
+529 |             window.makeKey()
+530 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+531 |             window.layoutIfNeeded()
+532 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:610:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+608 |             status.receive(.report(prompt), incarnation: status.incarnation)
+609 | 
+610 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+611 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+612 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[46/52] Compiling LoopflowTests SessionTranscriptStoreTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/SessionChatViewTests.swift:1483:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1481 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1482 |         _ = NSApplication.shared
+1483 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1484 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1485 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:93:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 91 |             }
+ 92 | 
+ 93 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 95 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:530:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+528 |             defer { window.resignKey(); window.contentView = nil }
+529 |             window.makeKey()
+530 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+531 |             window.layoutIfNeeded()
+532 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:610:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+608 |             status.receive(.report(prompt), incarnation: status.incarnation)
+609 | 
+610 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+611 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+612 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[47/52] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/SessionChatViewTests.swift:1483:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1481 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1482 |         _ = NSApplication.shared
+1483 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1484 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1485 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:93:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 91 |             }
+ 92 | 
+ 93 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 95 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:530:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+528 |             defer { window.resignKey(); window.contentView = nil }
+529 |             window.makeKey()
+530 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+531 |             window.layoutIfNeeded()
+532 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:610:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+608 |             status.receive(.report(prompt), incarnation: status.incarnation)
+609 | 
+610 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+611 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+612 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[48/52] Compiling LoopflowTests TerminalFeedbackTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/SessionChatViewTests.swift:1483:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1481 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1482 |         _ = NSApplication.shared
+1483 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1484 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1485 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:93:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 91 |             }
+ 92 | 
+ 93 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 95 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:530:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+528 |             defer { window.resignKey(); window.contentView = nil }
+529 |             window.makeKey()
+530 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+531 |             window.layoutIfNeeded()
+532 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:610:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+608 |             status.receive(.report(prompt), incarnation: status.incarnation)
+609 | 
+610 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+611 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+612 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[49/52] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/SessionChatViewTests.swift:1483:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1481 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1482 |         _ = NSApplication.shared
+1483 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1484 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1485 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:93:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 91 |             }
+ 92 | 
+ 93 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 95 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:530:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+528 |             defer { window.resignKey(); window.contentView = nil }
+529 |             window.makeKey()
+530 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+531 |             window.layoutIfNeeded()
+532 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:610:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+608 |             status.receive(.report(prompt), incarnation: status.incarnation)
+609 | 
+610 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+611 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+612 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[50/52] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/SessionChatViewTests.swift:1483:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1481 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1482 |         _ = NSApplication.shared
+1483 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1484 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1485 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:93:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 91 |             }
+ 92 | 
+ 93 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 95 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:530:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+528 |             defer { window.resignKey(); window.contentView = nil }
+529 |             window.makeKey()
+530 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+531 |             window.layoutIfNeeded()
+532 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/WorkDesktopTests.swift:610:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+608 |             status.receive(.report(prompt), incarnation: status.incarnation)
+609 | 
+610 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+611 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+612 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[50/52] Write Objects.LinkFileList
+[51/52] Linking LoopflowSwiftPackageTests
+Build complete! (61.34s)
+Test Suite 'Selected tests' started at 2026-12-15 15:10:32.399.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 15:10:32.400.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 15:10:32.400.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 15:10:32.400.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionTranscriptStreamTests started.
+◇ Test wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() started.
+◇ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() started.
+◇ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() started.
+◇ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() started.
+◇ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() started.
+◇ Test steerDoesNotLeaveThePhoneIfItsRecoveryRecordCannotBeSaved() started.
+◇ Test case passing 2 arguments held → false, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+✔ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() passed after 0.023 seconds.
+✔ Test steerDoesNotLeaveThePhoneIfItsRecoveryRecordCannotBeSaved() passed after 0.105 seconds.
+✔ Test wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() passed after 0.197 seconds.
+✔ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) with 6 test cases passed after 0.199 seconds.
+✔ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() passed after 0.232 seconds.
+✔ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() passed after 0.369 seconds.
+✔ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() passed after 0.374 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 0.375 seconds.
+✔ Test run with 7 tests in 1 suite passed after 0.375 seconds.

@@ -1,0 +1,114 @@
+    @Test func exactReceiptRetiresOnlyItsPendingCopyWhileChatIsClosed() throws {
+        let fixture = try Fixture(peers: [])
+        defer { fixture.remove() }
+        let first = PendingSessionSteer(id: "first", body: "same", machineID: fixture.cache.machineID,
+                                       sessionID: sessionID, task: taskID)
+        let other = PendingSessionSteer(id: "second", body: first.body, machineID: first.machineID,
+                                       sessionID: sessionID, task: taskID)
+        try fixture.cache.saveDraft(.init(pending: [first, other]), sessionID: sessionID)
+        let stream = fixture.stream()
+        stream.model.draft = "new draft"
+        let receipt = ChatSteerReceipt(steerID: "receipt", sentence: "Saved", task: taskID)
+        stream.model.apply(receipt, forRequest: first.id)
+        #expect(stream.model.submissions.first?.state == .saved(receipt))
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "new draft", pending: [other]))
+    }
+
+    @Test func resendCannotChangeWorkOrRetryARefusal() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        let original = PendingSessionSteer(id: "original", body: "retry", machineID: fixture.cache.machineID,
+                                          sessionID: sessionID, task: "previous-work", delivery: .afterTurn)
+        let failed = PendingSessionSteer(id: "failed", body: "refused", machineID: original.machineID,
+                                        sessionID: sessionID, task: taskID, failed: true)
+        let saved = SessionTranscriptCache.Draft(text: "new draft", pending: [original, failed])
+        try fixture.cache.saveDraft(saved, sessionID: sessionID)
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(page(items: [item(1, original.body)]))
+        try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        for id in [original.id, failed.id] {
+            await stream.model.resend(id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        }
+        #expect(await peer.steerWrites.isEmpty)
+        guard case .unconfirmed = stream.model.submissions.first?.state else {
+            Issue.record("The original request remains unresolved")
+            return
+        }
+        #expect(try fixture.cache.loadDraft(sessionID) == saved)
+    }
+
+    @Test func unreadableDraftBlocksDispatchAndRetryPreservesBothEdits() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        let cache = fixture.cache
+        let foreign = PendingSessionSteer(id: "foreign", body: "other", machineID: "another",
+                                         sessionID: sessionID, task: taskID)
+        try cache.saveDraft(.init(pending: [foreign]), sessionID: sessionID)
+        let file = cache.draftDirectory.appending(path: SessionTranscriptCache.File.chat(sessionID).name)
+        let bytes = try Data(contentsOf: file)
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(page(items: [item(1, "Ready")]))
+        try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        #expect(stream.draftWarning != nil)
+        stream.model.draft = "current"
+        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        #expect(await peer.steerWrites.isEmpty)
+        #expect(stream.model.draft == "current")
+        #expect(try Data(contentsOf: file) == bytes)
+        try cache.saveDraft(.init(text: "earlier"), sessionID: sessionID)
+        stream.retryStorage()
+        #expect(stream.draftWarning == nil)
+        #expect(stream.model.draft == "earlier\n\ncurrent")
+        #expect(try cache.loadDraft(sessionID).text == stream.model.draft)
+    }
+
+    @Test(arguments: [true, false])
+    func retiringAStreamFencesLateReplies(forget: Bool) async throws {
+        let peer = TranscriptPeer()
+        await peer.replyToSteer(.deferred)
+        let fixture = try Fixture(peers: [peer])
+        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let stream = chats.stream(for: sessionID, task: taskID)
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(page(items: [item(1, "Ready")]))
+        try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        stream.model.draft = "in flight"
+        let send = Task {
+            await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        }
+        try await peer.waitForMessages("request", kind: "steer.send")
+        stream.model.draft = "second draft"
+        let pending = try #require(fixture.cache.loadDraft(sessionID).pending.first)
+        let other = SessionTranscriptCache(machineID: "another", support: fixture.cache.support)
+        try other.saveDraft(.init(text: "other Machine"), sessionID: sessionID)
+        if forget {
+            try chats.forget()
+        } else {
+            chats.invalidate()
+            let replacement = fixture.stream()
+            #expect(replacement.model.draft == "second draft")
+            #expect(replacement.model.submissions.first?.id == pending.id)
+            replacement.model.draft = "replacement draft"
+            replacement.persistDraft()
+        }
+        try await peer.rejectLastSteer()
+        await send.value
+        stream.suspend()
+        #expect(stream.model.submissions.isEmpty)
+        #expect(stream.model.draft.isEmpty)
+        #expect(try other.loadDraft(sessionID).text == "other Machine")
+        if forget {
+            #expect(!FileManager.default.fileExists(atPath: fixture.cache.draftDirectory.path))
+        } else {
+            #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "replacement draft", pending: [pending]))
+        }
+    }
+

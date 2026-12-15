@@ -1,0 +1,122 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[2/6] Write swift-version--58304C5D6DBC2206.txt
+[4/6] Emitting module LoopflowMobile
+[5/6] Compiling LoopflowMobile SessionTranscriptStream.swift
+[6/9] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[7/9] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+[7/9] Write Objects.LinkFileList
+[8/9] Linking LoopflowSwiftPackageTests
+Build complete! (10.33s)
+Test Suite 'Selected tests' started at 2026-12-15 15:11:35.464.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 15:11:35.465.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 15:11:35.465.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 15:11:35.465.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionTranscriptStreamTests started.
+◇ Suite SessionTranscriptStoreTests started.
+◇ Suite SessionChatViewTests started.
+◇ Suite SessionChatModelTests started.
+◇ Test exactReceiptRetiresOnlyItsPendingCopyWhileChatIsClosed() started.
+◇ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() started.
+◇ Test unreadableDraftBlocksDispatchAndRetryPreservesBothEdits() started.
+◇ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() started.
+◇ Test retiringAStreamFencesLateReplies(forget:) started.
+◇ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() started.
+◇ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() started.
+◇ Test cachedTailStaysStaleUntilLiveAndCanBeForgotten() started.
+◇ Test wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() started.
+◇ Test knownRejectionRestoresDraftAndDoesNotOfferResend() started.
+◇ Test steerDoesNotLeaveThePhoneIfItsRecoveryRecordCannotBeSaved() started.
+◇ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() started.
+◇ Test readyOpensAndPagesTheReportedMachineTranscript() started.
+◇ Test rejectedSteerRestoresTheDraftUnlessThereIsNewText() started.
+◇ Test case passing 1 argument failure → "undecodable" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "link_lost" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "unknown_code" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument forget → true to retiringAStreamFencesLateReplies(forget:) started.
+◇ Test case passing 1 argument forget → false to retiringAStreamFencesLateReplies(forget:) started.
+◇ Test case passing 1 argument failure → "outcome_unknown" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test resendCannotChangeWorkOrRetryARefusal() started.
+◇ Test stashSwapsWholeDraftsAndRejectedSteerRestoresAttachments() started.
+◇ Test headlessChatSteersUntilEndedAndKeepsReceipts() started.
+◇ Test hostReceiptSettlesAnUnconfirmedRequestWithoutResending() started.
+◇ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test uncertainSteerIsNeverReplayedOnRecoveryAndResendReusesItsID() started.
+◇ Test restoredSubmissionIsUnconfirmedAndDoesNotReplaceAReceipt() started.
+◇ Test cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) started.
+◇ Test case passing 2 arguments held → true, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 1 argument cancel → false to cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) started.
+◇ Test case passing 2 arguments held → true, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test aLateRejectionDoesNotRestoreAResetComposer() started.
+◇ Test case passing 2 arguments held → false, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 1 argument cancel → true to cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) started.
+◇ Test case passing 2 arguments held → false, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+✔ Test uncertainSteerIsNeverReplayedOnRecoveryAndResendReusesItsID() passed after 0.020 seconds.
+✔ Test aLateRejectionDoesNotRestoreAResetComposer() passed after 0.020 seconds.
+✔ Test cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) with 2 test cases passed after 0.020 seconds.
+✔ Test stashSwapsWholeDraftsAndRejectedSteerRestoresAttachments() passed after 0.021 seconds.
+✔ Test hostReceiptSettlesAnUnconfirmedRequestWithoutResending() passed after 0.022 seconds.
+✔ Test rejectedSteerRestoresTheDraftUnlessThereIsNewText() passed after 0.309 seconds.
+✔ Test exactReceiptRetiresOnlyItsPendingCopyWhileChatIsClosed() passed after 0.309 seconds.
+✔ Test dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() passed after 0.316 seconds.
+✔ Test restoredSubmissionIsUnconfirmedAndDoesNotReplaceAReceipt() passed after 0.316 seconds.
+✔ Suite SessionChatModelTests passed after 0.317 seconds.
+✔ Test knownRejectionRestoresDraftAndDoesNotOfferResend() passed after 0.344 seconds.
+✔ Test headlessChatSteersUntilEndedAndKeepsReceipts() passed after 0.554 seconds.
+✔ Suite SessionChatViewTests passed after 0.555 seconds.
+✔ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() passed after 0.556 seconds.
+✔ Test resendCannotChangeWorkOrRetryARefusal() passed after 0.561 seconds.
+✔ Test unreadableDraftBlocksDispatchAndRetryPreservesBothEdits() passed after 0.562 seconds.
+✔ Test steerDoesNotLeaveThePhoneIfItsRecoveryRecordCannotBeSaved() passed after 0.564 seconds.
+✔ Test readyOpensAndPagesTheReportedMachineTranscript() passed after 0.570 seconds.
+✔ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) with 4 test cases passed after 0.580 seconds.
+✔ Suite SessionTranscriptStoreTests passed after 0.580 seconds.
+✔ Test cachedTailStaysStaleUntilLiveAndCanBeForgotten() passed after 0.585 seconds.
+✔ Test retiringAStreamFencesLateReplies(forget:) with 2 test cases passed after 0.588 seconds.
+✔ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) with 6 test cases passed after 0.593 seconds.
+✔ Test wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() passed after 0.668 seconds.
+✔ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() passed after 0.683 seconds.
+✔ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() passed after 0.737 seconds.
+✔ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() passed after 0.778 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 0.778 seconds.
+✔ Test run with 24 tests in 4 suites passed after 0.778 seconds.

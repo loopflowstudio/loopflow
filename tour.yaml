@@ -1,31 +1,15 @@
-at: c3dab4559e95265fe45e9444366413bb3289fe21
+at: c89d8284cce7657a55b1f6cb790b811d3aadd50a
 first:
   - path: docs/dev/cutover-verification.md
-    why: runbook, hold semantics, day-of queries, first-boot effects
-  - path: docs/server.md
-    why: user-facing hold and resume commands
-  - path: rust/loopflow-execution/src/installation/server.rs
-    why: hold marker, ServerStart, set_hold, EpochFence::hold
+    why: runbook, hold semantics, count queries
   - path: rust/loopflow/src/server/service.rs
-    why: held server boot and verification-read admission
-  - path: rust/loopflow/src/server/machines.rs
-    why: suppress peer SSH when Machine is held
-  - path: rust/loopflow/src/bin/lf.rs
-    why: CLI verification gate before local work or dispatch
-  - path: rust/loopflow-execution/src/store/opening.rs
-    why: read-only open skips private-home migrations while held
-  - path: rust/loopflow-storage/src/history.rs
-    why: read-only attach never creates or upgrades history.db
-  - path: rust/loopflow/src/lf/commands/doctor.rs
-    why: warning row and skip external diagnostics while held
+    why: held server mode and refusals
+  - path: rust/loopflow-execution/src/installation/server.rs
+    why: ensure() honors the hold
   - path: rust/loopflow/src/lf/commands/install.rs
-    why: promote --hold places marker before store advances
-  - path: rust/loopflow/src/lf/commands/install/published.rs
-    why: stream install forwards --hold and LF_INSTALL_HOLD
-  - path: release/install.sh
-    why: shell installer --hold and LF_INSTALL_HOLD handoff
+    why: install --hold and resume
   - path: rust/loopflow/tests/served_reads.rs
-    why: end-to-end held server acceptance tests
+    why: held-server acceptance tests
 hide:
-  - path: release/unreleased/store-verification.md
-    why: release note
+  - path: release/unreleased/
+    why: release note stub

@@ -204,6 +204,28 @@ impl Cli {
     /// Reject argument combinations the derive cannot express, as the usage
     /// errors they are, before anything runs.
     pub fn checked(mut self) -> Result<Self, clap::Error> {
+        if let Some(Commands::Self_ {
+            cmd: SelfCommand::Install { hold, cmd, .. },
+        }) = &mut self.command
+        {
+            if matches!(cmd, None | Some(InstallCommand::Promote { .. })) {
+                // Released installers pass the hold through the environment.
+                // Their other subprocesses (preflight, server, schedule) inherit it too.
+                if let Some(value) = std::env::var_os("LF_INSTALL_HOLD").filter(|_| !*hold) {
+                    use clap::builder::{BoolishValueParser, TypedValueParser};
+                    *hold = BoolishValueParser::new().parse_ref(
+                        &clap::Command::new("lf install"),
+                        None,
+                        &value,
+                    )?;
+                }
+            } else if *hold {
+                return Err(clap::Error::raw(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "--hold is only supported by `lf install` and `lf install promote`",
+                ));
+            }
+        }
         if let Some(Commands::Run(_)) = &self.command {
             let Some(Commands::Run(args)) = self.command.take() else {
                 unreachable!("matched the Run command");
@@ -2469,7 +2491,7 @@ A stream whose build cannot open this Machine's store keeps the installed lf unt
     )]
     Install {
         /// Hold the Machine for verification before migration until `lf server resume`
-        #[arg(long, global = true, env = "LF_INSTALL_HOLD", value_parser = clap::builder::BoolishValueParser::new())]
+        #[arg(long, global = true)]
         hold: bool,
         /// Follow the newest green main build (needs `gh` auth)
         #[arg(long, group = "stream")]

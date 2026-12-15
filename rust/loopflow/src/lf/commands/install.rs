@@ -3205,15 +3205,21 @@ fn include_installed_app<'a>(
 }
 
 fn refresh_after_promotion() -> Result<()> {
-    let socket = loopflow_execution::machine::socket_path_at(
-        store::production_database_path()
-            .parent()
-            .expect("the production database has a Machine home"),
-    )?;
-    if !socket.exists() {
-        return Ok(());
+    let database = store::production_database_path();
+    let home = database
+        .parent()
+        .expect("the production database has a Machine home");
+    if let Some(socket) = listening_server(home)? {
+        probe_promoted_server(&socket, None)?;
     }
-    probe_promoted_server(&socket, None)
+    Ok(())
+}
+
+fn listening_server(home: &Path) -> Result<Option<PathBuf>> {
+    use loopflow_execution::machine::{client::status_at, socket_path_at};
+
+    let socket = socket_path_at(home)?;
+    Ok(status_at(&socket)?.listening.then_some(socket))
 }
 
 fn start_fenced_server(receipt: &SwitchReceipt) -> Result<()> {

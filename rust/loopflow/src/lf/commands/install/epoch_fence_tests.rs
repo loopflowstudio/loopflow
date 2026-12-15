@@ -425,6 +425,20 @@ fn recovery_after_sqlite_commit_never_restores_the_old_selection() {
 }
 
 #[test]
+fn promotion_refresh_requires_a_listening_server() {
+    let fixture = Rehearsal::new("workspace_shell_ownership");
+    let home = fixture.home.path();
+    let old = fixture.start(&fixture.receipt.coordinator.sha256);
+    assert_eq!(
+        listening_server(home).unwrap().as_ref(),
+        Some(&fixture.socket)
+    );
+    drop(old);
+    assert!(fixture.socket.exists());
+    assert_eq!(listening_server(home).unwrap(), None);
+}
+
+#[test]
 fn hold_precedes_same_epoch_advance_and_survives_candidate_failure() {
     let mut fixture = Rehearsal::new("workspace_shell_ownership");
     let mut old = fixture.start(&fixture.receipt.coordinator.sha256);

@@ -1654,6 +1654,31 @@ test "$1 $2" = "install promote" && test "$6" = "--hold"
     }
 
     #[test]
+    fn install_hold_rejects_unsupported_commands_before_dispatch() {
+        use crate::lf::Cli;
+        use clap::Parser;
+
+        for command in [
+            &["server"][..],
+            &["preflight"],
+            &["schedule"],
+            &["adopt"],
+            &["recover-switch"],
+            &["advance-switch", "--switch", "fixture"],
+        ] {
+            for args in [
+                [&["--hold"], command].concat(),
+                [command, &["--hold"]].concat(),
+            ] {
+                let args = ["lf", "self", "install"].into_iter().chain(args);
+                let error = Cli::try_parse_from(args).unwrap().checked().unwrap_err();
+                assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+                assert!(error.to_string().contains("--hold"));
+            }
+        }
+    }
+
+    #[test]
     fn install_hold_accepts_the_released_handoff_and_explicit_candidate() {
         use crate::lf::{Cli, Commands, InstallCommand, SelfCommand};
         use clap::Parser;
@@ -1664,7 +1689,11 @@ test "$1 $2" = "install promote" && test "$6" = "--hold"
                 .chain(args.iter().copied());
             let Some(Commands::Self_ {
                 cmd: SelfCommand::Install { hold, cmd, .. },
-            }) = Cli::try_parse_from(args).unwrap().command
+            }) = Cli::try_parse_from(args)
+                .unwrap()
+                .checked()
+                .unwrap()
+                .command
             else {
                 panic!("expected install")
             };
@@ -1672,6 +1701,10 @@ test "$1 $2" = "install promote" && test "$6" = "--hold"
         };
         if std::env::var("LF_INSTALL_HOLD").as_deref() == Ok("1") {
             // a9c2ac935 embeds an installer that forwards the environment only.
+            assert!(matches!(parse(&[]), (true, None)));
+            for cmd in ["preflight", "server", "schedule"] {
+                assert!(!parse(&[cmd]).0);
+            }
             assert!(matches!(
                 parse(&["promote", "--cli-target", "/old/lf", "--sync-skills"]),
                 (

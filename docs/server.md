@@ -12,7 +12,9 @@ no manual daemon setup or Tailscale configuration needed for local use.
 `lf server status` is read-only: it reports readiness, the socket path, and the
 running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
-asking; `executable_sha256` names the server's own executable.
+asking. `executable_sha256` names the server's own executable. A server
+[held for verification](#hold-a-machine-for-store-verification) can report
+`ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
 servers together. Protocol revision 35 requires an exact match
@@ -572,7 +574,8 @@ lf install server       # start the selected build under the hold
 lf server status        # check the protocol revision and executable digest
 ```
 
-To hold the installed build without updating, run `lf server hold`.
+Only `lf install` and `lf install promote` accept `--hold`. To hold the
+installed build without updating, run `lf server hold`.
 While `<LF_HOME>/verification-hold` exists, every start of a supporting
 build serves only local verification reads and diagnostics. This includes
 supervisor restarts, agent launches and starts through `lf server connect`.

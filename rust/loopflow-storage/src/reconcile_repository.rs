@@ -64,6 +64,8 @@ pub enum ReconcileError {
     InsufficientProof,
     #[error("use the canonical spoke, its repaired hub as --peer-db and that hub's pre-repair backup before exchanging")]
     SpokeProof,
+    #[error("moved Work is planned on the hub and canceled on the spoke; review both copies before using --confirm-spoke-cancellation <WORK_ID>")]
+    UnconfirmedCancellation,
     #[error("plan_carriers has 1 hub carrier on a spoke selecting --from; repair the hub copy first and review the spoke mapping")]
     SpokeSelectsSource,
     #[error("review {count} conflicting rows in {table} ({reason})")]
@@ -153,6 +155,9 @@ pub fn reconcile_repository(
 
         let peer = offline::evidence(options.peer_db.ok_or(ReconcileError::InsufficientProof)?)?;
         let proof = mapping.prove(db, &peer)?;
+        if spoke {
+            fields::check_spoke_upload(db, &peer, mapping.from)?;
+        }
         let movement = Some(mapping.stage_publication(db, proof)?);
         Ok((
             ReconcileReport { spoke, movement },

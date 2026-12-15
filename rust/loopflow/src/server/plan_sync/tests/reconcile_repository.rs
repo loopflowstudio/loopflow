@@ -402,6 +402,7 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
         reoffer_spoke_fields(
             &options,
             &hub.with_file_name("loopflow.db.pre-reconcile"),
+            &[],
             &dir.path().join("machine.db"),
         )
     };
@@ -410,7 +411,8 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
         FieldReport {
             parents: 1,
             ends: 1,
-            reasons: 1
+            reasons: 1,
+            cancellations: 0,
         }
     );
     assert_eq!(offer()?, FieldReport::default());
@@ -436,6 +438,87 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
     Connection::open(&hub)?.execute(
         "UPDATE tasks SET parent_task_id=?1,abandoned_at=NULL,abandon_reason=NULL WHERE id=?2",
         [pair.target.as_str(), pair.canonical.as_str()],
+    )?;
+    assert!(offer().is_err());
+    assert!(!Connection::open(&spoke)?
+        .prepare("SELECT 1 FROM plan_unsent")?
+        .exists([])?);
+    Ok(())
+}
+
+#[test]
+fn retained_alias_keeps_ends_on_moved_work_and_the_frozen_upload() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pair = Pair::new(dir.path(), Diverged::Hub)?;
+    bind(&pair.hub, &pair.target)?;
+    let hub = pair.hub.path().unwrap();
+    let spoke = pair.spoke.path().unwrap();
+    // The Wave changes roots. Its child keeps the same parent. The frozen
+    // title edit also brings back a complete copy of the canonical row.
+    Connection::open(&spoke)?.execute(
+        "UPDATE tasks SET abandoned_at=51,abandon_reason='retained' WHERE id IN (?1,?2,?3)",
+        [
+            pair.wave.as_str(),
+            pair.shared.as_str(),
+            pair.canonical.as_str(),
+        ],
+    )?;
+    pair.spoke.save_work(
+        &pair.canonical,
+        &[PlanField::Title(Some("Frozen".into()))],
+        None,
+    )?;
+    let frozen = pair.stage()?;
+    let receipt = apply_here(&pair.hub, &frozen)?;
+    let mut pair = pair.repair()?;
+    drop((pair.hub, pair.spoke));
+    let options = ReconcileOptions {
+        db: &spoke,
+        peer_db: Some(&hub),
+        from: &pair.source,
+        to: &pair.target,
+        backup: None,
+        dry_run: false,
+    };
+    let offer = || {
+        reoffer_spoke_fields(
+            &options,
+            &hub.with_file_name("loopflow.db.pre-reconcile"),
+            &[],
+            &dir.path().join("machine.db"),
+        )
+    };
+    assert_eq!(
+        offer()?,
+        FieldReport {
+            parents: 0,
+            ends: 3,
+            reasons: 3,
+            cancellations: 0
+        }
+    );
+    assert_eq!(offer()?, FieldReport::default());
+    pair.hub = opening::open_ephemeral(&hub)?;
+    pair.spoke = opening::open_ephemeral(&spoke)?;
+    assert_eq!(pair.stage()?, frozen);
+    assert_eq!(apply_here(&pair.hub, &frozen)?, receipt);
+    assert_eq!(pair.round()?.0, 1);
+    assert_eq!(pair.round()?.0, 3);
+    pair.assert_idle()?;
+    pair.assert_converged()?;
+    drop((pair.hub, pair.spoke));
+    for path in [&hub, &spoke] {
+        let db = Connection::open(path)?;
+        for id in [&pair.wave, &pair.shared, &pair.canonical] {
+            assert!(db.prepare(
+                "SELECT 1 FROM tasks WHERE id=?1 AND abandoned_at=51 AND abandon_reason='retained'"
+            )?.exists([id.as_str()])?);
+        }
+    }
+    assert_eq!(offer()?, FieldReport::default());
+    Connection::open(&hub)?.execute(
+        "UPDATE tasks SET abandoned_at=NULL,abandon_reason=NULL WHERE id=?1",
+        [pair.wave.as_str()],
     )?;
     assert!(offer().is_err());
     assert!(!Connection::open(&spoke)?

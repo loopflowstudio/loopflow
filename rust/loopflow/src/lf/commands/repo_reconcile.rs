@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use loopflow_execution::store::default_db_path;
 use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::reconcile_repository::{
     reconcile_repository, reoffer_spoke_fields, ReconcileOptions,
 };
@@ -24,6 +25,10 @@ pub struct Reconcile {
     /// hub's pre-repair backup here and the repaired hub as --peer-db
     #[arg(long, value_name = "HUB_BACKUP", requires = "peer_db")]
     reoffer_spoke_fields: Option<PathBuf>,
+    /// Reoffer this moved Work's recorded cancellation over a planned hub
+    /// row with no end. Repeat for each confirmed Work before first sync
+    #[arg(long, value_name = "WORK_ID", requires = "reoffer_spoke_fields")]
+    confirm_spoke_cancellation: Vec<WorkId>,
     /// Unused rollback path. Defaults to the database filename plus .pre-reconcile
     #[arg(long, value_name = "PATH")]
     backup: Option<PathBuf>,
@@ -46,15 +51,20 @@ impl Reconcile {
             dry_run: self.dry_run,
         };
         if let Some(original) = &self.reoffer_spoke_fields {
-            let report = reoffer_spoke_fields(&options, &dir.join(original), &default_db_path())?;
+            let report = reoffer_spoke_fields(
+                &options,
+                &dir.join(original),
+                &self.confirm_spoke_cancellation,
+                &default_db_path(),
+            )?;
             let action = if self.dry_run {
                 "would queue"
             } else {
                 "queued"
             };
             println!(
-                "{action}: {} parent_id, {} ended_at, {} end_reason",
-                report.parents, report.ends, report.reasons
+                "{action}: {} parent_id, {} ended_at, {} end_reason, {} status",
+                report.parents, report.ends, report.reasons, report.cancellations
             );
             return Ok(());
         }

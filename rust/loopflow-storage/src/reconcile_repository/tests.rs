@@ -242,6 +242,36 @@ fn spoke_queues_whole_records_without_disturbing_an_inflight_page_or_newer_edits
 }
 
 #[test]
+fn spoke_refuses_to_upload_a_missing_end_or_reason_over_hub_evidence() {
+    let pair = Pair::new();
+    pair.local(CARRIER);
+    pair.select_target();
+    pair.peer(&format!(
+        "UPDATE tasks SET abandoned_at=42,abandon_reason='keep' WHERE id='{SHARED}'"
+    ));
+    for update in [
+        "abandoned_at=NULL",
+        "abandoned_at=42",
+        "abandoned_at=43,abandon_reason='keep'",
+    ] {
+        pair.local(&format!("UPDATE tasks SET {update} WHERE id='{SHARED}'"));
+        assert!(matches!(
+            pair.run(),
+            Err(ReconcileError::Conflict {
+                table: "tasks",
+                count: 1,
+                ..
+            })
+        ));
+        assert!(!pair.backup.exists());
+    }
+    pair.local(&format!(
+        "UPDATE tasks SET abandoned_at=42 WHERE id='{SHARED}'"
+    ));
+    assert!(pair.run().unwrap().spoke);
+}
+
+#[test]
 fn retained_source_moves_without_switching_a_hub_or_overwriting_a_backup() {
     let pair = Pair::new();
     pair.select_target();

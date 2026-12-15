@@ -282,3 +282,68 @@ fn spoke_recovery_requires_the_original_mapping_and_current_hub_and_can_be_undon
     fs::copy(backup, &spoke).unwrap();
     assert_eq!(count(), 0);
 }
+
+#[test]
+fn moved_cancellation_requires_the_exact_work_and_unchanged_delivery_evidence() {
+    let dir = copies();
+    let dir = dir.path();
+    let hub = dir.join("copy.db");
+    let spoke = dir.join("peer.db");
+    let machine = |db: &Path| {
+        Connection::open(db)
+            .unwrap()
+            .query_row("SELECT id FROM machines WHERE is_local", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+    };
+    let hub_id = machine(&hub);
+    let sender = machine(&spoke);
+    Connection::open(&hub)
+        .unwrap()
+        .execute_batch(&format!(
+            "UPDATE tasks SET planning_state='planned' WHERE id='{WORK}';
+         INSERT INTO plan_received VALUES('{TARGET}','{sender}',7,'[]');"
+        ))
+        .unwrap();
+    Connection::open(&spoke).unwrap().execute_batch(&format!(
+        "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
+         VALUES('/private-checkout','hub','{hub_id}',0,1);
+         UPDATE tasks SET planning_state='canceled',abandoned_at=51,abandon_reason='private-title' WHERE id='{WORK}';"
+    )).unwrap();
+    reconcile(dir, "copy.db", PEER, true);
+    let args = [
+        "--peer-db",
+        "copy.db",
+        "--reoffer-spoke-fields",
+        "copy.db.pre-reconcile",
+        "--confirm-spoke-cancellation",
+        WORK,
+    ];
+    let run = |args: &[&str], success| reconcile(dir, "peer.db", args, success);
+    assert!(run(&args[..4], false).contains("--confirm-spoke-cancellation"));
+    let mut wrong = args;
+    wrong[5] = "task_019a4f2c110070008000000000000007";
+    assert!(run(&wrong, false).contains("--confirm-spoke-cancellation"));
+    let receipt = |seq| {
+        Connection::open(&hub)
+            .unwrap()
+            .execute("UPDATE plan_received SET seq=?1", [seq])
+            .unwrap()
+    };
+    receipt(8);
+    assert!(run(&args, false).contains("before exchanging"));
+    assert!(!dir.join("peer.db.pre-reconcile").exists());
+    receipt(7);
+    assert!(run(&args, true).contains("1 ended_at, 1 end_reason, 1 status"));
+    assert!(run(&args, true).contains("0 ended_at, 0 end_reason, 0 status"));
+    let db = Connection::open(&spoke).unwrap();
+    let fields = db
+        .prepare("SELECT field FROM plan_unsent WHERE owner_id=?1 ORDER BY field")
+        .unwrap()
+        .query_map([WORK], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(fields, ["end_reason", "ended_at", "status"]);
+}

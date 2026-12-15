@@ -667,7 +667,11 @@ a second ID (`--from`) and the spoke (laptop) still selects the canonical
 ID (`--to`). The hub must know both IDs at the same checkout. At least one
 non-root Work ID from the source must appear under the target on the spoke.
 No source Work ID may appear under another repository or Personal there.
-A matching path or remote alone cannot establish identity.
+A matching path or remote alone cannot establish identity. When both Machines
+already select the target, inspect the historical IDs on the copies as well.
+An idle channel can skip Work under an unselected ID. Check each proposed
+mapping against shared Work, parent roots, tracker IDs and authored content.
+Decide on each mapping separately.
 
 **Make private copies.** Stop writers on both Machines and keep them stopped
 through replacement. Use the current schema and plan protocol on both copies.
@@ -681,8 +685,19 @@ laptop$ repair=$(mktemp -d)
 laptop$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/laptop.db'"
 ```
 
-**Repair the hub.** Transfer `laptop.db` privately into mini's repair directory.
-On mini, set the two IDs from `lf repo` and preview the move.
+**Repair the hub.** Transfer only closed SQLite backups, for example on
+encrypted removable storage. Put both in one private offline directory
+(`$repair`). Keep the originals separate. To find unselected IDs with Work,
+run this query on each copy, substituting the filename.
+
+```sh
+sqlite3 -readonly "$repair/mini.db" '
+  SELECT r.id, r.selected, count(*) FROM repository_plans r
+  JOIN tasks t ON t.sync_channel=r.id AND t.id<>r.id
+  GROUP BY r.id, r.selected'
+```
+
+Preview the move using your verified IDs.
 
 ```sh
 source_id=repo_019a4f2c110070008000000000000002
@@ -718,22 +733,64 @@ lf repo reconcile --from "$source_id" --to "$target_id" \
   --reoffer-spoke-fields "$repair/mini.db.pre-reconcile" --dry-run
 ```
 
-Repeat without `--dry-run` **only if the spoke's parents and end fields should
-win**. A missing end on the hub could be an intentional clear. If unsure, keep
-both originals and resolve differences first. Each parent must match the
-original hub Project's Wave. Missing end times and reasons require compatible
-evidence and matching states. Pending status transitions stay with normal sync.
-The spoke queues only missing fields, preserving its frozen upload, pending
-edits and cursor. A repeat queues zero. Both hub copies stay read-only.
+Review the preview against the copies. It covers **newly moved Work** and
+children of moved Waves. It also checks target Work due to upload or download,
+and all target Work when the hub switches selection. A root child follows
+the root ID change. A parent correction must match the original hub
+Project's Wave.
+
+Repeat without `--dry-run` **only if the spoke's parents and missing end
+fields should win**. An absent end or reason could be an intentional clear.
+If uncertain, stop and retain both originals. Conflicting ends, unconfirmed
+parents and unqueued state differences stop recovery. One exception requires
+an explicit choice. If moved Work is still planned with no end on the hub
+and the spoke records a cancellation with an abandonment time, review that
+Work on both copies. Find candidate IDs privately on the spoke copy with
+`SELECT id FROM tasks WHERE planning_state='canceled' AND abandoned_at IS NOT NULL`
+and match them to the source Work in the hub backup. To retain a cancellation,
+append `--confirm-spoke-cancellation <full-work-id>` for that Work to both
+the preview and apply commands. Verify the status count. Both hub files
+stay read-only. A repeat queues zero.
+
+Recovery preserves frozen uploads, receipts and cursors. Check the frozen
+page as well as newer pending edits before deciding. A queued clear can
+reopen Work and cancel a pending checkout retirement even when the next
+edit closes it again. Review affected Runs and Workspaces before proceeding.
+Never replay a backup over a later clear.
+
+**Additional aliases.** Finish each hub move and its spoke check using the
+backup made immediately before that move. For example, use
+`--backup "$repair/mini-2.db"` on the second hub move, then
+`--reoffer-spoke-fields "$repair/mini-2.db" --backup "$repair/laptop-2.db"`
+on the spoke. Keep all copies offline until every mapping has been checked.
+
+If the spoke also has an alias and already selects the target, verify the
+**whole records** before uploading. A spoke move queues every field, including
+any ends absent on the hub. It stops on a state mismatch or if the upload
+would erase or replace a hub end or reason. Use the spoke's historical ID
+and the same target. Preview, then repeat without `--dry-run` after review.
+
+```sh
+lf repo reconcile --from "$spoke_alias" --to "$target_id" \
+  --db "$repair/laptop.db" --peer-db "$repair/mini.db" \
+  --backup "$repair/laptop-alias.db" --dry-run
+```
+
+Compare both copies with the original snapshots. Account for every Work ID,
+parent, end time, reason, tracker link and pending edit. Check for non-root
+Work still under unselected IDs. Separately review existing disagreements
+outside the mappings. A zero backlog cannot establish that the copies agree.
 
 **Replace or roll back the pair.** If either Machine has written or exchanged
-since the snapshots, start again with fresh copies. Return the repaired spoke
-privately to its Machine. With both servers stopped, move each original store
-and its `-wal` and `-shm` files together into a private rollback directory.
+since the snapshots, start again with fresh copies. Make a fresh SQLite
+`.backup` of each repaired file and return it offline to its Machine. With
+both servers stopped, move each original store and its `-wal` and `-shm`
+files together into a private rollback directory.
 Use SQLite `.backup` on each repaired copy to create a fresh `loopflow.db` in
 its original location. Verify both replacements before restarting. To undo
 before resuming writes, restore both originals with their sidecars or restore
-each verified backup to an empty destination.
+the first verified backup of each Machine to an empty destination. Later
+backups may already contain earlier repairs.
 
 After restarting, run `lf repo --bind <target>` in the repaired checkout to
 refresh its Git locator and `lf machine hub sync` on each spoke. A lost reply

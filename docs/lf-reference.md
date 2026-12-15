@@ -234,12 +234,14 @@ lf repo [--bind <ID> | --relocate <ID>]      # inspect or bind this checkout's r
 lf repo path|tracker|ci                      # checkout path, hub/tracker status, and CI repair summary
 lf repo reconcile --db <PATH> --from <ID> --to <ID> --peer-db <PATH> [--backup <PATH>] [--dry-run]
                                              # fold a diverged repository ID into its canonical ID offline
-lf repo reconcile --db <SPOKE> --peer-db <REPAIRED_HUB> --from <ID> --to <ID> --reoffer-spoke-fields <HUB_BACKUP> [--backup <PATH>] [--dry-run]
+lf repo reconcile --db <SPOKE> --peer-db <REPAIRED_HUB> --from <ID> --to <ID> --reoffer-spoke-fields <HUB_BACKUP> [--confirm-spoke-cancellation <WORK_ID>] [--backup <PATH>] [--dry-run]
                                              # queue corroborated parents and missing end fields before sync
 ```
 
 `lf repo reconcile` requires offline copies with shared non-root Work IDs.
 It refuses the current Machine's store and prints plain text only.
-Check the spoke before the first exchange.
+Check the spoke after each hub move and before the first exchange. Reoffer
+a recorded cancellation over planned Work only by confirming its full ID.
+Use a fresh backup path for each operation.
 See [Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)
 for the preview, verification and rollback procedure.

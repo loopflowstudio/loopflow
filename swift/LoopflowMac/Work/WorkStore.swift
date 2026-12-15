@@ -159,10 +159,12 @@ final class WorkStore {
     }
 
     var sidebarEntries: [WorkTreeProjection.SidebarEntry] {
-        let active = canvas.selection.flatMap(projection.workID)
+        // Only collapsed branches use the active Work to mark a hidden selection.
+        let collapsed = preferences.collapsedWork
+        let active = collapsed.isEmpty ? nil : canvas.selection.flatMap(projection.workID)
         var filter = preferences.sidebarFilter
         if machines.count <= 1 { filter.machine = nil }
-        return projection.sidebarTree(attended: attendedWork, filter: filter, collapsed: preferences.collapsedWork, active: active)
+        return projection.sidebarTree(attended: attendedWork, filter: filter, collapsed: collapsed, active: active)
     }
 
     var navigationTargets: [ViewAddress.Place] {

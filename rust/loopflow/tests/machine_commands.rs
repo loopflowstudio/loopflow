@@ -4129,6 +4129,7 @@ fn task_move_carries_unread_ancestor_direction() {
     let plan = SharedPlan::cloned(&fixture);
     let sibling = plan.task();
     let (task, worktree) = placed_task(&plan, "carry-direction");
+    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
     let wave = plan.remote.task(&task).unwrap().unwrap().wave_id.unwrap();
     let thread = "0199a213-81c0-7800-8aa1-bbab2a035a62";
     let session = claude_conversation(&fixture, &worktree, thread);
@@ -4152,8 +4153,8 @@ fn task_move_carries_unread_ancestor_direction() {
         worker.input_published = true;
         store.create_session_prepared(worker, None).unwrap().id
     };
-    let here = worker(&plan.local, &plan.local_path, &sibling);
-    let there = worker(&plan.remote, &plan.remote_path, &sibling);
+    let local_sibling = worker(&plan.local, &plan.local_path, &sibling);
+    let remote_sibling = worker(&plan.remote, &plan.remote_path, &sibling);
     let outside = worker(&plan.remote, &plan.remote_path, &other.id);
     let wave_steer = |text| {
         plan.local
@@ -4167,20 +4168,24 @@ fn task_move_carries_unread_ancestor_direction() {
             .unwrap()[0],
         seen
     );
-    let retracted = wave_steer("withdrawn");
-    plan.local.retract_steer(&retracted.id).unwrap();
+    let task_steer = |task: &TaskId, text| {
+        plan.local
+            .save_steer(&WorkRef::Task(task.clone()), &Author::User, text)
+            .unwrap()
+    };
+    let withdrawn = wave_steer("withdrawn");
+    let cancelled = task_steer(&task, "cancelled");
+    for steer in [&withdrawn, &cancelled] {
+        assert!(matches!(
+            plan.local.retract_steer(&steer.id).unwrap(),
+            Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+        ));
+    }
     let private = plan
         .local
         .save_session_steer(&session, "Jack", "private", Immediate)
         .unwrap();
-    let unrelated = plan
-        .local
-        .save_steer(
-            &WorkRef::Task(sibling.clone()),
-            &Author::User,
-            "sibling only",
-        )
-        .unwrap();
+    let unrelated = task_steer(&sibling, "sibling only");
     let ancestor = wave_steer("invoices before refunds");
     let repo = plan
         .local
@@ -4191,20 +4196,17 @@ fn task_move_carries_unread_ancestor_direction() {
             Immediate,
         )
         .unwrap();
-    let direct = plan
-        .local
-        .save_steer(&WorkRef::Task(task.clone()), &Author::User, "check totals")
-        .unwrap();
+    let direct = task_steer(&task, "check totals");
     let packet = plan.local.pending_task_steers(&task).unwrap();
     assert_eq!(packet.len(), 3);
     assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
 
-    let frozen = retry_move_after_lost_reply(&fixture, &plan, &task);
+    let frozen = retry_move_after_lost_reply(&fixture, &plan, &task, &session);
     assert_eq!(frozen.task.unwrap().steers, packet);
     let moved = plan.remote.session(&session).unwrap().unwrap();
     assert_eq!(moved.task_id.as_ref(), Some(&task));
     assert_eq!(plan.remote.pending_task_steers(&task).unwrap(), packet);
-    for skipped in [&seen, &retracted, &private, &unrelated] {
+    for skipped in [&seen, &withdrawn, &cancelled, &private, &unrelated] {
         assert!(plan
             .remote
             .steer_by_source(&skipped.source, &skipped.revision)
@@ -4234,12 +4236,15 @@ fn task_move_carries_unread_ancestor_direction() {
         [key(&ancestor), key(&repo), key(&direct)]
     );
     assert_eq!(
-        deliver(&plan.local, &here, "local-sibling"),
+        deliver(&plan.local, &local_sibling, "local-sibling"),
         [key(&seen), key(&unrelated), key(&ancestor), key(&repo)]
     );
-    assert!(!plan.remote.has_steers_to_wake(&there, true).unwrap());
+    assert!(!plan
+        .remote
+        .has_steers_to_wake(&remote_sibling, true)
+        .unwrap());
     assert_eq!(
-        deliver(&plan.remote, &there, "remote-sibling"),
+        deliver(&plan.remote, &remote_sibling, "remote-sibling"),
         [key(&ancestor), key(&repo)]
     );
     assert_eq!(deliver(&plan.remote, &outside, "outside"), [key(&repo)]);
@@ -4249,6 +4254,7 @@ fn retry_move_after_lost_reply(
     fixture: &Machines,
     plan: &SharedPlan,
     task: &loopflow_model::durable::TaskId,
+    session: &str,
 ) -> loopflow_execution::ops::work_move::packet::Move {
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
         .unwrap()
@@ -4292,72 +4298,24 @@ fn retry_move_after_lost_reply(
         Some(first)
     );
     assert!(plan.local.task_move_in_flight(task).unwrap().is_none());
-    serde_json::from_str(&packet).unwrap()
-}
-
-/// Step 4 demo step 4: a steer retracted before any Session claimed it stays
-/// behind, and a move whose arrival answer was lost delivers again under the
-/// same move ID. Mini hands back the receipt it issued the first time, and
-/// nothing it holds for the Work is doubled.
-#[test]
-fn a_retried_move_after_a_lost_arrival_answer_returns_the_first_receipt() {
-    let fixture = preview_machines();
-    let plan = SharedPlan::cloned(&fixture);
-    let (task, worktree) = placed_task(&plan, "lost-receipt");
-    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
-    let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a61");
-    let work = loopflow_model::durable::WorkRef::Task(task.clone());
-    let author = loopflow_model::durable::Author::Named("Jack".into());
-    plan.local
-        .save_steer(&work, &author, "keep existing session keys valid")
-        .unwrap();
-    let withdrawn = plan
-        .local
-        .save_steer(&work, &author, "rotate every key tonight")
-        .unwrap();
-    assert!(matches!(
-        plan.local.retract_steer(&withdrawn.id).unwrap(),
-        Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
-    ));
-
-    retry_move_after_lost_reply(&fixture, &plan, &task);
-
     let remote_db =
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
-    let count = |sql: &str, key: &str| -> i64 {
-        remote_db.query_row(sql, [key], |row| row.get(0)).unwrap()
-    };
-    assert_eq!(
-        count(
+    for (sql, key) in [
+        (
             "SELECT count(*) FROM work_moves WHERE work_id=?1",
-            task.as_str()
+            task.as_str(),
         ),
-        1
-    );
-    assert_eq!(
-        count("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
-        1
-    );
-    assert_eq!(
-        count(
+        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+        (
             "SELECT count(*) FROM workspaces WHERE work_id=?1",
-            task.as_str()
+            task.as_str(),
         ),
-        1
-    );
-    assert_eq!(
-        count("SELECT count(*) FROM agent_sessions WHERE id=?1", &session),
-        1
-    );
-    let pending = plan.remote.pending_task_steers(&task).unwrap();
-    assert_eq!(
-        pending
-            .iter()
-            .map(|steer| steer.text.as_str())
-            .collect::<Vec<_>>(),
-        ["keep existing session keys valid"],
-        "the retracted steer stays behind, the other arrives once"
-    );
+        ("SELECT count(*) FROM agent_sessions WHERE id=?1", session),
+    ] {
+        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1, "{sql}");
+    }
+    serde_json::from_str(&packet).unwrap()
 }
 
 /// Antigravity keeps no transcript another Machine's `agy` can resume: its

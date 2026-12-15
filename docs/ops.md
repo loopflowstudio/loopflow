@@ -285,9 +285,8 @@ the saved plan and execution on the Machine answering. `lf machine state` and
 `lf run` forward straight to the Machine running the Work.
 Moving a Task (`lf work move LOO-12 --to mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
-(up to 2,000 entries, rejecting symlinks), pending Task and ancestor (Wave and
-repository) steers
-([Wave and repository direction](sessions.md#wave-and-repository-direction-across-tasks-and-machines)),
+(up to 2,000 entries, rejecting symlinks),
+[unread Task, Wave and repository steers](sessions.md#wave-and-repository-direction-across-tasks-and-machines),
 `attended`/pause state, and the frozen Run with its waiting checkpoint while
 leaving `git status` clean. Across non-portable harnesses such as Antigravity (`agy`),
 the destination seeds a fresh provider conversation from the conversation log

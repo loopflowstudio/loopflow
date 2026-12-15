@@ -216,9 +216,8 @@ impl SqliteStore {
         source: &str,
         revision: &str,
     ) -> StoreResult<Steer> {
-        super::steers::save_task_steer(
+        crate::steer::SteerOwner::Task(task.clone()).save(
             tx,
-            task,
             source,
             revision,
             author,

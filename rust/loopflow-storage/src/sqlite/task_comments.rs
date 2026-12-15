@@ -330,9 +330,8 @@ pub(super) fn comment_steer_in(
     } else {
         crate::steer::SteerDeliveryMode::Immediate
     };
-    super::steers::save_task_steer(
+    crate::steer::SteerOwner::Task(task.clone()).save(
         tx,
-        task,
         &format!("comment:{}", comment.id),
         "local",
         &name

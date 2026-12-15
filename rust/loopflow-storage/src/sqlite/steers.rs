@@ -432,44 +432,60 @@ pub(super) fn read_steer(row: &rusqlite::Row<'_>) -> rusqlite::Result<Steer> {
         text: row.get(5)?,
     })
 }
-/// Save a Task steer and its Task event; saving the same steer again, as a
-/// retried move arrival does, changes nothing.
-pub(super) fn save_task_steer(
-    tx: &Connection,
-    task: &TaskId,
-    source: &str,
-    revision: &str,
-    author: &loopflow_model::durable::Author,
-    text: &str,
-    delivery: SteerDeliveryMode,
-) -> StoreResult<Steer> {
-    let saved: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM steers WHERE source=?1 AND revision=?2)",
-        params![source, revision],
-        |row| row.get(0),
-    )?;
-    let steer = save_in(
-        tx,
-        ("task", task.as_str()),
-        source,
-        revision,
-        author,
-        text,
-        delivery,
-    )?;
-    if !saved {
-        super::children::insert_task_event_in(
-            tx,
-            task,
-            &crate::work::task::TaskEventKind::Steer {
-                steer_id: steer.id.clone(),
-            },
-        )?;
+
+impl SteerOwner {
+    fn scope(&self) -> (&'static str, &str) {
+        match self {
+            Self::Task(task) => ("task", task.as_str()),
+            Self::Wave(wave) => ("wave", wave.as_str()),
+            Self::Repository(repo) => ("repository", repo),
+        }
     }
-    Ok(steer)
+
+    /// Only a new direct Task steer adds an event, even on a retried arrival.
+    pub(super) fn save(
+        &self,
+        tx: &Connection,
+        source: &str,
+        revision: &str,
+        author: &loopflow_model::durable::Author,
+        text: &str,
+        delivery: SteerDeliveryMode,
+    ) -> StoreResult<Steer> {
+        let save = || save_in(tx, self.scope(), source, revision, author, text, delivery);
+        let Self::Task(task) = self else {
+            return save();
+        };
+        let saved: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM steers WHERE source=?1 AND revision=?2)",
+            params![source, revision],
+            |row| row.get(0),
+        )?;
+        let steer = save()?;
+        if !saved {
+            super::children::insert_task_event_in(
+                tx,
+                task,
+                &crate::work::task::TaskEventKind::Steer {
+                    steer_id: steer.id.clone(),
+                },
+            )?;
+        }
+        Ok(steer)
+    }
 }
 
 pub(super) const COLUMNS: &str = "p.id,p.seq,p.source,p.revision,p.author,p.text";
+
+fn owner_column(scope: &str) -> StoreResult<&'static str> {
+    match scope {
+        "task" => Ok("task_id"),
+        "wave" => Ok("wave_id"),
+        "repository" => Ok("repo"),
+        "session" => Ok("session_id"),
+        _ => Err(invalid("Unsupported steer owner")),
+    }
+}
 
 /// Callers supply exactly one existing source owner; these columns are private,
 /// never a wire target or a second Work hierarchy.
@@ -485,13 +501,7 @@ pub(super) fn save_in(
     if text.trim().is_empty() {
         return Err(invalid("Steer text cannot be empty"));
     }
-    let column = match owner.0 {
-        "task" => "task_id",
-        "wave" => "wave_id",
-        "repository" => "repo",
-        "session" => "session_id",
-        _ => return Err(invalid("Unsupported steer owner")),
-    };
+    let column = owner_column(owner.0)?;
     conn.execute(
         &format!(
             "INSERT INTO steers(id,{column},source,revision,author,text,created_at,delivery_mode)
@@ -522,15 +532,13 @@ pub(super) fn save_in(
         crate::steer_markers::touch(&marker)
             .map_err(|error| invalid(format!("Mark saved steer for hooks: {error}")))?;
     }
-    let result = conn.query_row(
-        &format!("SELECT {COLUMNS} FROM steers p WHERE source=?1 AND revision=?2"),
-        params![source, revision],
-        read_steer,
-    )?;
-    let same_owner: bool = conn.query_row(
-        &format!("SELECT {column} IS ?2 AND delivery_mode=?3 FROM steers WHERE id=?1"),
-        params![result.id, owner.1, delivery.as_str()],
-        |row| row.get(0),
+    let (result, same_owner) = conn.query_row(
+        &format!(
+            "SELECT {COLUMNS},p.{column} IS ?3 AND p.delivery_mode=?4
+                  FROM steers p WHERE p.source=?1 AND p.revision=?2"
+        ),
+        params![source, revision, owner.1, delivery.as_str()],
+        |row| Ok((read_steer(row)?, row.get::<_, bool>(6)?)),
     )?;
     if !same_owner || result.text != text || result.author != *author {
         return Err(invalid(
@@ -571,21 +579,21 @@ fn scopes(filter: &str) -> String {
               AND primary_scope IS NOT 'wave' AND NOT EXISTS(SELECT 1 FROM member_tasks)
         {PARENTS}
         ), applicable(id) AS (
-        SELECT p.id FROM steers p WHERE {filter} p.retracted_at IS NULL AND
+        SELECT p.id FROM agent_sessions me
+        LEFT JOIN tasks t ON t.id=(SELECT id FROM member_tasks)
+        CROSS JOIN steers p
+        WHERE me.id=?1 AND {filter} p.retracted_at IS NULL AND
         -- A notice (`notice:<Task>:<key>`) is owned by the Task it is about
         -- and read by the conversations that conduct it, never by its own.
         (p.session_id=?1 OR (p.task_id IN member_tasks AND p.source NOT LIKE 'notice:%')
          OR (p.task_id IN conducted_tasks AND p.source LIKE 'notice:%')
          OR p.wave_id IN work_ancestors
-         OR (p.task_id=(SELECT task_id FROM agent_sessions WHERE id=?1 AND primary_scope='wave')
-             AND {SHARED_SOURCE})
-         OR p.repo=(SELECT repo FROM agent_sessions WHERE id=?1))
+         OR (me.primary_scope='wave' AND p.task_id=me.task_id AND {SHARED_SOURCE})
+         OR p.repo=me.repo)
         AND {LATEST}
         -- A Task update (`update:<writer Session or ->:<key>`) is for the
         -- Task's interactive conversations, never the Session that caused it.
-        AND ({SHARED_SOURCE}
-         OR ((SELECT interactive FROM agent_sessions WHERE id=?1)
-             AND p.source NOT LIKE 'update:'||?1||':%'))
+        AND ({SHARED_SOURCE} OR (me.interactive AND p.source NOT LIKE 'update:'||?1||':%'))
         AND (p.source NOT LIKE 'breakpoint:%' OR ({conductor} IS NULL AND p.revision=(
             SELECT json_extract(g.checkpoint,'$.id') FROM task_primary_sessions tp
             JOIN primary_runs g ON g.task_id=tp.task_id
@@ -594,11 +602,9 @@ fn scopes(filter: &str) -> String {
             WHERE tp.task_id=p.task_id AND tp.session_id=?1 AND s.interactive=1
             AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND {open})))
         -- A conversation leaves the next worker its own copy and vice versa.
-        AND (p.session_id=?1 OR p.created_at>=(SELECT created_at FROM agent_sessions WHERE id=?1)
-         OR NOT EXISTS(SELECT 1 FROM agent_sessions me
-            LEFT JOIN tasks t ON t.id=(SELECT id FROM member_tasks)
-            WHERE me.id=?1 AND EXISTS({DELIVERED} AND o.id!=me.id
-                AND o.interactive=me.interactive AND {READ_FOR_TASK})))
+        AND (p.session_id=?1 OR p.created_at>=me.created_at
+         OR NOT EXISTS({DELIVERED} AND o.id!=me.id
+             AND o.interactive=me.interactive AND {READ_FOR_TASK}))
         )",
         super::task_work::counts_for_task("s"),
         conducted_parent = super::task_work::conducted_parent("s"),
@@ -866,31 +872,13 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for steer in steers {
-            let Some((column, id)) = work_steer_owner(&tx, &steer.work_id, Some(task))? else {
+            let Some(owner) = work_steer_owner(&tx, &steer.work_id, Some(task))? else {
                 tracing::warn!(source = %steer.source, work = %steer.work_id, %task,
                     "Skipping moved steer outside the Task's local ancestry");
                 continue;
             };
-            let scope = match column.as_str() {
-                "task_id" => {
-                    save_task_steer(
-                        &tx,
-                        task,
-                        &steer.source,
-                        &steer.revision,
-                        &steer.author,
-                        &steer.text,
-                        steer.delivery,
-                    )?;
-                    continue;
-                }
-                "wave_id" => ("wave", id.as_str()),
-                "repo" => ("repository", id.as_str()),
-                _ => return Err(invalid("Unsupported steer owner")),
-            };
-            save_in(
+            owner.save(
                 &tx,
-                scope,
                 &steer.source,
                 &steer.revision,
                 &steer.author,
@@ -1029,18 +1017,7 @@ impl SqliteStore {
         work: &loopflow_model::id::WorkId,
     ) -> StoreResult<Option<SteerOwner>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        work_steer_owner(&conn, work, None)?
-            .map(|(column, id)| {
-                Ok(match column.as_str() {
-                    "task_id" => SteerOwner::Task(TaskId::from_raw(id)),
-                    "wave_id" => SteerOwner::Wave(
-                        loopflow_model::id::WaveId::parse(&id)
-                            .map_err(|error| invalid(error.to_string()))?,
-                    ),
-                    _ => SteerOwner::Repository(id),
-                })
-            })
-            .transpose()
+        work_steer_owner(&conn, work, None)
     }
 
     /// Who would read a steer saved now to `target`: the steer is saved,
@@ -1057,17 +1034,23 @@ impl SqliteStore {
         let owner = match target {
             SteerTarget::Session { session_id } => preview
                 .query_row(
-                    "SELECT 'session_id', id FROM agent_sessions WHERE id=?1",
+                    "SELECT id FROM agent_sessions WHERE id=?1",
                     [session_id.as_str()],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                    |row| Ok(("session", row.get::<_, String>(0)?)),
                 )
                 .optional()?,
-            SteerTarget::Work { work_id } => work_steer_owner(&preview, work_id, None)?,
+            SteerTarget::Work { work_id } => {
+                work_steer_owner(&preview, work_id, None)?.map(|owner| {
+                    let (scope, id) = owner.scope();
+                    (scope, id.to_owned())
+                })
+            }
             _ => return Err(invalid("Unsupported steer target")),
         };
-        let Some((column, owner)) = owner else {
+        let Some((scope, owner)) = owner else {
             return Ok(None);
         };
+        let column = owner_column(scope)?;
         // No hook marker: nothing is saved once the transaction rolls back.
         let steer: SteerId = preview.query_row(
             &format!(
@@ -1093,19 +1076,25 @@ fn work_steer_owner(
     conn: &Connection,
     work: &loopflow_model::id::WorkId,
     moving: Option<&TaskId>,
-) -> StoreResult<Option<(String, String)>> {
+) -> StoreResult<Option<SteerOwner>> {
     Ok(conn
         .prepare_cached(&format!(
             "WITH RECURSIVE work_ancestors(id) AS (SELECT ?2 {PARENTS})
-             SELECT 'repo',repo FROM repository_plans WHERE id=?1 AND selected=1
+             SELECT repo,NULL,NULL FROM repository_plans WHERE id=?1 AND selected=1
                 AND (?2 IS NULL OR id=(SELECT repository_id FROM tasks WHERE id=?2))
-             UNION ALL SELECT 'wave_id',id FROM waves WHERE id=?1
+             UNION ALL SELECT NULL,id,NULL FROM waves WHERE id=?1
                 AND (?2 IS NULL OR id IN work_ancestors)
-             UNION ALL SELECT 'task_id',id FROM tasks WHERE id=?1 AND (?2 IS NULL OR id=?2)
+             UNION ALL SELECT NULL,NULL,id FROM tasks WHERE id=?1 AND (?2 IS NULL OR id=?2)
              LIMIT 1"
         ))?
         .query_row(params![work, moving.map(TaskId::as_str)], |row| {
-            Ok((row.get(0)?, row.get(1)?))
+            if let Some(repo) = row.get(0)? {
+                Ok(SteerOwner::Repository(repo))
+            } else if let Some(wave) = row.get(1)? {
+                Ok(SteerOwner::Wave(wave))
+            } else {
+                Ok(SteerOwner::Task(TaskId::from_raw(row.get::<_, String>(2)?)))
+            }
         })
         .optional()?)
 }

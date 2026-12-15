@@ -20,6 +20,11 @@ root with a debug `lf` and an absolute `FIXTURE` path.
 )
 ```
 
+To exercise a returning checkout, run in the fixture’s original disposable
+Git repository. Keep its `.git/loopflow` directory with the database snapshot.
+Each Machine has its own locator. A missing locator can stop `lf repo tracker`
+after migration has already committed.
+
 To inspect a refusal, keep the temporary directory through the second open and
 compare the migration ledger, outbox and backup with the fixture. WAL mode can
 change the database file even when every row rolls back. The private open

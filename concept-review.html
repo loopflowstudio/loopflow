@@ -1,0 +1,3528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile recovery on one iPhone paired with one Machine</title>
+<style>
+/* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
+:root {
+  --lf-bg: #faf8f5;
+  --lf-surface: #fffdf9;
+  --lf-surface-muted: #f3eee7;
+  --lf-surface-element: #ece6dd;
+  --lf-border: #e6dfd6;
+  --lf-border-strong: #d6ccc0;
+  --lf-text: #2a2624;
+  --lf-text-secondary: #5f5752;
+  --lf-text-tertiary: #65605d;
+  --lf-accent: #722f37;
+  --lf-accent-hover: #5e2630;
+  --lf-accent-text: #faf8f5;
+  --lf-working-ink: #2f629f;
+  --lf-working-fill: #d5dde6;
+  --lf-warning-ink: #7f5a19;
+  --lf-warning-fill: #e4dccd;
+  --lf-failure-ink: #a64038;
+  --lf-failure-fill: #ecd9d5;
+  --lf-success-ink: #386c48;
+  --lf-success-fill: #d7dfd6;
+  --lf-highlight: rgba(114, 47, 55, 0.14);
+  --lf-highlight-active: rgba(114, 47, 55, 0.28);
+  --lf-highlight-line: rgba(114, 47, 55, 0.45);
+  --lf-shadow: 0 8px 26px rgba(42, 38, 36, 0.14);
+  --lf-shadow-sm: 0 3px 12px rgba(42, 38, 36, 0.08);
+  --lf-bubble-bg: #24201e;
+  --lf-bubble-text: #faf8f5;
+  --lf-bubble-border: #3a3430;
+  --lf-font-serif: "Old Standard TT", Georgia, "Times New Roman", serif;
+  --lf-font-sans: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lf-font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lf-bg: #181615;
+    --lf-surface: #201d1b;
+    --lf-surface-muted: #282422;
+    --lf-surface-element: #312c29;
+    --lf-border: #38322e;
+    --lf-border-strong: #4a423d;
+    --lf-text: #efeae4;
+    --lf-text-secondary: #b9afa6;
+    --lf-text-tertiary: #8f857d;
+    --lf-accent: #c96b76;
+    --lf-accent-hover: #d8838d;
+    --lf-accent-text: #181615;
+    --lf-working-ink: #7eb2f0;
+    --lf-working-fill: #203147;
+    --lf-warning-ink: #e0b25c;
+    --lf-warning-fill: #3d311c;
+    --lf-failure-ink: #e67c73;
+    --lf-failure-fill: #452422;
+    --lf-success-ink: #7cc490;
+    --lf-success-fill: #213828;
+    --lf-highlight: rgba(201, 107, 118, 0.22);
+    --lf-highlight-active: rgba(201, 107, 118, 0.38);
+    --lf-highlight-line: rgba(201, 107, 118, 0.65);
+    --lf-shadow: 0 10px 30px rgba(0, 0, 0, 0.44);
+    --lf-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.30);
+    --lf-bubble-bg: #efeae4;
+    --lf-bubble-text: #181615;
+    --lf-bubble-border: #d6ccc0;
+  }
+}
+
+/* Base layout and component styles for compiled Loopflow review pages. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+main.lf-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
+}
+
+h1 {
+  font-family: var(--lf-font-serif);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-ligatures: no-common-ligatures;
+  margin: 0 0 12px;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 32px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lf-border);
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin-bottom: 4px; }
+
+code, pre {
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+}
+
+code {
+  background: var(--lf-surface-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+pre {
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  font-size: 14px;
+}
+
+th, td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lf-border);
+  vertical-align: top;
+}
+
+th {
+  color: var(--lf-text-secondary);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+/* Focus panels and architecture review layouts. */
+[data-panel][hidden] { display: none !important; }
+[data-show] { cursor: pointer; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-delta { display: none; }
+main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
+
+.lf-topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-topbar > :is(h1, p) { margin: 0; }
+
+.lf-split, .lf-rail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  gap: clamp(16px, 3vw, 40px);
+  align-items: start;
+}
+
+.lf-rail-layout { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
+.lf-sticky, .lf-rail { position: sticky; top: 20px; }
+
+.lf-pane {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  overflow-wrap: anywhere;
+}
+
+.lf-pane > :first-child:is(h2, h3), .lf-pane [data-panel] > :first-child:is(h2, h3) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.lf-seg, .lf-tabs, .lf-rail-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.lf-seg {
+  width: fit-content;
+  padding: 3px;
+  background: var(--lf-surface-muted);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+}
+
+.lf-tabs { border-bottom: 1px solid var(--lf-border); }
+.lf-rail-list { flex-direction: column; }
+.lf-rail-list li { margin: 0; }
+
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show] {
+  display: block;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--lf-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+}
+
+.lf-rail-list [data-show] { width: 100%; }
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show]:hover { color: var(--lf-text); }
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show].is-selected {
+  color: var(--lf-accent);
+  border-color: var(--lf-border);
+  background: var(--lf-surface);
+}
+
+.lf-perspectives {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  margin-block: 14px;
+}
+
+.lf-perspectives > *, .lf-contrast {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--lf-border);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-perspectives > * > :first-child, .lf-contrast > :first-child { margin-top: 0; }
+.lf-perspectives > * > :last-child, .lf-contrast > :last-child { margin-bottom: 0; }
+.lf-kv { font-size: 13px; }
+.lf-kv :is(th, dt) { color: var(--lf-text-secondary); }
+.lf-kv dd { margin: 0 0 8px; }
+.lf-kv .lf-added { color: var(--lf-success-ink); }
+.lf-kv .lf-leaving { color: var(--lf-failure-ink); text-decoration: line-through; }
+
+.lf-kicker, .lf-map-tier-label, .lf-delta {
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.lf-kicker, .lf-map-tier-label { color: var(--lf-text-secondary); }
+.lf-delta { color: var(--lf-accent); }
+.lf-map { margin-bottom: 14px; }
+.lf-topic-links { list-style: none; margin: 14px 0 0; padding: 10px 0 0; border-top: 1px solid var(--lf-border); font-size: 13px; }
+.lf-topic-links li { margin: 2px 0; }
+
+.lf-map-stage {
+  --lf-map-gutter: 24px;
+  position: relative;
+  display: grid;
+  gap: 32px;
+  padding-right: var(--lf-map-gutter);
+}
+
+.lf-map-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--lf-text-tertiary);
+  pointer-events: none;
+}
+
+.lf-map-wires path { fill: none; stroke: currentColor; stroke-width: 1.25; }
+.lf-map-wires polygon { fill: currentColor; }
+
+.lf-map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: var(--lf-map-gutter);
+}
+
+.lf-map-stage:has(.lf-map-tier-label) .lf-map-row {
+  grid-template-columns: clamp(2.8rem, 11%, 6rem) minmax(0, 1fr);
+  column-gap: var(--lf-map-gutter);
+  padding-left: 0;
+}
+
+.lf-map-tier-label {
+  align-self: center;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lf-map-tier {
+  display: grid;
+  grid-column: -2;
+  grid-template-columns: repeat(var(--lf-map-columns), minmax(0, 1fr));
+  gap: 24px;
+}
+
+.lf-map-node {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font: inherit;
+  text-align: left;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.lf-map-node:hover { border-color: var(--lf-accent); }
+button.lf-map-node.is-selected {
+  border-color: var(--lf-accent);
+  box-shadow: inset 0 0 0 1px var(--lf-accent);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+}
+
+/* Change marks: a stripe and tint on nodes, color on wires. Selection adds an accent ring on top. */
+.lf-map-node[data-lf-diff] { box-shadow: inset 3px 0 0 var(--diff-ink); background: var(--diff-fill); border-color: var(--diff-ink); }
+button.lf-map-node[data-lf-diff].is-selected,
+.lf-map-node[data-lf-diff]:hover { background: var(--diff-fill); border-color: var(--lf-accent); }
+button.lf-map-node[data-lf-diff].is-selected { box-shadow: inset 3px 0 0 var(--diff-ink), 0 0 0 1px var(--lf-accent); }
+[data-lf-diff="added"] { --diff-ink: var(--lf-success-ink); --diff-fill: var(--lf-success-fill); }
+[data-lf-diff="changed"] { --diff-ink: var(--lf-warning-ink); --diff-fill: var(--lf-warning-fill); }
+[data-lf-diff="removed"] { --diff-ink: var(--lf-failure-ink); --diff-fill: var(--lf-failure-fill); }
+.lf-map-node[data-lf-diff="removed"] { border-style: dashed; }
+.lf-map-node[data-lf-diff="removed"] .lf-map-title { text-decoration: line-through; }
+.lf-map-node[data-lf-diff] .lf-delta { color: var(--diff-ink); }
+.lf-map-wires [data-lf-diff] { stroke: var(--diff-ink); stroke-width: 1.75; }
+.lf-map-wires polygon[data-lf-diff] { fill: var(--diff-ink); }
+
+/* delta:off drops the change marks but keeps every box measurable for the wires. */
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] { box-shadow: none; background: var(--lf-surface); border: 1px solid var(--lf-border-strong); }
+main.lf-page:has([data-show="delta:off"].is-selected) button.lf-map-node[data-lf-diff].is-selected { border-color: var(--lf-accent); box-shadow: 0 0 0 1px var(--lf-accent); }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] .lf-map-title { text-decoration: none; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires [data-lf-diff] { stroke: currentColor; stroke-width: 1.25; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires polygon[data-lf-diff] { fill: currentColor; }
+main.lf-page:has([data-show="delta:off"].is-selected) :is(.lf-map-node, .lf-map-wires > *)[data-lf-diff="removed"] { opacity: 0.45; }
+.lf-map-title { font-size: 13px; }
+.lf-map-detail { font-size: 12px; color: var(--lf-text-secondary); }
+
+[data-show]:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 2px; }
+
+@media (max-width: 750px) {
+  .lf-split, .lf-rail-layout { grid-template-columns: minmax(0, 1fr); }
+  .lf-sticky, .lf-rail { position: static; }
+  .lf-rail-list { flex-direction: row; }
+  .lf-map-stage { --lf-map-gutter: 18px; }
+  .lf-map-tier { gap: 16px; }
+}
+
+/* Meta bar & server status banner */
+.lf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--lf-text-secondary);
+  font-size: 12.5px;
+  margin-bottom: 24px;
+}
+
+.lf-meta code { font-size: 12px; }
+
+.lf-banner {
+  background: var(--lf-warning-fill);
+  color: var(--lf-warning-ink);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+
+/* Diff and File blocks */
+.lf-codeblock {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.lf-codeblock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--lf-surface-muted);
+  border-bottom: 1px solid var(--lf-border);
+  font-size: 12.5px;
+}
+
+/* A long path truncates; the line range and "at base" beside it never do. */
+.lf-codeblock-name {
+  display: flex;
+  min-width: 0;
+  font-family: var(--lf-font-mono);
+  color: var(--lf-text);
+  white-space: pre;
+}
+.lf-codeblock-path { overflow: hidden; text-overflow: ellipsis; }
+.lf-codeblock-range { flex-shrink: 0; }
+.lf-codeblock-header button { flex-shrink: 0; }
+
+.lf-codeblock-scroll { overflow-x: auto; }
+
+.lf-code-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.lf-code-table td {
+  border: 0;
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.lf-code-table td.lf-ln {
+  width: 1%;
+  min-width: 38px;
+  text-align: right;
+  color: var(--lf-text-tertiary);
+  user-select: none;
+  border-right: 1px solid var(--lf-border);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+
+.lf-code-table tr.lf-code-row td.lf-ln { cursor: pointer; }
+
+.lf-code-table tr.lf-code-row td.lf-ln-old,
+.lf-code-table tr.lf-code-row td.lf-ln-single {
+  min-width: 52px;
+  padding-left: 24px;
+}
+
+.lf-code-table .lf-gutter-plus {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 4px;
+  border: none;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.lf-code-table tr.lf-code-row:hover .lf-gutter-plus,
+.lf-code-table .lf-gutter-plus:focus-visible {
+  opacity: 1;
+}
+
+/* A noted row keeps its diff tint; only the gutter carries the note. */
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln { background: var(--lf-highlight-active); }
+
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln:first-child {
+  box-shadow: inset 3px 0 0 var(--lf-accent);
+}
+
+.lf-code-table tr.lf-code-row.lf-row-selecting td { background: var(--lf-working-fill); }
+
+.lf-code-table td.lf-sign {
+  width: 18px;
+  text-align: center;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.lf-code-table tr.lf-add { background: var(--lf-success-fill); }
+.lf-code-table tr.lf-add td.lf-sign { color: var(--lf-success-ink); }
+.lf-code-table tr.lf-del { background: var(--lf-failure-fill); }
+.lf-code-table tr.lf-del td.lf-sign { color: var(--lf-failure-ink); }
+.lf-code-table tr.lf-hunk td {
+  background: var(--lf-surface-muted);
+  color: var(--lf-text-secondary);
+  padding: 3px 10px;
+}
+
+.lf-code-table tr.lf-line-note td {
+  white-space: normal;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text);
+  padding: 6px 12px;
+  border-top: 1px solid var(--lf-border);
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-codeblock.lf-notes-hidden tr.lf-line-note { display: none; }
+
+/* Builtin components */
+.lf-decision {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 14px 16px;
+  margin: 14px 0;
+}
+
+.lf-decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lf-decision-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.lf-decision-rec {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-before-after {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.lf-before-after-pane {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 12px 14px;
+}
+
+.lf-before-after-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  margin-bottom: 8px;
+}
+
+/* Controls: choices, questions, direct actions */
+[data-choice], [data-multiselect] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Draw `data-label` as a heading only when the control has no selectable prompt child;
+   a decision card shows its title instead. */
+:is([data-choice], [data-multiselect], [data-question])[data-label]:not(:has(> p, > label, > h3, > h4, > legend))::before {
+  content: attr(data-label);
+  display: block;
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+  font-weight: 600;
+}
+
+:is([data-choice], [data-multiselect]) > :is(p, label, h3, h4, legend) {
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+}
+
+.lf-decision [data-choice][data-label]::before { content: none; }
+
+button {
+  appearance: none;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px 11px;
+  border-radius: 4px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  cursor: pointer;
+}
+
+button:hover { background: var(--lf-surface-muted); }
+
+button.is-selected,
+button[aria-pressed="true"],
+button.lf-btn-accent {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+button.lf-btn-accent:hover {
+  background: var(--lf-accent-hover);
+  border-color: var(--lf-accent-hover);
+}
+
+button.lf-btn-quiet {
+  font-size: 12px;
+  padding: 3px 8px;
+  border-color: var(--lf-border);
+  color: var(--lf-text-secondary);
+}
+
+button.lf-btn-quiet.is-selected,
+button.lf-btn-quiet[aria-pressed="true"] {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+[data-question] { margin: 14px 0; }
+
+[data-question] textarea, [data-question] input[type="text"] {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 4px;
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 14px;
+  resize: vertical;
+}
+
+/* Direct action confirmation & receipt */
+.lf-action-confirm,
+.lf-action-receipt,
+.lf-action-error {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  border-radius: 4px;
+}
+
+.lf-action-confirm,
+.lf-action-error {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lf-action-confirm {
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-action-summary {
+  font-family: var(--lf-font-mono);
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-action-receipt {
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--lf-success-fill);
+  color: var(--lf-success-ink);
+  font-weight: 600;
+}
+
+.lf-action-error {
+  padding: 5px 10px;
+  background: var(--lf-failure-fill);
+  color: var(--lf-failure-ink);
+}
+
+/* Warm-underlined cross-element note highlights */
+.lf-hl {
+  background: var(--lf-highlight);
+  border-bottom: 2px solid var(--lf-highlight-line, var(--lf-accent));
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.lf-hl:hover { background: var(--lf-highlight-active, var(--lf-highlight)); }
+
+.lf-pulse-ring {
+  outline: 2px solid var(--lf-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Notion-style floating selection bubble */
+.lf-float-pill {
+  position: fixed;
+  z-index: 960;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: var(--lf-bubble-bg, var(--lf-text));
+  color: var(--lf-bubble-text, var(--lf-bg));
+  border: 1px solid var(--lf-bubble-border, var(--lf-border-strong));
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.2));
+  font-size: 12px;
+}
+
+.lf-float-pill button {
+  background: transparent;
+  border: none;
+  color: var(--lf-bubble-text, var(--lf-bg));
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lf-float-pill button:hover { background: rgba(128, 128, 128, 0.24); }
+
+.lf-float-pill-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(128, 128, 128, 0.35);
+}
+
+/* Floating comment composer & hover cards */
+.lf-float-composer,
+.lf-hover-card {
+  position: fixed;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lf-float-composer {
+  z-index: 970;
+  width: min(320px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 9px;
+}
+
+.lf-hover-card {
+  z-index: 950;
+  width: min(290px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.lf-anchor-quote {
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  border-left: 2px solid var(--lf-border-strong);
+  padding-left: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-card-body {
+  color: var(--lf-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lf-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.lf-float-composer textarea,
+.lf-sidebar-item textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 5px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.lf-sidebar-item textarea { background: var(--lf-surface); }
+
+/* Top-right Comments toggle + collapsible slide-over sidebar */
+.lf-comments-toggle {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 920;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--lf-shadow-sm, 0 3px 12px rgba(0, 0, 0, 0.08));
+}
+
+.lf-comments-toggle.has-notes { border-color: var(--lf-accent); }
+
+.lf-comments-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lf-comments-count[hidden] { display: none; }
+
+.lf-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 92vw);
+  z-index: 940;
+  background: var(--lf-surface);
+  border-left: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  display: flex;
+  flex-direction: column;
+  transform: translateX(104%);
+  transition: transform 0.18s ease;
+}
+
+.lf-sidebar.is-open { transform: translateX(0); }
+
+.lf-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--lf-border);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.lf-sidebar-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-sidebar-empty {
+  font-size: 13px;
+  color: var(--lf-text-tertiary);
+  padding: 6px 2px;
+}
+
+.lf-sidebar-item {
+  padding: 9px 11px;
+  border: 1px solid var(--lf-border);
+  border-radius: 7px;
+  background: var(--lf-bg);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lf-sidebar-item:hover { border-color: var(--lf-accent); }
+
+/* Fixed T3 Code-style attached-chip composer dock (hidden in Loopflow Desktop) */
+.lf-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(820px, calc(100vw - 24px));
+  padding: 9px 12px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 11px;
+  box-shadow: var(--lf-shadow, 0 8px 28px rgba(0, 0, 0, 0.16));
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-dock-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.lf-dock[hidden],
+.lf-dock-chips[hidden] { display: none; }
+
+.lf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-bg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lf-chip:hover { border-color: var(--lf-accent); }
+
+.lf-chip-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text-secondary);
+  flex-shrink: 0;
+}
+
+.lf-chip-tag.tag-note { background: var(--lf-highlight); color: var(--lf-accent); }
+.lf-chip-tag.tag-lines { background: var(--lf-working-fill); color: var(--lf-working-ink); }
+.lf-chip-tag.tag-choice { background: var(--lf-success-fill); color: var(--lf-success-ink); }
+.lf-chip-tag.tag-answer { background: var(--lf-warning-fill); color: var(--lf-warning-ink); }
+.lf-chip-tag.tag-run { background: var(--lf-failure-fill); color: var(--lf-failure-ink); }
+
+.lf-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.lf-chip-x {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--lf-text-tertiary);
+}
+
+.lf-chip-x:hover {
+  background: transparent;
+  color: var(--lf-failure-ink);
+}
+
+.lf-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lf-dock-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13.5px;
+}
+
+.lf-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lf-dock-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lf-dock-preview {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--lf-bg);
+  border: 1px solid var(--lf-border);
+  font-family: var(--lf-font-mono);
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  word-break: break-word;
+  max-height: 84px;
+  overflow-y: auto;
+}
+
+.lf-dock-status {
+  font-size: 12.5px;
+  color: var(--lf-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-dock-status.is-error { color: var(--lf-failure-ink); }
+.lf-dock-status.is-ok { color: var(--lf-success-ink); }
+
+</style>
+</head>
+<body>
+<main class="lf-page">
+<h1>Mobile recovery on one iPhone paired with one Machine</h1>
+<p>Plan review · Q7a · <code>943e4a5edc</code></p>
+<p><strong>Keep the answer attempt when the question disappears.</strong> A phone can still miss the winner even if the reply object survives navigation. One early status check erases the reason to check again.</p>
+
+<h2>When “waiting” arrives before the winner</h2>
+<p>Choose Hold, lose the response and return to Work. The Machine still reports waiting. A reviewer then chooses Go and the next question appears. The phone needs to show what happened to Hold alongside the new choices.</p>
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+    <h3>Today · the second check does nothing</h3>
+    <p>The first read returns the reply to ready. Its attempted value disappears and the next call fails the readback guard.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Services/CheckpointReply.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/CheckpointReply.swift</span><span class="lf-codeblock-range">:97-112</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>    public func checkStatus(notices: NoticeCenter, read: Read) async {</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        guard needsReadback, !isChecking else { return }</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        isChecking = true</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        defer { isChecking = false }</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>            let outcome = try await read(target)</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            if case .answered(let answer) = outcome,</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>               answer.runStepId != target.checkpoint.runStepId || answer.generation != target.checkpoint.generation {</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>                throw RegistryQueryError(&quot;The Machine returned an answer for a different checkpoint.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            state = switch outcome {</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            case .waiting: .ready</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">The next check at line 98 now exits. A refreshed question cannot recover the missing choice.</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            case .answered(let answer): .recorded(answer)</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>            case .stale, .notFound: .noLongerWaiting</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            }</td></tr>
+</tbody></table></div></div>
+  
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <h3>Proposed · show the recorded choice</h3>
+    <p>Keep Hold until the saved stop resolves. Use the existing exact read below to learn that the reviewer chose Go. Only a fresh live report supplies the next choices.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:378-382</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>    public func checkpointOutcome(_ target: WaitingStop) async throws -&gt; CheckpointOutcome {</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>        try await connection().read(.checkpointGet(runStepId: target.checkpoint.runStepId, generation: target.checkpoint.generation,</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>                                                   work: target.work, machine: target.machine),</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>                                    deadline: ServerLink.readDeadline).decode(CheckpointOutcome.self)</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>    }</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Models/Contract/RunContract.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/Contract/RunContract.swift</span><span class="lf-codeblock-range">:563-570</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="563"><td class="lf-ln lf-ln-single">563</td><td>/// The winning answer, also returned to a second device that lost the race.</td></tr>
+<tr class="lf-code-row" data-line="564"><td class="lf-ln lf-ln-single">564</td><td>public struct CheckpointAnswer: Codable, Equatable, Sendable {</td></tr>
+<tr class="lf-code-row" data-line="565"><td class="lf-ln lf-ln-single">565</td><td>    public let runStepId: RunStepId</td></tr>
+<tr class="lf-code-row" data-line="566"><td class="lf-ln lf-ln-single">566</td><td>    public let generation: UInt64</td></tr>
+<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>    public let answeredAt: UnixSeconds</td></tr>
+<tr class="lf-code-row" data-line="568"><td class="lf-ln lf-ln-single">568</td><td>    public let answeredValue: String</td></tr>
+<tr class="lf-code-row" data-line="569"><td class="lf-ln lf-ln-single">569</td><td>    public let answeredFrom: String</td></tr>
+<tr class="lf-code-row" data-line="570"><td class="lf-ln lf-ln-single">570</td><td>    public let answeredBy: CheckpointParty</td></tr>
+</tbody></table></div></div>
+  
+  </div>
+</div>
+
+<p><strong>Reproduced in isolation.</strong> Swift 6.2.3 compiled the unchanged reply code with synthetic values and callbacks. The second callback would have returned the winner. The read count stayed at one.</p>
+<pre>after write: unconfirmed("hold")
+after waiting: ready needsReadback: false
+after second check: ready total reads: 1
+after cancellation: ready</pre>
+<details>
+  <summary>Probe, current test expectation and storage evidence</summary>
+  <pre>swiftc -j 2 -swift-version 6 -parse-as-library swift/Loopflow/Services/CheckpointReply.swift .lf/scratch/review-checkpoint.swift -o .lf/scratch/review-checkpoint
+.lf/scratch/review-checkpoint</pre>
+  <p>The existing phone test expects every outcome to finish readback. Retain its live choice check and replace that assumption for waiting. The paired transport can release a cancelled caller while the command finishes.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowTests/ChatCheckpointTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/ChatCheckpointTests.swift</span><span class="lf-codeblock-range">:75-78</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        #expect(!reply.needsReadback &amp;&amp; sends == 1 &amp;&amp; model.draft == &quot;Unsent&quot;)</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        if state == &quot;waiting&quot; {</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            #expect(reply.state == .ready &amp;&amp; model.openReadyCheckpoint(target) == checkpoint)</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        } else if state == &quot;answered&quot; {</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:293-300</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>    /// Cancelling sends `cancel` and releases the wait; a command already</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>    /// dispatched may still complete.</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>    private func answer(_ id: String, deliver: @escaping @Sendable () async throws -&gt; Void) async throws -&gt; ServerAnswer {</td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        try await withTaskCancellationHandler {</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>            try await withCheckedThrowingContinuation { continuation in</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>                if let failure { continuation.resume(throwing: failure); return }</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>                if Task.isCancelled { continuation.resume(throwing: CancellationError()); return }</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>                pending[id] = continuation</td></tr>
+</tbody></table></div></div>
+  <p>SQLite looks up the named step, verifies Work and generation, and returns its stored answer even after advancement. Stale and absent stops supply no winner.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/runs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/runs.rs</span><span class="lf-codeblock-range">:742-759</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>    if work.is_some_and(|work| Some(work.as_str()) != task.as_deref()) {</td></tr>
+<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>        return Err(StoreError::NotFound);</td></tr>
+<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>    let Some(stop) = stop else {</td></tr>
+<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>        return Err(match named {</td></tr>
+<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>            Some(_) =&gt; stale(step),</td></tr>
+<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>            None =&gt; StoreError::NotFound,</td></tr>
+<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>        });</td></tr>
+<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="751"><td class="lf-ln lf-ln-single">751</td><td>    if named.is_some_and(|named| named != stop) {</td></tr>
+<tr class="lf-code-row" data-line="752"><td class="lf-ln lf-ln-single">752</td><td>        return Err(stale(step));</td></tr>
+<tr class="lf-code-row" data-line="753"><td class="lf-ln lf-ln-single">753</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="754"><td class="lf-ln lf-ln-single">754</td><td>    if let Some(answer) = answer {</td></tr>
+<tr class="lf-code-row" data-line="755"><td class="lf-ln lf-ln-single">755</td><td>        return Ok(CheckpointReading::Answered(answer));</td></tr>
+<tr class="lf-code-row" data-line="756"><td class="lf-ln lf-ln-single">756</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="757"><td class="lf-ln lf-ln-single">757</td><td>    let arrival = arrival</td></tr>
+<tr class="lf-code-row" data-line="758"><td class="lf-ln lf-ln-single">758</td><td>        .filter(|_| ended.is_none())</td></tr>
+<tr class="lf-code-row" data-line="759"><td class="lf-ln lf-ln-single">759</td><td>        .ok_or_else(|| stale(step))?;</td></tr>
+</tbody></table></div></div>
+  <p>The current integration fixture loses the answer after commit, then immediately checks the same object. Reconstruct it from protected storage and race a second answer before reading.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowTests/MobileReadyLiveTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/MobileReadyLiveTests.swift</span><span class="lf-codeblock-range">:68-81</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                #expect(try await client.checkpointOutcome(target) == .waiting)</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>                await phone.submit(&quot;continue&quot;, notices: notices) { value, target, id in</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>                    guard case .accepted = try await client.reply(value, to: target, requestID: id) else {</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>                        Issue.record(&quot;Expected the server to accept the first reply&quot;)</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>                        throw CancellationError()</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>                    return try await CheckpointReplyResult.read { throw URLError(.networkConnectionLost) }</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>                #expect(phone.needsReadback)</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>                await phone.checkStatus(notices: notices, read: client.checkpointOutcome)</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>                guard case .recorded(let winning) = phone.state else {</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                    Issue.record(&quot;Expected the phone to read the recorded answer: \(notices.current?.text ?? &quot;No refusal&quot;)&quot;)</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                    return</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                }</td></tr>
+</tbody></table></div></div>
+</details>
+
+<h2>What survives the disconnect</h2>
+<p>Pair once. The verified Machine ID scopes local files even when its address changes. The reporting Machine routes a checkpoint. A Work can have a receipt without a Session, and a Session can have Chat without a terminal.</p>
+<p>Select an action to inspect the ownership and delivery rules.</p>
+<nav class="lf-tabs">
+  <button data-show="action:choice">Answer a checkpoint</button>
+  <button data-show="action:undo">Undo Complete</button>
+  <button data-show="action:terminal">Send a terminal reply</button>
+  <button data-show="action:chat">Send Chat</button>
+  <button data-show="action:forget">Forget the Machine</button>
+</nav>
+
+<section data-panel="action:choice">
+  <h3>One attempt follows the original question</h3>
+  <p><em>This work · shared model and three Mobile surfaces.</em> Waiting constructs a reply in view state. Chat keeps a different single reply and suppresses even a newer question while the first is pending. Work without a Session removes the entire receipt on disconnect. A missing Session also bypasses the composer.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range">:203-209</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    func openReadyCheckpoint(_ target: WaitingStop?) -&gt; Checkpoint? {</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        guard let target else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        if let reply = checkpointReply {</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>            if reply.isPending || (target.id == reply.target.id &amp;&amp; reply.state != .ready) { return nil }</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        guard acceptsSubmission, target.checkpoint.addressee == .person, target.checkpoint.answer == nil else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>        return target.checkpoint</td></tr>
+</tbody></table></div></div>
+  <p>Keep one reply per reporting Machine, Work, step and generation in the paired feed. Add Work to <code>WaitingStop.ID</code>. Persist the question and choice before sending. Render pending results in Waiting and Work, including empty, missing and read-only states. Preserve the original receipt when a later question appears.</p>
+  <p>Read on remount, foreground, reconnect and Check status. If a stop leaves while its read is in flight, honor that signal when the read returns waiting. Never send an answer during recovery. A winner settles only that exact stop. The receipt identifies the recorded party and source Machine. Two phones can share both.</p>
+  <details><summary>Where ownership breaks today</summary>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReadyView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReadyView.swift</span><span class="lf-codeblock-range">:153-166</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>struct ReadyCheckpointView: View {</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    let ready: MobileReadyFeed</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>    let client: RemoteMobileClient</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    let feed: TaskFeed</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    @State private var reply: CheckpointReply</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td></td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    init(target: WaitingStop, ready: MobileReadyFeed,</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>         client: RemoteMobileClient, feed: TaskFeed) {</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        self.ready = ready</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        self.client = client</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        self.feed = feed</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        _reply = State(initialValue: CheckpointReply(target: target))</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    }</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:457-470</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="457"><td class="lf-ln lf-ln-single">457</td><td>            Group {</td></tr>
+<tr class="lf-code-row" data-line="458"><td class="lf-ln lf-ln-single">458</td><td>                if let stream = sessionStream {</td></tr>
+<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>                    chat(stream, seed: sessionSeed).id(stream.sessionID)</td></tr>
+<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>                } else if let target = ready.readyTarget(for: work), link == .connected {</td></tr>
+<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>                    ScrollView {</td></tr>
+<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>                        VStack(alignment: .leading, spacing: Spacing.md) {</td></tr>
+<tr class="lf-code-row" data-line="463"><td class="lf-ln lf-ln-single">463</td><td>                            Text(verbatim: target.checkpoint.question).font(Typography.textStrong)</td></tr>
+<tr class="lf-code-row" data-line="464"><td class="lf-ln lf-ln-single">464</td><td>                            ReadyCheckpointView(target: target, ready: ready, client: client, feed: feed).id(target.id)</td></tr>
+<tr class="lf-code-row" data-line="465"><td class="lf-ln lf-ln-single">465</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="466"><td class="lf-ln lf-ln-single">466</td><td>                        .padding(Spacing.lg)</td></tr>
+<tr class="lf-code-row" data-line="467"><td class="lf-ln lf-ln-single">467</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="468"><td class="lf-ln lf-ln-single">468</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>                    StateView(&quot;No conversation yet&quot;)</td></tr>
+<tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>                }</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatCheckpointCard.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatCheckpointCard.swift</span><span class="lf-codeblock-range">:48-51</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>            .font(Typography.meta)</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            .task(id: connected &amp;&amp; reply.needsReadback) {</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                if connected &amp;&amp; reply.needsReadback { await reply.checkStatus(notices: notices, read: read) }</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>            }</td></tr>
+</tbody></table></div></div>
+    <p>Desktop already looks up replies by Work and exact target. Keep its offline Hold and Cancel behavior.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:398-413</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>    func checkpointReply(for stop: WaitingStop) -&gt; CheckpointReply? {</td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>        checkpointReplies[stop.work]?.first { $0.target.id == stop.id }</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td></td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>    func answerCheckpoint(_ value: String, at stop: WaitingStop) async {</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>        let reply: CheckpointReply</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>        if let existing = checkpointReply(for: stop) {</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>            reply = existing</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>            reply = CheckpointReply(target: stop)</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>            checkpointReplies[stop.work, default: []].removeAll { candidate in</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>                !candidate.isPending</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>            checkpointReplies[stop.work, default: []].append(reply)</td></tr>
+<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>        await reply.submit(value, connected: isLive(stop.machine), notices: notices, reply: transport.reply)</td></tr>
+</tbody></table></div></div>
+  </details>
+</section>
+
+<section data-panel="action:undo">
+  <h3>Show the tap immediately and deliver edits in order</h3>
+  <p><em>This work · one delivery chain per Work and two fixtures.</em> The kickoff probe dropped Complete before commit. It observed Complete A → Reopen B → Complete A. Work ended with no preview left. The Simulator test currently requires the second write while the first answer is held.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowiOSTests/TaskFeedTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOSTests/TaskFeedTests.swift</span><span class="lf-codeblock-range">:469-476</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>        feed.complete(feed.shownRepositories()[0].tasks[1]) {}</td></tr>
+<tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>        XCTAssertEqual(identifiers(feed), [&quot;LOO-1&quot;, &quot;LOO-3&quot;], &quot;gone in the swipe&quot;)</td></tr>
+<tr class="lf-code-row" data-line="471"><td class="lf-ln lf-ln-single">471</td><td>        XCTAssertEqual(feed.notices.current?.text, &quot;LOO-2 completed&quot;)</td></tr>
+<tr class="lf-code-row" data-line="472"><td class="lf-ln lf-ln-single">472</td><td>        XCTAssertEqual(feed.notices.current?.action?.title, &quot;Undo&quot;)</td></tr>
+<tr class="lf-code-row" data-line="473"><td class="lf-ln lf-ln-single">473</td><td>        try await until { await server.writes.count == 1 }</td></tr>
+<tr class="lf-code-row" data-line="474"><td class="lf-ln lf-ln-single">474</td><td>        XCTAssertEqual(identifiers(feed), [&quot;LOO-1&quot;, &quot;LOO-3&quot;], &quot;still gone while the Machine holds its answer&quot;)</td></tr>
+<tr class="lf-code-row" data-line="475"><td class="lf-ln lf-ln-single">475</td><td>        feed.notices.current?.action?.perform()</td></tr>
+<tr class="lf-code-row" data-line="476"><td class="lf-ln lf-ln-single">476</td><td>        try await until { await server.writes.count == 2 }</td></tr>
+</tbody></table></div></div>
+  <p>Preview both taps immediately by Work ID. Retry Complete A with the same child policy, then release Reopen B once on success. Let independent Work proceed. A refusal cancels the queued Undo even if another write advanced planning. On unknown outcome stop the dependent write, refresh and explain the uncertainty.</p>
+  <p>Test loss on each side of commit. Hold refresh after success. The next write can proceed while a stale list still needs its preview. Both the fixture and a second reader must end open.</p>
+  <details><summary>Why planning revisions alone cannot order the writes</summary>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Services/PendingChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/PendingChanges.swift</span><span class="lf-codeblock-range">:105-117</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        let requestID = UUID().uuidString</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        changes.append(Change(requestID: requestID, command: command, answer: nil))</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        return Task {</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            let revisions: Revisions?</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            do {</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>                revisions = try await deliver(write, requestID: requestID)</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>            } catch {</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>                let notice = Notice(&quot;\(subject) couldn&#39;t be \(verb): \(message(for: error))&quot;, key: requestID, action: show)</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>                notices.post(notice)</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>                refused()</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>                let failure = error as? ServerError</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                recordAnswer(failure?.revisions, for: requestID)</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                if failure?.revisions != nil { try? await answered() }</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteTaskObservation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteTaskObservation.swift</span><span class="lf-codeblock-range">:138-148</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        guard case .works(let list) = latest[.works], case .machines(let machines) = latest[.machines] else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        var readAt = list.revisions</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        let paired = StructuredIdentity.prefixed(machine, &quot;home_&quot;)</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        for reading in machines where StructuredIdentity.prefixed(reading.machine, &quot;home_&quot;) == paired {</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            if case .live(let state) = reading.reading {</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                for (domain, revision) in state.readAt.domains {</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                    readAt.domains[domain] = min(readAt.domains[domain] ?? revision, revision)</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        return .available(MobileTaskTree(works: list.works, machines: machines), readAt: readAt)</td></tr>
+</tbody></table></div></div>
+    <p>The server serializes retries with the same key. Each tap has a different key. Answers expire in a day and storage can fail after execution. Keep this retry chain in memory, bounded by expiry and the pairing lifetime.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/server/answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/answers.rs</span><span class="lf-codeblock-range">:129-144</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>    let answer = Answer { result, revisions };</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    let unknown = matches!(&amp;answer.result, Err(error) if error.code == ErrorCode::OutcomeUnknown);</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    if let (Some(remembered), Some(store), false) = (remembered, &amp;store, unknown) {</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        let stored = CommandAnswer {</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            fingerprint: remembered.fingerprint,</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            outcome: answer</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>                .result</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>                .clone()</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                .map_err(|error| serde_json::to_value(error).expect(&quot;an error serializes&quot;)),</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            revisions: answer.revisions.clone(),</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        if let Err(error) = store.record_command_answer(&amp;remembered.key, &amp;stored) {</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            tracing::warn!(idempotency_key = %remembered.key, %error, &quot;answer was not remembered; a repeat runs again&quot;);</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    }</td></tr>
+</tbody></table></div></div>
+  </details>
+</section>
+
+<section data-panel="action:terminal">
+  <h3>Inspect a reply without starting a shell</h3>
+  <p><em>This work · attachment, protected text and the existing Work panel.</em> Send currently clears the field after two separate writes. Opening a sheet or backgrounding closes the attachment and cancels its writer. Reopening Shell can start a process, so it cannot be the only way to inspect saved text.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowiOS/SessionTerminal.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/SessionTerminal.swift</span><span class="lf-codeblock-range">:203-208</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    func reply(_ text: String) {</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        guard let paste = Self.replyBytes(text, bracketed: terminal.bracketedPaste) else { return }</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        link.send(paste)</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        link.send(Data([13]))</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        showLatest()</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>    }</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalLink.swift</span><span class="lf-codeblock-range">:134-141</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        } catch is SessionNotRunning {</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            guard opening == generation else { return }</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            switch target {</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            case .session: state = .notRunning</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            case .shell where startsShell:</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                await begin()</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            case .shell: state = .ended</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            }</td></tr>
+</tbody></table></div></div>
+  <p>Save the attempt for its Session or the exact Machine, Workspace and shell used by the successful ticket. Queue paste and Return in one frame. Clear only after admission. Preserve the next draft. When closed, show selectable uncertain text in Work’s Chat panel, separate from the Chat field. Inspection needs zero tickets, starts or resends.</p>
+  <p>A matching response to a later heartbeat covers earlier input on that attachment only. Close immediately. Keep uncovered copies until dismissed. Raw keys stay transient.</p>
+  <details><summary>What a heartbeat can establish</summary>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Services/OwnerProtocol.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/OwnerProtocol.swift</span><span class="lf-codeblock-range">:119-127</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    private mutating func reply(_ bytes: Data, events: inout [TerminalEvent]) throws {</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        let reply = try JSONDecoder().decode(OwnerReply.self, from: bytes)</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        if reply.answers == awaitingHeartbeat {</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>            guard case .controlled = reply.value else {</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                throw RegistryQueryError(&quot;Unexpected Session heartbeat response&quot;)</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            awaitingHeartbeat = nil</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            return</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>        }</td></tr>
+</tbody></table></div></div>
+    <p>The owner processes input in order and can reject a busy queue. A later controlled response proves owner processing. Forwarding to the program still happens separately.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:343-351</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>                                // Another view&#39;s paste ends before this one types.</td></tr>
+<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>                                if writer.as_ref() != Some(&amp;viewer.id) {</td></tr>
+<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>                                    pending_input.finish_paste();</td></tr>
+<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>                                }</td></tr>
+<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>                                anyhow::ensure!(</td></tr>
+<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>                                    pending_input.push(&amp;typed),</td></tr>
+<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>                                    &quot;Provider input is busy&quot;</td></tr>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>                                );</td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>                                if input::keys(&amp;typed).next().is_some() {</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:388-397</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>                                if viewer.attached {</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>                                    viewer.heartbeat_at = Instant::now();</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>                                }</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>                                viewer.reply(</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>                                    answers,</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>                                    Reply::Controlled {</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>                                        viewed,</td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>                                        ready: Some(native_ready),</td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>                                    },</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>                                );</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:543-546</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="543"><td class="lf-ln lf-ln-single">543</td><td>            self.output.title(&amp;name);</td></tr>
+<tr class="lf-code-row" data-line="544"><td class="lf-ln lf-ln-single">544</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="545"><td class="lf-ln lf-ln-single">545</td><td>        child.forward(&amp;mut self.pending_input);</td></tr>
+<tr class="lf-code-row" data-line="546"><td class="lf-ln lf-ln-single">546</td><td>        let mut at = child.position();</td></tr>
+</tbody></table></div></div>
+  </details>
+</section>
+
+<section data-panel="action:chat">
+  <h3>The next draft and the previous send can coexist</h3>
+  <p><em>This work · local draft format, stream and shared composer.</em> Send A and type B. The stream saves A before dispatch, then removes it on first refusal. With B in the field only B reaches disk. The view also watches submission IDs, which stay unchanged when a submission fails.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptStream.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptStream.swift</span><span class="lf-codeblock-range">:405-423</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>            return try await send(pending)</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>        } catch let rejection as SessionChatModel.SteerRejected {</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>            removePending(pending.id, restore: pending.body)</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>            throw rejection</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td></td></tr>
+<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>    private func send(_ pending: PendingSessionSteer) async throws -&gt; ChatSteerReceipt {</td></tr>
+<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td>        let receipt = try await client.steerSession(pending)</td></tr>
+<tr class="lf-code-row" data-line="415"><td class="lf-ln lf-ln-single">415</td><td>        removePending(pending.id)</td></tr>
+<tr class="lf-code-row" data-line="416"><td class="lf-ln lf-ln-single">416</td><td>        return receipt</td></tr>
+<tr class="lf-code-row" data-line="417"><td class="lf-ln lf-ln-single">417</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="418"><td class="lf-ln lf-ln-single">418</td><td></td></tr>
+<tr class="lf-code-row" data-line="419"><td class="lf-ln lf-ln-single">419</td><td>    private func removePending(_ id: String, restore body: String? = nil) {</td></tr>
+<tr class="lf-code-row" data-line="420"><td class="lf-ln lf-ln-single">420</td><td>        guard !forgotten, var saved = draft else { return }</td></tr>
+<tr class="lf-code-row" data-line="421"><td class="lf-ln lf-ln-single">421</td><td>        saved.pending.removeAll { $0.id == id }</td></tr>
+<tr class="lf-code-row" data-line="422"><td class="lf-ln lf-ln-single">422</td><td>        saved.text = model.draft.isEmpty ? body ?? &quot;&quot; : model.draft</td></tr>
+<tr class="lf-code-row" data-line="423"><td class="lf-ln lf-ln-single">423</td><td>        saveDraft(saved)</td></tr>
+</tbody></table></div></div>
+  <p>Keep unsent held text in the existing draft until dispatch. Restore a rejected A into an empty composer. If B exists, retain A as a failed, selectable submission until Dismiss, even when the strings match. Let the stream persist the result by request ID. Old records without a failure marker remain unconfirmed.</p>
+  <p>Explicit Resend reuses the uncertain operation and its route. A rejected retry cannot settle the earlier write. Verify long text, initially held sends, relaunch, and a saved A that leaves B intact.</p>
+  <details><summary>Two existing behaviors to preserve</summary>
+    <div class="lf-codeblock" data-path="swift/LoopflowTests/SessionTranscriptStreamTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/SessionTranscriptStreamTests.swift</span><span class="lf-codeblock-range">:390-397</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        let submission = try #require(stream.model.submissions.first)</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>        stream.model.draft = &quot;Still editing&quot;</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>        stream.persistDraft()</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>        #expect(submission.state == .held)</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: &quot;Held on iPhone\n\nStill editing&quot;))</td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>        #expect(fixture.stream().model.draft == &quot;Held on iPhone\n\nStill editing&quot;)</td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>        #expect(fixture.stream().model.submissions.isEmpty)</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>        #expect(await peer.steerWrites.isEmpty)</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowTests/SessionTranscriptStreamTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/SessionTranscriptStreamTests.swift</span><span class="lf-codeblock-range">:663-678</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>        await peer.replyToSteer(.error(&quot;outcome_unknown&quot;))</td></tr>
+<tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>        await stream.model.submit(using: steer)</td></tr>
+<tr class="lf-code-row" data-line="665"><td class="lf-ln lf-ln-single">665</td><td>        let pending = try #require(stream.model.submissions.last)</td></tr>
+<tr class="lf-code-row" data-line="666"><td class="lf-ln lf-ln-single">666</td><td>        guard case .unconfirmed = pending.state else { Issue.record(&quot;Expected unknown outcome&quot;); return }</td></tr>
+<tr class="lf-code-row" data-line="667"><td class="lf-ln lf-ln-single">667</td><td>        await peer.replyToSteer(.error(&quot;conflict&quot;))</td></tr>
+<tr class="lf-code-row" data-line="668"><td class="lf-ln lf-ln-single">668</td><td>        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }</td></tr>
+<tr class="lf-code-row" data-line="669"><td class="lf-ln lf-ln-single">669</td><td>        guard case .unconfirmed = try #require(stream.model.submissions.last).state else {</td></tr>
+<tr class="lf-code-row" data-line="670"><td class="lf-ln lf-ln-single">670</td><td>            Issue.record(&quot;A failed resend is not evidence about the first write&quot;); return</td></tr>
+<tr class="lf-code-row" data-line="671"><td class="lf-ln lf-ln-single">671</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="672"><td class="lf-ln lf-ln-single">672</td><td>        #expect(try fixture.cache.loadDraft(sessionID).pending.first?.id == pending.id)</td></tr>
+<tr class="lf-code-row" data-line="673"><td class="lf-ln lf-ln-single">673</td><td></td></tr>
+<tr class="lf-code-row" data-line="674"><td class="lf-ln lf-ln-single">674</td><td>        await peer.replyToSteer(.saved)</td></tr>
+<tr class="lf-code-row" data-line="675"><td class="lf-ln lf-ln-single">675</td><td>        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }</td></tr>
+<tr class="lf-code-row" data-line="676"><td class="lf-ln lf-ln-single">676</td><td>        let writes = await peer.steerWrites</td></tr>
+<tr class="lf-code-row" data-line="677"><td class="lf-ln lf-ln-single">677</td><td>        #expect(writes.suffix(3).allSatisfy { $0[&quot;idempotency_key&quot;] == .string(pending.id) })</td></tr>
+<tr class="lf-code-row" data-line="678"><td class="lf-ln lf-ln-single">678</td><td>        #expect(writes.suffix(3).allSatisfy { $0[&quot;operation&quot;] == writes.suffix(3).first?[&quot;operation&quot;] })</td></tr>
+</tbody></table></div></div>
+  </details>
+</section>
+
+<section data-panel="action:forget">
+  <h3>Backgrounding pauses observation. Forget ends ownership.</h3>
+  <p><em>This work · one lifecycle across the paired feed.</em> Backgrounding already calls <code>feed.stop()</code>. Keep the records and pending edits alive. On verified address replacement invalidate old callbacks before the new deck restores protected files. On Forget stop all retries, invalidate pending callbacks and delete the pairing’s records and tails. Surface deletion failure for retry.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowiOS/MachineConnectionView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MachineConnectionView.swift</span><span class="lf-codeblock-range">:19-32</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>            if let client {</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>                MobileDeckView(client: client,</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>                    machineTheme: machineTheme, onForget: forget, onChangeAddress: { changingAddress = true })</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>                    .id(client.savedMachine.endpoint)</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>                MachineAddressView(replacing: nil) { client = RemoteMobileClient(savedMachine: $0) }</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        .sheet(isPresented: $changingAddress) {</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            if let savedMachine = client?.savedMachine {</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>                MachineAddressView(replacing: savedMachine) { replacement in</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                    client = RemoteMobileClient(savedMachine: replacement)</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                    changingAddress = false</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                }</td></tr>
+</tbody></table></div></div>
+  <p>Reuse protected file writes and backup exclusion. Separate terminal, checkpoint and existing Session files. Validate stored identities. Preserve unreadable files and warn before risking loss. Keep recovery text out of logs, shared defaults and draft handoff.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptCache.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptCache.swift</span><span class="lf-codeblock-range">:47-58</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    func saveDraft(_ draft: Draft, sessionID: String) throws {</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        var directory = draftDirectory</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        #if os(iOS)</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        // Set this before publishing a protected file inside the directory.</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        var values = URLResourceValues()</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        values.isExcludedFromBackup = true</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        try directory.setResourceValues(values)</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        try JSONEncoder().encode(draft).write(to: file(directory, sessionID), options: [.atomic, .completeFileProtection])</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        #else</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        try JSONEncoder().encode(draft).write(to: file(directory, sessionID), options: .atomic)</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        #endif</td></tr>
+</tbody></table></div></div>
+</section>
+
+<h2>Review targets and open decisions</h2>
+<p>The incoming plan had no Review targets section. HEAD still equals the checkout base. These are plan changes. The two isolated reproductions cover ordering and checkpoint state. Terminal and Chat failures still need fixture reproduction.</p>
+<ul>
+  <li><strong>This work · retention.</strong> Keep the checkpoint pin through first presentation of the result, so a reply that arrives offscreen survives relaunch. Then keep only the dismissible result in memory. Cost is one protected record per unseen result. No wire or database migration.</li>
+  <li><strong>This work · flow constraint.</strong> The active Run uses <code>code</code>. Swift UI implementation and screenshot inspection belong on <code>mobile</code> for this Work once the current Run stops. Keep auto off. Coordinate the shared Chat model with Q5a and retain the Simulator handoff changes from #2200.</li>
+  <li><strong>Separate outcome · Q5a.</strong> A durable steer identity across the commit and answer gap requires server storage and forwarding tests. The phone can preserve the key but cannot guarantee deduplication on its own.</li>
+  <li><strong>Separate outcome · note for 591524.</strong> If Simulator results leave device lock or suspension behavior uncertain, verification costs a separate authorized physical-device pass. No device work here.</li>
+</ul>
+<p>No irreversible decision is required. The next implementation check is to hold Complete, tap Undo and prove the row comes back before the second write leaves the phone.</p>
+</main>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input","work":{"kind":"task","issue":"b998f9"},"steer":{"kind":"work","work_id":"b998f9e2-9aad-8f10-a6b5-3dff6c667700"},"operations":[],"base":"943e4a5edcb4afe3b980f533e74282462415a301","head":"943e4a5edc","path":".lf/scratch/concept-review.html","build_id":"87fbcb8ca301530e","controls":[],"protocol":{"revision":35,"min_revision":35}}</script>
+<script>
+(function () {
+  "use strict";
+
+  const stampEl = document.getElementById("lf-page");
+  if (!stampEl) return;
+  let stamp;
+  try {
+    stamp = JSON.parse(stampEl.textContent || "{}");
+  } catch (_) {
+    return;
+  }
+
+  const pagePath = String(stamp.path || ".lf/scratch/page.html");
+  const buildId = String(stamp.build_id || "0");
+  const work = stamp.work || { kind: "repository" };
+  const directory = String(stamp.directory || "");
+  const protocol =
+    stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
+  const protocolRevision = Number(protocol && protocol.revision);
+  const protocolMinRevision = Number(protocol && protocol.min_revision);
+  const storageKey = "lf-page:" + pagePath + ":" + buildId;
+  const mainEl =
+    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
+
+  const desktopHandler =
+    window.webkit &&
+    window.webkit.messageHandlers &&
+    window.webkit.messageHandlers.loopflow;
+
+  let hostMode = desktopHandler ? "desktop" : "clipboard";
+  let socket = null;
+  let nextReqId = 1;
+  const pending = new Map();
+  const cancelledAction = Symbol("cancelled action");
+  let serverDisconnected = false;
+  let sendingReply = false;
+
+  // Draft & receipt state.
+  // Notes (prose & diff/file lines), choices, multiselects, questions, offline actions,
+  // and optional browser overall direction enter the reply queue.
+  // Executed direct `data-lf` receipts stay separate and only ride as a suffix on ⌘↩.
+  function emptyState() {
+    return {
+      notes: [],
+      choices: {},
+      multiselects: {},
+      questions: {},
+      offlineActions: [],
+      overall: "",
+      receipts: [],
+    };
+  }
+
+  let state = emptyState();
+
+  function oneLine(text) {
+    return String(text || "")
+      .replace(/[\r\n\t\x00-\x1f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function buttonValue(btn) {
+    return btn.getAttribute("data-value") || oneLine(btn.textContent);
+  }
+
+  function resultTaskId(result) {
+    return result && ((result.task && result.task.identifier) || result.identifier);
+  }
+
+  function errorMessage(err) {
+    return String(err && err.message ? err.message : err);
+  }
+
+  function el(tag, opts, ...children) {
+    const node = document.createElement(tag);
+    if (typeof opts === "string") {
+      if (opts) node.className = opts;
+    } else if (opts) {
+      for (const [k, v] of Object.entries(opts)) {
+        if (v == null || v === false) continue;
+        if (k === "cls") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k === "on") {
+          for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+        } else if (k === "attrs") {
+          for (const [ak, av] of Object.entries(v)) node.setAttribute(ak, av);
+        } else {
+          node[k] = v;
+        }
+      }
+    }
+    for (const child of children) {
+      if (child != null && child !== false) node.append(child);
+    }
+    return node;
+  }
+
+  function makeButton(label, onClick, className) {
+    return el("button", { type: "button", cls: className || "", text: label, on: { click: onClick } });
+  }
+
+  function setPressed(btn, active) {
+    btn.classList.toggle("is-selected", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  const panels = new Map();
+
+  function authoredBindings(attr) {
+    return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
+      (element) => !element.parentElement.closest("pre, code")
+    );
+  }
+
+  function isPanel(element) {
+    return panels.get(element.getAttribute("data-panel")) === element;
+  }
+
+  function panelScope(node) {
+    let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    while (element && element !== mainEl) {
+      if (isPanel(element)) return element;
+      element = element.parentElement;
+    }
+    return mainEl;
+  }
+
+  function revealElement(target) {
+    const keys = [];
+    for (let scope = panelScope(target); scope !== mainEl; scope = panelScope(scope.parentElement)) {
+      keys.unshift(scope.getAttribute("data-panel"));
+    }
+    if (keys.length) selectPanels(keys);
+  }
+
+  function wirePanels(redrawMaps) {
+    const groupOf = (key) => key.split(":", 1)[0];
+    const defaults = new Map();
+    for (const panel of authoredBindings("data-panel")) {
+      const key = panel.getAttribute("data-panel");
+      panels.set(key, panel);
+      const group = groupOf(key);
+      if (!defaults.has(group)) defaults.set(group, key);
+    }
+    if (!panels.size) return;
+
+    const triggers = authoredBindings("data-show").map((element) => ({
+      element,
+      keys: element.getAttribute("data-show").trim().split(/\s+/),
+    }));
+    const active = new Map();
+    function apply(keys) {
+      for (const key of keys) {
+        if (panels.has(key)) active.set(groupOf(key), key);
+      }
+      const isActive = (key) => active.get(groupOf(key)) === key;
+      for (const [key, panel] of panels) panel.toggleAttribute("hidden", !isActive(key));
+      for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));
+      redrawMaps();
+    }
+
+    function select(keys) {
+      apply(keys);
+      const hash = Array.from(active.values()).filter((key) => key !== defaults.get(groupOf(key))).join("&");
+      try {
+        if (window.location.hash.slice(1) !== hash) {
+          window.history.replaceState(null, "", hash ? "#" + hash : window.location.href.split("#", 1)[0]);
+        }
+      } catch (_) {
+        // Desktop can host a page at about:blank, where history writes may fail.
+      }
+    }
+
+    for (const { element, keys } of triggers) {
+      element.addEventListener("click", (event) => {
+        if (event.target.closest("[data-show]") !== element) return;
+        event.preventDefault();
+        select(keys);
+      });
+      if (element.tagName === "BUTTON") continue;
+      element.setAttribute("role", "button");
+      if (!element.hasAttribute("tabindex")) element.setAttribute("tabindex", "0");
+      element.addEventListener("keydown", (event) => {
+        if (event.target !== element) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        event.preventDefault();
+        if (!event.repeat) select(keys);
+      });
+    }
+
+    function applyHash() {
+      apply([...defaults.values(), ...window.location.hash.slice(1).split("&")]);
+    }
+    window.addEventListener("hashchange", applyHash);
+    applyHash();
+    return select;
+  }
+
+  function drawMapWires(stage, svg, nodes, wires) {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const boxes = new Map(Array.from(nodes, (node) => [node.getAttribute("data-lf-node"), node.getBoundingClientRect()]));
+    const tier = stage.querySelector(".lf-map-tier").getBoundingClientRect();
+    const gutterWidth = rect.right - tier.right;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const lines = document.createDocumentFragment();
+
+    function portPoint(port) {
+      const box = boxes.get(port.node);
+      const fraction = (port.index + 1) / (port.count + 1);
+      const x = box.left - rect.left;
+      const y = box.top - rect.top;
+      switch (port.side) {
+        case "left": return [x, y + box.height * fraction];
+        case "right": return [x + box.width, y + box.height * fraction];
+        case "top": return [x + box.width * fraction, y];
+        case "bottom": return [x + box.width * fraction, y + box.height];
+      }
+    }
+
+    function arrow(tip, from, diff) {
+      const dx = tip[0] - from[0];
+      const dy = tip[1] - from[1];
+      const length = Math.hypot(dx, dy);
+      const ux = dx / length;
+      const uy = dy / length;
+      const size = Math.min(length, 6);
+      const x = tip[0] - ux * size;
+      const y = tip[1] - uy * size;
+      const wing = size / 2;
+      const head = document.createElementNS(svgNS, "polygon");
+      if (diff) head.setAttribute("data-lf-diff", diff);
+      head.setAttribute("points", `${tip} ${x - uy * wing},${y + ux * wing} ${x + uy * wing},${y - ux * wing}`);
+      lines.append(head);
+    }
+
+    for (const wire of wires) {
+      const a = portPoint(wire.start);
+      const b = portPoint(wire.end);
+      const points = [a];
+      if (wire.kind === "adjacent") {
+        const y = a[1] + (b[1] - a[1]) * (wire.track + 1) / (wire.tracks + 1);
+        points.push([a[0], y], [b[0], y]);
+      } else if (wire.kind === "skip") {
+        const distance = gutterWidth * (wire.lane + 1) / 3;
+        const x = wire.side === "left" ? tier.left - rect.left - distance : tier.right - rect.left + distance;
+        points.push([x, a[1]], [x, b[1]]);
+      }
+      points.push(b);
+      const path = document.createElementNS(svgNS, "path");
+      path.setAttribute("d", "M" + points.join(" L"));
+      if (wire.dashed || wire.diff === "removed") path.setAttribute("stroke-dasharray", "4 3");
+      if (wire.diff) path.setAttribute("data-lf-diff", wire.diff);
+      lines.append(path);
+      if (wire.start_arrow) arrow(a, points[1], wire.diff);
+      if (wire.end_arrow) arrow(b, points[points.length - 2], wire.diff);
+    }
+    svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+    svg.replaceChildren(lines);
+  }
+
+  function wireMaps() {
+    const redraws = [];
+    for (const map of mainEl.querySelectorAll(".lf-map[data-lf-edges]")) {
+      const wires = JSON.parse(map.getAttribute("data-lf-edges"));
+      if (!wires.length) continue;
+      const stage = map.querySelector(".lf-map-stage");
+      const svg = stage.querySelector(".lf-map-wires");
+      const nodes = stage.querySelectorAll(".lf-map-node[data-lf-node]");
+      let scheduled = false;
+      const redraw = () => {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+          scheduled = false;
+          drawMapWires(stage, svg, nodes, wires);
+        });
+      };
+      const observer = new ResizeObserver(redraw);
+      observer.observe(stage);
+      for (const node of nodes) observer.observe(node);
+      redraws.push(redraw);
+    }
+    const redrawMaps = () => redraws.forEach((redraw) => redraw());
+    if (redraws.length) {
+      document.fonts.ready.then(redrawMaps);
+      redrawMaps();
+    }
+    return redrawMaps;
+  }
+
+  function focusEnd(ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  function clearSelection() {
+    try {
+      window.getSelection().removeAllRanges();
+    } catch (_) {}
+  }
+
+  function randomId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "lf-" + Math.random().toString(16).slice(2) + "-" + Date.now().toString(16);
+  }
+
+  function shortPath(path) {
+    const parts = String(path || "").split("/");
+    return parts[parts.length - 1] || path;
+  }
+
+  function truncate(text, max) {
+    const s = oneLine(text);
+    return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  }
+
+  function nearestSection(node) {
+    const scope = panelScope(node);
+    if (scope !== mainEl) {
+      const label = oneLine(scope.getAttribute("data-panel-label"));
+      if (label) return label;
+      for (const heading of scope.querySelectorAll("h1, h2, h3, h4")) {
+        if (panelScope(heading) === scope) return oneLine(heading.textContent);
+      }
+    }
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== document.body) {
+      let prev = cur.previousElementSibling;
+      while (prev) {
+        if (/^H[1-4]$/.test(prev.tagName)) return oneLine(prev.textContent);
+        prev = prev.previousElementSibling;
+      }
+      cur = cur.parentElement;
+    }
+    const h1 = document.querySelector("h1");
+    return h1 ? oneLine(h1.textContent) : "Top";
+  }
+
+  function formatLineSpan(note) {
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const span = start === end ? String(start) : start + "–" + end;
+    return note.side === "old" ? "old:" + span : span;
+  }
+
+  function formatLineAnchor(note) {
+    const scope = panels.get(note.panel);
+    const label = scope ? nearestSection(scope) + " · " : "";
+    return label + oneLine(note.path) + ":" + formatLineSpan(note);
+  }
+
+  function formatNoteAnchorLabel(note) {
+    if (note.kind === "line") return formatLineAnchor(note);
+    return "§ " + oneLine(note.section) + ' · "' + truncate(note.quote, 46) + '"';
+  }
+
+  function pulseElement(target) {
+    if (!target) return;
+    revealElement(target);
+    try {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (_) {}
+    target.classList.add("lf-pulse-ring");
+    setTimeout(() => target.classList.remove("lf-pulse-ring"), 950);
+  }
+
+  function rowsForLineNote(note) {
+    const attr = note.side === "old" ? "data-old-line" : "data-line";
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const selector = '.lf-codeblock[data-path="' + CSS.escape(note.path) + '"] tr.lf-code-row[' + attr + ']';
+    function rowsIn(root) {
+      return Array.from(root.querySelectorAll(selector)).filter((row) => {
+        const line = Number(row.getAttribute(attr));
+        return line >= start && line <= end;
+      });
+    }
+    const scope = panels.get(note.panel) || mainEl;
+    const scoped = rowsIn(scope).filter((row) => panelScope(row) === scope);
+    // Older drafts or removed panels may only match by path and line.
+    return scoped.length || !panels.size ? scoped : rowsIn(mainEl);
+  }
+
+  function noteAnchorElement(note) {
+    if (note.kind === "line") return rowsForLineNote(note)[0] || null;
+    return mainEl.querySelector('.lf-hl[data-lf-note-id="' + CSS.escape(note.id) + '"]');
+  }
+
+  function notesInDocumentOrder() {
+    if (state.notes.length <= 1) return state.notes.slice();
+    return state.notes
+      .map((note, idx) => ({ note, idx, el: noteAnchorElement(note) }))
+      .sort((a, b) => {
+        if (a.el && b.el && a.el !== b.el) {
+          const pos = a.el.compareDocumentPosition(b.el);
+          if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+          if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+        }
+        if (a.el !== b.el) return a.el ? -1 : 1;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.note);
+  }
+
+  function deleteNote(id) {
+    state.notes = state.notes.filter((n) => n.id !== id);
+    if (sidebarEditingId === id) sidebarEditingId = null;
+    hideHoverCard();
+    refresh(true);
+  }
+
+  function editNote(id, text) {
+    state.notes = state.notes.map((note) => note.id === id ? { ...note, text } : note);
+    sidebarEditingId = null;
+    refresh(true);
+  }
+
+  function queueEntries() {
+    const entries = [];
+    for (const note of notesInDocumentOrder()) {
+      const text = oneLine(note.text);
+      const jump = () => pulseElement(noteAnchorElement(note));
+      const remove = () => deleteNote(note.id);
+      if (note.kind === "line") {
+        const anchor = formatLineAnchor(note);
+        entries.push({
+          tag: "lines",
+          summary: shortPath(note.path) + ":" + formatLineSpan(note) + " — " + text,
+          title: anchor + " — " + text,
+          ref: "`" + pagePath + "` § " + anchor + " — " + text,
+          jump,
+          remove,
+        });
+      } else {
+        const section = oneLine(note.section);
+        const quote = oneLine(note.quote);
+        entries.push({
+          tag: "note",
+          summary: '"' + truncate(quote, 26) + '" — ' + text,
+          title: section + ' › "' + quote + '" — ' + text,
+          ref: "`" + pagePath + "` § " + section + ' › "' + quote + '" ' + text,
+          jump,
+          remove,
+        });
+      }
+    }
+
+    function pushControl(tag, attr, key, label, val, remove) {
+      const summary = label + ": " + val;
+      entries.push({
+        tag,
+        summary,
+        title: summary,
+        ref: "`" + pagePath + "` § " + summary,
+        jump: () => pulseElement(document.querySelector("[" + attr + '="' + CSS.escape(key) + '"]')),
+        remove: () => {
+          remove();
+          refresh(true);
+        },
+      });
+    }
+
+    for (const [group, entry] of Object.entries(state.choices)) {
+      if (!entry || !entry.value) continue;
+      pushControl(
+        "choice",
+        "data-choice",
+        group,
+        oneLine(entry.label || group),
+        oneLine(entry.value),
+        () => delete state.choices[group]
+      );
+    }
+    for (const [group, entry] of Object.entries(state.multiselects)) {
+      if (!entry || !Array.isArray(entry.values) || entry.values.length === 0) continue;
+      pushControl(
+        "choice",
+        "data-multiselect",
+        group,
+        oneLine(entry.label || group),
+        entry.values.map(oneLine).join(", "),
+        () => delete state.multiselects[group]
+      );
+    }
+    for (const [qid, entry] of Object.entries(state.questions)) {
+      const ans = entry && oneLine(entry.answer);
+      if (!ans) continue;
+      pushControl(
+        "answer",
+        "data-question",
+        qid,
+        oneLine(entry.label || qid),
+        ans,
+        () => delete state.questions[qid]
+      );
+    }
+    for (const act of state.offlineActions) {
+      const summary = oneLine(act.summary);
+      entries.push({
+        tag: "run",
+        summary,
+        title: "Run: " + summary,
+        ref: "`" + pagePath + "` Run: " + summary,
+        jump: () => {
+          const found = actions.find((a) => a.key === act.key);
+          if (found) pulseElement(found.slot);
+        },
+        remove: () => {
+          state.offlineActions = state.offlineActions.filter((a) => a.id !== act.id);
+          refresh(true);
+        },
+      });
+    }
+    return entries;
+  }
+
+  function queueItems(entries) {
+    const items = (entries || queueEntries()).map((e) => e.ref);
+    const overall = oneLine(state.overall);
+    if (!desktopHandler && overall) {
+      items.push("`" + pagePath + "` Overall: " + overall);
+    }
+    return items;
+  }
+
+  function formatReplyMessage(items) {
+    if (!items.length) return "";
+    let message = items.map((ref, idx) => "(" + (idx + 1) + ") " + oneLine(ref)).join(" ");
+    const unreported = state.receipts.filter((r) => !r.reported);
+    if (unreported.length > 0) {
+      const ran = unreported
+        .map((r) => oneLine(r.kind + (r.summary ? " → " + r.summary : "")))
+        .join("; ");
+      message += " [already ran: " + ran + "]";
+    }
+    return oneLine(message);
+  }
+
+  function saveState() {
+    if (desktopHandler) {
+      try {
+        desktopHandler.postMessage({
+          type: "sync",
+          build_id: buildId,
+          state,
+          items: queueItems(),
+        });
+      } catch (_) {}
+      return;
+    }
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  function loadBrowserState() {
+    if (desktopHandler) return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") applyState(parsed);
+    } catch (_) {}
+  }
+
+  // `persist` marks an edit: the last send's sentence no longer describes the queue.
+  function refresh(persist) {
+    if (persist) setStatus("", "");
+    syncControlsFromState();
+    renderHighlights();
+    renderSidebar();
+    if (persist) saveState();
+    renderDock();
+  }
+
+  function applyState(loaded) {
+    if (!loaded || typeof loaded !== "object") {
+      state = emptyState();
+    } else {
+      state = {
+        notes: Array.isArray(loaded.notes) ? loaded.notes : [],
+        choices: loaded.choices && typeof loaded.choices === "object" ? loaded.choices : {},
+        multiselects:
+          loaded.multiselects && typeof loaded.multiselects === "object" ? loaded.multiselects : {},
+        questions: loaded.questions && typeof loaded.questions === "object" ? loaded.questions : {},
+        offlineActions: Array.isArray(loaded.offlineActions) ? loaded.offlineActions : [],
+        overall: typeof loaded.overall === "string" ? loaded.overall : "",
+        receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
+      };
+    }
+    refresh(false);
+  }
+
+  // Desktop calls this with `null` after `ReviewComments.insert(into:)` sends the page's items;
+  // Swift has already updated its stored page state, so don't echo a redundant `sync` back.
+  window.__lfDesktopApplyState = function (loaded) {
+    if (loaded) applyState(loaded);
+    else clearDrafts({ markReported: true, persist: false });
+  };
+
+  // --- Loopback WebSocket carrier ---
+
+  function loopbackWsUrl() {
+    if (window.location.protocol !== "http:" || window.location.hostname !== "127.0.0.1") return null;
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[1] !== "f" || !/^[A-Za-z0-9_-]{43}$/.test(parts[0])) return null;
+    return "ws://" + window.location.host + "/" + parts[0] + "/machine";
+  }
+
+  function markDisconnected(reason) {
+    hostMode = "clipboard";
+    serverDisconnected = true;
+    showBanner(reason || "Loopflow server disconnected — run lf page show " + pagePath);
+    renderDock();
+  }
+
+  function connectLoopback() {
+    if (desktopHandler) return;
+    const url = loopbackWsUrl();
+    if (!url) return;
+    if (!Number.isInteger(protocolRevision) || !Number.isInteger(protocolMinRevision)) {
+      markDisconnected("Review page is missing server protocol version — rebuild with lf page build");
+      return;
+    }
+    let ws;
+    try {
+      ws = new WebSocket(url);
+    } catch (_) {
+      markDisconnected("");
+      return;
+    }
+    let handshakeError = "";
+    let closingForUnload = false;
+    ws.addEventListener("open", () => {
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          revision: protocolRevision,
+          min_revision: protocolMinRevision,
+          client: { kind: "page", platform: "browser", name: "review-page", version: "1" },
+        })
+      );
+    });
+    ws.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch (_) {
+        return;
+      }
+      if (msg.type === "welcome") {
+        socket = ws;
+        hostMode = "loopback";
+        serverDisconnected = false;
+        hideBanner();
+        renderDock();
+        return;
+      }
+      if (msg.type === "error" && !msg.id) {
+        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
+        showBanner(handshakeError);
+        return;
+      }
+      if ((msg.type === "response" || msg.type === "error") && msg.id && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.type === "response") entry.resolve(msg.result);
+        else entry.reject(new Error(msg.message || msg.code || "Server error"));
+      }
+    });
+    ws.addEventListener("close", () => {
+      if (socket === ws) socket = null;
+      for (const [, entry] of pending) entry.reject(new Error("Connection closed"));
+      pending.clear();
+      if (!closingForUnload) markDisconnected(handshakeError);
+    });
+    window.addEventListener("pagehide", () => {
+      closingForUnload = true;
+      try {
+        ws.close();
+      } catch (_) {}
+    });
+  }
+
+  function sendOperation(operation, key) {
+    // A creation names itself in its body; the server takes no key for it.
+    const idempotencyKey = operation.creation_id ? null : key || null;
+    if (desktopHandler) {
+      try {
+        return Promise.resolve(
+          desktopHandler.postMessage({
+            type: "operation",
+            operation,
+            idempotency_key: idempotencyKey,
+          })
+        ).then((result) => {
+          if (result && result.error) throw new Error(result.error);
+          if (result && result.cancelled) return cancelledAction;
+          return result && result.result !== undefined ? result.result : result;
+        });
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("Loopflow server is not connected"));
+    }
+    return new Promise((resolve, reject) => {
+      const id = "req-" + nextReqId++;
+      pending.set(id, { resolve, reject });
+      try {
+        socket.send(JSON.stringify({
+          type: "request",
+          id,
+          operation,
+          idempotency_key: idempotencyKey,
+        }));
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  // --- Banner ---
+
+  let bannerEl = null;
+  function showBanner(text) {
+    if (!bannerEl) {
+      bannerEl = el("div", "lf-banner");
+      mainEl.insertBefore(bannerEl, mainEl.firstChild);
+    }
+    bannerEl.textContent = text;
+    bannerEl.hidden = false;
+  }
+
+  function hideBanner() {
+    if (bannerEl) bannerEl.hidden = true;
+  }
+
+  // --- Controls & direct `data-lf` actions ---
+
+  // Each `data-lf` button and the element now standing in its place.
+  const actions = [];
+
+  function showInSlot(action, node) {
+    if (action.slot !== node) action.slot.replaceWith(node);
+    action.slot = node;
+  }
+
+  function wireControls() {
+    document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const block = btn.closest(".lf-codeblock");
+        if (!block) return;
+        const hidden = block.classList.toggle("lf-notes-hidden");
+        btn.textContent = hidden ? "Show line notes" : "Hide line notes";
+      });
+    });
+
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-choice");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          if (state.choices[group] && state.choices[group].value === value) {
+            delete state.choices[group];
+          } else {
+            state.choices[group] = { label, value };
+          }
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-multiselect");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          const current = (state.multiselects[group] && state.multiselects[group].values) || [];
+          const next = current.includes(value)
+            ? current.filter((v) => v !== value)
+            : current.concat([value]);
+          if (next.length === 0) delete state.multiselects[group];
+          else state.multiselects[group] = { label, values: next };
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      const qid = box.getAttribute("data-question");
+      const label = box.getAttribute("data-label") || qid;
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      input.addEventListener("input", () => {
+        const answer = input.value;
+        if (!oneLine(answer)) delete state.questions[qid];
+        else state.questions[qid] = { label, answer };
+        setStatus("", "");
+        saveState();
+        renderDock();
+      });
+    });
+
+    document.querySelectorAll("[data-lf]").forEach((btn, idx) => {
+      let template;
+      try {
+        template = JSON.parse(btn.getAttribute("data-lf") || "{}");
+      } catch (_) {
+        return;
+      }
+      const action = {
+        key: btn.getAttribute("data-lf-id") || "action-" + idx,
+        btn,
+        template,
+        slot: btn,
+      };
+      actions.push(action);
+      btn.addEventListener("click", (event) => {
+        if (event.isTrusted) openActionConfirm(action);
+      });
+    });
+  }
+
+  // Receipts and offline-queued actions outlive reloads; an action with neither shows its button.
+  function syncActionsFromState() {
+    for (const action of actions) {
+      const receipt = state.receipts.find((r) => r.key === action.key);
+      const offline = state.offlineActions.find((a) => a.key === action.key);
+      if (receipt) {
+        showInSlot(action, el("span", { cls: "lf-action-receipt", text: receipt.text || receipt.summary }));
+      } else if (offline) {
+        showInSlot(action, el("span", { cls: "lf-action-summary", text: "Offline — added to reply" }));
+      } else if (
+        action.slot.classList.contains("lf-action-receipt") ||
+        action.slot.classList.contains("lf-action-summary")
+      ) {
+        showInSlot(action, action.btn);
+      }
+    }
+  }
+
+  function syncControlsFromState() {
+    syncActionsFromState();
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const selected =
+        state.choices[groupEl.getAttribute("data-choice")] &&
+        state.choices[groupEl.getAttribute("data-choice")].value;
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, selected === buttonValue(btn)));
+    });
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const entry = state.multiselects[groupEl.getAttribute("data-multiselect")];
+      const values = (entry && entry.values) || [];
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, values.includes(buttonValue(btn))));
+    });
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      const entry = state.questions[box.getAttribute("data-question")];
+      const saved = entry ? entry.answer : "";
+      if (input.value !== saved) input.value = saved;
+    });
+  }
+
+  function summarizeOperation(op) {
+    const parts = [op.kind || "operation"];
+    for (const [k, v] of Object.entries(op)) {
+      if (k === "kind" || k === "directory" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
+        continue;
+      }
+      if (Array.isArray(v) && v.length === 0) continue;
+      parts.push(k + "=" + (typeof v === "string" ? v : JSON.stringify(v)));
+    }
+    return parts.join(" ");
+  }
+
+  function materializeOperation(template, requestId) {
+    const copy = JSON.parse(JSON.stringify(template));
+    if (copy.creation_id === "__LF_CREATION_ID__") copy.creation_id = requestId;
+    return copy;
+  }
+
+  function formatReceipt(kind, result) {
+    if (result && typeof result === "object") {
+      const taskId = resultTaskId(result);
+      if (kind === "work.create" && taskId) return "Filed " + taskId;
+      if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
+      if (taskId) return kind + " → " + taskId;
+      if (result.sentence) return result.sentence;
+    }
+    return "Ran " + kind;
+  }
+
+  function openActionConfirm(action) {
+    const template = action.template;
+    if (hostMode === "clipboard") {
+      state.offlineActions.push({ id: randomId(), key: action.key, summary: summarizeOperation(template) });
+      refresh(true);
+      return;
+    }
+
+    const requestId = randomId();
+    if (desktopHandler) execute();
+    else {
+      showInSlot(action, el(
+        "span",
+        "lf-action-confirm",
+        el("span", { cls: "lf-action-summary", text: summarizeOperation(template) }),
+        makeButton("Run", execute, "lf-btn-accent"),
+        makeButton("Cancel", () => showInSlot(action, action.btn))
+      ));
+    }
+
+    function execute(event) {
+      if (event && !event.isTrusted) return;
+      showInSlot(action, el("span", { cls: "lf-action-confirm", text: "Running…" }));
+      const op = materializeOperation(template, requestId);
+      sendOperation(op, requestId).then(
+        (result) => {
+          if (result === cancelledAction) {
+            showInSlot(action, action.btn);
+            return;
+          }
+          const text = formatReceipt(op.kind, result);
+          state.receipts.push({ key: action.key, kind: op.kind, summary: resultTaskId(result) || text, text });
+          refresh(true);
+        },
+        (err) => {
+          showInSlot(
+            action,
+            el("span", "lf-action-error", el("span", { text: errorMessage(err) }), makeButton("Retry", execute))
+          );
+        }
+      );
+    }
+  }
+
+  // --- Cross-element prose highlight anchoring ---
+
+  const EXCLUDED_TEXT_SELECTOR =
+    "button, textarea, input, script, style, .lf-gutter-plus, .lf-ln, .lf-sign, " +
+    ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, " +
+    ".lf-comments-toggle, .lf-banner, .lf-action-confirm, .lf-action-receipt, .lf-action-error";
+
+  const BLOCK_TAGS = new Set([
+    "P", "DIV", "LI", "TR", "TD", "TH", "H1", "H2", "H3", "H4", "H5", "H6",
+    "PRE", "BLOCKQUOTE", "SECTION", "ARTICLE", "ASIDE", "HEADER", "FOOTER", "DT", "DD",
+  ]);
+
+  function nearestBlock(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== mainEl) {
+      if (BLOCK_TAGS.has(cur.tagName)) return cur;
+      cur = cur.parentElement;
+    }
+    return mainEl;
+  }
+
+  function* scopedTextNodes(scope) {
+    for (let ancestor = scope; ancestor; ancestor = ancestor.parentElement) {
+      if ((ancestor.hasAttribute("hidden") && !isPanel(ancestor)) || ancestor.matches(EXCLUDED_TEXT_SELECTOR)) return;
+    }
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        return isPanel(node) || node.matches(EXCLUDED_TEXT_SELECTOR + ", [hidden], .lf-notes-hidden .lf-line-note")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP;
+      },
+    });
+    let node;
+    while ((node = walker.nextNode())) yield node;
+  }
+
+  function buildNormalizedIndex(scope) {
+    let flat = "";
+    const positions = [];
+    let lastWasSpace = true;
+    let lastBlock = null;
+    for (const node of scopedTextNodes(scope)) {
+      const block = nearestBlock(node);
+      if (lastBlock && block !== lastBlock && !lastWasSpace) {
+        flat += " ";
+        positions.push(null);
+        lastWasSpace = true;
+      }
+      lastBlock = block;
+      const val = node.nodeValue;
+      for (let i = 0; i < val.length; i++) {
+        const ch = val[i];
+        if (/\s/.test(ch)) {
+          if (!lastWasSpace) {
+            flat += " ";
+            positions.push({ node, offset: i });
+            lastWasSpace = true;
+          }
+        } else {
+          flat += ch;
+          positions.push({ node, offset: i });
+          lastWasSpace = false;
+        }
+      }
+    }
+    if (flat.endsWith(" ")) {
+      flat = flat.slice(0, -1);
+      positions.pop();
+    }
+    return { flat, positions };
+  }
+
+  function findOccurrenceForRange(scope, range, needle) {
+    if (!needle) return 0;
+    const index = buildNormalizedIndex(scope);
+    let rangeFlatPos = -1;
+    for (let i = 0; i < index.positions.length; i++) {
+      const p = index.positions[i];
+      if (!p) continue;
+      try {
+        if (range.comparePoint(p.node, p.offset) === 0) {
+          rangeFlatPos = i;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (rangeFlatPos < 0) return 0;
+    let count = 0;
+    let from = 0;
+    while (from < rangeFlatPos) {
+      const hit = index.flat.indexOf(needle, from);
+      if (hit < 0 || hit >= rangeFlatPos) break;
+      count++;
+      from = hit + 1;
+    }
+    return count;
+  }
+
+  function findNormalizedRange(scope, needle, occurrence) {
+    if (!needle) return null;
+    const index = buildNormalizedIndex(scope);
+    let hit = -1;
+    let from = 0;
+    const targetOcc = Math.max(0, Number(occurrence) || 0);
+    for (let occ = 0; occ <= targetOcc; occ++) {
+      const next = index.flat.indexOf(needle, from);
+      if (next < 0) break;
+      hit = next;
+      from = next + 1;
+    }
+    if (hit < 0) return null;
+    let s = hit;
+    let e = hit + needle.length - 1;
+    while (s <= e && !index.positions[s]) s++;
+    while (e >= s && !index.positions[e]) e--;
+    if (s > e || !index.positions[s] || !index.positions[e]) return null;
+    try {
+      const range = document.createRange();
+      range.setStart(index.positions[s].node, index.positions[s].offset);
+      range.setEnd(index.positions[e].node, index.positions[e].offset + 1);
+      return range;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wrapRange(scope, range, noteId) {
+    const hits = [];
+    for (const node of scopedTextNodes(scope)) {
+      try {
+        if (!range.intersectsNode(node)) continue;
+      } catch (_) {
+        continue;
+      }
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : node.nodeValue.length;
+      if (end > start && node.nodeValue.slice(start, end).trim()) {
+        hits.push({ node, start, end });
+      }
+    }
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const { node: tn, start, end } = hits[i];
+      const text = tn.nodeValue;
+      const frag = document.createDocumentFragment();
+      if (start > 0) frag.append(text.slice(0, start));
+      frag.append(el("span", { cls: "lf-hl", text: text.slice(start, end), attrs: { "data-lf-note-id": noteId } }));
+      if (end < text.length) frag.append(text.slice(end));
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    }
+  }
+
+  function unwrapAllHighlights() {
+    const spans = Array.from(mainEl.querySelectorAll("span.lf-hl[data-lf-note-id]"));
+    const parents = new Set();
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const span = spans[i];
+      const parent = span.parentNode;
+      if (!parent) continue;
+      parents.add(parent);
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+    }
+    for (const parent of parents) {
+      if (parent.isConnected) parent.normalize();
+    }
+  }
+
+  let lastHighlightSig = "";
+
+  function renderHighlights() {
+    const sig = JSON.stringify(
+      state.notes.map((n) =>
+        n.kind === "line"
+          ? [n.id, "line", n.panel, n.path, n.side, n.lineStart, n.lineEnd]
+          : [n.id, "prose", n.panel, n.match || n.quote, n.occurrence || 0]
+      )
+    );
+    if (sig === lastHighlightSig) return;
+    lastHighlightSig = sig;
+
+    unwrapAllHighlights();
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-has-note").forEach((tr) => {
+      tr.classList.remove("lf-row-has-note");
+      tr.removeAttribute("data-lf-line-note-ids");
+    });
+
+    for (const note of state.notes) {
+      if (note.kind === "line") {
+        for (const tr of rowsForLineNote(note)) {
+          tr.classList.add("lf-row-has-note");
+          const existing = tr.getAttribute("data-lf-line-note-ids");
+          const list = existing ? existing.split(",") : [];
+          if (!list.includes(note.id)) list.push(note.id);
+          tr.setAttribute("data-lf-line-note-ids", list.join(","));
+        }
+      } else {
+        const scope = note.panel ? panels.get(note.panel) : mainEl;
+        if (!scope) continue;
+        const range = findNormalizedRange(scope, oneLine(note.match || note.quote), note.occurrence || 0);
+        if (range) wrapRange(scope, range, note.id);
+      }
+    }
+  }
+
+  // --- Floating selection pill, composer, and hover cards (1c) ---
+
+  let floatPill = null;
+  let floatComposer = null;
+  let pendingSelection = null; // { scope, range, rect, section, quote, match }
+  let hoverCardEl = null;
+  let hoverHideTimer = null;
+
+  function dismissFloatPill() {
+    if (floatPill) {
+      floatPill.remove();
+      floatPill = null;
+    }
+  }
+
+  function clearPendingSelection() {
+    pendingSelection = null;
+    dismissFloatPill();
+  }
+
+  function dismissFloatComposer() {
+    if (floatComposer) {
+      floatComposer.remove();
+      floatComposer = null;
+    }
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-selecting").forEach((tr) => {
+      tr.classList.remove("lf-row-selecting");
+    });
+  }
+
+  function dismissFloats() {
+    dismissFloatPill();
+    dismissFloatComposer();
+  }
+
+  function hideHoverCard() {
+    clearTimeout(hoverHideTimer);
+    if (hoverCardEl) {
+      hoverCardEl.remove();
+      hoverCardEl = null;
+    }
+  }
+
+  function clampFixedBox(box, rect, preferAbove) {
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    const dockAllowance = desktopHandler ? 12 : 96;
+    let top;
+    if (preferAbove) {
+      top = rect.top - h - 8;
+      if (top < 8) top = Math.min(window.innerHeight - h - dockAllowance, rect.bottom + 8);
+    } else {
+      top = rect.bottom + 8;
+      if (top + h > window.innerHeight - dockAllowance) {
+        top = Math.max(8, rect.top - h - 8);
+      }
+    }
+    top = Math.max(8, Math.min(window.innerHeight - h - 8, top));
+    const centered = preferAbove ? rect.left + rect.width / 2 - w / 2 : rect.left;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, centered));
+    box.style.top = top + "px";
+    box.style.left = left + "px";
+  }
+
+  function buildNoteEditor({ initialText, placeholder, rows, onSave, onCancel, stopProp }) {
+    const ta = el("textarea", { rows: rows || 2, placeholder, value: initialText || "" });
+    const commit = () => {
+      const val = oneLine(ta.value);
+      if (val) onSave(val);
+    };
+    ta.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    });
+    const wrap = (fn) => (e) => {
+      if (stopProp) e.stopPropagation();
+      fn();
+    };
+    const actionsEl = el(
+      "div",
+      "lf-card-actions",
+      makeButton("Cancel", wrap(onCancel), "lf-btn-quiet"),
+      makeButton("Save ⌘↩", wrap(commit), "lf-btn-accent")
+    );
+    return { ta, actionsEl };
+  }
+
+  function showFloatPill(rect, buttons) {
+    dismissFloatPill();
+    floatPill = el("div", "lf-float-pill");
+    buttons.forEach((b, idx) => {
+      if (idx > 0) floatPill.append(el("span", "lf-float-pill-sep"));
+      floatPill.append(
+        el("button", {
+          type: "button",
+          text: b.label,
+          on: {
+            mousedown: (e) => e.preventDefault(),
+            click: () => {
+              dismissFloatPill();
+              b.onClick();
+            },
+          },
+        })
+      );
+    });
+    document.body.append(floatPill);
+    clampFixedBox(floatPill, rect, true);
+  }
+
+  function saveProseNote(selInfo, text) {
+    const needle = selInfo.match;
+    state.notes.push({
+      id: randomId(),
+      kind: "prose",
+      panel: selInfo.scope.getAttribute("data-panel") || undefined,
+      section: selInfo.section,
+      quote: selInfo.quote.slice(0, 140),
+      match: needle,
+      occurrence: findOccurrenceForRange(selInfo.scope, selInfo.range, needle),
+      text: oneLine(text),
+    });
+    pendingSelection = null;
+    clearSelection();
+    refresh(true);
+  }
+
+  function openProseComposer(selInfo) {
+    openFloatingComposer(selInfo.rect, {
+      anchorLabel: formatNoteAnchorLabel({ kind: "prose", section: selInfo.section, quote: selInfo.quote }),
+      onSave: (val) => saveProseNote(selInfo, val),
+    });
+  }
+
+  function openFloatingComposer(rect, opts) {
+    dismissFloats();
+    hideHoverCard();
+
+    if (opts.selectedRows) {
+      for (const tr of opts.selectedRows) tr.classList.add("lf-row-selecting");
+    }
+
+    const { ta, actionsEl } = buildNoteEditor({
+      initialText: opts.initialText,
+      placeholder: opts.placeholder || "Add comment… (⌘↩ to save)",
+      onSave: (val) => {
+        dismissFloatComposer();
+        opts.onSave(val);
+      },
+      onCancel: dismissFloatComposer,
+    });
+
+    floatComposer = el(
+      "div",
+      "lf-float-composer",
+      el("div", { cls: "lf-anchor-quote", text: opts.anchorLabel }),
+      ta,
+      actionsEl
+    );
+    document.body.append(floatComposer);
+    clampFixedBox(floatComposer, rect, false);
+    focusEnd(ta);
+  }
+
+  function showHoverCard(targetEl, note) {
+    if (floatComposer) return;
+    hideHoverCard();
+
+    const editBtn = makeButton("Edit", () => {
+      const r = targetEl.getBoundingClientRect();
+      hideHoverCard();
+      openFloatingComposer(r, {
+        anchorLabel: formatNoteAnchorLabel(note),
+        initialText: note.text,
+        onSave: (val) => editNote(note.id, val),
+      });
+    }, "lf-btn-quiet");
+
+    hoverCardEl = el(
+      "div",
+      {
+        cls: "lf-hover-card",
+        on: {
+          mouseenter: () => clearTimeout(hoverHideTimer),
+          mouseleave: () => {
+            hoverHideTimer = setTimeout(hideHoverCard, 200);
+          },
+        },
+      },
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      el("div", { cls: "lf-card-body", text: note.text }),
+      el("div", "lf-card-actions", editBtn, makeButton("Delete", () => deleteNote(note.id), "lf-btn-quiet"))
+    );
+    document.body.append(hoverCardEl);
+    clampFixedBox(hoverCardEl, targetEl.getBoundingClientRect(), false);
+  }
+
+  function wireSelectionNotes() {
+    document.addEventListener("mouseup", (event) => {
+      if (
+        event.target.closest(
+          ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, .lf-comments-toggle, button, textarea, input, .lf-action-confirm, td.lf-ln"
+        )
+      ) {
+        return;
+      }
+
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return clearPendingSelection();
+      const quote = oneLine(sel.toString());
+      if (!quote) return clearPendingSelection();
+
+      const range = sel.getRangeAt(0).cloneRange();
+      const containerEl =
+        range.commonAncestorContainer.nodeType === 1
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+      if (!containerEl || !mainEl.contains(containerEl)) return clearPendingSelection();
+
+      const scope = panelScope(containerEl);
+      if (panelScope(range.startContainer) !== scope || panelScope(range.endContainer) !== scope) {
+        return clearPendingSelection();
+      }
+
+      const selInfo = {
+        scope,
+        range,
+        rect: range.getBoundingClientRect(),
+        section: nearestSection(containerEl),
+        quote: quote.slice(0, 140),
+        match: quote.slice(0, 240),
+      };
+      pendingSelection = selInfo;
+
+      showFloatPill(selInfo.rect, [
+        { label: "Comment (c)", onClick: () => openProseComposer(selInfo) },
+        { label: "Flag", onClick: () => saveProseNote(selInfo, "Flagged for follow-up") },
+        {
+          label: "Copy",
+          onClick: () => {
+            copyText(quote).catch(() => {});
+            pendingSelection = null;
+            clearSelection();
+          },
+        },
+      ]);
+    });
+
+    document.addEventListener("mousedown", (event) => {
+      if (
+        floatComposer &&
+        !floatComposer.contains(event.target) &&
+        !event.target.closest(".lf-float-pill, .lf-gutter-plus, td.lf-ln")
+      ) {
+        dismissFloatComposer();
+      }
+    });
+
+    mainEl.addEventListener("mouseover", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (hl) {
+        const note = state.notes.find((n) => n.id === hl.getAttribute("data-lf-note-id"));
+        if (note) showHoverCard(hl, note);
+        return;
+      }
+      const lnCell = event.target.closest("tr.lf-code-row.lf-row-has-note td.lf-ln");
+      if (lnCell) {
+        const tr = lnCell.closest("tr.lf-code-row");
+        const firstId = (tr.getAttribute("data-lf-line-note-ids") || "").split(",")[0];
+        const note = firstId ? state.notes.find((n) => n.id === firstId) : null;
+        if (note) showHoverCard(lnCell, note);
+      }
+    });
+
+    mainEl.addEventListener("mouseout", (event) => {
+      if (event.target.closest(".lf-hl[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
+        hoverHideTimer = setTimeout(hideHoverCard, 220);
+      }
+    });
+
+    mainEl.addEventListener("click", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (!hl) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+      openSidebar(hl.getAttribute("data-lf-note-id"));
+    });
+  }
+
+  // --- Diff & file gutter `+` and Shift+click line ranges (2a) ---
+
+  let lastGutterAnchor = null; // { block, newLine, oldLine }
+
+  function rowLineInfo(tr) {
+    const n = tr.getAttribute("data-line");
+    const o = tr.getAttribute("data-old-line");
+    const newLine = n !== null && n !== "" ? Number(n) : null;
+    const oldLine = o !== null && o !== "" ? Number(o) : null;
+    return newLine !== null || oldLine !== null ? { newLine, oldLine } : null;
+  }
+
+  function wireCodeBlocks() {
+    mainEl.querySelectorAll(".lf-codeblock[data-path]").forEach((block) => {
+      const path = block.getAttribute("data-path") || "";
+      if (!path) return;
+
+      block.querySelectorAll("tr.lf-code-row").forEach((tr) => {
+        const info = rowLineInfo(tr);
+        if (!info) return;
+        const firstLn = tr.querySelector("td.lf-ln");
+        if (!firstLn || firstLn.querySelector(".lf-gutter-plus")) return;
+        const label = info.newLine !== null ? "line " + info.newLine : "old line " + info.oldLine;
+        firstLn.insertBefore(
+          el("button", {
+            type: "button",
+            cls: "lf-gutter-plus",
+            text: "+",
+            title: "Comment on " + label + " (Shift+click for range)",
+            attrs: { "aria-label": "Comment on " + path + " " + label },
+          }),
+          firstLn.firstChild
+        );
+      });
+
+      block.addEventListener("mousedown", (event) => {
+        if (event.shiftKey && event.target.closest("td.lf-ln")) event.preventDefault();
+      });
+
+      block.addEventListener("click", (event) => {
+        const trigger = event.target.closest(".lf-gutter-plus, td.lf-ln");
+        if (!trigger) return;
+        const tr = trigger.closest("tr.lf-code-row");
+        const info = tr && rowLineInfo(tr);
+        if (!info) return;
+        event.preventDefault();
+        dismissFloatPill();
+        hideHoverCard();
+
+        let rangeSide = info.newLine !== null ? "new" : "old";
+        let lineStart = info.newLine !== null ? info.newLine : info.oldLine;
+        let lineEnd = lineStart;
+
+        if (event.shiftKey && lastGutterAnchor && lastGutterAnchor.block === block) {
+          if (lastGutterAnchor.newLine !== null && info.newLine !== null) {
+            rangeSide = "new";
+            lineStart = Math.min(lastGutterAnchor.newLine, info.newLine);
+            lineEnd = Math.max(lastGutterAnchor.newLine, info.newLine);
+          } else if (lastGutterAnchor.oldLine !== null && info.oldLine !== null) {
+            rangeSide = "old";
+            lineStart = Math.min(lastGutterAnchor.oldLine, info.oldLine);
+            lineEnd = Math.max(lastGutterAnchor.oldLine, info.oldLine);
+          }
+        }
+        lastGutterAnchor = { block, newLine: info.newLine, oldLine: info.oldLine };
+
+        const panel = panelScope(block).getAttribute("data-panel") || undefined;
+        const previewNote = { kind: "line", panel, path, side: rangeSide, lineStart, lineEnd };
+        const selectedRows = rowsForLineNote(previewNote);
+        // Span the whole range so a composer that flips above it never covers it.
+        const firstRect = (selectedRows[0] || tr).getBoundingClientRect();
+        const anchorRow = selectedRows[selectedRows.length - 1] || tr;
+        const rowRect = anchorRow.getBoundingClientRect();
+        const codeCell = anchorRow.lastElementChild;
+        const codeLeft = codeCell ? codeCell.getBoundingClientRect().left : rowRect.left + 110;
+        const composerRect = {
+          top: firstRect.top,
+          bottom: rowRect.bottom,
+          left: codeLeft + 12,
+          right: rowRect.right,
+          width: Math.max(0, rowRect.right - codeLeft - 12),
+        };
+
+        openFloatingComposer(composerRect, {
+          anchorLabel: formatLineAnchor(previewNote),
+          placeholder:
+            lineStart === lineEnd
+              ? "Add comment… (Shift+click another line for range, ⌘↩ to save)"
+              : "Add comment… (⌘↩ to save)",
+          selectedRows: selectedRows.length ? selectedRows : [tr],
+          onSave: (val) => {
+            state.notes.push({
+              ...previewNote,
+              id: randomId(),
+              text: val,
+            });
+            refresh(true);
+          },
+        });
+      });
+    });
+  }
+
+  // --- Collapsible slide-over Comments sidebar (1c) ---
+
+  let commentsToggleBtn = null;
+  let commentsCountEl = null;
+  let sidebarEl = null;
+  let sidebarTitleEl = null;
+  let sidebarListEl = null;
+  let sidebarOpen = false;
+  let sidebarEditingId = null;
+
+  function closeSidebar() {
+    sidebarOpen = false;
+    sidebarEditingId = null;
+    renderSidebar();
+  }
+
+  function ensureSidebar() {
+    if (sidebarEl) return;
+
+    commentsCountEl = el("span", { cls: "lf-comments-count", hidden: true });
+    commentsToggleBtn = el(
+      "button",
+      {
+        type: "button",
+        cls: "lf-comments-toggle",
+        on: {
+          click: () => {
+            sidebarOpen = !sidebarOpen;
+            renderSidebar();
+          },
+        },
+      },
+      el("span", { text: "Comments" }),
+      commentsCountEl
+    );
+
+    sidebarTitleEl = el("span");
+    sidebarListEl = el("div", "lf-sidebar-list");
+    sidebarEl = el(
+      "aside",
+      { cls: "lf-sidebar", attrs: { "aria-label": "Comments sidebar" } },
+      el("div", "lf-sidebar-head", sidebarTitleEl, makeButton("Close", closeSidebar, "lf-btn-quiet")),
+      sidebarListEl
+    );
+    document.body.append(commentsToggleBtn, sidebarEl);
+  }
+
+  function openSidebar(focusNoteId) {
+    ensureSidebar();
+    sidebarOpen = true;
+    renderSidebar();
+    if (focusNoteId && sidebarListEl) {
+      const card = sidebarListEl.querySelector('[data-lf-sidebar-note="' + CSS.escape(focusNoteId) + '"]');
+      if (card) pulseElement(card);
+    }
+  }
+
+  function renderSidebar() {
+    ensureSidebar();
+    const ordered = notesInDocumentOrder();
+    const count = ordered.length;
+
+    commentsCountEl.textContent = String(count);
+    commentsCountEl.hidden = count === 0;
+    commentsToggleBtn.classList.toggle("has-notes", count > 0);
+    commentsToggleBtn.setAttribute("aria-expanded", sidebarOpen ? "true" : "false");
+
+    sidebarEl.classList.toggle("is-open", sidebarOpen);
+    sidebarTitleEl.textContent = count > 0 ? "Comments (" + count + ")" : "Comments";
+
+    sidebarListEl.innerHTML = "";
+    if (!count) {
+      sidebarListEl.append(
+        el("div", {
+          cls: "lf-sidebar-empty",
+          text: "No comments yet. Drag across text or click + on a code line to leave one.",
+        })
+      );
+      return;
+    }
+
+    for (const note of ordered) {
+      const item = el(
+        "div",
+        {
+          cls: "lf-sidebar-item",
+          attrs: { "data-lf-sidebar-note": note.id },
+          on: {
+            click: (e) => {
+              if (!e.target.closest("button, textarea")) pulseElement(noteAnchorElement(note));
+            },
+          },
+        },
+        el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) })
+      );
+
+      if (sidebarEditingId === note.id) {
+        const { ta, actionsEl } = buildNoteEditor({
+          initialText: note.text,
+          placeholder: "Edit comment… (⌘↩ to save)",
+          stopProp: true,
+          onSave: (val) => editNote(note.id, val),
+          onCancel: () => {
+            sidebarEditingId = null;
+            renderSidebar();
+          },
+        });
+        item.append(ta, actionsEl);
+        setTimeout(() => focusEnd(ta), 0);
+      } else {
+        item.append(
+          el("div", { cls: "lf-card-body", text: note.text }),
+          el(
+            "div",
+            "lf-card-actions",
+            makeButton(
+              "Edit",
+              (e) => {
+                e.stopPropagation();
+                sidebarEditingId = note.id;
+                renderSidebar();
+              },
+              "lf-btn-quiet"
+            ),
+            makeButton(
+              "Delete",
+              (e) => {
+                e.stopPropagation();
+                deleteNote(note.id);
+              },
+              "lf-btn-quiet"
+            )
+          )
+        );
+      }
+      sidebarListEl.append(item);
+    }
+  }
+
+  // --- Browser T3 Code attached-chip composer dock (3b; hidden in Desktop) ---
+
+  let dockEl = null;
+  let dockChipsEl = null;
+  let dockPreviewEl = null;
+  let dockStatusEl = null;
+  let dockOverallInput = null;
+  let dockPreviewBtn = null;
+  let dockClearBtn = null;
+  let dockSendBtn = null;
+  let dockPreviewOpen = false;
+  let statusText = "";
+  let statusKind = "";
+
+  function setStatus(text, kind) {
+    statusText = text;
+    statusKind = kind || "";
+  }
+
+  function steerTargetLabel() {
+    if (work.kind === "task" && work.issue) return work.issue;
+    if (work.kind === "wave" && work.wave) return "wave " + work.wave;
+    if (work.kind === "session" && work.session) return "session";
+    return "repository";
+  }
+
+  function buildSteerOperation(message) {
+    return {
+      kind: "steer.send",
+      target: stamp.steer,
+      body: message,
+      delivery: "immediate",
+      work_id: null,
+      machine: null,
+    };
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+      const ta = el("textarea", { value: text });
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      try {
+        if (document.execCommand("copy")) resolve();
+        else reject(new Error("Clipboard is unavailable"));
+      } catch (err) {
+        reject(err);
+      } finally {
+        ta.remove();
+      }
+    });
+  }
+
+  // Drop unsent drafts while keeping rendered receipts; mark receipts reported only after a reply is sent.
+  function clearDrafts(options) {
+    const markReported = Boolean(options && options.markReported);
+    const persist = !options || options.persist !== false;
+    const receipts = markReported
+      ? state.receipts.map((r) => Object.assign({}, r, { reported: true }))
+      : state.receipts.slice();
+    state = emptyState();
+    state.receipts = receipts;
+    sidebarEditingId = null;
+    hideHoverCard();
+    refresh(persist);
+  }
+
+  function submitReply() {
+    if (desktopHandler || sendingReply) return;
+    const items = queueItems();
+    if (!items.length) return;
+    const message = formatReplyMessage(items);
+
+    if (hostMode === "loopback") {
+      // Retain edits made after the send, including receipts from actions
+      // that finish while the steer is in flight.
+      const sent = {
+        notes: new Set(state.notes),
+        choices: { ...state.choices },
+        multiselects: { ...state.multiselects },
+        questions: { ...state.questions },
+        offlineActions: new Set(state.offlineActions),
+        overall: state.overall,
+        receipts: new Set(state.receipts),
+      };
+      sendingReply = true;
+      setStatus("Sending…", "");
+      renderDock();
+      const operation = buildSteerOperation(message);
+      sendOperation(operation, randomId()).then(
+        (result) => {
+          sendingReply = false;
+          state.notes = state.notes.filter((note) => !sent.notes.has(note));
+          state.offlineActions = state.offlineActions.filter((action) => !sent.offlineActions.has(action));
+          for (const group of ["choices", "multiselects", "questions"]) {
+            for (const [key, value] of Object.entries(sent[group])) {
+              if (state[group][key] === value) delete state[group][key];
+            }
+          }
+          if (state.overall === sent.overall) state.overall = "";
+          for (const receipt of state.receipts) {
+            if (sent.receipts.has(receipt)) receipt.reported = true;
+          }
+          setStatus(formatReceipt(operation.kind, result), "ok");
+          saveState();
+          refresh(false);
+        },
+        (err) => {
+          sendingReply = false;
+          setStatus(errorMessage(err), "error");
+          renderDock();
+        }
+      );
+      return;
+    }
+
+    copyText(message).then(
+      () => {
+        setStatus(serverDisconnected ? "Copied reply (server disconnected)" : "Copied reply", "ok");
+        renderDock();
+      },
+      (err) => {
+        setStatus("Copy failed: " + errorMessage(err), "error");
+        renderDock();
+      }
+    );
+  }
+
+  function ensureDock() {
+    if (desktopHandler || dockEl) return;
+
+    dockChipsEl = el("div", "lf-dock-chips");
+    dockPreviewEl = el("div", { cls: "lf-dock-preview", hidden: true });
+    dockStatusEl = el("div", { cls: "lf-dock-status", hidden: true });
+
+    dockOverallInput = el("input", {
+      type: "text",
+      cls: "lf-dock-input",
+      placeholder: "Overall direction (optional)…",
+      attrs: { "aria-label": "Overall direction" },
+      on: {
+        input: () => {
+          state.overall = dockOverallInput.value;
+          setStatus("", "");
+          saveState();
+          updateDockMeta();
+        },
+      },
+    });
+
+    dockPreviewBtn = makeButton("Preview", () => {
+      dockPreviewOpen = !dockPreviewOpen;
+      updateDockMeta();
+    }, "lf-btn-quiet");
+    dockClearBtn = makeButton("Clear", () => clearDrafts({ markReported: false }), "lf-btn-quiet");
+    dockSendBtn = makeButton("", submitReply, "lf-btn-accent");
+
+    dockEl = el(
+      "div",
+      "lf-dock",
+      dockChipsEl,
+      dockPreviewEl,
+      dockStatusEl,
+      el("div", "lf-dock-row", dockOverallInput, el("div", "lf-dock-actions", dockPreviewBtn, dockClearBtn, dockSendBtn))
+    );
+    document.body.append(dockEl);
+    // Reserve the dock's height below the page so the last control stays reachable.
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--lf-dock-room", dockEl.offsetHeight + 40 + "px");
+    }).observe(dockEl);
+  }
+
+  function updateDockMeta(entries) {
+    if (desktopHandler || !dockEl) return;
+    const items = queueItems(entries);
+    const hasItems = items.length > 0;
+
+    if (dockOverallInput.value !== state.overall) dockOverallInput.value = state.overall;
+
+    dockPreviewBtn.hidden = !hasItems;
+    setPressed(dockPreviewBtn, dockPreviewOpen && hasItems);
+    dockClearBtn.hidden = !hasItems;
+
+    dockSendBtn.disabled = !hasItems || sendingReply;
+    dockSendBtn.textContent =
+      hostMode === "loopback" ? "Steer " + steerTargetLabel() + " ⌘↩" : "Copy reply ⌘↩";
+
+    dockPreviewEl.hidden = !(dockPreviewOpen && hasItems);
+    if (dockPreviewOpen && hasItems) dockPreviewEl.textContent = formatReplyMessage(items);
+
+    dockStatusEl.hidden = !statusText;
+    if (statusText) {
+      dockStatusEl.textContent = statusText;
+      dockStatusEl.className =
+        "lf-dock-status" + (statusKind === "error" ? " is-error" : statusKind === "ok" ? " is-ok" : "");
+    }
+  }
+
+  function renderDock() {
+    if (desktopHandler) return;
+    ensureDock();
+
+    const entries = queueEntries();
+    dockChipsEl.innerHTML = "";
+    dockChipsEl.hidden = entries.length === 0;
+    for (const entry of entries) {
+      dockChipsEl.append(
+        el(
+          "span",
+          { cls: "lf-chip", title: entry.title, on: { click: () => entry.jump() } },
+          el("span", { cls: "lf-chip-tag tag-" + entry.tag, text: entry.tag[0].toUpperCase() + entry.tag.slice(1) }),
+          el("span", { cls: "lf-chip-text", text: entry.summary }),
+          el("button", {
+            type: "button",
+            cls: "lf-chip-x",
+            text: "×",
+            title: "Remove",
+            attrs: { "aria-label": "Remove " + entry.tag },
+            on: {
+              click: (e) => {
+                e.stopPropagation();
+                entry.remove();
+              },
+            },
+          })
+        )
+      );
+    }
+
+    updateDockMeta(entries);
+  }
+
+  // --- Global keyboard shortcuts ---
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      if (floatComposer && floatComposer.contains(document.activeElement)) return;
+      if (sidebarEl && sidebarEl.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") {
+        return;
+      }
+      if (!desktopHandler && queueItems().length > 0) {
+        event.preventDefault();
+        submitReply();
+      }
+      return;
+    }
+
+    if (event.key === "Escape") {
+      if (floatComposer || floatPill || hoverCardEl) {
+        dismissFloats();
+        hideHoverCard();
+      } else if (sidebarOpen) {
+        closeSidebar();
+      }
+      return;
+    }
+
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "c" &&
+      pendingSelection &&
+      !(document.activeElement && document.activeElement.closest("input, textarea"))
+    ) {
+      event.preventDefault();
+      const selInfo = pendingSelection;
+      dismissFloatPill();
+      openProseComposer(selInfo);
+    }
+  });
+
+  const selectPanels = wirePanels(wireMaps());
+  wireControls();
+  wireCodeBlocks();
+  wireSelectionNotes();
+  renderSidebar();
+
+  if (desktopHandler) {
+    try {
+      const reply = desktopHandler.postMessage({
+        type: "ready",
+        build_id: buildId,
+      });
+      if (reply && typeof reply.then === "function") {
+        reply.then((loaded) => applyState(loaded), () => {});
+      }
+    } catch (_) {}
+  } else {
+    renderDock();
+    loadBrowserState();
+    connectLoopback();
+  }
+})();
+
+</script>
+</body>
+</html>

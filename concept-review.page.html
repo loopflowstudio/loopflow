@@ -1,0 +1,124 @@
+<h1>Mobile recovery on one iPhone paired with one Machine</h1>
+<p>Plan review · Q7a · <code>943e4a5edc</code></p>
+<p><strong>Keep the answer attempt when the question disappears.</strong> A phone can still miss the winner even if the reply object survives navigation. One early status check erases the reason to check again.</p>
+
+<h2>When “waiting” arrives before the winner</h2>
+<p>Choose Hold, lose the response and return to Work. The Machine still reports waiting. A reviewer then chooses Go and the next question appears. The phone needs to show what happened to Hold alongside the new choices.</p>
+<lf-component name="before-after">
+  <div slot="before">
+    <h3>Today · the second check does nothing</h3>
+    <p>The first read returns the reply to ready. Its attempted value disappears and the next call fails the readback guard.</p>
+    <lf-file path="swift/Loopflow/Services/CheckpointReply.swift" lines="97-112">
+      <lf-note line="109">The next check at line 98 now exits. A refreshed question cannot recover the missing choice.</lf-note>
+    </lf-file>
+  </div>
+  <div slot="after">
+    <h3>Proposed · show the recorded choice</h3>
+    <p>Keep Hold until the saved stop resolves. Use the existing exact read below to learn that the reviewer chose Go. Only a fresh live report supplies the next choices.</p>
+    <lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="378-382"/>
+    <lf-file path="swift/Loopflow/Models/Contract/RunContract.swift" lines="563-570"/>
+  </div>
+</lf-component>
+<p><strong>Reproduced in isolation.</strong> Swift 6.2.3 compiled the unchanged reply code with synthetic values and callbacks. The second callback would have returned the winner. The read count stayed at one.</p>
+<pre>after write: unconfirmed("hold")
+after waiting: ready needsReadback: false
+after second check: ready total reads: 1
+after cancellation: ready</pre>
+<details>
+  <summary>Probe, current test expectation and storage evidence</summary>
+  <pre>swiftc -j 2 -swift-version 6 -parse-as-library swift/Loopflow/Services/CheckpointReply.swift .lf/scratch/review-checkpoint.swift -o .lf/scratch/review-checkpoint
+.lf/scratch/review-checkpoint</pre>
+  <p>The existing phone test expects every outcome to finish readback. Retain its live choice check and replace that assumption for waiting. The paired transport can release a cancelled caller while the command finishes.</p>
+  <lf-file path="swift/LoopflowTests/ChatCheckpointTests.swift" lines="75-78"/>
+  <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="293-300"/>
+  <p>SQLite looks up the named step, verifies Work and generation, and returns its stored answer even after advancement. Stale and absent stops supply no winner.</p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/runs.rs" lines="742-759"/>
+  <p>The current integration fixture loses the answer after commit, then immediately checks the same object. Reconstruct it from protected storage and race a second answer before reading.</p>
+  <lf-file path="swift/LoopflowTests/MobileReadyLiveTests.swift" lines="68-81"/>
+</details>
+
+<h2>What survives the disconnect</h2>
+<p>Pair once. The verified Machine ID scopes local files even when its address changes. The reporting Machine routes a checkpoint. A Work can have a receipt without a Session, and a Session can have Chat without a terminal.</p>
+<p>Select an action to inspect the ownership and delivery rules.</p>
+<nav class="lf-tabs">
+  <button data-show="action:choice">Answer a checkpoint</button>
+  <button data-show="action:undo">Undo Complete</button>
+  <button data-show="action:terminal">Send a terminal reply</button>
+  <button data-show="action:chat">Send Chat</button>
+  <button data-show="action:forget">Forget the Machine</button>
+</nav>
+
+<section data-panel="action:choice">
+  <h3>One attempt follows the original question</h3>
+  <p><em>This work · shared model and three Mobile surfaces.</em> Waiting constructs a reply in view state. Chat keeps a different single reply and suppresses even a newer question while the first is pending. Work without a Session removes the entire receipt on disconnect. A missing Session also bypasses the composer.</p>
+  <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="203-209"/>
+  <p>Keep one reply per reporting Machine, Work, step and generation in the paired feed. Add Work to <code>WaitingStop.ID</code>. Persist the question and choice before sending. Render pending results in Waiting and Work, including empty, missing and read-only states. Preserve the original receipt when a later question appears.</p>
+  <p>Read on remount, foreground, reconnect and Check status. If a stop leaves while its read is in flight, honor that signal when the read returns waiting. Never send an answer during recovery. A winner settles only that exact stop. The receipt identifies the recorded party and source Machine. Two phones can share both.</p>
+  <details><summary>Where ownership breaks today</summary>
+    <lf-file path="swift/LoopflowiOS/MobileReadyView.swift" lines="153-166"/>
+    <lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="457-470"/>
+    <lf-file path="swift/Loopflow/Views/Chat/ChatCheckpointCard.swift" lines="48-51"/>
+    <p>Desktop already looks up replies by Work and exact target. Keep its offline Hold and Cancel behavior.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="398-413"/>
+  </details>
+</section>
+
+<section data-panel="action:undo">
+  <h3>Show the tap immediately and deliver edits in order</h3>
+  <p><em>This work · one delivery chain per Work and two fixtures.</em> The kickoff probe dropped Complete before commit. It observed Complete A → Reopen B → Complete A. Work ended with no preview left. The Simulator test currently requires the second write while the first answer is held.</p>
+  <lf-file path="swift/LoopflowiOSTests/TaskFeedTests.swift" lines="469-476"/>
+  <p>Preview both taps immediately by Work ID. Retry Complete A with the same child policy, then release Reopen B once on success. Let independent Work proceed. A refusal cancels the queued Undo even if another write advanced planning. On unknown outcome stop the dependent write, refresh and explain the uncertainty.</p>
+  <p>Test loss on each side of commit. Hold refresh after success. The next write can proceed while a stale list still needs its preview. Both the fixture and a second reader must end open.</p>
+  <details><summary>Why planning revisions alone cannot order the writes</summary>
+    <lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="105-117"/>
+    <lf-file path="swift/LoopflowMobile/RemoteTaskObservation.swift" lines="138-148"/>
+    <p>The server serializes retries with the same key. Each tap has a different key. Answers expire in a day and storage can fail after execution. Keep this retry chain in memory, bounded by expiry and the pairing lifetime.</p>
+    <lf-file path="rust/loopflow/src/server/answers.rs" lines="129-144"/>
+  </details>
+</section>
+
+<section data-panel="action:terminal">
+  <h3>Inspect a reply without starting a shell</h3>
+  <p><em>This work · attachment, protected text and the existing Work panel.</em> Send currently clears the field after two separate writes. Opening a sheet or backgrounding closes the attachment and cancels its writer. Reopening Shell can start a process, so it cannot be the only way to inspect saved text.</p>
+  <lf-file path="swift/LoopflowiOS/SessionTerminal.swift" lines="203-208"/>
+  <lf-file path="swift/LoopflowMobile/TerminalLink.swift" lines="134-141"/>
+  <p>Save the attempt for its Session or the exact Machine, Workspace and shell used by the successful ticket. Queue paste and Return in one frame. Clear only after admission. Preserve the next draft. When closed, show selectable uncertain text in Work’s Chat panel, separate from the Chat field. Inspection needs zero tickets, starts or resends.</p>
+  <p>A matching response to a later heartbeat covers earlier input on that attachment only. Close immediately. Keep uncovered copies until dismissed. Raw keys stay transient.</p>
+  <details><summary>What a heartbeat can establish</summary>
+    <lf-file path="swift/Loopflow/Services/OwnerProtocol.swift" lines="119-127"/>
+    <p>The owner processes input in order and can reject a busy queue. A later controlled response proves owner processing. Forwarding to the program still happens separately.</p>
+    <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="343-351"/>
+    <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="388-397"/>
+    <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="543-546"/>
+  </details>
+</section>
+
+<section data-panel="action:chat">
+  <h3>The next draft and the previous send can coexist</h3>
+  <p><em>This work · local draft format, stream and shared composer.</em> Send A and type B. The stream saves A before dispatch, then removes it on first refusal. With B in the field only B reaches disk. The view also watches submission IDs, which stay unchanged when a submission fails.</p>
+  <lf-file path="swift/LoopflowMobile/SessionTranscriptStream.swift" lines="405-423"/>
+  <p>Keep unsent held text in the existing draft until dispatch. Restore a rejected A into an empty composer. If B exists, retain A as a failed, selectable submission until Dismiss, even when the strings match. Let the stream persist the result by request ID. Old records without a failure marker remain unconfirmed.</p>
+  <p>Explicit Resend reuses the uncertain operation and its route. A rejected retry cannot settle the earlier write. Verify long text, initially held sends, relaunch, and a saved A that leaves B intact.</p>
+  <details><summary>Two existing behaviors to preserve</summary>
+    <lf-file path="swift/LoopflowTests/SessionTranscriptStreamTests.swift" lines="390-397"/>
+    <lf-file path="swift/LoopflowTests/SessionTranscriptStreamTests.swift" lines="663-678"/>
+  </details>
+</section>
+
+<section data-panel="action:forget">
+  <h3>Backgrounding pauses observation. Forget ends ownership.</h3>
+  <p><em>This work · one lifecycle across the paired feed.</em> Backgrounding already calls <code>feed.stop()</code>. Keep the records and pending edits alive. On verified address replacement invalidate old callbacks before the new deck restores protected files. On Forget stop all retries, invalidate pending callbacks and delete the pairing’s records and tails. Surface deletion failure for retry.</p>
+  <lf-file path="swift/LoopflowiOS/MachineConnectionView.swift" lines="19-32"/>
+  <p>Reuse protected file writes and backup exclusion. Separate terminal, checkpoint and existing Session files. Validate stored identities. Preserve unreadable files and warn before risking loss. Keep recovery text out of logs, shared defaults and draft handoff.</p>
+  <lf-file path="swift/LoopflowMobile/SessionTranscriptCache.swift" lines="47-58"/>
+</section>
+
+<h2>Review targets and open decisions</h2>
+<p>The incoming plan had no Review targets section. HEAD still equals the checkout base. These are plan changes. The two isolated reproductions cover ordering and checkpoint state. Terminal and Chat failures still need fixture reproduction.</p>
+<ul>
+  <li><strong>This work · retention.</strong> Keep the checkpoint pin through first presentation of the result, so a reply that arrives offscreen survives relaunch. Then keep only the dismissible result in memory. Cost is one protected record per unseen result. No wire or database migration.</li>
+  <li><strong>This work · flow constraint.</strong> The active Run uses <code>code</code>. Swift UI implementation and screenshot inspection belong on <code>mobile</code> for this Work once the current Run stops. Keep auto off. Coordinate the shared Chat model with Q5a and retain the Simulator handoff changes from #2200.</li>
+  <li><strong>Separate outcome · Q5a.</strong> A durable steer identity across the commit and answer gap requires server storage and forwarding tests. The phone can preserve the key but cannot guarantee deduplication on its own.</li>
+  <li><strong>Separate outcome · note for 591524.</strong> If Simulator results leave device lock or suspension behavior uncertain, verification costs a separate authorized physical-device pass. No device work here.</li>
+</ul>
+<p>No irreversible decision is required. The next implementation check is to hold Complete, tap Undo and prove the row comes back before the second write leaves the phone.</p>

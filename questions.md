@@ -4,3 +4,10 @@
 - The terminal guarantee ends at receipt by the terminal owner. A later ordered heartbeat proves the owner processed the input frame. It cannot prove that a program acted on it. Pass over draining on close, guessing from output and resending. Keep raw keystrokes out of storage.
 - Reuse the phone's protected draft directory for recovery. Keep failed A alongside draft B, even if they happen to have identical text. Do not merge the strings, send recovery records through draft handoff, or introduce a server outbox.
 - The active Run was admitted on code. Leave it running for kickoff. Swift UI implementation belongs on the mobile flow for this same Work, with auto off. No second Run, no live pairing or device QA. If physical proof is still needed after fixtures, record the gap for 591524.
+
+## Concept review · reversible choices
+
+- Inspect uncertain terminal replies in the existing Work Chat panel while the terminal is closed. Opening Shell can start it. A local read must work offline without that side effect.
+- Keep an unresolved checkpoint record until the result has been presented once. If the answer arrives offscreen, retain the pin for exact readback after relaunch. Keep presented results dismissible in memory. The wire identifies a person or Session and the source Machine, with no device attribution.
+- Preserve the current unsent held-draft behavior up to dispatch. Split A from B when the write begins. Only a refused A competing with a newer draft needs a separate failed record.
+- No irreversible decision is needed for these changes. Device-specific proof, if required, stays with 591524.

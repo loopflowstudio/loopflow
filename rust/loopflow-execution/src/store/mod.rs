@@ -369,54 +369,7 @@ fn may_apply_migrations(
     Ok(advance == FrontierAdvance::Authorized)
 }
 
-pub(crate) fn same_database_file(left: &Path, right: &Path) -> Result<bool, std::io::Error> {
-    if canonicalize_with_missing_tail(left)? == canonicalize_with_missing_tail(right)? {
-        return Ok(true);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-
-        if let (Ok(left), Ok(right)) = (left.metadata(), right.metadata()) {
-            return Ok(left.dev() == right.dev() && left.ino() == right.ino());
-        }
-    }
-    Ok(false)
-}
-
-pub(crate) fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, std::io::Error> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    let mut existing = absolute.as_path();
-    let mut missing = Vec::new();
-    while !existing.exists() {
-        let name = existing.file_name().ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "database path has no existing root",
-            )
-        })?;
-        missing.push(name.to_os_string());
-        existing = existing.parent().ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::NotFound, "database path has no parent")
-        })?;
-    }
-    let mut resolved = existing.canonicalize()?;
-    for component in missing.into_iter().rev() {
-        if component == "." {
-            continue;
-        }
-        if component == ".." {
-            resolved.pop();
-        } else {
-            resolved.push(component);
-        }
-    }
-    Ok(resolved)
-}
+pub(crate) use copy::{canonicalize_with_missing_tail, same_database_file};
 
 pub fn storage_config_from_env() -> Result<StorageConfig, std::io::Error> {
     Ok(StorageConfig::sqlite(database_path_from_env()?))

@@ -1,3 +1,5 @@
+Read when the change touches the Machine server, private stores or plan replication.
+
 # Private Machine & Server QA
 
 Run destructive or branch-server QA against a disposable `LF_HOME` with inherited `LF_*`/`CLAUDE_CODE*` cleared:
@@ -11,6 +13,15 @@ SERVER_PID=$!
 - Read the store read-only while the server runs: `sqlite3 "file:$QA_HOME/loopflow.db?mode=ro"`.
 - Replacing a binary a live server runs on macOS: `rm` the old binary before copying the new one (overwriting in place triggers SIGKILL / exit 137), then restart the private server.
 - Stop `$SERVER_PID` on teardown and verify no test process remains before deleting `$QA_HOME`.
+
+For a first Personal replica cursor, initialize the empty registry with
+`LF_HOME="$QA_HOME" target/debug/lf machine ls`. Starting the server alone
+leaves the registry absent. Use only a disposable store since selecting a
+carrier can replace the saved hub. Follow the handshake in
+[`served-launches.md`](served-launches.md) with client kind `machine` and
+send `rust/loopflow-execution/tests/fixtures/dto/server/plan_replica.json`
+with `operation.action.scope` set to `{"kind":"personal_root","work_id":"6a270ff8-8482-5c54-9ba6-23d2786d9769"}`.
+Use a second local connection for `work.show` during refresh.
 
 For live Linear QA, use the branch binary to run `lf machine auth login linear` in
 the private Home. Give the disposable checkout the real repository's `origin`

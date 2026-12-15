@@ -31,6 +31,63 @@ pub fn snapshot(source: &Path, destination: &Path) -> StoreResult<()> {
     Ok(())
 }
 
+/// Fold a cloned WAL into the snapshot before publishing a single rollback file.
+pub(crate) fn sealed_snapshot(source: &Path, destination: &Path) -> StoreResult<()> {
+    snapshot(source, destination)?;
+    let backup = Connection::open(destination)?;
+    backup.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
+    Ok(())
+}
+
+pub fn same_database_file(left: &Path, right: &Path) -> Result<bool, std::io::Error> {
+    if canonicalize_with_missing_tail(left)? == canonicalize_with_missing_tail(right)? {
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        if let (Ok(left), Ok(right)) = (left.metadata(), right.metadata()) {
+            return Ok(left.dev() == right.dev() && left.ino() == right.ino());
+        }
+    }
+    Ok(false)
+}
+
+pub fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, std::io::Error> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let mut existing = absolute.as_path();
+    let mut missing = Vec::new();
+    while !existing.exists() {
+        let name = existing.file_name().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "database path has no existing root",
+            )
+        })?;
+        missing.push(name.to_os_string());
+        existing = existing.parent().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "database path has no parent")
+        })?;
+    }
+    let mut resolved = existing.canonicalize()?;
+    for component in missing.into_iter().rev() {
+        if component == "." {
+            continue;
+        }
+        if component == ".." {
+            resolved.pop();
+        } else {
+            resolved.push(component);
+        }
+    }
+    Ok(resolved)
+}
+
 fn wal_path(db: &Path) -> PathBuf {
     let mut wal = db.as_os_str().to_owned();
     wal.push("-wal");

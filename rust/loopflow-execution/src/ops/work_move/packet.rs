@@ -62,10 +62,13 @@ impl Move {
         if let Some(checkout) = wire.get_mut("checkout").and_then(Value::as_object_mut) {
             checkout.entry("scratch").or_insert(Value::Null);
         }
-        // A released sender names no move; its arrival gets its own ID here.
+        // A released sender names no move; derive a deterministic ID from the
+        // Task and ownership claim so retries deduplicate on arrival.
         if let Some(task) = wire.get_mut("task").and_then(Value::as_object_mut) {
-            task.entry("move_id")
-                .or_insert_with(|| MoveId::new().as_str().into());
+            if !task.contains_key("move_id") {
+                let id = legacy_move_id(task);
+                task.insert("move_id".into(), id.as_str().into());
+            }
             task.entry("open_at").or_insert(Value::Null);
             // Only the old "delivery" shape implies direct Task ownership.
             let task_id = task.get("task_id").cloned();
@@ -83,6 +86,51 @@ impl Move {
             }
         }
         Ok(serde_json::from_value(wire)?)
+    }
+}
+
+fn legacy_move_id(task: &serde_json::Map<String, Value>) -> MoveId {
+    let task_id = task.get("task_id").and_then(Value::as_str).unwrap_or("");
+    let marker = task
+        .get("ownership_marker")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut name = Vec::with_capacity(12 + task_id.len() + marker.len() + 2);
+    name.extend_from_slice(b"legacy-move\0");
+    name.extend_from_slice(task_id.as_bytes());
+    name.push(0);
+    name.extend_from_slice(marker.as_bytes());
+    let uuid = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, &name);
+    MoveId::parse(&format!("move_{}", uuid.simple())).expect("UUIDv5 formats a valid MoveId")
+}
+
+/// The target's reply to `lf session receive --receipt`: the exact
+/// [`ArrivalReceipt`] plus whether the caller should resume a stopped Run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveReceipt {
+    #[serde(flatten)]
+    pub receipt: ArrivalReceipt,
+    pub continue_stopped: bool,
+}
+
+impl MoveReceipt {
+    /// Read a receiver's reply, accepting a bare 5-key [`ArrivalReceipt`] from
+    /// a released receiver without `continue_stopped`.
+    /// LOO-1233 removes the legacy fallback after released receivers drain.
+    pub fn decode(bytes: &[u8]) -> Result<(ArrivalReceipt, Option<bool>)> {
+        if let Ok(reply) = serde_json::from_slice::<Self>(bytes) {
+            return Ok((reply.receipt, Some(reply.continue_stopped)));
+        }
+        let wire: Value = serde_json::from_slice(bytes)?;
+        if wire
+            .as_object()
+            .is_some_and(|object| object.contains_key("continue_stopped"))
+        {
+            let reply: Self = serde_json::from_value(wire)?;
+            return Ok((reply.receipt, Some(reply.continue_stopped)));
+        }
+        let receipt: ArrivalReceipt = serde_json::from_value(wire)?;
+        Ok((receipt, None))
     }
 }
 
@@ -302,7 +350,10 @@ pub async fn send_task(
             "{}",
             crate::ops::task_ownership::describe_move(&store.sqlite, name, &leaving)?
         ),
-        _ => (claim_for(&store.sqlite, &task, to)?, None),
+        _ => {
+            let _admission = crate::ops::task::pause::admission(&task.id)?;
+            (claim_for(&store.sqlite, &task, to)?, None)
+        }
     };
     let move_id = store
         .sqlite
@@ -491,6 +542,12 @@ fn claim_for(store: &SqliteStore, task: &Task, to: &MachineId) -> Result<TaskOwn
 /// only once its pid is proven to be that recorded Process. Returns the
 /// stopped Graph, if one was running.
 async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedGraph>> {
+    let live_pid = |pid: Option<u32>, birth: Option<i64>| {
+        pid.zip(birth).filter(|&(pid, birth)| {
+            crate::process::os_process::process_identity_evidence(pid, birth)
+                == ProcessIdentityEvidence::Live
+        })
+    };
     let live = |run: &Execution| {
         crate::process::RecordedProcess::from(run).evidence() == ProcessIdentityEvidence::Live
     };
@@ -500,32 +557,56 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
         .into_iter()
         .filter(|graph| live(&graph.run))
         .collect();
-    let step = graphs.iter().find_map(|graph| {
+    let mut step = graphs.iter().find_map(|graph| {
         graph
             .latest()
             .filter(|step| live(&step.run))
             .map(|step| step.label(&graph.compiled))
     });
-    let processes: Vec<Execution> = graphs
+    let mut processes: Vec<(loopflow_model::id::LfProcessId, u32, i64)> = graphs
         .into_iter()
         .flat_map(|graph| {
             std::iter::once(graph.run).chain(graph.steps.into_iter().map(|step| step.run))
         })
         .filter(|process| live(process))
+        .filter_map(|process| {
+            live_pid(process.pid, process.os_started_at)
+                .map(|(pid, birth)| (process.id, pid, birth))
+        })
         .collect();
+    if let Some(row) = crate::store::task_work::task_graph_row(&store.sqlite, &task.id)? {
+        if let Some((cursor, carrier)) = row.run {
+            if crate::process::os_process::carrier_evidence(&carrier)
+                == ProcessIdentityEvidence::Live
+            {
+                if step.is_none() {
+                    step = Some(
+                        row.graph
+                            .step_name_of(&cursor)
+                            .unwrap_or_else(|| row.step.clone()),
+                    );
+                }
+                if let Some((pid, birth)) = live_pid(carrier.pid, carrier.os_started_at) {
+                    if !processes.iter().any(|(id, existing_pid, existing_birth)| {
+                        *id == carrier.id || (*existing_pid == pid && *existing_birth == birth)
+                    }) {
+                        processes.push((carrier.id, pid, birth));
+                    }
+                }
+            }
+        }
+    }
     if processes.is_empty() {
         return Ok(None);
     }
     store.append_interrupt(&task.id).await?;
-    for process in &processes {
-        if let Some((pid, birth)) = process.pid.zip(process.os_started_at) {
-            if crate::process::os_process::process_identity_evidence(pid, birth)
-                == ProcessIdentityEvidence::Live
-            {
-                // SAFETY: the pid was just proven to be the recorded Process.
-                unsafe {
-                    libc::kill(pid as i32, libc::SIGTERM);
-                }
+    for &(_, pid, birth) in &processes {
+        if crate::process::os_process::process_identity_evidence(pid, birth)
+            == ProcessIdentityEvidence::Live
+        {
+            // SAFETY: the pid was just proven to be the recorded Process.
+            unsafe {
+                libc::kill(pid as i32, libc::SIGTERM);
             }
         }
     }
@@ -533,8 +614,11 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
     loop {
         let running: Vec<String> = processes
             .iter()
-            .filter(|process| live(process))
-            .map(|process| process.id.to_string())
+            .filter(|&&(_, pid, birth)| {
+                crate::process::os_process::process_identity_evidence(pid, birth)
+                    == ProcessIdentityEvidence::Live
+            })
+            .map(|(id, _, _)| id.to_string())
             .collect();
         if running.is_empty() {
             return Ok(Some(StoppedGraph { step }));
@@ -726,22 +810,24 @@ pub async fn arriving_task(
 #[derive(Debug)]
 pub struct Received {
     pub session: Option<LfSession>,
-    pub receipt: Option<ArrivalReceipt>,
+    pub receipt: Option<MoveReceipt>,
 }
 
 /// Check out the moved branch in a worktree of this repository, admit the
 /// same Session there and place its transcript where its provider resumes it.
-/// A moved Task is taken in first: its claim, its checkout on the carried
-/// branch and its Graph.
+/// For a moved Task, filesystem staging (worktree, scratch, and transcript
+/// files) runs first with zero SQLite writes, Session admission runs next, and
+/// ownership, Workspace placement, Run, steers, pause/auto/open state, and the
+/// arrival receipt commit together in one SQLite transaction.
 pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
-    let Some(task) = moved.task.as_ref() else {
+    let Some(moved_task) = moved.task.as_ref() else {
         return Ok(Received {
-            session: receive_move(store, moved).await?,
+            session: receive_session_only(store, moved).await?,
             receipt: None,
         });
     };
-    let (task, move_id) = (task.task_id.clone(), task.move_id.clone());
-    let _cleanup = crate::ops::task::pause::cleanup_lock(&task)?;
+    let (task_id, move_id) = (moved_task.task_id.clone(), moved_task.move_id.clone());
+    let _cleanup = crate::ops::task::pause::cleanup_lock(&task_id)?;
     // After a lost reply the Task may already have run here.
     // Acknowledge the original arrival without reapplying its settings.
     if let Some(receipt) = store.sqlite.move_arrival(&move_id)? {
@@ -749,73 +835,227 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
             Some(session) => store.session(&session.id).await?,
             None => None,
         };
+        let continue_stopped = continue_stopped_for_duplicate(&store.sqlite, moved_task)?;
         return Ok(Received {
             session,
-            receipt: Some(receipt),
+            receipt: Some(MoveReceipt {
+                receipt,
+                continue_stopped,
+            }),
         });
     }
-    let from = moved.from_machine_id.clone();
-    let session = receive_move(store, moved).await?;
-    // A failed transcript import must leave the checked move available for retry.
-    let receipt = store.sqlite.record_arrival_here(&task, &move_id, &from)?;
+
+    let repo = repository(store, &moved).await?;
+    let main = crate::git::worktrees::main_repo_root(&repo)?;
+    let existing_task = arriving_task(store, &main, &task_id, &moved_task.identifier).await?;
+
+    // Phase 1: Pure filesystem staging (zero SQLite writes).
+    let staged_checkout = match &moved.checkout {
+        Some(checkout) => {
+            let source = crate::ops::task::remote::TaskSource {
+                branch: checkout.branch.clone(),
+                commit: checkout.commit.clone(),
+                task_id: moved_task.task_id.clone(),
+                identifier: moved_task.identifier.clone(),
+            };
+            let staged =
+                crate::ops::task::stage_moved_task_checkout(store, &main, &existing_task, &source)
+                    .await?;
+            if let Some(scratch) = &checkout.scratch {
+                crate::git::scratch::write_scratch(&staged.worktree, scratch)?;
+            }
+            Some(staged)
+        }
+        None => None,
+    };
+    let session_cwd = match (&moved.session, &staged_checkout, &existing_task.worktree) {
+        (Some(_), Some(staged), _) => Some(staged.worktree.clone()),
+        (Some(_), None, Some(worktree)) => Some(worktree.clone()),
+        (Some(_), None, None) => {
+            bail!(
+                "Task {} arrived without a checkout",
+                existing_task.identifier
+            )
+        }
+        (None, _, _) => None,
+    };
+    let placed_provider = match (&moved.session, &moved.history, &session_cwd) {
+        (Some(moved_session), Some(history), Some(cwd)) => {
+            match moved_session.provider.as_deref() {
+                Some(provider) => stage_transcript_files(&store.sqlite, provider, history, cwd)?,
+                None => None,
+            }
+        }
+        _ => None,
+    };
+
+    // Phase 2: Idempotent Session admission + provider conversation/log setup.
+    // Must precede receipt commit so primary-session conflicts fail cleanly.
+    let session = match (&moved.session, &session_cwd) {
+        (Some(moved_session), Some(cwd)) => {
+            let canonical = crate::repository::discover(cwd)?;
+            let session =
+                admit(store, moved_session, Some(&existing_task), cwd, &canonical).await?;
+            Some(
+                finalize_history(
+                    store,
+                    session,
+                    moved_session.provider.as_deref(),
+                    moved.history.as_ref(),
+                    placed_provider,
+                )
+                .await?,
+            )
+        }
+        _ => None,
+    };
+
+    // Phase 3: Single atomic SQLite arrival commit.
+    let saved_graph = moved_task
+        .graph
+        .as_ref()
+        .map(crate::store::task_work::saved_graph_record)
+        .transpose()?;
+    let checkout_commit = staged_checkout.as_ref().map(|staged| match &staged.commit {
+        crate::ops::task::StagedMovedCheckoutCommit::Place { workspace_slug, pr } => {
+            loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Place {
+                worktree: &staged.worktree,
+                workspace_slug,
+                pr,
+            }
+        }
+        crate::ops::task::StagedMovedCheckoutCommit::Restored => {
+            loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Restored
+        }
+    });
+    let current_process = crate::journal::current_lf_process_id();
+    let arrival = crate::store::ownership::arrive_moved_task(
+        &store.sqlite,
+        &loopflow_storage::sqlite::work_moves::MovedTaskArrival {
+            task: &moved_task.task_id,
+            move_id: &moved_task.move_id,
+            from: &moved.from_machine_id,
+            ownership_marker: &moved_task.ownership_marker,
+            checkout: checkout_commit,
+            paused: moved_task.paused.as_ref(),
+            auto: moved_task.auto.as_ref(),
+            open_at: moved_task.open_at,
+            steers: &moved_task.steers,
+            graph: saved_graph.as_ref(),
+            by: current_process.as_ref(),
+        },
+    )?;
+    if !arrival.already_arrived
+        && matches!(
+            staged_checkout.as_ref().map(|staged| &staged.commit),
+            Some(crate::ops::task::StagedMovedCheckoutCommit::Place { .. })
+        )
+    {
+        crate::ops::task_ownership::assert_assignee(&store.sqlite, &main, &moved_task.task_id)
+            .await;
+    }
+    let continue_stopped = if arrival.already_arrived {
+        continue_stopped_for_duplicate(&store.sqlite, moved_task)?
+    } else {
+        moved_task.paused.is_none() && moved_task.stopped.is_some()
+    };
     Ok(Received {
         session,
-        receipt: Some(receipt),
+        receipt: Some(MoveReceipt {
+            receipt: arrival.receipt,
+            continue_stopped,
+        }),
     })
 }
 
-async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSession>> {
+fn continue_stopped_for_duplicate(store: &SqliteStore, moved_task: &MovedTask) -> Result<bool> {
+    if moved_task.paused.is_some() || moved_task.stopped.is_none() {
+        return Ok(false);
+    }
+    let Some(graph) = &moved_task.graph else {
+        return Ok(false);
+    };
+    let here = crate::store::machines::local_machine(store)?.id;
+    let latest_is_this_move = store
+        .task_arrival_on(&moved_task.task_id, &here)?
+        .is_some_and(|latest| latest.move_id == moved_task.move_id);
+    if !latest_is_this_move {
+        return Ok(false);
+    }
+    let saved = crate::store::task_work::saved_graph_record(graph)?;
+    Ok(store.moved_run_awaiting_continuation(&moved_task.task_id, &saved)?)
+}
+
+async fn receive_session_only(store: &SharedStore, moved: Move) -> Result<Option<LfSession>> {
     let repo = repository(store, &moved).await?;
     let main = crate::git::worktrees::main_repo_root(&repo)?;
-    let task = match &moved.task {
-        Some(task) => Some(take_in_task(store, &main, task, moved.checkout.as_ref()).await?),
-        None => None,
-    };
     let Some(moved_session) = &moved.session else {
         return Ok(None);
     };
-    let cwd = match (&task, &moved.checkout) {
-        (Some(task), _) => task
-            .worktree
-            .clone()
-            .ok_or_else(|| anyhow!("Task {} arrived without a checkout", task.identifier))?,
-        (None, Some(checkout)) => {
-            let sqlite = store.sqlite.clone();
-            let checkout = checkout.clone();
-            crate::journal::request::spawn_blocking(move || check_out(&sqlite, &main, &checkout))
-                .await??
+    let Some(checkout) = &moved.checkout else {
+        bail!("Session {} moved without its checkout", moved_session.id);
+    };
+    let sqlite = store.sqlite.clone();
+    let checkout = checkout.clone();
+    let cwd = crate::journal::request::spawn_blocking(move || check_out(&sqlite, &main, &checkout))
+        .await??;
+    let placed_provider = match (&moved.history, moved_session.provider.as_deref()) {
+        (Some(history), Some(provider)) => {
+            stage_transcript_files(&store.sqlite, provider, history, &cwd)?
         }
-        (None, None) => bail!("Session {} moved without its checkout", moved_session.id),
+        _ => None,
     };
     let canonical = crate::repository::discover(&cwd)?;
-    let session = admit(store, moved_session, task.as_ref(), &cwd, &canonical).await?;
-    let (Some(history), Some(provider)) = (&moved.history, moved_session.provider.as_deref())
-    else {
-        return Ok(Some(session));
-    };
+    let session = admit(store, moved_session, None, &cwd, &canonical).await?;
+    finalize_history(
+        store,
+        session,
+        moved_session.provider.as_deref(),
+        moved.history.as_ref(),
+        placed_provider,
+    )
+    .await
+    .map(Some)
+}
+
+fn stage_transcript_files(
+    store: &SqliteStore,
+    provider: &str,
+    history: &MovedHistory,
+    cwd: &Path,
+) -> Result<Option<Provider>> {
     let Some(harness) = HarnessKind::parse(provider) else {
         bail!("unknown provider {provider}");
     };
-    let placed = match provider.parse::<Provider>() {
+    match provider.parse::<Provider>() {
         Ok(native) => {
-            let home = crate::transcript::conversation_home(
-                &store.sqlite,
-                native,
-                &history.agent_session_id,
-            )?
-            .unwrap_or_else(|| crate::transcript::native_home(native));
+            let home =
+                crate::transcript::conversation_home(store, native, &history.agent_session_id)?
+                    .unwrap_or_else(|| crate::transcript::native_home(native));
             let base = match native {
-                Provider::Claude => loopflow_harness::transcript::live::claude_project(&home, &cwd),
+                Provider::Claude => loopflow_harness::transcript::live::claude_project(&home, cwd),
                 _ => home,
             };
             for file in &history.files {
                 file.write(&base)?;
             }
-            readable(harness, &base, &history.files).then_some(native)
+            Ok(readable(harness, &base, &history.files).then_some(native))
         }
-        Err(_) => None,
+        Err(_) => Ok(None),
+    }
+}
+
+async fn finalize_history(
+    store: &SharedStore,
+    session: LfSession,
+    provider: Option<&str>,
+    history: Option<&MovedHistory>,
+    placed_provider: Option<Provider>,
+) -> Result<LfSession> {
+    let (Some(history), Some(provider)) = (history, provider) else {
+        return Ok(session);
     };
-    let Some(native) = placed else {
+    let Some(native) = placed_provider else {
         // This Machine's provider cannot read the transcript, or the harness
         // keeps none that moves: a fresh conversation starts from its log.
         let request =
@@ -823,9 +1063,7 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
         let mut next = session;
         next.skill = None;
         next.request = Some(request);
-        return crate::ops::session::append_input(store, next)
-            .await
-            .map(Some);
+        return crate::ops::session::append_input(store, next).await;
     };
     provider_conversation::select(
         store,
@@ -835,7 +1073,6 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
         None,
     )
     .await
-    .map(Some)
 }
 
 /// This Machine's checkout of the moved repository.
@@ -861,68 +1098,6 @@ async fn repository(store: &SharedStore, moved: &Move) -> Result<PathBuf> {
         .as_ref()
         .map(|checkout| checkout.origin.as_str());
     crate::repository::location::checkout_of(&store.sqlite, &repository, origin)
-}
-
-/// This Machine owns the Task from here: the move's claim, then its checkout of
-/// the carried branch, then its auto mark and its Graph where it stood.
-async fn take_in_task(
-    store: &SharedStore,
-    main: &Path,
-    moved: &MovedTask,
-    checkout: Option<&MovedCheckout>,
-) -> Result<Task> {
-    let name = &moved.identifier;
-    arriving_task(store, main, &moved.task_id, name).await?;
-    // Publish the new claim only after replacing the old carrier. Recovery
-    // could otherwise restart the graph this Machine owned before the move.
-    store
-        .sqlite
-        .place_moved_task_pause(&moved.task_id, moved.paused.as_ref())?;
-    store
-        .sqlite
-        .place_moved_task_auto(&moved.task_id, moved.auto.as_ref())?;
-    store
-        .sqlite
-        .place_moved_task_open(&moved.task_id, moved.open_at)?;
-    store
-        .sqlite
-        .place_moved_task_steers(&moved.task_id, &moved.steers)?;
-    if let Some(graph) = &moved.graph {
-        crate::store::task_work::place_moved_task_graph(
-            &store.sqlite,
-            &moved.task_id,
-            graph,
-            crate::journal::current_lf_process_id().as_ref(),
-        )?;
-    }
-    crate::store::ownership::ingest_ownership_marker(
-        &store.sqlite,
-        &moved.task_id,
-        &moved.ownership_marker,
-    )?;
-    if let Some(checkout) = checkout {
-        let source = crate::ops::task::remote::TaskSource {
-            branch: checkout.branch.clone(),
-            commit: checkout.commit.clone(),
-            task_id: moved.task_id.clone(),
-            identifier: moved.identifier.clone(),
-        };
-        let main = main.to_path_buf();
-        // Task preparation runs its own runtime; it cannot nest in this one.
-        let placed = std::thread::scope(|scope| {
-            scope
-                .spawn(|| crate::ops::task::check_out_moved_task(&main, source))
-                .join()
-                .expect("Task checkout thread panicked")
-        })?;
-        if let Some(scratch) = &checkout.scratch {
-            crate::git::scratch::write_scratch(placed.worktree()?, scratch)?;
-        }
-    }
-    store
-        .get_task(&moved.task_id)
-        .await?
-        .ok_or_else(|| anyhow!("Task {name} disappeared while it arrived"))
 }
 
 /// Whether the placed transcript reads as turns here. A provider version this
@@ -1093,5 +1268,150 @@ mod tests {
         assert!(serde_json::from_slice::<Move>(&bytes).is_err());
         let task = Move::decode(&bytes).unwrap().task.unwrap();
         assert_eq!(task.steers, moved.task.unwrap().steers[..1]);
+    }
+
+    #[test]
+    fn legacy_move_decode_derives_deterministic_valid_move_id() {
+        let mut released: Value = serde_json::from_str(FIXTURE).unwrap();
+        released["task"].as_object_mut().unwrap().remove("move_id");
+        let bytes = serde_json::to_vec(&released).unwrap();
+        let first = Move::decode(&bytes).unwrap().task.unwrap().move_id;
+        let second = Move::decode(&bytes).unwrap().task.unwrap().move_id;
+        assert_eq!(first, second);
+        assert!(loopflow_model::durable::MoveId::parse(first.as_str()).is_ok());
+
+        released["task"]["ownership_marker"] = Value::String("different-claim".into());
+        let other = Move::decode(&serde_json::to_vec(&released).unwrap())
+            .unwrap()
+            .task
+            .unwrap()
+            .move_id;
+        assert_ne!(first, other);
+    }
+
+    #[test]
+    fn move_receipt_round_trips_and_decodes_legacy_five_key_receipt() {
+        const RECEIPT_FIXTURE: &str =
+            include_str!("../../../../../tests/fixtures/dto/move_receipt.json");
+        let reply: super::MoveReceipt = serde_json::from_str(RECEIPT_FIXTURE).unwrap();
+        let encoded = serde_json::to_vec(&reply).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<super::MoveReceipt>(&encoded).unwrap(),
+            reply
+        );
+        // Released callers decoding bare ArrivalReceipt ignore `continue_stopped`.
+        assert_eq!(
+            serde_json::from_slice::<super::ArrivalReceipt>(&encoded).unwrap(),
+            reply.receipt
+        );
+        assert_eq!(
+            super::MoveReceipt::decode(&encoded).unwrap(),
+            (reply.receipt.clone(), Some(true))
+        );
+
+        // Bare 5-key ArrivalReceipt from a released receiver fails strict parsing
+        // but decodes through `MoveReceipt::decode` with `continue_stopped: None`.
+        let bare = serde_json::to_vec(&reply.receipt).unwrap();
+        assert!(serde_json::from_slice::<super::MoveReceipt>(&bare).is_err());
+        assert_eq!(
+            super::MoveReceipt::decode(&bare).unwrap(),
+            (reply.receipt.clone(), None)
+        );
+
+        // Malformed `continue_stopped` or missing ArrivalReceipt fields must fail.
+        let mut null_flag: Value = serde_json::from_str(RECEIPT_FIXTURE).unwrap();
+        null_flag["continue_stopped"] = Value::Null;
+        assert!(super::MoveReceipt::decode(&serde_json::to_vec(&null_flag).unwrap()).is_err());
+
+        let mut missing_move_id: Value = serde_json::from_slice(&bare).unwrap();
+        missing_move_id.as_object_mut().unwrap().remove("move_id");
+        assert!(
+            super::MoveReceipt::decode(&serde_json::to_vec(&missing_move_id).unwrap()).is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn stop_graphs_stops_live_unregistered_carrier_from_primary_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let sqlite = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let store: crate::store::SharedStore =
+            std::sync::Arc::new(crate::store::Store::from_sqlite_for_test(sqlite));
+        let repo = loopflow_storage::test_fixture::repository(&store.sqlite, "/repo");
+        let task = store
+            .sqlite
+            .create_task(&loopflow_storage::work::task::NewTask {
+                parent_task_id: None,
+                id: loopflow_model::durable::TaskId::new(),
+                repository_id: repo,
+                project_id: None,
+                title: "Unregistered carrier".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let skill = |name: &str| {
+            serde_json::json!({
+                "Skill": {
+                    "skill": { "name": name },
+                    "id": null,
+                    "human": false,
+                    "returns": null,
+                    "sources": []
+                }
+            })
+        };
+        let graph: crate::task_graph::CapturedGraph = serde_json::from_value(serde_json::json!({
+            "name": "proof",
+            "steps": [skill("explore"), skill("implement")]
+        }))
+        .unwrap();
+        let cursor = crate::graph::runner::ExecutionCursor {
+            index: 1,
+            ..Default::default()
+        };
+        let carrier_id = loopflow_model::id::LfProcessId::new();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let birth = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        crate::store::task_work::place_moved_task_graph(
+            &store.sqlite,
+            &task.id,
+            &crate::store::task_work::TaskGraphRecord {
+                breakpoint: None,
+                graph,
+                step: "explore".into(),
+                run_start: Some(cursor),
+            },
+            Some(&carrier_id),
+        )
+        .unwrap();
+        {
+            let conn = store.sqlite.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE runs SET run_pid=?2, run_os_started_at=?3
+                 WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
+                rusqlite::params![task.id.as_str(), pid, birth],
+            )
+            .unwrap();
+        }
+        assert!(store.sqlite.task_graphs(&task.id).unwrap().is_empty());
+
+        let stopped = super::stop_graphs(&store, &task).await.unwrap();
+        let _ = child.wait();
+        assert_eq!(
+            stopped,
+            Some(super::StoppedGraph {
+                step: Some("implement".into()),
+            })
+        );
+        assert_ne!(
+            crate::process::os_process::process_identity_evidence(pid, birth),
+            crate::store::ProcessIdentityEvidence::Live
+        );
     }
 }

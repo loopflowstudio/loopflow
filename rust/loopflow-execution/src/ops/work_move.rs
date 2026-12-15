@@ -236,16 +236,16 @@ async fn relay_task(
         .ok_or_else(|| anyhow!("{name} was sent as a Session, not a Task"))?;
     // A stopped Graph continues at the step it was running; one that was
     // resting stays at its step.
-    let from = moved_task
+    let stopped_step = moved_task
         .stopped
         .as_ref()
         .and_then(|stopped| stopped.step.clone());
-    let step = from
+    let step = stopped_step
         .clone()
         .or_else(|| moved_task.graph.as_ref().map(|graph| graph.step.clone()));
     if !resending {
         if moved_task.stopped.is_some() {
-            match &from {
+            match &stopped_step {
                 Some(step) => eprintln!("Stopped {name} at `{step}`"),
                 None => eprintln!("Stopped {name}'s Graph"),
             }
@@ -261,7 +261,7 @@ async fn relay_task(
             &moved_task.ownership_marker,
         )?;
     }
-    let receipt = receive(store, &moved, target.as_ref())
+    let (receipt, continue_stopped) = receive(store, &moved, target.as_ref())
         .await
         .map_err(|error| match &target {
             Some(target) => retry_task(error, name, target),
@@ -290,13 +290,25 @@ async fn relay_task(
         ""
     };
     eprintln!("Arrived on {place}{at}{carried}");
-    let stopped =
-        (moved_task.paused.is_none() && moved_task.stopped.is_some()).then(|| StoppedRun {
-            identifier: name.clone(),
-            from,
-            task: task.id.clone(),
-            place: place.clone(),
-        });
+    let should_continue = continue_stopped.unwrap_or(!resending)
+        && moved_task.paused.is_none()
+        && moved_task.stopped.is_some();
+    let from = if moved_task
+        .graph
+        .as_ref()
+        .and_then(|graph| graph.run_start.as_ref())
+        .is_some()
+    {
+        None
+    } else {
+        stopped_step
+    };
+    let stopped = should_continue.then(|| StoppedRun {
+        identifier: name.clone(),
+        from,
+        task: task.id.clone(),
+        place: place.clone(),
+    });
     Ok((
         crate::store::ownership::task_ownership(&store.sqlite, &task.id)?,
         stopped,
@@ -495,13 +507,13 @@ async fn ready(
 
 /// Receive on `target`, over SSH unless it is this Machine (`None`). Either
 /// way `lf session receive` is its own Process: a Graph it carries in arrives
-/// stopped, so this move can continue it. Returns the target's receipt for a
-/// moved Task.
+/// stopped, so this move can continue it. Returns the target's receipt and
+/// optional continuation signal for a moved Task.
 async fn receive(
     store: &SharedStore,
     moved: &Move,
     target: Option<&Machine>,
-) -> Result<Option<ArrivalReceipt>> {
+) -> Result<Option<(ArrivalReceipt, Option<bool>)>> {
     let args = ["session", "receive", "--receipt"].map(String::from);
     let input = serde_json::to_vec(moved)?;
     let output = match target {
@@ -513,7 +525,7 @@ async fn receive(
     if moved.task.is_none() {
         return Ok(None);
     }
-    serde_json::from_slice(&output)
+    packet::MoveReceipt::decode(&output)
         .map(Some)
         .context("read the arrival receipt")
 }

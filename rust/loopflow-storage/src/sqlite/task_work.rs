@@ -639,6 +639,49 @@ fn member_graphs(tx: &rusqlite::Connection, task: &TaskId) -> StoreResult<Vec<Me
         .collect())
 }
 
+pub(super) fn place_moved_graph_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    record: &SavedTaskGraphRecord,
+    by: Option<&LfProcessId>,
+) -> StoreResult<()> {
+    super::runs::admit_in(tx, task, &record.graph, &record.step, true)?;
+    if let Some(cursor) = &record.run_start {
+        let carrier = by.cloned().unwrap_or_else(LfProcessId::new);
+        tx.execute(
+            "UPDATE runs SET run_start=?2,lf_process_id=?3
+             WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
+            rusqlite::params![task.as_str(), cursor, carrier],
+        )?;
+        // `run_carrier_start_from_process` copies the live receiving process's
+        // PID if `carrier` is an open row in `processes`. Clear it atomically
+        // so the arrived Run stays stopped until continuation runs once and
+        // `run_recovery` never races `relay_task`.
+        tx.execute(
+            "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=NULL
+             WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL
+               AND (run_pid IS NOT NULL OR run_os_started_at IS NOT NULL OR run_died_at IS NOT NULL)",
+            [task.as_str()],
+        )?;
+    }
+    if let Some(payload) = &record.breakpoint {
+        super::runs::park_in(tx, task, payload)?;
+    }
+    Ok(())
+}
+
+pub(super) fn place_moved_auto_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    mark: Option<&Auto>,
+) -> StoreResult<()> {
+    match mark {
+        Some(mark) => write_auto_in(conn, task, mark, "REPLACE")?,
+        None => conn.execute("DELETE FROM task_auto WHERE task_id=?1", [task.as_str()])?,
+    };
+    Ok(())
+}
+
 impl SqliteStore {
     /// The Task whose checkout is the Git worktree holding `dir` on this
     /// Machine; two Tasks recorded on one root resolve to the lower id. Work
@@ -845,8 +888,10 @@ impl SqliteStore {
     }
 
     /// Take up a Graph that moved here. A Task on a run stays on it, carried
-    /// by `by`, the receiving Process: it ends with the move, so the run reads
-    /// as stopped and the next `lf task run` starts it again where it stopped.
+    /// by `by`, or a freshly minted arrival carrier ID if none is active: it
+    /// leaves `run_pid` and `run_died_at` unset so recovery never races
+    /// continuation and the next `lf task run` continues where it stopped.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn place_moved_task_graph(
         &self,
         task: &TaskId,
@@ -855,29 +900,16 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        super::runs::admit_in(&tx, task, &record.graph, &record.step, true)?;
-        if let Some((cursor, by)) = record.run_start.as_ref().zip(by) {
-            tx.execute(
-                "UPDATE runs SET run_start=?2,lf_process_id=?3
-                 WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
-                rusqlite::params![task.as_str(), cursor, by],
-            )?;
-        }
-        if let Some(payload) = &record.breakpoint {
-            super::runs::park_in(&tx, task, payload)?;
-        }
+        place_moved_graph_in(&tx, task, record, by)?;
         tx.commit()?;
         Ok(())
     }
 
     /// A Task that moved here holds the auto mark it left with, or none.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn place_moved_task_auto(&self, task: &TaskId, mark: Option<&Auto>) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        match mark {
-            Some(mark) => write_auto_in(&conn, task, mark, "REPLACE")?,
-            None => conn.execute("DELETE FROM task_auto WHERE task_id=?1", [task.as_str()])?,
-        };
-        Ok(())
+        place_moved_auto_in(&conn, task, mark)
     }
 
     /// Take up `graph` for the Task as it is defined now, at `start`. It

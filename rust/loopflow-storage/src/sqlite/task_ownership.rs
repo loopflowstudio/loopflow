@@ -979,6 +979,23 @@ pub(super) fn hand_back_in(
     Ok(Some(tasks))
 }
 
+pub(super) fn ingest_task_marker_in(
+    conn: &Connection,
+    task: &TaskId,
+    marker: &str,
+    me: &OwnershipFacts,
+) -> StoreResult<bool> {
+    let mut names = me.declared_machines.clone();
+    names.insert(
+        me.scope.placement.local_machine.clone(),
+        me.local_label.clone(),
+    );
+    let Some(entry) = parse_marker(marker).filter(|entry| entry.task_id == *task) else {
+        return Ok(false);
+    };
+    ingest_entry_in(conn, task, entry, None, &names)
+}
+
 impl SqliteStore {
     /// This Machine belongs to the person `id` names, as their planning
     /// tracker knows them; `name` is how they are shown.
@@ -1141,15 +1158,7 @@ impl SqliteStore {
         if !me.matches_task_in(&tx, task)? {
             return Ok(None);
         }
-        let mut names = me.declared_machines.clone();
-        names.insert(
-            me.scope.placement.local_machine.clone(),
-            me.local_label.clone(),
-        );
-        let Some(entry) = parse_marker(marker).filter(|entry| entry.task_id == *task) else {
-            return Ok(Some(false));
-        };
-        let inserted = ingest_entry_in(&tx, task, entry, None, &names)?;
+        let inserted = ingest_task_marker_in(&tx, task, marker, me)?;
         tx.commit()?;
         Ok(Some(inserted))
     }

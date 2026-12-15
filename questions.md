@@ -87,3 +87,7 @@ Keep the held and normal startup policy unchanged. Use the same device and inode
 ## Held reader QA
 
 The private Doctor discrepancy reproduces through the documented CLI on a disposable 165-entry ledger. Treat the incorrect success exit as a verification bug in this QA pass. Report the pending migration while held and retain normal private migration on read. Use the launcher's `lf page show` spelling for presentation. No installs, service changes or real store copies.
+
+## Sync onto 3c1def20e6
+
+Keep the CLI hold check above both offline repository repair and Task launch. A held Machine refuses both commands. The Personal replica QA walk uses the ordinary private server.

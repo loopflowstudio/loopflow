@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One keyboard selection and scroll position for search and held switching.
 public struct PaletteShell: View {
-    public struct Row {
+    public struct Row: Equatable, Sendable {
         let title: String
         let symbol: String
         let detail: String
@@ -50,11 +50,19 @@ public struct PaletteShell: View {
                         ScrollView {
                             LazyVStack(spacing: 0) {
                                 ForEach(rows.indices, id: \.self) { index in
-                                    row(rows[index], index: index)
+                                    PaletteRowView(
+                                        item: rows[index],
+                                        index: index,
+                                        selected: index == selection,
+                                        choose: choose
+                                    )
+                                    .equatable()
                                 }
                             }
                         }
-                        .onChange(of: selection, initial: true) { _, index in proxy.scrollTo(index) }
+                        .onChange(of: selection, initial: true) { _, index in
+                            if rows.count > 10 { proxy.scrollTo(index) }
+                        }
                     }
                     .frame(height: CGFloat(min(rows.count, 10)) * HitTarget.comfortable)
                 }
@@ -71,10 +79,21 @@ public struct PaletteShell: View {
         }
         .font(Typography.text)
     }
+}
 
-    private func row(_ item: Row, index: Int) -> some View {
-        let selected = index == selection
-        return Button { choose(index) } label: {
+private struct PaletteRowView: View, Equatable {
+    let item: PaletteShell.Row
+    let index: Int
+    let selected: Bool
+    let choose: (Int) -> Void
+    @Environment(\.palette) private var palette
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item && lhs.index == rhs.index && lhs.selected == rhs.selected
+    }
+
+    var body: some View {
+        Button { choose(index) } label: {
             HStack(spacing: Spacing.sm) {
                 Image(systemName: item.symbol).frame(width: HitTarget.minimum)
                 Text(verbatim: item.title).truncationMode(.middle)

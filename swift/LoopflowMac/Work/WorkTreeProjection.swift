@@ -150,6 +150,48 @@ struct ASCIISearchBuffer: Sendable {
         return start..<bytes.count
     }
 
+    mutating func appendJoined(
+        _ p1: String,
+        _ p2: String,
+        _ p3: String? = nil,
+        _ p4: String? = nil,
+        _ p5: String? = nil,
+        separator: UInt8 = 0x20
+    ) -> Range<Int>? {
+        let start = bytes.count
+        guard appendASCII(p1) else {
+            bytes.removeSubrange(start..<bytes.count)
+            return nil
+        }
+        bytes.append(separator)
+        guard appendASCII(p2) else {
+            bytes.removeSubrange(start..<bytes.count)
+            return nil
+        }
+        if let p3 {
+            bytes.append(separator)
+            guard appendASCII(p3) else {
+                bytes.removeSubrange(start..<bytes.count)
+                return nil
+            }
+        }
+        if let p4 {
+            bytes.append(separator)
+            guard appendASCII(p4) else {
+                bytes.removeSubrange(start..<bytes.count)
+                return nil
+            }
+        }
+        if let p5 {
+            bytes.append(separator)
+            guard appendASCII(p5) else {
+                bytes.removeSubrange(start..<bytes.count)
+                return nil
+            }
+        }
+        return start..<bytes.count
+    }
+
     func contains(_ needle: [UInt8], in range: Range<Int>) -> Bool {
         guard !needle.isEmpty, range.count >= needle.count else { return false }
         return bytes.withUnsafeBufferPointer { hayBuf in

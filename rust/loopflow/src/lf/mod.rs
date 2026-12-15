@@ -3321,6 +3321,64 @@ mod tests {
     }
 
     #[test]
+    fn install_hold_only_applies_to_updates_and_promotion() {
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_INSTALL_HOLD"]);
+        let parse = |args: &[&str]| -> Result<_, clap::Error> {
+            let args = ["lf", "self", "install"]
+                .into_iter()
+                .chain(args.iter().copied());
+            let cli = Cli::try_parse_from(args).unwrap().checked()?;
+            let Some(Commands::Self_ {
+                cmd: SelfCommand::Install { hold, cmd, .. },
+            }) = cli.command
+            else {
+                panic!("expected install")
+            };
+            Ok((hold, cmd))
+        };
+
+        assert!(matches!(parse(&[]), Ok((false, None))));
+        assert!(matches!(parse(&["--hold"]), Ok((true, None))));
+        assert!(matches!(
+            parse(&["promote", "--hold", "--cli-target", "/old/lf"]),
+            Ok((true, Some(InstallCommand::Promote { .. })))
+        ));
+
+        // a9c2ac935 forwards the environment to every installer subprocess.
+        std::env::set_var("LF_INSTALL_HOLD", "1");
+        assert!(matches!(parse(&[]), Ok((true, None))));
+        assert!(matches!(
+            parse(&["promote", "--cli-target", "/old/lf", "--sync-skills"]),
+            Ok((
+                true,
+                Some(InstallCommand::Promote {
+                    sync_skills: true,
+                    ..
+                })
+            ))
+        ));
+        for command in [
+            &["server"][..],
+            &["preflight"],
+            &["schedule"],
+            &["adopt"],
+            &["recover-switch"],
+            &["advance-switch", "--switch", "fixture"],
+        ] {
+            assert!(matches!(parse(command), Ok((false, Some(_)))));
+            for args in [
+                [&["--hold"], command].concat(),
+                [command, &["--hold"]].concat(),
+            ] {
+                let error = parse(&args).unwrap_err();
+                assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+                assert!(error.to_string().contains("--hold"));
+            }
+        }
+    }
+
+    #[test]
     fn install_exposes_refresh_and_schedule_but_hides_transaction_commands() {
         let mut command = Cli::command();
         let installation = command.find_subcommand_mut("self").unwrap();

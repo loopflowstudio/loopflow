@@ -57,48 +57,43 @@ pub fn report() -> Result<DoctorReport> {
         Some(error) => Check::fail("store", error.clone()),
         None => Check::ok("store", "selected database is compatible with this build"),
     }];
-    // The cutover audit must not run external diagnostics (Git, process
-    // inspection, etc.) on behalf of a held server.
-    let hold = loopflow_execution::installation::server::held_since(
-        &loopflow_execution::store::lf_home_dir(),
-    );
-    let check = match hold {
-        Ok(None) => None,
-        Ok(Some(since)) => Some(Check::warn("verification-hold", format!(
-            "Machine is held for store verification since {since}. Run `lf server resume` to start effects"
-        ))),
-        Err(error) => Some(Check::fail("verification-hold", format!("Cannot read verification hold: {error:#}"))),
-    };
-    if let Some(check) = check {
-        checks.push(check);
-        return Ok(DoctorReport {
-            store: store_report,
-            checks,
-        });
+    let home = loopflow_execution::store::lf_home_dir();
+    // Held verification must skip external diagnostics, including Git and process inspection.
+    match loopflow_execution::installation::server::held_since(&home) {
+        Ok(None) => checks.extend(machine_checks(&database_path, &home)),
+        Ok(Some(since)) => checks.push(Check::warn(
+            "verification-hold",
+            format!("Machine is held for store verification since {since}. Run `lf server resume` to start effects"),
+        )),
+        Err(error) => checks.push(Check::fail(
+            "verification-hold",
+            format!("Cannot read verification hold: {error:#}"),
+        )),
     }
-    // Binary freshness remains useful when the store cannot open.
-    checks.extend(check_installation(&database_path));
-    checks.push(check_history(
-        &database_path,
-        time::OffsetDateTime::now_utc().unix_timestamp(),
-    ));
-    checks.push(check_running_binaries());
-    checks.push(check_strays(&database_path));
-    checks.push(check_binary_freshness());
-    checks.push(check_contention(
-        &loopflow_execution::diagnostic_log::log_path(),
-        time::OffsetDateTime::now_utc().unix_timestamp() - CONTENTION_WINDOW_SECONDS,
-    ));
-    checks.push(loopflow_execution::desktop_exits::check());
-    checks.push(check_ptys());
-    checks.push(loopflow_execution::disk::doctor_check(
-        &loopflow_execution::store::lf_home_dir(),
-        dirs::home_dir().as_deref(),
-    ));
     Ok(DoctorReport {
         store: store_report,
         checks,
     })
+}
+
+fn machine_checks(database_path: &Path, home: &Path) -> Vec<Check> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let mut checks = check_installation(database_path);
+    checks.push(check_history(database_path, now));
+    checks.push(check_running_binaries());
+    checks.push(check_strays(database_path));
+    checks.push(check_binary_freshness());
+    checks.push(check_contention(
+        &loopflow_execution::diagnostic_log::log_path(),
+        now - CONTENTION_WINDOW_SECONDS,
+    ));
+    checks.push(loopflow_execution::desktop_exits::check());
+    checks.push(check_ptys());
+    checks.push(loopflow_execution::disk::doctor_check(
+        home,
+        dirs::home_dir().as_deref(),
+    ));
+    checks
 }
 
 const RUNNING: &str = "lf-binaries";

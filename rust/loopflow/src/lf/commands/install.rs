@@ -53,10 +53,7 @@ pub fn run(
     json: bool,
 ) -> Result<()> {
     let private_bin = select_private_bin()?;
-    if hold
-        && private_bin.is_some()
-        && matches!(command, None | Some(InstallCommand::Promote { .. }))
-    {
+    if hold && private_bin.is_some() {
         anyhow::bail!(
             "private installs only copy the CLI. Use `lf server hold` in the selected Home"
         );
@@ -2045,7 +2042,7 @@ fn resume_switch_app(receipt: &loopflow_execution::installation::SwitchReceipt) 
         .store
         .parent()
         .context("switch store has no Machine home")?;
-    if installation::server::start_mode(home)? == installation::server::ServerStart::Held {
+    if installation::server::start_mode(home)? == installation::server::StartMode::Held {
         return Ok(());
     }
     let app = receipt

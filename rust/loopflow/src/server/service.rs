@@ -37,7 +37,7 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::installation::server::{start_mode, ServerStart, HELD};
+use loopflow_execution::installation::server::{start_mode, StartMode, HELD};
 use loopflow_execution::machine::client::PeerScope;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
@@ -145,7 +145,7 @@ pub(super) struct LocalAuthority {
 
 /// State shared by every carrier for one running server.
 pub(super) struct Server {
-    mode: ServerStart,
+    mode: StartMode,
     instance: Arc<str>,
     executable_sha256: String,
     pub(super) identity: Identity,
@@ -162,7 +162,7 @@ pub(super) struct Server {
 
 impl Server {
     fn new(
-        mode: ServerStart,
+        mode: StartMode,
         instance: Arc<str>,
         executable_sha256: String,
         terminals: Option<Arc<Registry>>,
@@ -191,7 +191,7 @@ impl Server {
     #[cfg(test)]
     pub(super) fn fixture() -> Arc<Self> {
         Self::new(
-            ServerStart::Normal,
+            StartMode::Normal,
             "incarnation".into(),
             "fixture".into(),
             None,
@@ -365,7 +365,7 @@ pub(super) async fn run(
     loopflow_execution::installation::authorize_server_start(&executable_sha256)?;
     loopflow_storage::instrumentation::enable_request_tracing();
     let mode = start_mode(&home)?;
-    let normal = mode == ServerStart::Normal;
+    let normal = mode == StartMode::Normal;
     let _transcripts = normal.then(|| {
         loopflow_execution::transcript::watch::watch(&loopflow_execution::observe::Cache::shared())
     });
@@ -426,10 +426,10 @@ pub(super) async fn run(
     tokio::spawn(server.identity.clone().read_until_known(move || {
         loopflow_execution::journal::request::isolate(|| {
             let machine = match mode {
-                ServerStart::Normal => loopflow_execution::runtime::block_on(
+                StartMode::Normal => loopflow_execution::runtime::block_on(
                     loopflow_execution::machine::connection::local_machine(),
                 )?,
-                ServerStart::Held => {
+                StartMode::Held => {
                     let store = loopflow_execution::store::read_existing_registry()?
                         .context("Machine registry is unavailable")?;
                     loopflow_execution::store::machines::local_machine(&store.sqlite)?
@@ -1259,7 +1259,7 @@ pub(super) async fn session<C: Carrier>(
             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
             continue;
         }
-        let held = listed.server.mode == ServerStart::Held;
+        let held = listed.server.mode == StartMode::Held;
         if held && (listed.machine || !start.verification_read()) {
             send(lines, &error(Some(id), ErrorCode::Unavailable, HELD)).await?;
             continue;

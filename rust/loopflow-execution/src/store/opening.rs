@@ -24,11 +24,11 @@ pub fn open_read_only_validated(path: &Path) -> StoreResult<SqliteStore> {
         })?;
     // A private home normally migrates on first read. Verification must
     // leave even a missing or partially migrated database alone.
-    use crate::installation::server::{start_mode, ServerStart};
+    use crate::installation::server::{start_mode, StartMode};
     let may_apply = !shared
         && start_mode(path.parent().expect("database has a directory"))
             .map_err(|error| StoreError::InvalidData(error.to_string()))?
-            == ServerStart::Normal;
+            == StartMode::Normal;
     SqliteStore::open_read_only_validated(
         path,
         shared,

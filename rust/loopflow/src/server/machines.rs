@@ -55,8 +55,8 @@ pub(super) fn roster() -> Result<Roster> {
 }
 
 pub(crate) fn read_offline(status: Option<&[WorkExecutionStatus]>) -> Result<Value> {
-    use loopflow_execution::installation::server::{start_mode, ServerStart};
-    let pool = (start_mode(&store::lf_home_dir())? == ServerStart::Normal).then(PeerPool::default);
+    use loopflow_execution::installation::server::{start_mode, StartMode};
+    let pool = (start_mode(&store::lf_home_dir())? == StartMode::Normal).then(PeerPool::default);
     observe::Cache::shared().read_once(|| read(status, pool.as_ref(), HashMap::new))
 }
 

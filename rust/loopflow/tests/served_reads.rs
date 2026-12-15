@@ -3673,14 +3673,137 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     );
 }
 
+// A cold SSH relay goes through ensure(), just like install server.
+fn verification_relay(repo: &Path, home: &Path) -> std::process::Command {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tool = |name: &str, script: &str| {
+        let path = home.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let launcher = tool(
+        "launch",
+        &format!(
+            "echo $$ > \"$LF_HOME/pid\"\nexec '{}' \"$@\"",
+            env!("CARGO_BIN_EXE_lf")
+        ),
+    );
+    // The login shell receives HOME but no LF_* variables.
+    let probe = tool("ssh", "touch \"$HOME/unexpected-probe\"; exit 1");
+    let mut command = isolated_lf::isolated_command(repo, home);
+    command
+        .args(["server", "connect"])
+        .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
+        .env("SHELL", probe)
+        .env("LF_BIN", launcher);
+    command
+}
+
+fn check_held_peer(command: &mut std::process::Command) {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::{MIN_REVISION, REVISION};
+    use std::io::Write as _;
+
+    let mut relay = command.spawn().unwrap();
+    let input = relay.stdin.as_mut().unwrap();
+    let mut output = BufReader::new(relay.stdout.take().unwrap()).lines();
+    let mut ask = |frame: Value| -> Value {
+        writeln!(input, "{frame}").unwrap();
+        serde_json::from_str(&output.next().unwrap().unwrap()).unwrap()
+    };
+    let welcome = ask(serde_json::json!({
+        "type": "hello", "revision": REVISION, "min_revision": MIN_REVISION,
+        "client": {"kind": "machine", "platform": "test", "name": "peer", "version": "1"}
+    }));
+    assert_eq!(welcome["type"], "welcome", "{welcome}");
+    let answer = ask(serde_json::json!({
+        "type": "peer_read", "id": "p",
+        "operation": Read::MachineStateGet { status: None },
+        "repository": loopflow_model::durable::RepositoryId::new()
+    }));
+    assert_eq!(answer["code"], "unavailable", "{answer}");
+    assert!(answer["message"]
+        .as_str()
+        .unwrap()
+        .contains("lf server resume"));
+    assert!(relay.wait().unwrap().success());
+}
+
+fn check_held_requests(
+    repo: &Path,
+    peer: &loopflow_model::durable::MachineId,
+    rename: loopflow::server::wire::Operation,
+) {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::{Operation, ServerOperation};
+    use loopflow_execution::machine::client::Connection;
+
+    let mut client = Connection::open().unwrap();
+    for query in [
+        Read::ConfigCatalog {},
+        Read::MachineDoctor {},
+        Read::MachineStateGet { status: None },
+        Read::WorkList {
+            root: None,
+            depth: None,
+            include_ended: false,
+        },
+        Read::MachinesState { status: None },
+        Read::WorkspaceList {
+            work_id: None,
+            machine: None,
+        },
+        Read::SessionInventory {
+            work_id: None,
+            machine: None,
+            headless: false,
+            finished: false,
+            since: None,
+            after: None,
+            limit: 100,
+        },
+        Read::ConfigShow {
+            directory: repo.to_owned(),
+            skill: None,
+            flow: None,
+            step: None,
+        },
+    ] {
+        client
+            .query(&query)
+            .unwrap_or_else(|error| panic!("{query:?}: {error:#}"));
+    }
+    for operation in [
+        rename,
+        Operation::Server(ServerOperation::PlanSync { directory: None }),
+        Operation::Read(Read::HarnessCatalog {
+            work_id: None,
+            machine: None,
+            refresh: true,
+        }),
+        Operation::Read(Read::WorkspaceList {
+            work_id: None,
+            machine: Some(peer.clone()),
+        }),
+    ] {
+        let error = client.request(operation).unwrap_err();
+        assert!(error.to_string().contains("lf server resume"), "{error:#}");
+    }
+    let error = client
+        .subscribe(Read::MachinesState { status: None })
+        .unwrap_err();
+    assert!(error.to_string().contains("lf server resume"), "{error:#}");
+}
+
 #[test]
 fn held_server_verifies_the_store_across_ordinary_starts() {
-    use loopflow::lf::commands::{read::Read, write::Write};
-    use loopflow::server::wire::{Operation, ServerOperation, MIN_REVISION, REVISION};
+    use loopflow::lf::commands::write::Write;
+    use loopflow::server::wire::{Operation, REVISION};
     use loopflow_execution::installation::server::EpochFence;
     use loopflow_execution::machine::client::{status, Connection};
     use loopflow_model::durable::MachineId;
-    use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt;
 
     let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
@@ -3763,52 +3886,10 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
             name: "Verified".into(),
         })
     };
-    let tool = |name: &str, script: &str| {
-        let path = home.join(name);
-        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        path
-    };
-    let launcher = tool(
-        "launch",
-        &format!(
-            "echo $$ > \"$LF_HOME/pid\"\nexec '{}' \"$@\"",
-            env!("CARGO_BIN_EXE_lf")
-        ),
-    );
-    let probe = tool("ssh", "touch \"$LF_HOME/unexpected-probe\"; exit 1");
+    let mut relay = verification_relay(repo, home);
     let mut last = None;
     for _ in 0..2 {
-        // A cold SSH relay goes through ensure(), just like install server.
-        let mut relay = isolated_lf::isolated_command(repo, home)
-            .args(["server", "connect"])
-            .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
-            .env("SHELL", &probe)
-            .env("LF_BIN", &launcher)
-            .spawn()
-            .unwrap();
-        let input = relay.stdin.as_mut().unwrap();
-        let mut output = BufReader::new(relay.stdout.take().unwrap()).lines();
-        let mut ask = |frame: Value| -> Value {
-            writeln!(input, "{frame}").unwrap();
-            serde_json::from_str(&output.next().unwrap().unwrap()).unwrap()
-        };
-        let welcome = ask(serde_json::json!({
-            "type": "hello", "revision": REVISION, "min_revision": MIN_REVISION,
-            "client": {"kind": "machine", "platform": "test", "name": "peer", "version": "1"}
-        }));
-        assert_eq!(welcome["type"], "welcome", "{welcome}");
-        let answer = ask(serde_json::json!({
-            "type": "peer_read", "id": "p",
-            "operation": Read::MachineStateGet { status: None },
-            "repository": loopflow_model::durable::RepositoryId::new()
-        }));
-        assert_eq!(answer["code"], "unavailable", "{answer}");
-        assert!(answer["message"]
-            .as_str()
-            .unwrap()
-            .contains("lf server resume"));
-        assert!(relay.wait().unwrap().success());
+        check_held_peer(&mut relay);
         let running = status().unwrap();
         assert!(running.ready);
         assert_ne!(last, running.instance);
@@ -3819,41 +3900,7 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
             0o600
         );
         assert!(!running.socket.with_file_name("held.sock").exists());
-        let mut client = Connection::open().unwrap();
-        for query in [
-            Read::ConfigCatalog {},
-            Read::MachineDoctor {},
-            Read::MachineStateGet { status: None },
-            Read::WorkList {
-                root: None,
-                depth: None,
-                include_ended: false,
-            },
-            Read::MachinesState { status: None },
-            Read::WorkspaceList {
-                work_id: None,
-                machine: None,
-            },
-            Read::SessionInventory {
-                work_id: None,
-                machine: None,
-                headless: false,
-                finished: false,
-                since: None,
-                after: None,
-                limit: 100,
-            },
-            Read::ConfigShow {
-                directory: repo.to_owned(),
-                skill: None,
-                flow: None,
-                step: None,
-            },
-        ] {
-            client
-                .query(&query)
-                .unwrap_or_else(|error| panic!("{query:?}: {error:#}"));
-        }
+        check_held_requests(repo, &peer, rename());
         for args in [
             &["server", "status"][..],
             &["machine", "doctor", "--json"],
@@ -3879,32 +3926,11 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
             }
             assert_eq!(versions(), before, "{args:?}");
         }
-        for operation in [
-            rename(),
-            Operation::Server(ServerOperation::PlanSync { directory: None }),
-            Operation::Read(Read::HarnessCatalog {
-                work_id: None,
-                machine: None,
-                refresh: true,
-            }),
-            Operation::Read(Read::WorkspaceList {
-                work_id: None,
-                machine: Some(peer.clone()),
-            }),
-        ] {
-            let error = client.request(operation).unwrap_err();
-            assert!(error.to_string().contains("lf server resume"), "{error:#}");
-        }
-        let error = client
-            .subscribe(Read::MachinesState { status: None })
-            .unwrap_err();
-        assert!(error.to_string().contains("lf server resume"), "{error:#}");
         let rejected = isolated_lf(repo, home, &["work", "create", "should-fail"])
             .wait_with_output()
             .unwrap();
         assert!(!rejected.status.success());
         assert!(String::from_utf8_lossy(&rejected.stderr).contains("lf server resume"));
-        drop(client);
         let pid = fs::read_to_string(home.join("pid")).unwrap();
         assert!(std::process::Command::new("/bin/kill")
             .args(["-TERM", pid.trim()])
@@ -3940,7 +3966,7 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
 
 #[test]
 fn held_server_reads_never_initialize_a_missing_file_or_finish_a_migration() {
-    use loopflow_execution::installation::server::{start_mode, ServerStart};
+    use loopflow_execution::installation::server::{start_mode, StartMode};
     use loopflow_execution::store::{migrations, opening::open_read_only_validated};
 
     let home = tempfile::tempdir().unwrap();
@@ -3948,7 +3974,7 @@ fn held_server_reads_never_initialize_a_missing_file_or_finish_a_migration() {
     std::env::set_var("LF_HOME", home.path());
     let path = home.path().join("loopflow.db");
     fs::write(home.path().join("verification-hold"), "incomplete").unwrap();
-    assert_eq!(start_mode(home.path()).unwrap(), ServerStart::Held);
+    assert_eq!(start_mode(home.path()).unwrap(), StartMode::Held);
     assert!(open_read_only_validated(&path).is_err());
     assert!(!path.exists());
 

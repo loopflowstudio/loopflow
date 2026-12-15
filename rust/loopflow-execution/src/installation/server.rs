@@ -23,16 +23,16 @@ pub const HELD: &str =
     "This Machine is held for store verification. Run `lf server resume` to start it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServerStart {
+pub enum StartMode {
     Normal,
     Held,
 }
 
 /// Presence alone holds the Machine, even if the timestamp is unreadable.
-pub fn start_mode(home: &Path) -> Result<ServerStart> {
+pub fn start_mode(home: &Path) -> Result<StartMode> {
     match fs::symlink_metadata(home.join(HOLD)) {
-        Ok(_) => Ok(ServerStart::Held),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ServerStart::Normal),
+        Ok(_) => Ok(StartMode::Held),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StartMode::Normal),
         Err(error) => Err(error).context("check Machine verification hold"),
     }
 }
@@ -43,7 +43,7 @@ struct Hold {
 }
 
 pub fn held_since(home: &Path) -> Result<Option<String>> {
-    if start_mode(home)? == ServerStart::Normal {
+    if start_mode(home)? == StartMode::Normal {
         return Ok(None);
     }
     let hold: Hold = serde_json::from_slice(&fs::read(home.join(HOLD))?)?;
@@ -52,24 +52,25 @@ pub fn held_since(home: &Path) -> Result<Option<String>> {
 
 /// Change mode with registration and direct starts excluded. A server can
 /// own admission before its socket is listening, or while draining after unlink.
-pub fn set_hold(mode: ServerStart) -> Result<()> {
+pub fn set_start_mode(mode: StartMode) -> Result<()> {
+    delegate_selected()?;
     let home = crate::store::lf_home_dir();
     fs::create_dir_all(&home)?;
     let mut fence = EpochFence::lock(&home)?;
     let start = match (start_mode(&home)?, mode) {
-        (ServerStart::Held, ServerStart::Held) => return Ok(()),
-        (ServerStart::Normal, ServerStart::Held) => {
+        (StartMode::Held, StartMode::Held) => return Ok(()),
+        (StartMode::Normal, StartMode::Held) => {
             let running = fence.was_running()?;
             fence.hold()?;
             running
         }
-        (ServerStart::Held, ServerStart::Normal) => {
+        (StartMode::Held, StartMode::Normal) => {
             fence.stop_server()?;
             fs::remove_file(home.join(HOLD))?;
             super::sync_directory(&home)?;
             true
         }
-        (ServerStart::Normal, ServerStart::Normal) => true,
+        (StartMode::Normal, StartMode::Normal) => true,
     };
     if start {
         drop(fence.admission.take());
@@ -241,7 +242,7 @@ impl EpochFence {
     /// A promotion keeps this fence until the candidate owns the store.
     pub fn hold(&mut self) -> Result<()> {
         self.stop_server()?;
-        if start_mode(&self.home)? == ServerStart::Held {
+        if start_mode(&self.home)? == StartMode::Held {
             return Ok(());
         }
         let held_at = time::OffsetDateTime::now_utc()

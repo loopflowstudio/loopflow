@@ -469,10 +469,9 @@ pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()
 /// A new file can be attached without any tables. Keep a partial or
 /// incompatible schema visible so a read error isn't mistaken for no data.
 pub(crate) fn uninitialized(conn: &Connection) -> StoreResult<bool> {
-    Ok(!conn.table_exists(Some(ALIAS), "turns")?
-        && !conn
-            .prepare("SELECT 1 FROM history.sqlite_schema LIMIT 1")?
-            .exists([])?)
+    Ok(!conn
+        .prepare_cached("SELECT 1 FROM history.sqlite_schema LIMIT 1")?
+        .exists([])?)
 }
 
 /// The generation of the attached file, absent on pre-v6 history.

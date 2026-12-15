@@ -1484,8 +1484,8 @@ fn run() -> anyhow::Result<()> {
         repository.is_none() || remote_repo.is_none(),
         "select one destination repository"
     );
-    use loopflow_execution::installation::server::{start_mode, ServerStart, HELD};
-    let held = start_mode(&loopflow_execution::store::lf_home_dir())? == ServerStart::Held;
+    use loopflow_execution::installation::server::{start_mode, StartMode, HELD};
+    let held = start_mode(&loopflow_execution::store::lf_home_dir())? == StartMode::Held;
     let mut local_address = None;
     if let Some((machine, command)) =
         loopflow::lf::navigation::machine_invocation(&raw_args).map_err(usage_exit)?

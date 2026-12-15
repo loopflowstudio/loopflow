@@ -24,7 +24,15 @@ use loopflow_model::contract::{
 };
 use loopflow_model::durable::{Machine, MachineId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
+use loopflow_storage::sqlite::steer_receipts::SteerRequest;
 use loopflow_storage::sqlite::work_tree::WorkLink;
+use loopflow_storage::steer::SteerMessage;
+
+#[derive(Debug)]
+pub(crate) struct WriteKey {
+    pub raw: String,
+    pub steer: Option<SteerRequest>,
+}
 
 /// The `work_id` and `machine` a write is routed by, borrowed as `$write` is.
 /// `run.admit` routes by its own receipt, and a Work steer finds its readers
@@ -116,7 +124,7 @@ macro_rules! writes {
             /// Run a write another Machine sent here, never sending it on: in
             /// this Machine's checkout of the sender's repository, a launch
             /// it starts running with the sender's selection and secrets.
-            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, key: Option<&str>) -> anyhow::Result<WriteResult> {
+            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, key: Option<&WriteKey>) -> anyhow::Result<WriteResult> {
                 match &self {
                     Self::RunAdmit(RunAdmitRequest { machine: Some(expected), .. }) => {
                         use loopflow_execution::machine::task::read_registry;
@@ -147,9 +155,7 @@ macro_rules! writes {
                     | Self::RunAnswer { work_id: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
-                    Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
-                    | Self::SteerSend { work_id: Some(work), .. }
-                    | Self::WorkCreate { parent_id: work, .. }
+                    Self::WorkCreate { parent_id: work, .. }
                     | Self::WorkLinkAdd { work_id: work, .. }
                     | Self::WorkLinkRm { work_id: work, .. }
                     | Self::WorkLinkSync { work_id: work } => {
@@ -184,7 +190,7 @@ macro_rules! writes {
                 })
             }
 
-            fn execute(&$this, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&str>) -> anyhow::Result<WriteResult> {
+            fn execute(&$this, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&WriteKey>) -> anyhow::Result<WriteResult> {
                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
                 let $environment = environment.as_slice();
                 let $directory = $this.directory();
@@ -411,7 +417,7 @@ writes! {
     } => WorkAttendance;
     { work_id, attended, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key)
+        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key.map(|key| key.raw.as_str()))
     })?,
 
     /// Turn the Task's auto setting on or off on the
@@ -468,7 +474,7 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => SteerReceipt;
-    { target, body, delivery, .. } => send_steer(target, body, *delivery, origin, steering)?,
+    { target, body, delivery, .. } => send_steer(target, SteerMessage { text: body, delivery: *delivery, request: key.and_then(|key| key.steer.as_ref()) }, origin, steering)?,
 
     /// Withdraw a steer saved on this Machine before any Session claims it,
     /// so none ever reads it; a claimed steer stays delivered.
@@ -818,6 +824,36 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    /// Check the sender's scope before even a warm steer receipt can be read.
+    pub(crate) fn check_peer_steer(&self, sender: &Sender) -> anyhow::Result<()> {
+        let Self::SteerSend {
+            target,
+            work_id,
+            machine,
+            ..
+        } = self
+        else {
+            return Ok(());
+        };
+        if let Some(expected) = machine {
+            super::work_route::require_local_machine(expected)?;
+        }
+        let work = match target {
+            SteerTarget::Work { work_id } => Some(work_id),
+            _ => work_id.as_ref(),
+        };
+        if let Some(work) = work {
+            super::work_route::require_peer_work(&sender.repository, work)?;
+        } else if steer_repository(target, None)? != sender.repository {
+            return Err(Error::new(
+                ErrorCode::Invalid,
+                "Session belongs to a different repository",
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(
             SteerDeliveryContext::Offline,
@@ -835,7 +871,7 @@ impl Write {
     pub(crate) fn run_with(
         &self,
         steering: SteerDeliveryContext<'_>,
-        key: Option<&str>,
+        key: Option<&WriteKey>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         if let Self::RunAdmit(request) = self {
@@ -910,7 +946,7 @@ impl Write {
         &self,
         request: &RunAdmitRequest,
         steering: SteerDeliveryContext<'_>,
-        key: Option<&str>,
+        key: Option<&WriteKey>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         use loopflow_execution::engine::creation;
@@ -1382,8 +1418,7 @@ pub(super) fn steer_task(
     repo: &Path,
     issue: &str,
     wave: Option<&str>,
-    message: &str,
-    delivery: loopflow_storage::steer::SteerDeliveryMode,
+    message: SteerMessage<'_>,
     sender: Option<&Sender>,
     steering: Option<SteerDeliveryContext<'_>>,
 ) -> anyhow::Result<SteerReceipt> {
@@ -1391,7 +1426,7 @@ pub(super) fn steer_task(
     use crate::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
 
-    loopflow_execution::ops::task::validate_task_comment_input(message)
+    loopflow_execution::ops::task::validate_task_comment_input(message.text)
         .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
     let (store, task) = loopflow_execution::runtime::block_on(
         loopflow_execution::ops::task::resolve_saved_task(repo, wave, issue),
@@ -1406,7 +1441,6 @@ pub(super) fn steer_task(
             &store,
             &task,
             message,
-            delivery,
             participant,
             fallback,
             |store, steer| match steering {
@@ -1437,8 +1471,8 @@ pub(super) fn steer_task(
         target: SteerTarget::Work {
             work_id: WorkId::parse(task.id.as_str())?,
         },
-        body: message.to_owned(),
-        delivery,
+        body: message.text.to_owned(),
+        delivery: message.delivery,
         work_id: None,
         machine: None,
     };
@@ -1457,8 +1491,7 @@ pub(super) fn steer_task(
 /// client needs no checkout path.
 fn send_steer(
     target: &SteerTarget,
-    body: &str,
-    delivery: loopflow_storage::steer::SteerDeliveryMode,
+    message: SteerMessage<'_>,
     sender: Option<&Sender>,
     steering: SteerDeliveryContext<'_>,
 ) -> anyhow::Result<SteerReceipt> {
@@ -1491,8 +1524,7 @@ fn send_steer(
                     &repo,
                     task.id.as_str(),
                     None,
-                    body,
-                    delivery,
+                    message,
                     sender,
                     Some(steering),
                 );
@@ -1514,8 +1546,7 @@ fn send_steer(
         &store,
         &directory,
         scope,
-        body,
-        delivery,
+        message,
         participant,
         |store, steer| Ok(steering.read(store, steer)?),
     ))?)

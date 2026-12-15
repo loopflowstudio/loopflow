@@ -389,18 +389,3 @@ pub fn sessions_to_start(
         .filter(|wake| !is_live(wake.identity) && named.insert(wake.session.clone()))
         .collect())
 }
-
-/// Publication is local; Session claims and receipts never enter planning sync.
-pub async fn save_steer(
-    store: &crate::store::SharedStore,
-    directory: &std::path::Path,
-    wave: &str,
-    author: &str,
-    message: &str,
-    delivery: SteerDeliveryMode,
-) -> anyhow::Result<crate::steer::Steer> {
-    let wave = crate::work::wave::context::resolve_in(store, directory, Some(wave)).await?;
-    Ok(store
-        .sqlite
-        .save_wave_steer(wave.id(), author, message, delivery)?)
-}

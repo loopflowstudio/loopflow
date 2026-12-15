@@ -312,8 +312,14 @@ pub fn edit_task(
     store.edit_task(id, revision, patch)
 }
 
-pub fn append_comment(store: &SqliteStore, id: &TaskId, comment: &TaskComment) -> StoreResult<()> {
-    store.append_task_comment(id, comment)
+pub(super) fn append_comment(
+    store: &SqliteStore,
+    id: &TaskId,
+    comment: &TaskComment,
+    request: Option<&loopflow_storage::sqlite::steer_receipts::SteerRequest>,
+    fallback: Option<&loopflow_model::durable::MachineRef>,
+) -> StoreResult<Option<loopflow_model::id::SteerId>> {
+    store.append_comment(id, comment, request, fallback)
 }
 
 pub(super) fn link_project(

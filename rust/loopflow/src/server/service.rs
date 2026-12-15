@@ -2267,10 +2267,10 @@ async fn request(
     }
 }
 
-fn measured_result(
+pub(super) fn measured_result<E>(
     measured: bool,
-    run: impl FnOnce() -> Result<serde_json::Value>,
-) -> Result<serde_json::Value> {
+    run: impl FnOnce() -> Result<serde_json::Value, E>,
+) -> Result<serde_json::Value, E> {
     if !measured {
         return run();
     }
@@ -2301,38 +2301,51 @@ async fn operate(
                 Ok(target) => target,
                 Err(error) => return Answer::read(Err(unavailable(error))),
             };
-            return effect(
-                target,
-                remembered,
-                id,
-                instance,
-                trace_id,
-                measured,
-                move |owner| {
-                    let _held = reservation;
-                    let steering = hosted.steering();
-                    Ok(serde_json::to_value(match origin {
-                        Origin::Local { peers, .. } => change.run_with(
-                            steering,
-                            idempotency_key.as_deref(),
-                            |machine, sender, write| {
-                                let mut response =
-                                    peers.save(machine, sender, write, idempotency_key.clone())?;
-                                *owner = response.revisions.take();
-                                Ok(response)
-                            },
-                        )?,
-                        Origin::Peer(PeerScope::Sender(sender)) => {
-                            change.run_here(&sender, steering, idempotency_key.as_deref())?
+            let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
+            return tokio::task::spawn_blocking(move || {
+                let _held = reservation;
+                let peer = match &origin {
+                    Origin::Peer(PeerScope::Sender(sender)) => {
+                        if let Err(error) = change.check_peer_steer(sender) {
+                            return Answer::read(Err(Error::written(&error)));
                         }
-                        Origin::Peer(PeerScope::Resident) => change.run_resident(steering)?,
-                        Origin::Peer(PeerScope::Repository(_)) => {
-                            unreachable!("peer_read rejects writes")
-                        }
-                    })?)
-                },
-            )
-            .await;
+                        Some(&sender.repository)
+                    }
+                    _ => None,
+                };
+                let remembered = remembered.map(|answer| answer.bind(&change, peer));
+                let key = remembered.as_ref().map(|answer| &answer.key);
+                effect(
+                    target,
+                    remembered.as_ref(),
+                    &id,
+                    &instance,
+                    &trace_id,
+                    measured,
+                    |owner| {
+                        let steering = hosted.steering();
+                        Ok(serde_json::to_value(match origin {
+                            Origin::Local { peers, .. } => {
+                                change.run_with(steering, key, |machine, sender, write| {
+                                    let mut response =
+                                        peers.save(machine, sender, write, idempotency_key)?;
+                                    *owner = response.revisions.take();
+                                    Ok(response)
+                                })?
+                            }
+                            Origin::Peer(PeerScope::Sender(sender)) => {
+                                change.run_here(&sender, steering, key)?
+                            }
+                            Origin::Peer(PeerScope::Resident) => change.run_resident(steering)?,
+                            Origin::Peer(PeerScope::Repository(_)) => {
+                                unreachable!("peer_read rejects writes")
+                            }
+                        })?)
+                    },
+                )
+            })
+            .await
+            .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))));
         }
         operation => operation,
     };
@@ -3099,35 +3112,28 @@ async fn session_boundary(
 /// disconnection releases the client; the effect finishes, and a repeat under
 /// its request ID gets this answer. Diagnostics the shared functions print go
 /// to the request's log.
-async fn effect(
+fn effect(
     target: serde_json::Value,
-    remembered: Option<Remembered>,
+    remembered: Option<&Remembered>,
     id: &str,
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
     measured: bool,
-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value> + Send + 'static,
+    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value>,
 ) -> Answer {
-    let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
-    tokio::task::spawn_blocking(move || {
-        super::answers::write(remembered, |owner| {
-            let mut diagnostics = Vec::new();
-            let result = measured_result(measured, || {
-                loopflow_execution::journal::request::run(&trace_id, &target, || {
-                    loopflow_execution::journal::request::answer_first(|| {
-                        loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(owner))
-                    })
-                })
-            });
-            for line in String::from_utf8_lossy(&diagnostics).lines() {
-                tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
-            }
-            tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
-            result.map_err(|error| Error::written(&error))
-        })
+    super::answers::write(remembered, measured, |owner| {
+        let mut diagnostics = Vec::new();
+        let result = loopflow_execution::journal::request::run(trace_id, &target, || {
+            loopflow_execution::journal::request::answer_first(|| {
+                loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(owner))
+            })
+        });
+        for line in String::from_utf8_lossy(&diagnostics).lines() {
+            tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
+        }
+        tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
+        result.map_err(|error| Error::written(&error))
     })
-    .await
-    .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))))
 }
 
 fn busy(id: &str, limit: &str, max: usize) -> ServerMessage {

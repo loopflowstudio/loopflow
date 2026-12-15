@@ -9300,7 +9300,7 @@
         "format": "int64",
         "type": "integer"
       },
-      "description": "Every domain's revision, by name, as clients see them: a write's answer\ncarries the domains it advanced, a reading the domains it was read at. A\ndomain added to `store_revisions` appears here without a type change.",
+      "description": "A reading carries the revisions it saw in its snapshot. A write answers\nwith the planning revision that Work readings need to reach.",
       "type": "object"
     },
     "Run": {
@@ -9866,7 +9866,7 @@
                   "type": "null"
                 }
               ],
-              "description": "For a write, each store domain it advanced, at its value after the\ncommit: a reading at or past every one shows the write. Null for\nreads and server operations."
+              "description": "The owning Machine's planning revision after the write, even if\nunchanged. Null for reads and server operations."
             },
             "trace_id": {
               "$ref": "#/$defs/TraceId"
@@ -10040,7 +10040,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The domains that advanced while a failed write ran, by it or by\nanother write; null when none did."
+              "description": "The planning revision if it advanced while the failed write ran,\neven due to another writer. Otherwise null."
             },
             "type": {
               "const": "error",
@@ -14047,7 +14047,7 @@
               "type": "null"
             }
           ],
-          "description": "Every store domain's revision in the snapshot this reading used; null\nwithout a store. A write whose answered revisions this reaches shows here."
+          "description": "Every domain in this reading's snapshot, including the planning revision\nthat Work clients compare with write answers. Null without a store."
         },
         "unavailable": {
           "description": "Why the read failed. `body` is then `null`.",

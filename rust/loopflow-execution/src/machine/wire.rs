@@ -745,9 +745,8 @@ pub enum ServerMessage {
         id: String,
         trace_id: loopflow_model::id::TraceId,
         result: serde_json::Value,
-        /// For a write, each store domain it advanced, at its value after the
-        /// commit: a reading at or past every one shows the write. Null for
-        /// reads and server operations.
+        /// The owning Machine's planning revision after the write, even if
+        /// unchanged. Null for reads and server operations.
         #[serde(deserialize_with = "Option::deserialize")]
         revisions: Option<Revisions>,
     },
@@ -790,8 +789,8 @@ pub enum ServerMessage {
         message: String,
         /// Structured detail a client can act on, such as the missing resource.
         data: Option<serde_json::Value>,
-        /// The domains that advanced while a failed write ran, by it or by
-        /// another write; null when none did.
+        /// The planning revision if it advanced while the failed write ran,
+        /// even due to another writer. Otherwise null.
         #[serde(deserialize_with = "Option::deserialize")]
         revisions: Option<Revisions>,
     },
@@ -856,7 +855,7 @@ impl ServerMessage {
         Self::written_error(id, error, None)
     }
 
-    /// The `error` that answers a write during which `revisions` advanced.
+    /// A failed write and the revision a client needs before releasing its preview.
     pub fn written_error(id: Option<String>, error: Error, revisions: Option<Revisions>) -> Self {
         Self::Error {
             id,

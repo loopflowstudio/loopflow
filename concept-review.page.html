@@ -1,0 +1,110 @@
+<h1>One steer after a lost reply</h1>
+<p>Steer recovery on a laptop that saves locally or forwards to a mini running the Task. The laptop can lose the reply after the mini has saved the instruction. Retrying through the laptop must return the original receipt, even if the Task has moved.</p>
+<p><strong>Plan review at <code>943e4a5edc</code>.</strong> The duplicate is reproducible. The fix and socket proofs are proposed. There were no prior review targets in the plan.</p>
+
+<h2>The save outlives the answer</h2>
+<p>The isolated Session probe saved one instruction, interrupted the callback before the server could remember its answer, then retried the same key. A rerun of the kickoff test binary gave the same result.</p>
+<pre><code>server::answers::gap::steer_retry_after_answer_loss
+first commit 1 steer, no answer. after retry 2 steers, same receipt = false</code></pre>
+<p><strong>This work · medium cost.</strong> Bind the send to its steer in the transaction that creates the instruction. The answer cache can then expire without changing the meaning of Retry.</p>
+<lf-component name="before-after">
+  <slot name="before">
+    <h3>Current Session save</h3>
+    <p>Every execution supplies a fresh source. A second execution looks like a new instruction.</p>
+    <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="965-979">
+      <lf-note line="978">The steer is durable here. The envelope key has never reached this transaction.</lf-note>
+    </lf-file>
+  </slot>
+  <slot name="after">
+    <h3>Proposed pattern from Run admission</h3>
+    <p>Run admission already records the created IDs before commit. Apply this pattern to each steer save, including Task comments.</p>
+    <lf-file path="rust/loopflow-storage/src/sqlite/run_admission.rs" lines="325-341">
+      <lf-note line="327">Use the same insert with a private steer identity and the saved ID and planning revision.</lf-note>
+    </lf-file>
+  </slot>
+</lf-component>
+<details><summary>Where the interruption happens</summary>
+<p>The callback has returned before the first cache write. The probe returns <code>outcome_unknown</code> here to simulate a lost answer. It exercises real SQLite writes. It does not simulate an SSH connection or an actual process crash.</p>
+<lf-file path="rust/loopflow/src/server/answers.rs" lines="118-144"></lf-file>
+</details>
+
+<h2>Follow one Task steer</h2>
+<p>The existing two-Machine test sends “Keep the saved parser” without a key and drops the reply. It checks uncertainty, one matching steer on the mini and none on the laptop. Repeat this example with a key and remove both cached answers. Choose where the interruption falls.</p>
+<div class="lf-seg">
+  <button data-show="loss:dispatch">Before proof of save</button>
+  <button data-show="loss:saved">After save</button>
+  <button data-show="loss:complete">After receipt</button>
+</div>
+<section data-panel="loss:dispatch">
+  <h3>The laptop knows where it sent the request</h3>
+  <p>Record the mini’s ID, repository and forwarding details before sending the write. The laptop cannot claim success yet. Contact only the mini with the original key. If it cannot be reached, show an unconfirmed outcome. Choosing today's owner could create another comment.</p>
+  <p>Only the first unpinned Task connection can fall back here before dispatch. A pinned Machine that cannot be reached on the first connection returns <code>unavailable</code>.</p>
+  <details><summary>Where the Task loses its key and revision today</summary>
+    <lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="1435-1453">
+      <lf-note line="1447">Only the result survives. Preserve the owner's revision before adding the mini's label.</lf-note>
+    </lf-file>
+    <lf-file path="rust/loopflow-execution/src/machine/client.rs" lines="502-514">
+      <lf-note line="510">This is the envelope key. Use the existing request machinery with the original sender, key and deadline.</lf-note>
+    </lf-file>
+  </details>
+</section>
+<section data-panel="loss:saved">
+  <h3>The mini has committed one comment, steer and event</h3>
+  <p>In the proposed design the receipt row holds the steer ID, comment ID and planning revision. If delivery was never confirmed, return the saved ID with delivery unavailable. For a local fallback, report only that it was saved here. Keep sync and delivery readings outside the transaction and run them once.</p>
+  <p>A Task comment already supplies a stable source when it travels. A new append generates a new comment UUID, so deduplicating incoming copies alone cannot protect this send.</p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/task_comments.rs" lines="262-265"></lf-file>
+  <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="459-474"></lf-file>
+</section>
+<section data-panel="loss:complete">
+  <h3>The first answer survives a restart</h3>
+  <p>Freeze the first completed receipt and owner revision before replying. If only the mini completed, the laptop recovers that answer, adds the original Machine label once and records the result. If the laptop completed, it can answer directly.</p>
+  <p>Later claims and retractions belong to <code>steer.get</code>. Replaying the send must never wake a reader again. A fresh key for “Keep the saved parser” intentionally adds a second instruction.</p>
+  <lf-file path="rust/loopflow-execution/src/engine/steer.rs" lines="27-43"></lf-file>
+</section>
+<details><summary>Existing unkeyed proof in machine_commands.rs</summary>
+  <lf-file path="rust/loopflow/tests/machine_commands.rs" lines="9764-9794"></lf-file>
+</details>
+
+<h2>Which identity answers which question?</h2>
+<table>
+  <thead><tr><th>Question</th><th>Owner</th><th>Review</th></tr></thead>
+  <tbody>
+    <tr><td>Which reply belongs on this connection?</td><td>Frame <code>id</code></td><td>Keep it local to the exchange.</td></tr>
+    <tr><td>Was this instruction already sent?</td><td>Envelope key and scoped change</td><td>Missing at commit. Use one private <code>creation_receipts</code> row on each participating Machine. The key selects the row. The fingerprint rejects a different operation.</td></tr>
+    <tr><td>Did this comment already arrive?</td><td>Steer source and revision</td><td>Keep existing import and move deduplication. Every intended Session still has its own read.</td></tr>
+    <tr><td>What did the server answer?</td><td>Completed steer receipt and owner revision</td><td>Keep <code>command_answers</code> as a 24-hour cache for served results and refusals. A cache miss cannot authorize another save.</td></tr>
+    <tr><td>Where is a Run being admitted?</td><td><code>creation_dispatches</code></td><td>Keep for Task-bound admission. A bare Session has no required Task. A steer can reserve its destination in its own receipt row.</td></tr>
+  </tbody>
+</table>
+<p><strong>This work · small cost.</strong> Let the first SQLite transaction choose either a local save or a remote destination. A competing connection must adopt that decision before acting. This removes the proposed per-key lock file. Use a private read for steer receipts so <code>creation.get</code> continues to expose only public creations.</p>
+
+<h2>Findings and decisions</h2>
+<h3>1. A different request can hide the first answer</h3>
+<p><strong>This work · medium cost.</strong> Save A, expire its answer, then try B with A's key. The durable check must reject B before the cache can remember that rejection under A's key. Retry A again and compare the ID, delivery and original revision. Run the same sequence with a different peer repository. Check page, repository and Machine permission before replay, including cache hits.</p>
+<details><summary>Why a cached refusal matters</summary>
+  <p>The server fingerprints the operation before dispatch. Peer checks inside <code>run_here</code> occur only if the callback runs. The store replaces an answer by key.</p>
+  <lf-file path="rust/loopflow/src/server/answers.rs" lines="84-105"></lf-file>
+  <lf-file path="rust/loopflow-storage/src/sqlite/command_answers.rs" lines="74-85"></lf-file>
+</details>
+
+<h3>2. A reconnect can repeat a write without evidence</h3>
+<p><strong>This work · medium cost.</strong> The pool currently retries every disconnected save. A keyless steer or a write protected only by the answer cache gets one attempt. Return <code>outcome_unknown</code> if its reply disappears. Keep the existing recovery rules for body identities and keyed Attend. Count frames on both warm and cold pipes.</p>
+<details><summary>What the connection can prove</summary>
+  <lf-file path="rust/loopflow/src/server/peers.rs" lines="100-117"></lf-file>
+  <lf-file path="rust/loopflow/src/server/peers.rs" lines="184-199"></lf-file>
+  <p>The welcome identifies the Machine and protocol. It carries no promise about steer storage. Prefer an explicit same-key retry through the original gateway when peer support is unknown.</p>
+  <lf-file path="rust/loopflow-execution/src/machine/wire.rs" lines="801-816"></lf-file>
+</details>
+
+<h3>3. The earlier send and the next draft have different lifetimes</h3>
+<p><strong>This work · small cost.</strong> Session chat offers explicit resend with the original ID. Work shows one receipt. In Work, a reply that fails decoding currently takes the generic error path. With a later drop B, this can leave A and B together in the editable draft. The next submit uses a fresh key. Keep A unconfirmed and B editable with its target. Leave a definite refusal editable.</p>
+<details><summary>What can change during a Work send</summary>
+  <p>The field is disabled while sending. <code>WorkStore.stageDrop</code> can still append a drop. Test that path first. A replacement sharing A's prefix is a model check only.</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="119-140"></lf-file>
+  <lf-file path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="201-203"></lf-file>
+  <lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="378-386"></lf-file>
+</details>
+
+<h2>Open questions and limits</h2>
+<p><strong>This work · small cost.</strong> Is a save enough to say “delivered”? Only report what was committed. Keep the stable answer separate from live delivery. Use one conditional completion and read back the winner. The plan needs no public schema or wire decision.</p>
+<p><strong>Separate outcome · high cost · note.</strong> Transparent retries across mixed releases would need reliable evidence of owner support. Keep recovery scoped to upgraded stores with retained receipts through the original gateway. The plan adds no negotiation or migration. Mobile remount and device recovery stay with Q7a.</p>

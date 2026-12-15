@@ -4,3 +4,13 @@
 - Use the existing creation receipt store privately. A steer receipt survives the 24-hour answer sweep, retraction and the reader ending. A longer answer TTL still leaves the commit gap. A deterministic source alone loses both Task comment identity and the first delivery answer. The seven-day Attend table stores a Boolean and cannot return that answer.
 - Save the initial identity and planning fence in the write transaction. Freeze the first publishable receipt before responding. A crash before any complete answer leaves enough to report the saved ID conservatively, without running delivery or sync again. A forwarding reservation alone proves no save.
 - Keep the Work and Session chat composers' existing presentation. Test retention through uncertainty, a newer draft and explicit retry where supported. Mobile b998f9 owns phone state and remounts. No new Desktop outbox, retry control or device persistence in this code Flow.
+
+## Concept review on 943e4a5edc
+
+- Use the single SQLite slot to decide between a local save and a dispatch. A competing connection can resolve a candidate, but must adopt the recorded winner before any effect. No extra lock file per steer.
+- Assume both stores are upgraded for same-key recovery. Welcome verifies Machine identity without attesting to durable steer handling. Prefer returning uncertainty to a hidden second send when support is unknown. Explicit same-key retry remains available. No protocol change or irreversible decision needed.
+- Treat a drop as the reachable Work draft change during send. The field is disabled while busy. Check same-prefix edits at model level only. Keep ambiguous decode failures separate from definitive refusals.
+
+## Shipping docs
+
+- Treat the Mobile section of `docs/surfaces.md` as part of b998f9. Change only the Desktop sections here. The one-day warning also appears under Mobile and needs reconciliation when both changes ship.

@@ -325,8 +325,9 @@ alone follows the current owner.
 
 Retry through the same gateway. Both Machines must have been upgraded
 before the original send and still have their receipts. Changing any
-operation field under the same key returns `invalid`. A fresh key sends a
-second instruction, even with identical text.
+`steer.send` field under the same key returns `invalid`. Wrapping the same
+saved steer in `performance.write` adds work counts to the reply. A fresh
+key sends a second instruction, even with identical text.
 
 If Laptop cannot confirm the result with mini, it returns `outcome_unknown`.
 Keep the keyed request for explicit retry. Treat an unreadable receipt the

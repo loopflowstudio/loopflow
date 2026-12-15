@@ -718,6 +718,20 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
     let measured = MeasuredOperation::Write {
         change: change.clone(),
     };
+    let replay_measured = || {
+        let reply = Connection::open()
+            .unwrap()
+            .request_with_key(&measured, "one")
+            .unwrap();
+        assert_eq!(reply.result["result"], first.result);
+        assert!(reply.result["work"].is_object());
+        assert_eq!(reply.revisions, first.revisions);
+    };
+    let replay_plain = || {
+        let reply = send();
+        assert_eq!(reply.result, first.result);
+        assert_eq!(reply.revisions, first.revisions);
+    };
     let invalid = |operation: Value| {
         let err = Connection::open()
             .unwrap()
@@ -728,7 +742,8 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
             ErrorCode::Invalid
         );
     };
-    invalid(serde_json::json!(measured));
+    replay_measured();
+    replay_plain();
     drop(server);
     drop(store);
     ledger
@@ -776,25 +791,14 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
         invalid(other);
         assert!(store.command_answer("one").unwrap().is_none());
     }
-    let recovered = Connection::open()
-        .unwrap()
-        .request_with_key(measured, "one")
-        .unwrap();
-    assert_eq!(recovered.result["result"], first.result);
-    assert!(recovered.result["work"].is_object());
-    assert_eq!(recovered.revisions, first.revisions);
+    replay_measured();
+    replay_plain();
     assert_ne!(
-        recovered.revisions,
+        first.revisions,
         Some(loopflow_model::revisions::Revisions::planning(
             store.planning_revision().unwrap()
         ))
     );
-    ledger
-        .execute("DELETE FROM command_answers WHERE request_id='one'", [])
-        .unwrap();
-    let plain = send();
-    assert_eq!(plain.result, first.result);
-    assert_eq!(plain.revisions, first.revisions);
     assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);
     assert!(!store.has_undelivered_steers(session).unwrap());
 }

@@ -187,9 +187,10 @@ Machine, even when it is the gateway. Only a new, unpinned Task send
 can fall back to a local save if the initial connection fails to open.
 For keyed requests, look up the saved route before resolving the current owner.
 
-- Bind the envelope `idempotency_key` to the exact operation and origin
+- Bind the envelope `idempotency_key` to the exact `steer.send` and origin
   (local or peer with repository). Check caller and scope before replay.
-  A mismatch under the same key returns `invalid`.
+  A mismatch under the same key returns `invalid`. Adding or removing
+  `performance.write` changes only how the server returns a saved receipt.
 - Reserve the destination in the gateway's `creation_receipts` before
   forwarding. Both the pooled and fresh connections carry the original
   key and pin the receiving Machine. The reservation and a local save

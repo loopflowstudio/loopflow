@@ -177,29 +177,38 @@ pub(super) fn write(
         Err(error) if remembered.is_some() => return Answer::read(Err(error)),
         Err(_) => None,
     };
+    let mut cacheable = true;
     let previous = if let (Some(remembered), Some(store)) = (remembered, &store) {
         let record = match remembered.record(store) {
             Ok(record) => record,
             Err(error) => return Answer::read(Err(error)),
         };
         match store.command_answer(&remembered.key.raw) {
-            Ok(Some(stored))
-                if matches!(record, None | Some(SteerRecord::Dispatch(_)))
-                    || stored.outcome.is_ok() =>
-            {
+            Ok(Some(stored)) => {
                 // A pre-upgrade answer has only the operation hash. Peer
                 // permissions have already been checked on this request.
                 let legacy = record.is_none() && stored.fingerprint == remembered.fingerprint;
-                if !legacy && stored.fingerprint != remembered.cache_fingerprint() {
+                let compatible = legacy || stored.fingerprint == remembered.cache_fingerprint();
+                let saved = matches!(
+                    record,
+                    Some(SteerRecord::Saved(_) | SteerRecord::Complete(_))
+                );
+                if !saved && !compatible {
                     return Answer::read(Err(conflict()));
                 }
-                return Answer {
-                    result: stored.outcome.map_err(|error| {
-                        serde_json::from_value(error)
-                            .unwrap_or_else(|error| Error::outcome_unknown(&error.into()))
-                    }),
-                    revisions: stored.revisions.and_then(Revisions::into_fence),
-                };
+                if compatible && (!saved || stored.outcome.is_ok()) {
+                    return Answer {
+                        result: stored.outcome.map_err(|error| {
+                            serde_json::from_value(error)
+                                .unwrap_or_else(|error| Error::outcome_unknown(&error.into()))
+                        }),
+                        revisions: stored.revisions.and_then(Revisions::into_fence),
+                    };
+                }
+                // The saved steer already matched the change and origin.
+                // Rebuild the requested shape below. Replace a stale refusal,
+                // but keep a successful answer in its original form.
+                cacheable = stored.outcome.is_err();
             }
             Err(error) if record.is_none() => {
                 return Answer::read(Err(Error::outcome_unknown(&error.into())))
@@ -222,7 +231,6 @@ pub(super) fn write(
         store,
         ..Default::default()
     };
-    let mut cacheable = true;
     let result = super::service::measured_result(measured, || {
         let (remembered, record, receipt) = match (remembered, previous) {
             (

@@ -9869,10 +9869,22 @@ fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
             plan.local.planning_revision().unwrap()
         ))
     );
+    fs::write(flags.join("down"), "").unwrap();
+    let measured = Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request_with_key(
+            loopflow::server::wire::MeasuredOperation::Write {
+                change: request.clone(),
+            },
+            key,
+        )
+        .unwrap();
+    assert_eq!(measured.result["result"], expected);
+    assert!(measured.result["work"].is_object());
+    assert_eq!(measured.revisions, original.revisions);
     for store in [&plan.remote, &plan.local] {
         sweep_answer(store, key);
     }
-    fs::write(flags.join("down"), "").unwrap();
     let again = send(&socket, &request).unwrap();
     assert_eq!(again.result, expected);
     assert_eq!(again.revisions, recovered.revisions);

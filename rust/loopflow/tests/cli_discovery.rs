@@ -1456,14 +1456,10 @@ fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
         assert!(!root.iter().any(|row| row["command"] == name));
     }
     let tree = loopflow::lf::navigation::command_tree();
-    assert!(
-        loopflow::lf::navigation::resolve_child(&tree, "holder", &[])
-            .unwrap()
-            .is_some()
-    );
-    assert!(loopflow::lf::navigation::resolve_child(&tree, "hol", &[])
-        .unwrap()
-        .is_none());
+    let resolve = |name| loopflow::lf::navigation::resolve_child(&tree, name, &[]).unwrap();
+    assert_eq!(resolve("holder").unwrap(), ["holder"]);
+    assert!(resolve("holde").is_none());
+    assert_eq!(resolve("hol").unwrap(), ["server", "hold"]);
     let server_schema: serde_json::Value =
         serde_json::from_slice(&read(&["server", "describe", "--json"])).unwrap();
     assert!(server_schema["$defs"]["RunStep"].is_object());

@@ -1,17 +1,53 @@
-<h1>QA: held Machine (a7874d), re-walk at d796c04d36</h1>
-<h2>Worked</h2>
-<ul>
-<li>Debug <code>lf</code> rebuilt at HEAD (<code>0.16.1+d796c04d3</code>). No fix was needed; no code changed.</li>
-<li><code>served_reads</code> held tests (2) pass: ordinary starts leave <code>loopflow.db</code> and <code>history.db</code> untouched; a missing or unmigrated store is never created or finished.</li>
-<li><code>probe-held.py</code>: runbook subscription refused, revision and digest match, socket removed, no databases created.</li>
-<li>Fresh disposable home: <code>lf server hold</code>, <code>lf install server</code> answers Status; <code>machine doctor</code> shows the verification-hold warn row with the hold time; <code>work create</code> is refused naming <code>lf server resume</code>; <code>lf server resume</code> starts a new instance (new instance id, marker removed).</li>
-</ul>
-<h2>Not reached</h2>
-<ul>
-<li>Real-size migrated store through the CLI: no live store copy used, per direction.</li>
-<li>Live Session hook entry points under a hold.</li>
-</ul>
-<h2>CI at HEAD (PR 2192)</h2>
-<p>Passed: architecture-check, e2e-smoke, macos-inputs, migration-check, python-test, website-test, rust-lint. Still pending when QA ended: rust-test (library and integration shards), rust-build, task-installation, macos swift-test, loopflow-ui-test, macos-process-test (15 and 26).</p>
-<h2>Still broken</h2>
-<p>Nothing found.</p>
+<h1>Held store verification</h1>
+<p>Disposable Machine homes on macOS with the debug CLI built from <code>078cd077d1</code> plus the local Doctor fix. The synthetic upgrade used the repository’s migration SQL. No live data, installation, promotion, service change or cutover.</p>
+
+<h2>Integration still pending</h2>
+<p>PR #2192 conflicts with main at <code>3c1def20e6</code>. The merge preview lists <code>history.rs</code>, <code>sqlite.rs</code>, <code>sqlite/usage_rollups.rs</code> and <code>bin/lf.rs</code>. The next Flow step owns the sync. Repeat the reader, hold and pending migration checks after resolution. The results here describe the current checkout.</p>
+
+<h2>Fixed a false success before verification</h2>
+<p>On a private home one migration behind, Doctor assumed the next read could advance the ledger. A hold prevents that advance. Doctor now fails the store check and names the migration while preserving the hold warning. The CLI transcript below omits the disposable path.</p>
+<lf-component name="before-after">
+<slot name="before"><h3>Before</h3><pre>lf machine doctor --json     exit 0
+store                       ok
+verification-hold           warn
+lf session ls --json         exit 1
+needs migration fresh_reopened_checkpoint_generation</pre></slot>
+<slot name="after"><h3>After</h3><pre>lf machine doctor --json     exit 1
+store                       fail
+verification-hold           warn
+selected database needs migration fresh_reopened_checkpoint_generation before read-only verification</pre></slot>
+</lf-component>
+<p>Both held commands left the ledger at 165 and history absent. On a separate ordinary private home Doctor reported the store compatible. The first <code>lf session ls --json</code> advanced the ledger from 165 to 166.</p>
+<details><summary>Doctor’s decision and its regression check</summary>
+<lf-diff path="rust/loopflow/src/lf/commands/doctor.rs" lines="435-465"></lf-diff>
+<lf-diff path="rust/loopflow/tests/served_reads.rs" lines="3964-4013"></lf-diff>
+</details>
+
+<h2>Upgrade with a pending delivery</h2>
+<p>I replayed 158 migrations, added a pending tracker action and a Task creation receipt, then applied the remaining eight migrations. The receipt changed to <code>work.create</code>. The tracker action remained queued. Network access to peers and SSH execution were blocked for the held server.</p>
+<pre>166|fresh_reopened_checkpoint_generation
+broken_parent_paths|0
+broken_successor_paths|0
+duplicate_standing_primary_runs|0
+unmigrated_task_create_receipts|0
+Snapshot comparison passed</pre>
+<p>The comparison also caught a changed action, an altered receipt and cycles in both Work relations. Across two starts, Doctor, Work, Machine state, ready, Sessions, worktrees and config returned JSON. The peer had a route and appeared as <code>unreachable</code> with reason <code>held for store verification</code>. The main database kept the same SHA-256 hash, no history appeared, and both stops removed the socket.</p>
+
+<h2>Fresh and returning homes</h2>
+<table>
+<thead><tr><th>Scenario</th><th>Observed result</th></tr></thead>
+<tbody>
+<tr><td>Empty home</td><td>The runbook’s subscription probe confirmed the hold without creating either database. An ordinary fresh home accepted <code>lf work create --title Orchard</code>.</td></tr>
+<tr><td>Stale socket, restart and resume</td><td>A stale socket did not trigger a start. Repeating hold preserved the instance. After SIGTERM a new held instance answered on protocol 36 with the candidate digest. Resume removed the marker and accepted new Work. Repeating resume kept the same normal instance.</td></tr>
+<tr><td>History file changes</td><td>Six clients ran 21 reads per pass with history absent, zero bytes, populated in place with 50,000 synthetic turns at version 6, then after restart. Each pass preserved database and nonempty WAL hashes. The held server had no IP listener.</td></tr>
+<tr><td>Reader reuse</td><td>The storage test measured one SQL statement on idle checkout and one after a write. The lifecycle test saw new token values after in-place initialization and replacement, then empty history after removal. Writes through the reader failed.</td></tr>
+<tr><td>Newer reader required</td><td>Session list, Work list and Doctor rejected a synthetic future migration. The ledger stayed unchanged and no history appeared.</td></tr>
+<tr><td>Discovery</td><td><code>lf help hol</code> opened <code>server hold</code>. Exact <code>holder</code> still resolved. <code>holde</code> was unknown.</td></tr>
+</tbody>
+</table>
+<pre>lf ready --subscribe --json
+Error: This Machine is held for store verification. Run `lf server resume` to start it.</pre>
+<p>A disposable Work creation was refused with the same message. The operator runbook checks only a subscription. The revised <code>.lf/qa/server.md</code> recipe waits for readiness because an immediate status request sometimes preceded the first listener.</p>
+
+<h2>Limits</h2>
+<p>No remaining failure reproduced in these scenarios. A real-size migrated store, supervisor restart, live agent hooks, Desktop reconnect and paired Machine recovery remain outside disposable QA. Before either Machine resumes, both still need the writer inventory and held verification checks. The first resume ends the paired rollback window.</p>

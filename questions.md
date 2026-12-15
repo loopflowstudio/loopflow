@@ -83,3 +83,7 @@ Treat the held private Doctor mismatch as a separate diagnostic follow-up. The p
 ## Compress after reader checkout
 
 Keep the held and normal startup policy unchanged. Use the same device and inode lookup for both files in a pool key. Preserve the distinction between a confirmed missing file and a failed stat, and keep the writer's pre-migration database identity through attachment. Keep the private Doctor follow-up separate.
+
+## Held reader QA
+
+The private Doctor discrepancy reproduces through the documented CLI on a disposable 165-entry ledger. Treat the incorrect success exit as a verification bug in this QA pass. Report the pending migration while held and retain normal private migration on read. Use the launcher's `lf page show` spelling for presentation. No installs, service changes or real store copies.

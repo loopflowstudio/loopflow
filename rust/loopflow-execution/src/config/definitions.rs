@@ -254,7 +254,7 @@ fn host_preferences(
         SettingTarget::General => return Ok(None),
     };
     let portable = super::remote::project(&value);
-    super::remote::remove_projection(&mut value, &portable);
+    super::files::remove_leaves(&mut value, &portable);
     Ok(Some((path, value)))
 }
 
@@ -290,7 +290,7 @@ pub fn validate(definition: &DefinitionPreferences) -> Result<()> {
 fn replace_metadata(document: &mut Value, incoming: &Value) -> Result<()> {
     super::normalize_context(document);
     let previous = super::remote::project(&metadata(document)?);
-    super::remote::remove_projection(document, &previous);
+    super::files::remove_leaves(document, &previous);
     super::files::overlay(document, incoming);
     Ok(())
 }

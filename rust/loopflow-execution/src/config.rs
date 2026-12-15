@@ -919,9 +919,7 @@ fn layers_for_work<'a>(
         };
         let mut value = serde_yaml_ng::to_value(&item.values)
             .map_err(|error| LoadError::InvalidSetting(error.to_string()))?;
-        for key in &item.cleared {
-            settings::insert(&mut value, &key.split('.').collect::<Vec<_>>(), Value::Null);
-        }
+        files::overlay(&mut value, &settings::cleared_preferences(&item.cleared));
         layers.push(ConfigDeclarations {
             source: ConfigSource::Personal,
             scope,

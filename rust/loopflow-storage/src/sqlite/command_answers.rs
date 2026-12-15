@@ -15,7 +15,7 @@ pub struct CommandAnswer {
     pub fingerprint: String,
     /// The command's result, or the error it was refused or failed with.
     pub outcome: Result<serde_json::Value, serde_json::Value>,
-    /// The domains the command advanced; none when nothing moved.
+    /// The original write answer's planning revision, if any.
     pub revisions: Option<Revisions>,
 }
 

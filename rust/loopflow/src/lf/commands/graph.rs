@@ -501,7 +501,7 @@ pub fn reply_checkpoint(
     args: &crate::lf::CheckpointAnswerArgs,
 ) -> Result<()> {
     use loopflow_execution::{engine::launch, ops::task};
-    use loopflow_model::{contract::CheckpointReplyRequest, durable::MachineId, id::WorkId};
+    use loopflow_model::{contract::CheckpointReplyRequest, durable::MachineId};
 
     if args.reason.is_some() {
         return Err(clap::Error::raw(
@@ -510,14 +510,11 @@ pub fn reply_checkpoint(
         )
         .into());
     }
-    let super::run_target::Resolved::Checkpoint {
+    let super::run_target::Resolved {
         step,
         generation,
         work: resolved_work,
-    } = super::run_target::resolve(directory, &args.target, args.generation)?
-    else {
-        unreachable!("a parked standalone Run continues before dispatch")
-    };
+    } = super::run_target::resolve(directory, &args.target, args.generation)?;
     let request = CheckpointReplyRequest {
         run_step_id: step,
         generation: Some(generation),
@@ -527,15 +524,10 @@ pub fn reply_checkpoint(
             .into(),
     };
     let work = match args.work.as_deref() {
-        Some(address) => Some(if let Ok(id) = WorkId::parse(address) {
-            id
-        } else {
-            let store =
-                loopflow_execution::store::read_existing_registry()?.context("no saved Work")?;
-            super::work::select(&store.sqlite, directory, address, true)?
-                .with_context(|| format!("unknown Work {address:?}"))?
-                .id
-        }),
+        Some(address) => Some(
+            super::run_target::work_id(directory, address)?
+                .with_context(|| format!("unknown Work {address:?}"))?,
+        ),
         None => resolved_work,
     };
     let session = args.session.clone();

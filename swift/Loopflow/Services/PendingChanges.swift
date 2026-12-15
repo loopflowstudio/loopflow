@@ -31,19 +31,18 @@ public enum PendingCommand: Equatable, Sendable {
 }
 
 /// One Machine's changes shown before its answer, keyed by request ID, and the
-/// link to that Machine. A change shows on every reading until a reading at or
-/// past the revisions its answer advanced; it is dropped once every live
-/// reading of the Machine is past it. Never by comparing values, never on a timer.
+/// link to that Machine. Each reading shows a change until it covers the
+/// answer. Once every live reading covers it, the change is dropped.
 @MainActor
 @Observable
 public final class PendingChanges {
-    /// Sends a write under its request ID; answers the revisions it advanced.
+    /// Sends a write under its request ID and returns the owner's planning revision.
     public typealias Send = @MainActor (ServedWrite, String) async throws -> Revisions?
 
     public struct Change: Equatable, Sendable {
         public let requestID: String
         public let command: PendingCommand
-        /// What the Machine's answer advanced; nil until it answers.
+        /// The revision to wait for, absent until the Machine answers.
         public fileprivate(set) var answer: Revisions?
     }
 
@@ -96,10 +95,8 @@ public final class PendingChanges {
     }
 
     /// Show `command` on every list now and send `write` under its request ID,
-    /// again while the link is lost. The change stays until a reading covers what
-    /// the answer advanced. A refusal says "LOO-4 couldn't be completed: … · Show",
-    /// `show` going to the Task, and removes the change, or keeps it until a
-    /// reading covers what moved while the refused write ran.
+    /// again while the link is lost. A refusal posts a notice and rolls back
+    /// immediately unless the Machine returned a planning revision to wait for.
     @discardableResult
     public func make(_ command: PendingCommand, subject: String, verb: String, write: ServedWrite, notices: NoticeCenter,
                      show: Notice.Action?,
@@ -170,7 +167,7 @@ public final class PendingChanges {
     }
 
     /// The Machine answered: keep the change until a reading covers `revisions`.
-    /// An answer that advanced nothing needs no further reading.
+    /// An answer without revisions needs no further reading.
     private func recordAnswer(_ revisions: Revisions?, for requestID: String) {
         guard let index = changes.firstIndex(where: { $0.requestID == requestID }) else { return }
         guard let revisions, !revisions.domains.isEmpty else {

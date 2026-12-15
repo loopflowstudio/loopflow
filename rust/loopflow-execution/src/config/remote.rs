@@ -115,24 +115,8 @@ fn replace_projection(document: &mut Value, incoming: &Value) {
     super::normalize_context(document);
     expand_machine_shorthand(document);
     let previous = project(document);
-    remove_projection(document, &previous);
+    super::files::remove_leaves(document, &previous);
     super::files::overlay(document, incoming);
-}
-pub(super) fn remove_projection(document: &mut Value, portable: &Value) {
-    if let (Some(map), Some(keys)) = (document.as_mapping_mut(), portable.as_mapping()) {
-        for (key, value) in keys {
-            if value.is_mapping() {
-                if let Some(child) = map.get_mut(key) {
-                    remove_projection(child, value);
-                    if child.as_mapping().is_some_and(|map| map.is_empty()) {
-                        map.remove(key);
-                    }
-                }
-            } else {
-                map.remove(key);
-            }
-        }
-    }
 }
 
 pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
@@ -153,10 +137,8 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
             SettingScope::Global,
         );
         super::files::overlay(&mut global, &project(&stored));
-        for key in &settings.cleared {
-            let key = super::keys::typed_key(key);
-            super::files::remove(&mut global, &key.split('.').collect::<Vec<_>>());
-        }
+        let clears = super::settings::cleared_preferences(&settings.cleared);
+        super::files::remove_leaves(&mut global, &clears);
     }
     let repository_path = repo.map(super::files::private_path).transpose()?;
     let repository_values = repository_path
@@ -527,7 +509,7 @@ pub(super) fn layers(
     let global = home.join("config.yaml");
     let mut local = super::files::read(&global)?;
     let portable = project(&local);
-    remove_projection(&mut local, &portable);
+    super::files::remove_leaves(&mut local, &portable);
     let mut layers = vec![
         ConfigDeclarations {
             source: ConfigSource::Personal,
@@ -558,7 +540,7 @@ pub(super) fn layers(
         let mut local = super::files::read(&path)?;
         super::files::filter_scratch_backup(&path, &mut local);
         let portable = project(&local);
-        remove_projection(&mut local, &portable);
+        super::files::remove_leaves(&mut local, &portable);
         for (source, value) in [
             (&path, local),
             (

@@ -1,20 +1,15 @@
-<h1>QA: held Machine (a7874d)</h1>
-<h2>Walked (branch debug <code>lf</code> c3dab4559e, temp LF_HOME)</h2>
+<h1>QA: held Machine (a7874d), re-walk at c89d8284cc</h1>
+<h2>Worked</h2>
 <ul>
-<li><b>Fresh home, hold, ordinary <code>lf install server</code>:</b> server comes up held; <code>lf machine doctor</code> shows the hold and its start time; <code>lf work create</code> refused with "Run <code>lf server resume</code>"; <code>lf server resume</code> swaps in a new instance; no database created while held.</li>
-<li><b>Returning-user store (stripped copy of the live store, unmigrated):</b> hold + start leaves the file byte-identical (row counts unchanged); every read says "needs migration before read-only verification" and doctor reports the store as compatible. Correct refusal, no mutation.</li>
-<li><b>Runbook subscription probe</b> (<code>probe-held.py</code>): refused, revision and digest match, socket unlinked, no databases created.</li>
-<li><b>Held-server tests</b> (<code>served_reads held_server</code>): 2 passed. They cover the migrated-store read set, repeated starts and stops with unchanged contents.</li>
+<li>Seeded <code>held_server</code> tests (2) pass: ordinary starts leave <code>loopflow.db</code> and <code>history.db</code> untouched.</li>
+<li><code>probe-held.py</code>: runbook subscription refused, revision and digest match, socket removed, no databases created.</li>
+<li>Fresh home: <code>lf server hold</code>, <code>lf install server</code> answers <code>Status</code>; <code>machine doctor</code> shows the <code>verification-hold</code> warn row with the hold time; <code>work create</code> is refused naming <code>lf server resume</code>; <code>lf server resume</code> starts a new instance.</li>
 </ul>
 <h2>Not reached</h2>
 <ul>
-<li>Held reads against a <b>migrated</b> real-size store through the CLI: migrating needs <code>install promote</code> or a normal server, and neither is safe on this Machine. The tests above cover that path on seeded stores.</li>
-<li>Desktop against refused subscriptions (Q3), and a second Machine's dial.</li>
+<li>Real-size migrated store through the CLI (no live store copy used; live Machine untouched).</li>
+<li>Live Session hook entry points (<code>__context-block</code>, <code>__run</code>) under a hold, see plan deferred findings.</li>
 </ul>
-<h2>Rough edges (worst first)</h2>
-<ul>
-<li>The unmigrated-store error doesn't name the fix (<code>install promote --hold</code> migrates before the hold applies).</li>
-<li><code>lf server status</code> shows a plain ready server on a held Machine (already deferred as Q2).</li>
-<li>There's no <code>lf server stop</code>. Stopping a server for QA means SIGTERM to its PID.</li>
-</ul>
-<p>No code changes were made in this pass. All processes started were stopped by PID and the temp home was removed.</p>
+<h2>Observed, not fixed</h2>
+<ul><li>After resume, SIGTERM of the normal server leaves <code>held.sock</code> (terminal holder socket) in the private tmp dir. The held server never creates it; looks like existing holder behavior, outside this Task.</li></ul>
+<p>No code fixes were needed. QA processes stopped by PID; temp home removed.</p>

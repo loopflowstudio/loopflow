@@ -188,20 +188,18 @@ to review changes, read files and follow the workflow beside your conversation.
   a subtle marker when they contain the active Work. Hover any dot for the full
   status sentence and Machine. Navigate the tree with `↑`/`↓`/`←`/`→`/`Return`/`Space`
   or prefix type-ahead. The sidebar footer holds Settings (**⌘,**).
-- **Attend and Unattend.** If you attend both **platform** and its child
-  **wire-server**, press **⌘W** on **wire-server** to stop attending it.
-  Desktop opens **platform** immediately. Press **⌘[** to return to
-  your draft in **wire-server** without attending it again. Click **Attend**
-  to add it back to your sidebar.
+- **Attend and Unattend.** Click **Attend** to add Work to your sidebar.
+  Press **⌘W** on an attended page or hover its row and click **×** to stop
+  attending it. The row can still appear if it groups attended children or
+  matches a status filter.
 
-  You can also hover a sidebar row and click **×** to stop attending it.
-  When you unattend the current Work, Desktop opens the nearest ancestor
-  you attend or **All Work** if you attend none. The row can still appear
-  as a group for attended children or as a match for a status filter.
-  If the Machine refuses the change, Desktop restores attendance. It also
+  When you stop attending the current Work, Desktop opens the nearest
+  attended ancestor or **All Work**. If you attend both **platform** and
+  **wire-server** above, **⌘W** on **wire-server** opens **platform**.
+  Press **⌘[** to return to your draft without attending **wire-server** again.
+  If the Machine refuses, Desktop undoes the attendance change. It also
   reopens the previous page unless you've made another selection.
-  See [who receives checkpoints](orchestration.md#where-a-person-takes-part)
-  when you stop attending a child.
+  See [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
   that exact set: every unended Work across live reports in `waiting` state (an
   unanswered checkpoint addressed to you or a blocked PR landing, matching

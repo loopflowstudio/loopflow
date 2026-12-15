@@ -565,9 +565,12 @@ notes match, use a longer prefix.
 <button data-lf='{"kind":"memory.edit","id":"mem_4d8b","body":"Allow three retries per Task."}'>Update retry policy</button>
 ```
 
-In the browser, **Run** replaces the active note's text. **Cancel** restores
-the button without sending the edit. An ID found only in Personal Work or
-another repository appears as missing. To edit a Personal note, use
+In the browser, **Run** replaces the active note's text and shows its full ID
+for use with `lf memory show`. **Cancel** restores the button without sending
+the edit.
+
+An ID found only in Personal Work or another repository appears as missing.
+To edit a Personal note, use
 [`lf memory edit`](work.md#memory) with its full ID.
 
 Pair `<lf-map>` with `data-panel` inside `.lf-split` (sticky map beside detail

@@ -634,6 +634,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 }
 
 .lf-action-receipt {
+  overflow-wrap: anywhere;
   gap: 6px;
   padding: 5px 10px;
   background: var(--lf-success-fill);

@@ -338,6 +338,48 @@ picker to remove its saved choice and see the inherited value. A picker shows
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
 
+### YAML syntax errors
+
+Personal and local YAML files (`~/.lf/config.yaml`, `.lf/config.local.yaml`, and
+legacy Wave config files) are read best-effort so one malformed entry —
+including a tab-indented line — does not drop sibling routes.
+
+For example, if `~/.lf/config.yaml` indents one Skill's `agents:` line with a
+literal tab:
+
+```text
+skills:
+  design:
+<tab>agents: [claude:opus, codex]
+  implement:
+    agents: [codex, claude]
+```
+
+Reading settings skips only the tab-indented entry (and any contents indented
+under it), keeps `implement`'s primary agent and fallback order intact, leaves
+the file untouched on disk, and warns on stderr without printing configured
+values:
+
+```text
+$ lf config show --skill implement
+warning: /Users/you/.lf/config.yaml:3: skipping malformed YAML entry with invalid tab indentation
+warning: /Users/you/.lf/config.yaml:2: skipping skills.design: settings must be a mapping
+
+implement
+
+  Agent
+  SETTING  VALUE               FROM
+  agent    codex, then claude  Personal global · skill implement
+```
+
+- Only the broken entry is skipped: valid keys beside it inside the same Skill
+  survive, and a Skill left without valid settings falls back to lower layers.
+- Valid YAML tabs inside quoted strings, flow collections, or block scalar
+  bodies parse normally without warnings.
+- Repository defaults in `.lf/config.yaml` and file-backed edits
+  (`lf config set` / `lf config unset` on `--local` or Machine-local `--global`
+  keys) parse strictly and fail rather than rewriting a malformed file.
+
 ## Which value wins
 
 Each setting resolves strictly by position in the Work tree, from highest to

@@ -27,3 +27,13 @@ Use only isolated fixtures and local pipes. Run one focused Cargo command at a t
 - `rust/loopflow/src/server/README.md` covers scope, forwarding, durable recovery and live delivery.
 
 The original and retry frames pass `tests/fixtures/dto/server_schema.json`. Checked all three links to the retry example. No new design question. At integration with b998f9, reconcile the Mobile section's one-day receipt and move warning with the server guarantee. Mobile is outside this Task.
+
+## Review targets
+
+- **Unmet at 1e95893912.** An exact retry must still return its original steer ID, delivery and owner revision immediately after a measured replay, and vice versa. In `rust/loopflow/tests/served_reads.rs::keyed_steer_survives_reconnect_end_and_answer_expiry`, remove the second cache deletion at lines 792–794. Today the final plain request then gets `invalid`. The isolated socket reproduction in `.lf/scratch/steer-measure.py` and `.log` shows both orders.
+- **Same fix.** Use the scoped inner `steer.send` to decide identity consistently in `rust/loopflow/src/server/answers.rs`. Switching only `performance.write` must recover the same save both before and after expiry. Replace the warm rejection at `served_reads.rs:731` with a receipt assertion. Alternate both forms, assert the requested response shape, one row, no new delivery or dispatch, and retain conflicts for changed fields or origin. Keep first refusals, legacy cache checks and other write kinds scoped as today. No wire or schema change needed.
+
+## Deferred findings
+
+- **Separate outcome · medium.** The browser review dock in `rust/loopflow-definitions/src/builtins/page/runtime.js:1770–1815` keeps the queue on error but gives each subsequent submit a fresh key. Treat another click as a new send today. An explicit recovery action would need to keep the original operation separate from later edits and test lost replies. Outside the same-key server and Desktop brief.
+- **Separate outcome · small.** Reconcile the one-day and move warning in `docs/surfaces.md` with b998f9 at integration. Preserve the same-gateway and upgraded-store limits.

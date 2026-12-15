@@ -31,3 +31,7 @@
 
 - A Work link failure can hide the first save. After that loss, treat a refusal on automatic reconnect as unconfirmed, matching Chat's explicit resend. A refusal on the first attempt still leaves the text editable. Limit this rule to steers. The local socket test reproduced the prior `unavailable` result in `.lf/scratch/socket-red.log`.
 - A drop appends to the submitted draft. An edit or clear starts a new revision even if the text is identical. The original composer erased an identical replacement and stripped a matching first paragraph from another. See `.lf/scratch/desktop-red.log`. No new controls or persistence.
+
+## Built review at 1e95893912
+
+Treat performance measurement as a response choice for the same scoped steer. Swift ServerLink.swift:178–204 selects it from the current interaction while keeping the request ID. The server already makes that choice after expiry. Apply the same rule while cached. No new durable identity or protocol decision. The isolated probe changes only the wrapper between retries, and uses a fresh key for the reverse order.

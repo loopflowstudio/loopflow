@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>One steer after a lost reply</title>
+<title>One saved steer, two answers about its identity</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -1075,415 +1075,314 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>One steer after a lost reply</h1>
-<p>Steer recovery on a laptop that saves locally or forwards to a mini running the Task. The laptop can lose the reply after the mini has saved the instruction. Retrying through the laptop must return the original receipt, even if the Task has moved.</p>
-<p><strong>Plan review at <code>943e4a5edc</code>.</strong> The duplicate is reproducible. The fix and socket proofs are proposed. There were no prior review targets in the plan.</p>
+<h1>One saved steer, two answers about its identity</h1>
+<p>Steer recovery on a laptop that saves locally or forwards to a mini running the Task. At <code>1e95893912</code>, the mini can lose its reply and the Task can move without creating another instruction. The laptop can still reject the original request after a successful retry.</p>
 
-<h2>The save outlives the answer</h2>
-<p>The isolated Session probe saved one instruction, interrupted the callback before the server could remember its answer, then retried the same key. A rerun of the kickoff test binary gave the same result.</p>
-<pre><code>server::answers::gap::steer_retry_after_answer_loss
-first commit 1 steer, no answer. after retry 2 steers, same receipt = false</code></pre>
-<p><strong>This work · medium cost.</strong> Bind the send to its steer in the transaction that creates the instruction. The answer cache can then expire without changing the meaning of Retry.</p>
+<h2>Review targets</h2>
+<p><strong>Iterate · this work · small cost.</strong> The plan had no outstanding review targets. One new target is unmet. A retry must recover the same receipt when performance measurement changes. The answer cache currently decides whether the server calls it a different change.</p>
+
+<h3>Repeat one Session send</h3>
+<p>Send “Keep it readable” through the local socket. Reconnect for every request, keeping the same key, target, text and delivery. Ask for SQL work counts on one retry. This is the sequence in the committed reconnect test, with its final cache deletion removed.</p>
+<table>
+<thead><tr><th>Request</th><th>What the server returned</th><th>Expected</th></tr></thead>
+<tbody>
+<tr><td>Plain send</td><td>Saved once</td><td>Original receipt</td></tr>
+<tr><td>Measure the retry, cache warm</td><td><code>invalid</code> · different change</td><td>Same receipt with work counts</td></tr>
+<tr><td>Age the answer by a day, retry measured</td><td>Original receipt and revision with work counts</td><td>Same result</td></tr>
+<tr><td>Repeat the exact original frame with a new frame ID</td><td><code>invalid</code> · different change</td><td>Original receipt and revision</td></tr>
+</tbody>
+</table>
+<p>Both orders fail. Each key still has one saved steer. An invalid response can leave the sender unable to confirm a successful save. Sending again under a fresh key would create a second instruction.</p>
+<details><summary>Isolated socket probe and the committed test</summary>
+<p>Run <code>uv run --offline python .lf/scratch/steer-measure.py</code> with the checkout’s built <code>target/debug/lf</code>. It uses a temporary home and SQLite store, an isolated server and a new key for the reverse order. It exercises the server directly. No Desktop click was simulated.</p>
+<pre><code>First request steer.send
+first matches original receipt + revision: True
+warm switch invalid this idempotency_key already names a different change
+expired switch matches original receipt + revision: True
+original again invalid this idempotency_key already names a different change
+cumulative steers: 1
+First request performance.write
+first matches original receipt + revision: True
+warm switch invalid this idempotency_key already names a different change
+expired switch matches original receipt + revision: True
+original again invalid this idempotency_key already names a different change
+cumulative steers: 2</code></pre>
+<div class="lf-codeblock" data-path="rust/loopflow/tests/served_reads.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/served_reads.rs</span><span class="lf-codeblock-range">:718-732</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="718"><td class="lf-ln lf-ln-single">718</td><td>    let measured = MeasuredOperation::Write {</td></tr>
+<tr class="lf-code-row" data-line="719"><td class="lf-ln lf-ln-single">719</td><td>        change: change.clone(),</td></tr>
+<tr class="lf-code-row" data-line="720"><td class="lf-ln lf-ln-single">720</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="721"><td class="lf-ln lf-ln-single">721</td><td>    let invalid = |operation: Value| {</td></tr>
+<tr class="lf-code-row" data-line="722"><td class="lf-ln lf-ln-single">722</td><td>        let err = Connection::open()</td></tr>
+<tr class="lf-code-row" data-line="723"><td class="lf-ln lf-ln-single">723</td><td>            .unwrap()</td></tr>
+<tr class="lf-code-row" data-line="724"><td class="lf-ln lf-ln-single">724</td><td>            .request_with_key(operation, &quot;one&quot;)</td></tr>
+<tr class="lf-code-row" data-line="725"><td class="lf-ln lf-ln-single">725</td><td>            .unwrap_err();</td></tr>
+<tr class="lf-code-row" data-line="726"><td class="lf-ln lf-ln-single">726</td><td>        assert_eq!(</td></tr>
+<tr class="lf-code-row" data-line="727"><td class="lf-ln lf-ln-single">727</td><td>            err.downcast_ref::&lt;Error&gt;().unwrap().code,</td></tr>
+<tr class="lf-code-row" data-line="728"><td class="lf-ln lf-ln-single">728</td><td>            ErrorCode::Invalid</td></tr>
+<tr class="lf-code-row" data-line="729"><td class="lf-ln lf-ln-single">729</td><td>        );</td></tr>
+<tr class="lf-code-row" data-line="730"><td class="lf-ln lf-ln-single">730</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="731"><td class="lf-ln lf-ln-single">731</td><td>    invalid(serde_json::json!(measured));</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">The test requires rejection while the plain answer is cached.</td></tr>
+<tr class="lf-code-row" data-line="732"><td class="lf-ln lf-ln-single">732</td><td>    drop(server);</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/tests/served_reads.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/served_reads.rs</span><span class="lf-codeblock-range">:779-799</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="779"><td class="lf-ln lf-ln-single">779</td><td>    let recovered = Connection::open()</td></tr>
+<tr class="lf-code-row" data-line="780"><td class="lf-ln lf-ln-single">780</td><td>        .unwrap()</td></tr>
+<tr class="lf-code-row" data-line="781"><td class="lf-ln lf-ln-single">781</td><td>        .request_with_key(measured, &quot;one&quot;)</td></tr>
+<tr class="lf-code-row" data-line="782"><td class="lf-ln lf-ln-single">782</td><td>        .unwrap();</td></tr>
+<tr class="lf-code-row" data-line="783"><td class="lf-ln lf-ln-single">783</td><td>    assert_eq!(recovered.result[&quot;result&quot;], first.result);</td></tr>
+<tr class="lf-code-row" data-line="784"><td class="lf-ln lf-ln-single">784</td><td>    assert!(recovered.result[&quot;work&quot;].is_object());</td></tr>
+<tr class="lf-code-row" data-line="785"><td class="lf-ln lf-ln-single">785</td><td>    assert_eq!(recovered.revisions, first.revisions);</td></tr>
+<tr class="lf-code-row" data-line="786"><td class="lf-ln lf-ln-single">786</td><td>    assert_ne!(</td></tr>
+<tr class="lf-code-row" data-line="787"><td class="lf-ln lf-ln-single">787</td><td>        recovered.revisions,</td></tr>
+<tr class="lf-code-row" data-line="788"><td class="lf-ln lf-ln-single">788</td><td>        Some(loopflow_model::revisions::Revisions::planning(</td></tr>
+<tr class="lf-code-row" data-line="789"><td class="lf-ln lf-ln-single">789</td><td>            store.planning_revision().unwrap()</td></tr>
+<tr class="lf-code-row" data-line="790"><td class="lf-ln lf-ln-single">790</td><td>        ))</td></tr>
+<tr class="lf-code-row" data-line="791"><td class="lf-ln lf-ln-single">791</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="792"><td class="lf-ln lf-ln-single">792</td><td>    ledger</td></tr>
+<tr class="lf-code-row" data-line="793"><td class="lf-ln lf-ln-single">793</td><td>        .execute(&quot;DELETE FROM command_answers WHERE request_id=&#39;one&#39;&quot;, [])</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">This deletion hides the failure on the next plain request. Keep the measured answer in place.</td></tr>
+<tr class="lf-code-row" data-line="794"><td class="lf-ln lf-ln-single">794</td><td>        .unwrap();</td></tr>
+<tr class="lf-code-row" data-line="795"><td class="lf-ln lf-ln-single">795</td><td>    let plain = send();</td></tr>
+<tr class="lf-code-row" data-line="796"><td class="lf-ln lf-ln-single">796</td><td>    assert_eq!(plain.result, first.result);</td></tr>
+<tr class="lf-code-row" data-line="797"><td class="lf-ln lf-ln-single">797</td><td>    assert_eq!(plain.revisions, first.revisions);</td></tr>
+<tr class="lf-code-row" data-line="798"><td class="lf-ln lf-ln-single">798</td><td>    assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);</td></tr>
+<tr class="lf-code-row" data-line="799"><td class="lf-ln lf-ln-single">799</td><td>    assert!(!store.has_undelivered_steers(session).unwrap());</td></tr>
+</tbody></table></div></div>
+</details>
+
+<h2>Which request is the same send?</h2>
+<p>Desktop’s <code>ServerLink</code> can wrap a write in <code>performance.write</code> according to the current interaction. It carries the same key and unwraps the receipt before returning it. Changing how the client measures work leaves the instruction intact.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Current Session save</h3>
-    <p>Every execution supplies a fresh source. A second execution looks like a new instruction.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs</span><span class="lf-codeblock-range">:965-979</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="965"><td class="lf-ln lf-ln-single">965</td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="966"><td class="lf-ln lf-ln-single">966</td><td>        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;</td></tr>
-<tr class="lf-code-row" data-line="967"><td class="lf-ln lf-ln-single">967</td><td>        let steer = save_in(</td></tr>
-<tr class="lf-code-row" data-line="968"><td class="lf-ln lf-ln-single">968</td><td>            &amp;tx,</td></tr>
-<tr class="lf-code-row" data-line="969"><td class="lf-ln lf-ln-single">969</td><td>            owner,</td></tr>
-<tr class="lf-code-row" data-line="970"><td class="lf-ln lf-ln-single">970</td><td>            &amp;uuid::Uuid::new_v4().to_string(),</td></tr>
-<tr class="lf-code-row" data-line="971"><td class="lf-ln lf-ln-single">971</td><td>            &quot;1&quot;,</td></tr>
-<tr class="lf-code-row" data-line="972"><td class="lf-ln lf-ln-single">972</td><td>            &amp;loopflow_model::durable::Author::Named(author.into()),</td></tr>
-<tr class="lf-code-row" data-line="973"><td class="lf-ln lf-ln-single">973</td><td>            text,</td></tr>
-<tr class="lf-code-row" data-line="974"><td class="lf-ln lf-ln-single">974</td><td>            delivery,</td></tr>
-<tr class="lf-code-row" data-line="975"><td class="lf-ln lf-ln-single">975</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="976"><td class="lf-ln lf-ln-single">976</td><td>        // Reads and callbacks reconcile their own Session, including steers</td></tr>
-<tr class="lf-code-row" data-line="977"><td class="lf-ln lf-ln-single">977</td><td>        // saved before it existed. Publishing need not scan unrelated Sessions.</td></tr>
-<tr class="lf-code-row" data-line="978"><td class="lf-ln lf-ln-single">978</td><td>        tx.commit()?;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The steer is durable here. The envelope key has never reached this transaction.</td></tr>
-<tr class="lf-code-row" data-line="979"><td class="lf-ln lf-ln-single">979</td><td>        Ok(steer)</td></tr>
+<h3>Today · the cached reply decides</h3>
+<p>The cache compares both the scoped steer and the entire outer operation. Switching the wrapper changes the second hash.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/answers.rs</span><span class="lf-codeblock-range">:64-71</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -40,10 +42,97 @@ impl Remembered {</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>    // Keep the outer operation hash to distinguish measured and plain</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>    // answers. Refusals have no durable save but still belong to one origin.</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>    fn cache_fingerprint(&amp;self) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>        match &amp;self.key.steer {</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>            Some(request) =&gt; format!(&quot;{}:{}&quot;, request.fingerprint(), self.fingerprint),</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>            None =&gt; self.fingerprint.clone(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>    }</td></tr>
 </tbody></table></div></div>
-  
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/answers.rs</span><span class="lf-codeblock-range">:185-196</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>        match store.command_answer(&amp;remembered.key.raw) {</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>            Ok(Some(stored))</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>                if matches!(record, None | Some(SteerRecord::Dispatch(_)))</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>                    || stored.outcome.is_ok() =&gt;</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                // A pre-upgrade answer has only the operation hash. Peer</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                // permissions have already been checked on this request.</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                let legacy = record.is_none() &amp;&amp; stored.fingerprint == remembered.fingerprint;</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                if !legacy &amp;&amp; stored.fingerprint != remembered.cache_fingerprint() {</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                    return Answer::read(Err(conflict()));</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                return Answer {</td></tr>
+</tbody></table></div></div>
+
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Proposed pattern from Run admission</h3>
-    <p>Run admission already records the created IDs before commit. Apply this pattern to each steer save, including Task comments.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/run_admission.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/run_admission.rs</span><span class="lf-codeblock-range">:325-341</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>        let ids = ids_in(&amp;tx, task.as_str())?.ok_or(StoreError::NotFound)?;</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>        if let Some(identity) = receipt {</td></tr>
-<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>            creation::insert_in(</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Use the same insert with a private steer identity and the saved ID and planning revision.</td></tr>
-<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>                &amp;tx,</td></tr>
-<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>                identity,</td></tr>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>                Some(task.as_str()),</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>                None,</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>                None,</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>                &quot;admitted&quot;,</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>                Some(&amp;serde_json::to_value(&amp;ids)?),</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>            )?;</td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>            if let InitialRun::Carried { id, .. } = initial {</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>                set_carrier_in(&amp;tx, &amp;identity.request_id, id)?;</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        tx.commit()?;</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>        Ok(ids)</td></tr>
+<h3>Proposed · use the saved identity</h3>
+<p>The existing receipt already binds the key to the exact change and origin. Use that match to recover the answer when its requested shape differs.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steer_receipts.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steer_receipts.rs</span><span class="lf-codeblock-range">:58-68</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>impl SteerRequest {</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    pub fn new(key: &amp;str, change: &amp;impl Serialize, peer: Option&lt;&amp;RepositoryId&gt;) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        let value = serde_json::to_value((change, peer)).expect(&quot;a steer serializes&quot;);</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        let canonical = serde_json::to_vec(&amp;value).expect(&quot;a JSON value serializes&quot;);</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        Self(CreationIdentity {</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            request_id: slot(key),</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            kind: KIND,</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>            fingerprint: hex::encode(Sha256::digest(canonical)),</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            run: false,</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        })</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    }</td></tr>
 </tbody></table></div></div>
-  
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/answers.rs</span><span class="lf-codeblock-range">:225-232</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    let mut cacheable = true;</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>    let result = super::service::measured_result(measured, || {</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>        let (remembered, record, receipt) = match (remembered, previous) {</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>            (</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>                Some(remembered),</td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>                Some(record @ (SteerRecord::Saved(_) | SteerRecord::Complete(_))),</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>            ) =&gt; (remembered, record, None),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">This existing path can return the saved receipt inside the requested measurement without executing the write.</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>            (_, pending) =&gt; {</td></tr>
+</tbody></table></div></div>
+
   </div>
 </div>
 
-<details><summary>Where the interruption happens</summary>
-<p>The callback has returned before the first cache write. The probe returns <code>outcome_unknown</code> here to simulate a lost answer. It exercises real SQLite writes. It does not simulate an SSH connection or an actual process crash.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/answers.rs</span><span class="lf-codeblock-range">:118-144</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>    let mut owner = None;</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    let result = run(&amp;mut owner);</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>    // A write can create the store it ran against.</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>    let store = store.or_else(open);</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>    let revisions = match owner {</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        Some(revisions) =&gt; revisions.into_fence(),</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        None =&gt; store</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            .and_then(planning)</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            .filter(|after| result.is_ok() || Some(*after) &gt; before)</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            .map(Revisions::planning),</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>    let answer = Answer { result, revisions };</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    let unknown = matches!(&amp;answer.result, Err(error) if error.code == ErrorCode::OutcomeUnknown);</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    if let (Some(remembered), Some(store), false) = (remembered, &amp;store, unknown) {</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        let stored = CommandAnswer {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            fingerprint: remembered.fingerprint,</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            outcome: answer</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>                .result</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>                .clone()</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                .map_err(|error| serde_json::to_value(error).expect(&quot;an error serializes&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            revisions: answer.revisions.clone(),</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        if let Err(error) = store.record_command_answer(&amp;remembered.key, &amp;stored) {</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            tracing::warn!(idempotency_key = %remembered.key, %error, &quot;answer was not remembered; a repeat runs again&quot;);</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    }</td></tr>
+<p><strong>This work · small cost.</strong> Keep the outer hash for selecting a compatible cached response. A valid saved match can supply the receipt in either form. Keep rejecting changes to text, delivery, target, Work, Machine, operation kind or origin. Keep scope checks ahead of lookup. Preserve refusal handling and legacy entries that have only the operation hash.</p>
+<details><summary>Where Desktop chooses the response shape</summary>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:178-204</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>    private func request(_ operation: ServerOperation, requestID: String?, deadline: Duration?) async throws -&gt; ServerAnswer {</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>        let measured: ServerOperation? = switch operation {</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>        case .read(let query): .measuredRead(query)</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>        case .command(let change): .measuredWrite(change)</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        case .submittedCreation(let payload): .measuredSubmission(payload)</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>        default: nil</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>        if let measured, let work = InteractionTrace.current?.work, !work.isSealed {</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>            if case .read = operation { work.servedRead() } else { work.servedWrite() }</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>            defer { work.requestFinished() }</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            if welcome.revision &lt; 6 {</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>                work.sqlUnavailable()</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                return try await InteractionTrace.$current.withValue(nil) {</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                    try await self.request(operation, requestID: requestID, deadline: deadline)</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>            do {</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                let response = try await request(measured, requestID: requestID, deadline: deadline)</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                let fields = try response.result.fields()</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>                struct Receipt: Decodable { let id: String; let statements: UInt64; let rows: UInt64 }</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>                guard let result = fields[&quot;result&quot;] else {</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>                    throw RegistryQueryError(&quot;Measured read is missing its result&quot;)</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                if let counts = try? fields[&quot;work&quot;]?.decode(Receipt.self) {</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>                    work.sql(statements: counts.statements, rows: counts.rows, receipt: counts.id)</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                } else { work.sqlUnavailable() }</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>                return ServerAnswer(result: result, revisions: response.revisions)</td></tr>
 </tbody></table></div></div>
 </details>
 
-<h2>Follow one Task steer</h2>
-<p>The existing two-Machine test sends “Keep the saved parser” without a key and drops the reply. It checks uncertainty, one matching steer on the mini and none on the laptop. Repeat this example with a key and remove both cached answers. Choose where the interruption falls.</p>
+<h2>Follow the Task after the reply disappears</h2>
+<p>In the two-Machine fixture, the laptop forwards “Keep the retry cap at 60s.” to the mini. The mini commits the comment, event and steer. The reply drops, the laptop restarts and the Task moves back to it. Choose what survived.</p>
 <div class="lf-seg">
-  <button data-show="loss:dispatch">Before proof of save</button>
-  <button data-show="loss:saved">After save</button>
-  <button data-show="loss:complete">After receipt</button>
+<button data-show="loss:route">Only the route here</button>
+<button data-show="loss:save">Save on the owner</button>
+<button data-show="loss:receipt">Completed receipt here</button>
 </div>
-<section data-panel="loss:dispatch">
-  <h3>The laptop knows where it sent the request</h3>
-  <p>Record the mini’s ID, repository and forwarding details before sending the write. The laptop cannot claim success yet. Contact only the mini with the original key. If it cannot be reached, show an unconfirmed outcome. Choosing today's owner could create another comment.</p>
-  <p>Only the first unpinned Task connection can fall back here before dispatch. A pinned Machine that cannot be reached on the first connection returns <code>unavailable</code>.</p>
-  <details><summary>Where the Task loses its key and revision today</summary>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:1435-1453</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1435"><td class="lf-ln lf-ln-single">1435</td><td>    // Once transmitted, the owner may have saved it even if the reply is lost.</td></tr>
-<tr class="lf-code-row" data-line="1436"><td class="lf-ln lf-ln-single">1436</td><td>    let change = Write::SteerSend {</td></tr>
-<tr class="lf-code-row" data-line="1437"><td class="lf-ln lf-ln-single">1437</td><td>        target: SteerTarget::Work {</td></tr>
-<tr class="lf-code-row" data-line="1438"><td class="lf-ln lf-ln-single">1438</td><td>            work_id: WorkId::parse(task.id.as_str())?,</td></tr>
-<tr class="lf-code-row" data-line="1439"><td class="lf-ln lf-ln-single">1439</td><td>        },</td></tr>
-<tr class="lf-code-row" data-line="1440"><td class="lf-ln lf-ln-single">1440</td><td>        body: message.to_owned(),</td></tr>
-<tr class="lf-code-row" data-line="1441"><td class="lf-ln lf-ln-single">1441</td><td>        delivery,</td></tr>
-<tr class="lf-code-row" data-line="1442"><td class="lf-ln lf-ln-single">1442</td><td>        work_id: None,</td></tr>
-<tr class="lf-code-row" data-line="1443"><td class="lf-ln lf-ln-single">1443</td><td>        machine: None,</td></tr>
-<tr class="lf-code-row" data-line="1444"><td class="lf-ln lf-ln-single">1444</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1445"><td class="lf-ln lf-ln-single">1445</td><td>    let mut receipt: SteerReceipt = connection</td></tr>
-<tr class="lf-code-row" data-line="1446"><td class="lf-ln lf-ln-single">1446</td><td>        .request_until(Operation::Write(change), until)</td></tr>
-<tr class="lf-code-row" data-line="1447"><td class="lf-ln lf-ln-single">1447</td><td>        .and_then(|answer| Ok(serde_json::from_value(answer.result)?))</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Only the result survives. Preserve the owner's revision before adding the mini's label.</td></tr>
-<tr class="lf-code-row" data-line="1448"><td class="lf-ln lf-ln-single">1448</td><td>        .map_err(|error| Error::refused(&amp;error, ErrorCode::OutcomeUnknown))?;</td></tr>
-<tr class="lf-code-row" data-line="1449"><td class="lf-ln lf-ln-single">1449</td><td>    if receipt.delivery.reached == SteerReached::Owner {</td></tr>
-<tr class="lf-code-row" data-line="1450"><td class="lf-ln lf-ln-single">1450</td><td>        receipt.delivery.sentence = format!(&quot;{name} · {}&quot;, receipt.delivery.sentence);</td></tr>
-<tr class="lf-code-row" data-line="1451"><td class="lf-ln lf-ln-single">1451</td><td>        receipt.delivery.runs_on = Some(peer.runs_on.machine);</td></tr>
-<tr class="lf-code-row" data-line="1452"><td class="lf-ln lf-ln-single">1452</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1453"><td class="lf-ln lf-ln-single">1453</td><td>    Ok(receipt)</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/client.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/client.rs</span><span class="lf-codeblock-range">:502-514</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="502"><td class="lf-ln lf-ln-single">502</td><td>    pub fn request_until(</td></tr>
-<tr class="lf-code-row" data-line="503"><td class="lf-ln lf-ln-single">503</td><td>        &amp;mut self,</td></tr>
-<tr class="lf-code-row" data-line="504"><td class="lf-ln lf-ln-single">504</td><td>        operation: impl serde::Serialize,</td></tr>
-<tr class="lf-code-row" data-line="505"><td class="lf-ln lf-ln-single">505</td><td>        until: Option&lt;Instant&gt;,</td></tr>
-<tr class="lf-code-row" data-line="506"><td class="lf-ln lf-ln-single">506</td><td>    ) -&gt; Result&lt;Response&gt; {</td></tr>
-<tr class="lf-code-row" data-line="507"><td class="lf-ln lf-ln-single">507</td><td>        self.request_as(</td></tr>
-<tr class="lf-code-row" data-line="508"><td class="lf-ln lf-ln-single">508</td><td>            operation,</td></tr>
-<tr class="lf-code-row" data-line="509"><td class="lf-ln lf-ln-single">509</td><td>            PeerScope::write(self.sender.clone()),</td></tr>
-<tr class="lf-code-row" data-line="510"><td class="lf-ln lf-ln-single">510</td><td>            None,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">This is the envelope key. Use the existing request machinery with the original sender, key and deadline.</td></tr>
-<tr class="lf-code-row" data-line="511"><td class="lf-ln lf-ln-single">511</td><td>            ErrorCode::OutcomeUnknown,</td></tr>
-<tr class="lf-code-row" data-line="512"><td class="lf-ln lf-ln-single">512</td><td>            until,</td></tr>
-<tr class="lf-code-row" data-line="513"><td class="lf-ln lf-ln-single">513</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="514"><td class="lf-ln lf-ln-single">514</td><td>        .map_err(RequestError::into_error)</td></tr>
-</tbody></table></div></div>
-  </details>
-</section>
-<section data-panel="loss:saved">
-  <h3>The mini has committed one comment, steer and event</h3>
-  <p>In the proposed design the receipt row holds the steer ID, comment ID and planning revision. If delivery was never confirmed, return the saved ID with delivery unavailable. For a local fallback, report only that it was saved here. Keep sync and delivery readings outside the transaction and run them once.</p>
-  <p>A Task comment already supplies a stable source when it travels. A new append generates a new comment UUID, so deduplicating incoming copies alone cannot protect this send.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_comments.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_comments.rs</span><span class="lf-codeblock-range">:262-265</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>        insert_authored_comment(&amp;tx, &amp;task.id, comment)?;</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>        comment_steer_in(&amp;tx, &amp;task.id, comment)?;</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>        tx.commit()?;</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>        Ok(())</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs</span><span class="lf-codeblock-range">:459-474</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>        let saved: bool = tx.query_row(</td></tr>
-<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>            &quot;SELECT EXISTS(SELECT 1 FROM steers WHERE source=?1 AND revision=?2)&quot;,</td></tr>
-<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>            params![source, revision],</td></tr>
-<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>            |row| row.get(0),</td></tr>
-<tr class="lf-code-row" data-line="463"><td class="lf-ln lf-ln-single">463</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="464"><td class="lf-ln lf-ln-single">464</td><td>        let steer = save()?;</td></tr>
-<tr class="lf-code-row" data-line="465"><td class="lf-ln lf-ln-single">465</td><td>        if !saved {</td></tr>
-<tr class="lf-code-row" data-line="466"><td class="lf-ln lf-ln-single">466</td><td>            super::children::insert_task_event_in(</td></tr>
-<tr class="lf-code-row" data-line="467"><td class="lf-ln lf-ln-single">467</td><td>                tx,</td></tr>
-<tr class="lf-code-row" data-line="468"><td class="lf-ln lf-ln-single">468</td><td>                task,</td></tr>
-<tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>                &amp;crate::work::task::TaskEventKind::Steer {</td></tr>
-<tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>                    steer_id: steer.id.clone(),</td></tr>
-<tr class="lf-code-row" data-line="471"><td class="lf-ln lf-ln-single">471</td><td>                },</td></tr>
-<tr class="lf-code-row" data-line="472"><td class="lf-ln lf-ln-single">472</td><td>            )?;</td></tr>
-<tr class="lf-code-row" data-line="473"><td class="lf-ln lf-ln-single">473</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="474"><td class="lf-ln lf-ln-single">474</td><td>        Ok(steer)</td></tr>
+<section data-panel="loss:route">
+<h3>Contact the original mini</h3>
+<p>A dispatch identifies where the request went. While the mini is down, the laptop returns <code>outcome_unknown</code>. The first connection of a new unpinned Task send can fall back locally before dispatch. Recovery stays pinned. A lost unkeyed reply stops after one frame.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/peers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/peers.rs</span><span class="lf-codeblock-range">:107-115</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        // The welcome verifies identity, not durable steer support. A lost</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        // reply needs an explicit retry unless the operation itself is safe.</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        let repeatable = match catalog::of(change).replay {</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            Replay::Body =&gt; true,</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>            Replay::IdempotencyKey =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>                idempotency_key.is_some() &amp;&amp; matches!(change, Write::WorkAttend { .. })</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>            Replay::Never =&gt; false,</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        };</td></tr>
 </tbody></table></div></div>
 </section>
-<section data-panel="loss:complete">
-  <h3>The first answer survives a restart</h3>
-  <p>Freeze the first completed receipt and owner revision before replying. If only the mini completed, the laptop recovers that answer, adds the original Machine label once and records the result. If the laptop completed, it can answer directly.</p>
-  <p>Later claims and retractions belong to <code>steer.get</code>. Replaying the send must never wake a reader again. A fresh key for “Keep the saved parser” intentionally adds a second instruction.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs</span><span class="lf-codeblock-range">:27-43</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>#[serde(deny_unknown_fields)]</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>pub struct SteerDelivery {</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    pub reached: SteerReached,</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    pub runs_on: Option&lt;MachineRef&gt;,</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    pub sentence: String,</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    pub sessions: Vec&lt;SessionDelivery&gt;,</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td></td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>pub struct SteerReceipt {</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    /// The Task&#39;s identifier, when a steer was sent to a Task.</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    pub identifier: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    pub steer_id: SteerId,</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    pub delivery: SteerDelivery,</td></tr>
+<section data-panel="loss:save">
+<h3>Confirm only what survived</h3>
+<p>The owner commits the steer and its receipt together. If it stops before recording delivery details, recovery confirms the saved ID and revision with delivery unconfirmed. The direct gap fixture covers this earlier interruption. The move fixture drops a later reply.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_comments.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_comments.rs</span><span class="lf-codeblock-range">:280-289</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>        insert_authored_comment(&amp;tx, &amp;task.id, comment)?;</td></tr>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>        let steer = comment_steer_in(&amp;tx, &amp;task.id, comment)?;</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        if let Some(request) = request {</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>            let id = steer</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>                .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>                .ok_or_else(|| StoreError::InvalidData(&quot;comment derived no steer&quot;.into()))?;</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>            request.saved(&amp;tx, id, Some((&amp;task.identifier, &amp;comment.id, fallback)))?;</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>        tx.commit()?;</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        Ok(steer)</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs</span><span class="lf-codeblock-range">:1012-1018</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1012"><td class="lf-ln lf-ln-single">1012</td><td>        if let Some(request) = message.request {</td></tr>
+<tr class="lf-code-row" data-line="1013"><td class="lf-ln lf-ln-single">1013</td><td>            request.saved(&amp;tx, &amp;steer.id, None)?;</td></tr>
+<tr class="lf-code-row" data-line="1014"><td class="lf-ln lf-ln-single">1014</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1015"><td class="lf-ln lf-ln-single">1015</td><td>        // Reads and callbacks reconcile their own Session, including steers</td></tr>
+<tr class="lf-code-row" data-line="1016"><td class="lf-ln lf-ln-single">1016</td><td>        // saved before it existed. Publishing need not scan unrelated Sessions.</td></tr>
+<tr class="lf-code-row" data-line="1017"><td class="lf-ln lf-ln-single">1017</td><td>        tx.commit()?;</td></tr>
+<tr class="lf-code-row" data-line="1018"><td class="lf-ln lf-ln-single">1018</td><td>        Ok(steer)</td></tr>
 </tbody></table></div></div>
 </section>
-<details><summary>Existing unkeyed proof in machine_commands.rs</summary>
-  <div class="lf-codeblock" data-path="rust/loopflow/tests/machine_commands.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/machine_commands.rs</span><span class="lf-codeblock-range">:9764-9794</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="9764"><td class="lf-ln lf-ln-single">9764</td><td>    fs::write(flags.join(&quot;drop-steer&quot;), &quot;&quot;).unwrap();</td></tr>
-<tr class="lf-code-row" data-line="9765"><td class="lf-ln lf-ln-single">9765</td><td>    let error = Connection::open_at(Path::new(&amp;socket))</td></tr>
-<tr class="lf-code-row" data-line="9766"><td class="lf-ln lf-ln-single">9766</td><td>        .unwrap()</td></tr>
-<tr class="lf-code-row" data-line="9767"><td class="lf-ln lf-ln-single">9767</td><td>        .request(Operation::Write(Write::SteerSend {</td></tr>
-<tr class="lf-code-row" data-line="9768"><td class="lf-ln lf-ln-single">9768</td><td>            target: loopflow_model::contract::SteerTarget::Work {</td></tr>
-<tr class="lf-code-row" data-line="9769"><td class="lf-ln lf-ln-single">9769</td><td>                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),</td></tr>
-<tr class="lf-code-row" data-line="9770"><td class="lf-ln lf-ln-single">9770</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="9771"><td class="lf-ln lf-ln-single">9771</td><td>            body: &quot;Keep the saved parser&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="9772"><td class="lf-ln lf-ln-single">9772</td><td>            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,</td></tr>
-<tr class="lf-code-row" data-line="9773"><td class="lf-ln lf-ln-single">9773</td><td>            work_id: None,</td></tr>
-<tr class="lf-code-row" data-line="9774"><td class="lf-ln lf-ln-single">9774</td><td>            machine: None,</td></tr>
-<tr class="lf-code-row" data-line="9775"><td class="lf-ln lf-ln-single">9775</td><td>        }))</td></tr>
-<tr class="lf-code-row" data-line="9776"><td class="lf-ln lf-ln-single">9776</td><td>        .unwrap_err()</td></tr>
-<tr class="lf-code-row" data-line="9777"><td class="lf-ln lf-ln-single">9777</td><td>        .downcast::&lt;Error&gt;()</td></tr>
-<tr class="lf-code-row" data-line="9778"><td class="lf-ln lf-ln-single">9778</td><td>        .unwrap();</td></tr>
-<tr class="lf-code-row" data-line="9779"><td class="lf-ln lf-ln-single">9779</td><td>    assert_eq!(error.code, ErrorCode::OutcomeUnknown, &quot;{error}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="9780"><td class="lf-ln lf-ln-single">9780</td><td>    assert_eq!(</td></tr>
-<tr class="lf-code-row" data-line="9781"><td class="lf-ln lf-ln-single">9781</td><td>        plan.remote</td></tr>
-<tr class="lf-code-row" data-line="9782"><td class="lf-ln lf-ln-single">9782</td><td>            .task_steers(&amp;task)</td></tr>
-<tr class="lf-code-row" data-line="9783"><td class="lf-ln lf-ln-single">9783</td><td>            .unwrap()</td></tr>
-<tr class="lf-code-row" data-line="9784"><td class="lf-ln lf-ln-single">9784</td><td>            .iter()</td></tr>
-<tr class="lf-code-row" data-line="9785"><td class="lf-ln lf-ln-single">9785</td><td>            .filter(|s| s.text.contains(&quot;Keep the saved parser&quot;))</td></tr>
-<tr class="lf-code-row" data-line="9786"><td class="lf-ln lf-ln-single">9786</td><td>            .count(),</td></tr>
-<tr class="lf-code-row" data-line="9787"><td class="lf-ln lf-ln-single">9787</td><td>        1</td></tr>
-<tr class="lf-code-row" data-line="9788"><td class="lf-ln lf-ln-single">9788</td><td>    );</td></tr>
-<tr class="lf-code-row" data-line="9789"><td class="lf-ln lf-ln-single">9789</td><td>    assert!(!plan</td></tr>
-<tr class="lf-code-row" data-line="9790"><td class="lf-ln lf-ln-single">9790</td><td>        .local</td></tr>
-<tr class="lf-code-row" data-line="9791"><td class="lf-ln lf-ln-single">9791</td><td>        .task_steers(&amp;task)</td></tr>
-<tr class="lf-code-row" data-line="9792"><td class="lf-ln lf-ln-single">9792</td><td>        .unwrap()</td></tr>
-<tr class="lf-code-row" data-line="9793"><td class="lf-ln lf-ln-single">9793</td><td>        .iter()</td></tr>
-<tr class="lf-code-row" data-line="9794"><td class="lf-ln lf-ln-single">9794</td><td>        .any(|s| s.text.contains(&quot;parser&quot;)));</td></tr>
+<section data-panel="loss:receipt">
+<h3>Read the answer locally</h3>
+<p>With the mini reachable again, the laptop recovers its original revision and labelled receipt. After both caches expire, even taking the mini offline leaves the same answer. The counts stay fixed across retry. Planning exchange can already have copied the original direction.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/tests/machine_commands.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/machine_commands.rs</span><span class="lf-codeblock-range">:9863-9881</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="9863"><td class="lf-ln lf-ln-single">9863</td><td>    let recovered = send(&amp;socket, &amp;request).unwrap();</td></tr>
+<tr class="lf-code-row" data-line="9864"><td class="lf-ln lf-ln-single">9864</td><td>    assert_eq!(recovered.result, expected);</td></tr>
+<tr class="lf-code-row" data-line="9865"><td class="lf-ln lf-ln-single">9865</td><td>    assert_eq!(recovered.revisions, original.revisions);</td></tr>
+<tr class="lf-code-row" data-line="9866"><td class="lf-ln lf-ln-single">9866</td><td>    assert_ne!(</td></tr>
+<tr class="lf-code-row" data-line="9867"><td class="lf-ln lf-ln-single">9867</td><td>        recovered.revisions,</td></tr>
+<tr class="lf-code-row" data-line="9868"><td class="lf-ln lf-ln-single">9868</td><td>        Some(loopflow_model::revisions::Revisions::planning(</td></tr>
+<tr class="lf-code-row" data-line="9869"><td class="lf-ln lf-ln-single">9869</td><td>            plan.local.planning_revision().unwrap()</td></tr>
+<tr class="lf-code-row" data-line="9870"><td class="lf-ln lf-ln-single">9870</td><td>        ))</td></tr>
+<tr class="lf-code-row" data-line="9871"><td class="lf-ln lf-ln-single">9871</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="9872"><td class="lf-ln lf-ln-single">9872</td><td>    for store in [&amp;plan.remote, &amp;plan.local] {</td></tr>
+<tr class="lf-code-row" data-line="9873"><td class="lf-ln lf-ln-single">9873</td><td>        sweep_answer(store, key);</td></tr>
+<tr class="lf-code-row" data-line="9874"><td class="lf-ln lf-ln-single">9874</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="9875"><td class="lf-ln lf-ln-single">9875</td><td>    fs::write(flags.join(&quot;down&quot;), &quot;&quot;).unwrap();</td></tr>
+<tr class="lf-code-row" data-line="9876"><td class="lf-ln lf-ln-single">9876</td><td>    let again = send(&amp;socket, &amp;request).unwrap();</td></tr>
+<tr class="lf-code-row" data-line="9877"><td class="lf-ln lf-ln-single">9877</td><td>    assert_eq!(again.result, expected);</td></tr>
+<tr class="lf-code-row" data-line="9878"><td class="lf-ln lf-ln-single">9878</td><td>    assert_eq!(again.revisions, recovered.revisions);</td></tr>
+<tr class="lf-code-row" data-line="9879"><td class="lf-ln lf-ln-single">9879</td><td>    assert_eq!(counts(), after_move);</td></tr>
+<tr class="lf-code-row" data-line="9880"><td class="lf-ln lf-ln-single">9880</td><td>    assert_eq!(plan.local.task_steers(&amp;task).unwrap().len(), copies);</td></tr>
+<tr class="lf-code-row" data-line="9881"><td class="lf-ln lf-ln-single">9881</td><td>    assert_eq!(steer_frames(&amp;flags), vec![json!([key, mini]); 2]);</td></tr>
 </tbody></table></div></div>
-</details>
+</section>
 
-<h2>Which identity answers which question?</h2>
+<h2>Where the concepts align</h2>
 <table>
-  <thead><tr><th>Question</th><th>Owner</th><th>Review</th></tr></thead>
-  <tbody>
-    <tr><td>Which reply belongs on this connection?</td><td>Frame <code>id</code></td><td>Keep it local to the exchange.</td></tr>
-    <tr><td>Was this instruction already sent?</td><td>Envelope key and scoped change</td><td>Missing at commit. Use one private <code>creation_receipts</code> row on each participating Machine. The key selects the row. The fingerprint rejects a different operation.</td></tr>
-    <tr><td>Did this comment already arrive?</td><td>Steer source and revision</td><td>Keep existing import and move deduplication. Every intended Session still has its own read.</td></tr>
-    <tr><td>What did the server answer?</td><td>Completed steer receipt and owner revision</td><td>Keep <code>command_answers</code> as a 24-hour cache for served results and refusals. A cache miss cannot authorize another save.</td></tr>
-    <tr><td>Where is a Run being admitted?</td><td><code>creation_dispatches</code></td><td>Keep for Task-bound admission. A bare Session has no required Task. A steer can reserve its destination in its own receipt row.</td></tr>
-  </tbody>
+<thead><tr><th>Action</th><th>What owns it</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Send again intentionally</td><td>A fresh envelope key names another instruction. Frame IDs pair replies with requests on one connection.</td><td>The pinned Session fixture saves two identical messages across unkeyed and keyed sends. The direct gap test also uses two distinct keys.</td></tr>
+<tr><td>Recover a save</td><td>One private <code>creation_receipts</code> row per participating Machine carries dispatch, saved or complete. Local save and remote reservation contend for the same slot.</td><td>The two-connection race permits one winner. The first completed answer survives the 24-hour <code>command_answers</code> sweep.</td></tr>
+<tr><td>Check who received it</td><td><code>steer.get</code> reports current delivery. Session claims and source revisions govern reading and imported copies.</td><td>The worker fixture still has one pending steer after the primary conversation reads it. Retraction leaves the original send receipt intact.</td></tr>
+<tr><td>Keep writing in Desktop</td><td>Work tracks the draft revision separately from the unconfirmed text. Chat retains its submission until explicit Resend.</td><td>The model tests cover a new drop and identical replacement text. Reconnect alone sends nothing in Chat.</td></tr>
+</tbody>
 </table>
-<p><strong>This work · small cost.</strong> Let the first SQLite transaction choose either a local save or a remote destination. A competing connection must adopt that decision before acting. This removes the proposed per-key lock file. Use a private read for steer receipts so <code>creation.get</code> continues to expose only public creations.</p>
-
-<h2>Findings and decisions</h2>
-<h3>1. A different request can hide the first answer</h3>
-<p><strong>This work · medium cost.</strong> Save A, expire its answer, then try B with A's key. The durable check must reject B before the cache can remember that rejection under A's key. Retry A again and compare the ID, delivery and original revision. Run the same sequence with a different peer repository. Check page, repository and Machine permission before replay, including cache hits.</p>
-<details><summary>Why a cached refusal matters</summary>
-  <p>The server fingerprints the operation before dispatch. Peer checks inside <code>run_here</code> occur only if the callback runs. The store replaces an answer by key.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/answers.rs</span><span class="lf-codeblock-range">:84-105</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    let _running = remembered</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>        .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        .map(|remembered| Running::claim(&amp;remembered.key));</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>    let store = open();</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>    if let (Some(remembered), Some(store)) = (&amp;remembered, &amp;store) {</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        match store.command_answer(&amp;remembered.key) {</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>            Ok(Some(stored)) if stored.fingerprint == remembered.fingerprint =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>                return Answer {</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>                    result: stored.outcome.map_err(|error| {</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>                        serde_json::from_value(error).expect(&quot;a remembered error decodes&quot;)</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>                    }),</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>                    revisions: stored.revisions.and_then(Revisions::into_fence),</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>                };</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>            Ok(Some(_)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>                return Answer::read(Err(Error::new(</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>                    ErrorCode::Invalid,</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>                    &quot;this idempotency_key already names a different change&quot;,</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>                )</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>                .with(serde_json::json!({ &quot;idempotency_key&quot;: remembered.key }))))</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>            Ok(None) =&gt; {}</td></tr>
+<details><summary>Desktop evidence from the committed tests</summary>
+<div class="lf-codeblock" data-path="swift/LoopflowTests/WorkDesktopTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/WorkDesktopTests.swift</span><span class="lf-codeblock-range">:353-367</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>            composer.edit(&quot;Check the second case&quot;, to: target)</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>            await fixture.beforeSteerReply {</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>                #expect(composer.busy)</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>                try await store.stageDrop(.text(&quot;Next, check the third case&quot;), onto: work)</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>                throw ServerError(code: failure, message: &quot;Unknown outcome&quot;, data: .null)</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>            await composer.submit(to: store, delivery: .afterTurn)</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>            guard case .unconfirmed(let text) = composer.receipt else {</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>                Issue.record(&quot;Expected the saved steer to remain unconfirmed&quot;)</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>                return</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>            #expect(text == &quot;Check the second case&quot;)</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>            #expect(!composer.busy &amp;&amp; composer.draftTarget == target)</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            #expect(composer.draft == &quot;Next, check the third case&quot;)</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>            #expect(composer.pendingDrop?.text == composer.draft)</td></tr>
 </tbody></table></div></div>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/command_answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/command_answers.rs</span><span class="lf-codeblock-range">:74-85</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        let transaction = conn.transaction()?;</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        transaction.execute(</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            &quot;DELETE FROM command_answers WHERE answered_at&lt;=?1&quot;,</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>            [now - ANSWER_LIFETIME_SECONDS],</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>        transaction.execute(</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            &quot;INSERT OR REPLACE INTO command_answers(request_id,fingerprint,result,error,revisions,answered_at)</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>             VALUES (?1,?2,?3,?4,?5,?6)&quot;,</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>            params![request_id, answer.fingerprint, result, error, revisions, now],</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>        transaction.commit()?;</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowTests/SessionTranscriptStoreTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/SessionTranscriptStoreTests.swift</span><span class="lf-codeblock-range">:518-525</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="518"><td class="lf-ln lf-ln-single">518</td><td>        try await eventually { store.model.reading.current?.turns.first?.items.first?.key == key(2) }</td></tr>
+<tr class="lf-code-row" data-line="519"><td class="lf-ln lf-ln-single">519</td><td>        #expect(operations.withLock { $0 } == [submission.id])</td></tr>
+<tr class="lf-code-row" data-line="520"><td class="lf-ln lf-ln-single">520</td><td></td></tr>
+<tr class="lf-code-row" data-line="521"><td class="lf-ln lf-ln-single">521</td><td>        #expect(store.model.submissions == [submission])</td></tr>
+<tr class="lf-code-row" data-line="522"><td class="lf-ln lf-ln-single">522</td><td>        #expect(store.model.draft == &quot;Next, check the third case&quot;)</td></tr>
+<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>        await store.model.resend(submission.id, using: steer)</td></tr>
+<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>        #expect(operations.withLock { $0 } == [submission.id, submission.id])</td></tr>
+<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>        #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt(task: Self.task)))</td></tr>
 </tbody></table></div></div>
 </details>
 
-<h3>2. A reconnect can repeat a write without evidence</h3>
-<p><strong>This work · medium cost.</strong> The pool currently retries every disconnected save. A keyless steer or a write protected only by the answer cache gets one attempt. Return <code>outcome_unknown</code> if its reply disappears. Keep the existing recovery rules for body identities and keyed Attend. Count frames on both warm and cold pipes.</p>
-<details><summary>What the connection can prove</summary>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/peers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/peers.rs</span><span class="lf-codeblock-range">:100-117</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>    pub fn save(</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        &amp;self,</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        machine: &amp;Machine,</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>        sender: Option&lt;Sender&gt;,</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        change: &amp;Write,</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        idempotency_key: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    ) -&gt; Result&lt;Response&gt; {</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        self.request(</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            machine,</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            PeerScope::write(sender),</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            change,</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>            idempotency_key,</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            // No write is `Replay::Never`: a keyed one gets its first answer</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>            // again, and a `Body` one is judged by its own identity.</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>            Exchange::Write { repeatable: true },</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            &amp;mut |_| {},</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/peers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/peers.rs</span><span class="lf-codeblock-range">:184-199</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>        let mut answer = send(&amp;mut connection);</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>        let retry = match exchange {</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>            Exchange::Read(_) =&gt; reused,</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>            Exchange::Write { repeatable } =&gt; repeatable,</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        if retry &amp;&amp; matches!(answer, Err(RequestError::Disconnected(_))) {</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>            drop(connection);</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>            connection = match Connection::open_peer(machine, until) {</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                Ok(fresh) =&gt; fresh,</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                Err(_) if disconnected == ErrorCode::OutcomeUnknown =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                    return answer.map_err(RequestError::into_error)</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                Err(error) =&gt; return Err(error),</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>            answer = send(&amp;mut connection);</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        }</td></tr>
-</tbody></table></div></div>
-  <p>The welcome identifies the Machine and protocol. It carries no promise about steer storage. Prefer an explicit same-key retry through the original gateway when peer support is unknown.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/wire.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/wire.rs</span><span class="lf-codeblock-range">:801-816</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="801"><td class="lf-ln lf-ln-single">801</td><td>pub struct Welcome {</td></tr>
-<tr class="lf-code-row" data-line="802"><td class="lf-ln lf-ln-single">802</td><td>    /// The server&#39;s name for this connection, as `lf server status` lists it.</td></tr>
-<tr class="lf-code-row" data-line="803"><td class="lf-ln lf-ln-single">803</td><td>    pub client_id: String,</td></tr>
-<tr class="lf-code-row" data-line="804"><td class="lf-ln lf-ln-single">804</td><td>    /// The revision both sides speak for this connection.</td></tr>
-<tr class="lf-code-row" data-line="805"><td class="lf-ln lf-ln-single">805</td><td>    pub revision: u32,</td></tr>
-<tr class="lf-code-row" data-line="806"><td class="lf-ln lf-ln-single">806</td><td>    pub server_revision: u32,</td></tr>
-<tr class="lf-code-row" data-line="807"><td class="lf-ln lf-ln-single">807</td><td>    pub min_revision: u32,</td></tr>
-<tr class="lf-code-row" data-line="808"><td class="lf-ln lf-ln-single">808</td><td>    /// Changes with every server start.</td></tr>
-<tr class="lf-code-row" data-line="809"><td class="lf-ln lf-ln-single">809</td><td>    pub instance: String,</td></tr>
-<tr class="lf-code-row" data-line="810"><td class="lf-ln lf-ln-single">810</td><td>    pub build: String,</td></tr>
-<tr class="lf-code-row" data-line="811"><td class="lf-ln lf-ln-single">811</td><td>    pub executable_sha256: String,</td></tr>
-<tr class="lf-code-row" data-line="812"><td class="lf-ln lf-ln-single">812</td><td>    /// Null while the Machine registry is unavailable or uninitialized.</td></tr>
-<tr class="lf-code-row" data-line="813"><td class="lf-ln lf-ln-single">813</td><td>    #[schemars(with = &quot;Option&lt;loopflow_model::durable::Machine&gt;&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="814"><td class="lf-ln lf-ln-single">814</td><td>    pub machine: Option&lt;serde_json::Value&gt;,</td></tr>
-<tr class="lf-code-row" data-line="815"><td class="lf-ln lf-ln-single">815</td><td>    pub limits: Limits,</td></tr>
-<tr class="lf-code-row" data-line="816"><td class="lf-ln lf-ln-single">816</td><td>}</td></tr>
+<h2>Deferred findings and open questions</h2>
+<p><strong>Separate outcome · medium cost.</strong> The browser review dock keeps its queue on failure but generates a fresh key for every submit. Another click is a new send. An explicit retry would need to retain the original request separately from subsequent edits. The current guarantee covers retries carrying the original key.</p>
+<details><summary>Browser submission</summary>
+<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:1788-1795</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1788"><td class="lf-ln lf-ln-single">1788</td><td>      sendingReply = true;</td></tr>
+<tr class="lf-code-row" data-line="1789"><td class="lf-ln lf-ln-single">1789</td><td>      setStatus(&quot;Sending…&quot;, &quot;&quot;);</td></tr>
+<tr class="lf-code-row" data-line="1790"><td class="lf-ln lf-ln-single">1790</td><td>      renderDock();</td></tr>
+<tr class="lf-code-row" data-line="1791"><td class="lf-ln lf-ln-single">1791</td><td>      const operation = buildSteerOperation(message);</td></tr>
+<tr class="lf-code-row" data-line="1792"><td class="lf-ln lf-ln-single">1792</td><td>      sendOperation(operation, randomId()).then(</td></tr>
+<tr class="lf-code-row" data-line="1793"><td class="lf-ln lf-ln-single">1793</td><td>        (result) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1794"><td class="lf-ln lf-ln-single">1794</td><td>          sendingReply = false;</td></tr>
+<tr class="lf-code-row" data-line="1795"><td class="lf-ln lf-ln-single">1795</td><td>          state.notes = state.notes.filter((note) =&gt; !sent.notes.has(note));</td></tr>
 </tbody></table></div></div>
 </details>
-
-<h3>3. The earlier send and the next draft have different lifetimes</h3>
-<p><strong>This work · small cost.</strong> Session chat offers explicit resend with the original ID. Work shows one receipt. In Work, a reply that fails decoding currently takes the generic error path. With a later drop B, this can leave A and B together in the editable draft. The next submit uses a fresh key. Keep A unconfirmed and B editable with its target. Leave a definite refusal editable.</p>
-<details><summary>What can change during a Work send</summary>
-  <p>The field is disabled while sending. <code>WorkStore.stageDrop</code> can still append a drop. Test that path first. A replacement sharing A's prefix is a model check only.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionComposerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionComposerView.swift</span><span class="lf-codeblock-range">:119-140</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    func submit(to store: WorkStore, delivery: SteerDeliveryMode = .immediate) async {</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        guard !busy, let target = draftTarget, hasDraft else { return }</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        let text = draft</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        let previous = receipt</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        receipt = .sending(text)</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            let saved = try await store.sendSteer(text, to: target.destination, on: target.machine,</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>                                                 delivery: delivery, requestID: UUID().uuidString)</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            receipt = .saved(saved)</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        } catch let error as ServerError where error.mayHaveHappened {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>            receipt = .unconfirmed(text)</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>        } catch {</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>            receipt = previous</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>            store.notices.post(Notice(error.localizedDescription))</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        // Keep a newer drop if it arrived while this draft was being sent.</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        guard draftTarget == target else { return }</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        if draft == text { clear() }</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        else if draft.hasPrefix(text + &quot;\n\n&quot;) { edit(String(draft.dropFirst(text.count + 2)), to: target) }</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionComposerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionComposerView.swift</span><span class="lf-codeblock-range">:201-203</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                            let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>                            InputField(&quot;Write a Steer…&quot;, text: value, focus: $composerFocused) { submit(target) }</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                                .disabled(composer.busy)</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/SessionTranscriptStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/SessionTranscriptStore.swift</span><span class="lf-codeblock-range">:378-386</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>    func steer(body: String, requestID: String, delivery: SteerDeliveryMode) async throws -&gt; ChatSteerReceipt {</td></tr>
-<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            return try await query.steerSession(session: key.sessionId, task: key.task,</td></tr>
-<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>                                                message: body, delivery: delivery, requestID: requestID, machine: key.machineId)</td></tr>
-<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>                .chatReceipt(task: key.task)</td></tr>
-<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>        } catch let error as ServerError where error.code != nil &amp;&amp; !error.mayHaveHappened {</td></tr>
-<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>            throw SessionChatModel.SteerRejected(error.message)</td></tr>
-<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    }</td></tr>
-</tbody></table></div></div>
-</details>
-
-<h2>Open questions and limits</h2>
-<p><strong>This work · small cost.</strong> Is a save enough to say “delivered”? Only report what was committed. Keep the stable answer separate from live delivery. Use one conditional completion and read back the winner. The plan needs no public schema or wire decision.</p>
-<p><strong>Separate outcome · high cost · note.</strong> Transparent retries across mixed releases would need reliable evidence of owner support. Keep recovery scoped to upgraded stores with retained receipts through the original gateway. The plan adds no negotiation or migration. Mobile remount and device recovery stay with Q7a.</p>
+<p><strong>Separate outcome · small cost.</strong> At Q7a integration, reconcile the Mobile warning about one day and moves with the same-gateway guarantee. Both Machines must have been upgraded at first send and retained their receipts. Older saves have no durable evidence to recover after expiry.</p>
+<p><strong>This work · no irreversible choice outstanding.</strong> The proposed change uses the existing stored fingerprint and response types. No public field, migration or change to Mobile is needed. The review reran focused Rust fixtures and inspected the earlier Swift results. Broader suites remain with CI.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer","work":{"kind":"task","issue":"c6f90a"},"steer":{"kind":"work","work_id":"c6f90a7b-efec-82c8-a0c1-38456c667700"},"operations":[],"base":"943e4a5edcb4afe3b980f533e74282462415a301","head":"943e4a5edc","path":".lf/scratch/concept-review.html","build_id":"1a8a73ca3f44c95a","controls":[],"protocol":{"revision":35,"min_revision":35}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer","work":{"kind":"task","issue":"c6f90a"},"steer":{"kind":"work","work_id":"c6f90a7b-efec-82c8-a0c1-38456c667700"},"operations":[],"base":"3c1def20e6c5cd2b4b47119e2f1079e31aae7072","head":"1e95893912","path":".lf/scratch/concept-review.html","build_id":"f0578c0591a3c8d9","controls":[],"protocol":{"revision":35,"min_revision":35}}</script>
 <script>
 (function () {
   "use strict";

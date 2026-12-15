@@ -8,7 +8,7 @@ Q5a in the Step 5E decisions. Retry the same keyed `steer.send` through the same
 
 1. **Direct recovery done in f95f204631.** Seven focused tests passed. The original demo is `server::answers::gap::steer_retry_after_answer_loss`. See `.lf/scratch/probe.log` for the pre-fix failure.
 2. **Peer recovery done in c21fd26143.** Sixteen focused tests passed, including the two-connection SQLite race, lost replies on both transports, moves, both cache sweeps and malformed successes. A pinned gateway stays local. The routing registry is read-only, so reserve through the writable answer store. See `.lf/scratch/security-review.md`.
-3. **Prove Desktop retention.** Start in `swift/LoopflowTests/{SessionTranscriptStoreTests,WorkDesktopTests,WorkFixtureTransport}.swift` and `swift/LoopflowMac/Work/{WorkSessionComposerView,LiveWorkTransport}.swift`. In `SessionTranscriptStoreTests.ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend`, enter B before reconnect. A's body, key, target and delivery survive, transcript updates send nothing and explicit retry preserves B. In `WorkDesktopTests` stall `WorkFixtureTransport`, submit A with `WorkComposer.submit`, stage B via a drop and report uncertainty. Check A stays unconfirmed and B and its target survive. The input field is disabled during send. Exercise same-prefix replacement separately as a model test. If needed, distinguish a staged append from a later edit by draft revision, never by prefix alone. Also test a success whose receipt fails to decode and an unknown server code. As in Session chat, keep A unconfirmed for ambiguous outcomes and leave known refusals editable. `LiveWorkTransport` retries link loss with one key for up to 60 seconds. No automatic resend of explicit uncertainty. Update `docs/server.md` and `rust/loopflow/src/server/README.md` with the guarantees proved.
+3. **Desktop retention done in 1e95893912.** Ten focused Swift tests passed across `desktop-green.log` and `desktop-receipt.log`. Work preserves later edits and drops, and a refused reconnect cannot disprove the first save. Chat reconnect sends nothing until Resend, which reuses the exact request. See `questions.md` for the failures. Mobile and shared UI unchanged.
 
 ## Boundaries & security
 
@@ -20,7 +20,7 @@ Remove the unconditional pooled retry, key loss and reliance on the answer cache
 
 Use only isolated fixtures and local pipes. Run one focused Cargo command at a time with `CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0`, and at most two Swift jobs with cached dependencies. No external providers, live data, service changes, installers or release work. Deliver the fixes and proofs together in one scoped PR later in this Flow. Stop at after-ship-review with auto off.
 
-## Shipping docs drafted before implementation
+## Shipping docs
 
 - `docs/server.md` follows the LOO-15 request through a lost peer reply and an explicit retry.
 - `docs/surfaces.md` covers Desktop Work and Session Chat, including newer drafts and the difference between Resend and a new message.

@@ -26,3 +26,8 @@
 - A Machine pin naming the gateway keeps the save there, matching preview. A remote owner can still learn the comment through normal planning sync. The move test checks no gateway steer before exchange and no additional copy afterward, since exchange itself can replicate direction.
 - A competing writer seeing a pending dispatch reports uncertainty until the caller explicitly retries. A completed or locally committed winner can be adopted immediately. First refusals use the scoped answer cache. Recovery failures cannot disprove an earlier save.
 - Routing opens a read-only registry. The first fixture run showed zero keyed frames because that connection cannot reserve. Use the writable answer store for the reservation. The network wait holds no SQLite transaction.
+
+## Desktop
+
+- A Work link failure can hide the first save. After that loss, treat a refusal on automatic reconnect as unconfirmed, matching Chat's explicit resend. A refusal on the first attempt still leaves the text editable. Limit this rule to steers. The local socket test reproduced the prior `unavailable` result in `.lf/scratch/socket-red.log`.
+- A drop appends to the submitted draft. An edit or clear starts a new revision even if the text is identical. The original composer erased an identical replacement and stripped a matching first paragraph from another. See `.lf/scratch/desktop-red.log`. No new controls or persistence.

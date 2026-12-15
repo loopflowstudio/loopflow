@@ -31,3 +31,9 @@
 - Keep the existing pre-upgrade local route and immediate delivery for saved steers without a Work or delivery mode. A Work-bound resend must match its original Work. A failed copy is dismissible only.
 - If storage becomes readable after a new unsent edit, use the existing stageDraft behavior to keep the current edit first and append the recovered draft. This applies only to unsent text. Failed and unconfirmed submissions remain separate.
 - This code pass removed the redundant submission-ID persistence observer. The visible two-line receipt limit, storage retry control and client replacement bindings still need the mobile flow. The active code Run cannot start another Run on this Work.
+
+## Pass 5
+
+- A verified replacement takes ownership of the recovery files. A stale Forget from the previous deck must fail before reaching Keychain. When cleanup itself fails, retire writers immediately and keep the same pairing for a retry. A Keychain-only retry need not repeat successful disk cleanup.
+- Keep the Work and Machine reading filenames for standard Machine IDs. Simulator reproduced a prefix collision with a second Machine. A Swift fixture also showed that URL.appending(component:) on this host preserves a slash in a file path. Escape percent signs, separators and NUL and delete exactly the two readings after earlier writes drain.
+- The active code Run has no mobile transition before review-and-publish. Finish model work here, then replan on the same Work before any publication. Use the mobile flow after this Run stops per AGENTS.md. No concurrent Run.

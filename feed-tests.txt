@@ -1,0 +1,42 @@
+    func testForgetRetriesDeletionWithoutRestartingObserversOrErasingAnotherMachine() async throws {
+        let id = "home_\(UUID().uuidString.lowercased())"
+        let server = try HeldServer(machineID: id)
+        let client = server.client()
+        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let cache = SessionTranscriptCache(machineID: id)
+        let directory = cache.draftDirectory
+        let other = SavedReadings(machine: id + "-other")
+        let marker = other.directory.appending(path: "readings-\(other.machine)-works.json")
+        let files = FileManager.default
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? feed.forget()
+            try? files.removeItem(at: marker)
+        }
+        try Data("keep".utf8).write(to: marker)
+        await feed.start()
+        try await until { feed.loaded }
+        let saved = SavedReadings(machine: id)
+        try await until { saved.load("works") != nil }
+        let chat = feed.sessionChats.stream(for: "session", task: HeldServer.task(1))
+        chat.model.draft = "delete this"
+        chat.persistDraft()
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        XCTAssertThrowsError(try feed.forget())
+        XCTAssertTrue(chat.model.draft.isEmpty)
+        XCTAssertFalse(feed.pendingChanges.acceptsChanges)
+        XCTAssertNil(saved.load("works"))
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        try feed.forget()
+        XCTAssertFalse(files.fileExists(atPath: directory.path))
+        XCTAssertEqual(other.load("works"), Data("keep".utf8))
+
+        // A queued foreground transition and a disappearing pane must leave the pairing retired.
+        await feed.refresh()
+        chat.model.draft = "late"
+        chat.persistDraft()
+        XCTAssertFalse(feed.loaded)
+        XCTAssertFalse(files.fileExists(atPath: directory.path))
+        XCTAssertNil(saved.load("works"))
+    }
+

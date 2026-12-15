@@ -1,0 +1,58 @@
+    func testReplacementRetiresSuspendedWritersAndDependentUndoBeforeReadingThePairing() async throws {
+        let id = "home_\(UUID().uuidString.lowercased())"
+        let server = try HeldServer(machineID: id)
+        let client = server.client()
+        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let work = HeldServer.task(1)
+        let address = TerminalAddress.session("session")
+        let replies = client.terminalReplies(for: work)
+        let chat = feed.sessionChats.stream(for: "session", task: work)
+        let preview = feed.sessionChats.preview(for: "preview", on: id)
+        await feed.start()
+        try await until { feed.loaded }
+        feed.complete(WorkId(work), issue: "LOO-1")
+        feed.notices.current?.action?.perform()
+        try await until { await server.writes.count == 1 }
+        chat.model.draft = "draft"
+        chat.suspend()
+        XCTAssertTrue(replies.submit("unconfirmed", to: address) { _ in })
+        feed.stop()
+        XCTAssertEqual(feed.pendingChanges.changes.count, 2)
+        XCTAssertEqual(chat.model.draft, "draft")
+        replies.edit("next", for: address)
+
+        let replacement = server.client()
+        feed.invalidate()
+        let reopened = TaskFeed(client: replacement, notices: NoticeCenter())
+        defer { try? reopened.forget() }
+        XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
+        XCTAssertFalse(feed.pendingChanges.acceptsChanges)
+        XCTAssertTrue(chat.model.draft.isEmpty)
+        XCTAssertEqual(replies.draft(for: address), "")
+        let current = reopened.sessionChats.stream(for: "session", task: work)
+        let restored = replacement.terminalReplies(for: work)
+        XCTAssertEqual(current.model.draft, "draft")
+        XCTAssertEqual(restored.uncertain.map(\.text), ["unconfirmed"])
+        XCTAssertEqual(restored.draft(for: address), "next")
+        current.model.draft = "new chat"
+        current.persistDraft()
+        restored.edit("new terminal", for: address)
+
+        chat.model.draft = "old"
+        chat.persistDraft()
+        replies.edit("old", for: address)
+        client.terminalReplies(for: work).edit("still old", for: address)
+        preview.resume()
+        XCTAssertNil(preview.model.awaitingFirstLive)
+        await feed.start()
+        XCTAssertFalse(feed.loaded)
+        XCTAssertThrowsError(try feed.forget(), "A retired feed no longer owns these files")
+        let cache = SessionTranscriptCache(machineID: id)
+        XCTAssertEqual(try cache.loadDraft("session").text, "new chat")
+        XCTAssertEqual(TerminalReplies(cache: cache, task: work).draft(for: address), "new terminal")
+        let writes = await server.writes
+        XCTAssertEqual(writes.count, 1)
+        let terminals = await server.terminalOperations
+        XCTAssertTrue(terminals.isEmpty)
+    }
+

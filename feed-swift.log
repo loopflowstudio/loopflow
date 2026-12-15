@@ -1,0 +1,104 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/10] Compiling Loopflow Reading.swift
+[6/10] Emitting module Loopflow
+[7/15] Compiling LoopflowMobile RemoteMobileClient.swift
+[8/15] Compiling LoopflowMobile RemoteTaskObservation.swift
+[9/15] Emitting module LoopflowMobile
+[10/18] Compiling LoopflowMobile MobileReadyFeed.swift
+[11/18] Compiling LoopflowMobile TaskCheckout.swift
+[12/20] Compiling LoopflowMobile SessionTranscriptStream.swift
+[13/20] Compiling LoopflowMobile TaskFilesTree.swift
+[14/20] Compiling LoopflowMobile TerminalLink.swift
+[15/20] Emitting module LoopflowMac
+[15/20] Write Objects.LinkFileList
+[16/20] Linking LoopflowMac
+[17/20] Applying LoopflowMac
+[19/24] Compiling LoopflowTests MobileControlConnectionTests.swift
+macro expansion #require:1:43: error: sending value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' risks causing data races [#SendingRisksDataRace]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/MobileControlConnectionTests.swift:65:75: note: expanded code originates here
+ 63 |                                         endpoint: endpoint)
+ 64 |         let read = Task { try await client.themeChoice() }
+ 65 |         let admit = try #require(await opening.stream.first { _ in true })
+    |                         |- note: in expansion of macro 'require' here
+    |                         `- note: in expansion of macro 'require' here
+    +--- macro expansion #require --------------------------------------
+    |1 | Testing.__checkValue(await opening.stream.first { _ in true },expression: .__fromSyntaxNode("await opening.stream.first { _ in true }"),comments: [],isRequired: true,sourceLocation: Testing.SourceLocation.__here()).__required()
+    |  |                                           |- error: sending value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' risks causing data races [#SendingRisksDataRace]
+    |  |                                           `- note: sending main actor-isolated value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' to nonisolated instance method 'first(where:)' risks causing races in between main actor-isolated and nonisolated uses
+    +-------------------------------------------------------------------
+ 66 |         client.invalidate()
+ 67 |         admit.resume()
+
+[#SendingRisksDataRace]: <https://docs.swift.org/compiler/documentation/diagnostics/sending-risks-data-race>
+[20/24] Compiling LoopflowTests MobileReadyLiveTests.swift
+macro expansion #require:1:43: error: sending value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' risks causing data races [#SendingRisksDataRace]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/MobileControlConnectionTests.swift:65:75: note: expanded code originates here
+ 63 |                                         endpoint: endpoint)
+ 64 |         let read = Task { try await client.themeChoice() }
+ 65 |         let admit = try #require(await opening.stream.first { _ in true })
+    |                         |- note: in expansion of macro 'require' here
+    |                         `- note: in expansion of macro 'require' here
+    +--- macro expansion #require --------------------------------------
+    |1 | Testing.__checkValue(await opening.stream.first { _ in true },expression: .__fromSyntaxNode("await opening.stream.first { _ in true }"),comments: [],isRequired: true,sourceLocation: Testing.SourceLocation.__here()).__required()
+    |  |                                           |- error: sending value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' risks causing data races [#SendingRisksDataRace]
+    |  |                                           `- note: sending main actor-isolated value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' to nonisolated instance method 'first(where:)' risks causing races in between main actor-isolated and nonisolated uses
+    +-------------------------------------------------------------------
+ 66 |         client.invalidate()
+ 67 |         admit.resume()
+
+[#SendingRisksDataRace]: <https://docs.swift.org/compiler/documentation/diagnostics/sending-risks-data-race>
+[21/24] Compiling LoopflowTests MobileRemoteTaskWorkspaceTests.swift
+macro expansion #require:1:43: error: sending value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' risks causing data races [#SendingRisksDataRace]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/MobileControlConnectionTests.swift:65:75: note: expanded code originates here
+ 63 |                                         endpoint: endpoint)
+ 64 |         let read = Task { try await client.themeChoice() }
+ 65 |         let admit = try #require(await opening.stream.first { _ in true })
+    |                         |- note: in expansion of macro 'require' here
+    |                         `- note: in expansion of macro 'require' here
+    +--- macro expansion #require --------------------------------------
+    |1 | Testing.__checkValue(await opening.stream.first { _ in true },expression: .__fromSyntaxNode("await opening.stream.first { _ in true }"),comments: [],isRequired: true,sourceLocation: Testing.SourceLocation.__here()).__required()
+    |  |                                           |- error: sending value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' risks causing data races [#SendingRisksDataRace]
+    |  |                                           `- note: sending main actor-isolated value of non-Sendable type '(CheckedContinuation<Void, Never>) async -> Bool' to nonisolated instance method 'first(where:)' risks causing races in between main actor-isolated and nonisolated uses
+    +-------------------------------------------------------------------
+ 66 |         client.invalidate()
+ 67 |         admit.resume()
+
+[#SendingRisksDataRace]: <https://docs.swift.org/compiler/documentation/diagnostics/sending-risks-data-race>
+[22/26] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[23/26] Compiling LoopflowTests PendingChangesTests.swift
+[24/26] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+error: fatalError

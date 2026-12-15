@@ -60,12 +60,11 @@ Context flows **down** the tree; telemetry rolls **up**:
 
 ### Personal Hub sync
 
-Loopflow is personal across your own Machines; team collaboration happens
-through connected external tools. Between your Machines, the Hub syncs only the
-pure planning graph (`PLAN_PROTOCOL_VERSION = 2`):
+The [Hub protocol](../../rust/loopflow-model/src/plan.rs) syncs your own
+Machines. Team collaboration happens through connected external tools.
 
-- **Synced across your Machines:** `Work`, `Connection`, `Memory`, `Settings`,
-  and each Work's `Comments` timeline.
+- **Synced across your Machines:** Work, links, memory, portable settings,
+  and comments. The Personal channel also carries daily usage rollups.
 - **Machine-local only:** `Workspace` paths and branches, `Graph` cursors,
   `Steers`, `Ownership` claims, UI `Pins`, and live OS processes.
 

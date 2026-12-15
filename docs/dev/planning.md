@@ -59,13 +59,14 @@ When the hub handles the tracker, it commits a linked Task's new title, tracker
 action, and receipt together. Replay returns the receipt without queuing another
 action. Tracker confirmation comes later.
 
-[Hub protocol 2](../../rust/loopflow-model/src/plan.rs) exchanges `Work`,
-`WorkLink`, `WorkMemory`, and `Comment` records with a `kind`, `id`, and typed
-`fields`. Ingress validates every record before applying the page. A mismatched
-ID or field kind, an empty field list, or a repeated field rejects the page
-with the offending kind and ID. Stateful conflicts such as a cycle or a name
-collision produce a per-record `not_taken` receipt. Comments accept UUIDs
-and decimal Asana story IDs.
+The [Hub protocol](../../rust/loopflow-model/src/plan.rs) carries `Work`,
+`WorkLink`, `WorkSetting`, `WorkMemory`, and `Comment` records. The Personal
+channel also carries `UsageDailyRollup`. Each record has a `kind`, an `id`,
+and typed `fields`. Ingress validates every record before applying the page.
+A mismatched ID or field kind, an empty field list, or a repeated field
+rejects the page with the offending kind and ID. Stateful conflicts such as
+a cycle or a name collision produce a per-record `not_taken` receipt. Comments
+accept UUIDs and decimal Asana story IDs.
 Parent and memory owner fields carry Work IDs, including the root ID for
 repository memory. WorkLink carries the external binding. Moving a link
 keeps its ID, while relinking records the old link's removal and creates a new

@@ -298,9 +298,12 @@ impl HistoryReader {
             .ok()
             .map(|meta| (meta.dev(), meta.ino()));
         if slot.as_ref().is_none_or(|held| held.history_id != id) {
+            let conn = crate::sqlite::read_connection(path)?;
+            // Read-only file flags still allow writes to the temporary schema.
+            conn.pragma_update(None, "query_only", true)?;
             *slot = Some(HistoryConnection {
                 history_id: id,
-                conn: crate::sqlite::read_connection(path)?,
+                conn,
                 validated: None,
             });
         }

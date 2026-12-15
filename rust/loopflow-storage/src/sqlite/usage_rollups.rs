@@ -872,6 +872,38 @@ mod tests {
     }
 
     #[test]
+    fn both_history_readers_stay_query_only_on_reuse_and_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        let path = store.path().unwrap();
+        let history = store.history.clone();
+        drop(store);
+
+        let check = || {
+            for reader in [&history.rollup_reader, &history.usage_reader] {
+                reader
+                    .read(&path, |conn| {
+                        assert!(conn.is_readonly(rusqlite::MAIN_DB)?);
+                        let query_only: bool =
+                            conn.pragma_query_value(None, "query_only", |row| row.get(0))?;
+                        assert!(query_only);
+                        let error = conn.execute("CREATE TEMP TABLE probe(x)", []).unwrap_err();
+                        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::ReadOnly));
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+        };
+        check();
+        let opened = thread_opens();
+        check();
+        assert_eq!(thread_opens(), opened);
+        std::fs::remove_file(crate::history::history_path(&path)).unwrap();
+        check();
+        assert_eq!(thread_opens(), opened + 2);
+    }
+
+    #[test]
     fn cached_usage_readers_refuse_a_breaking_migration_without_reopening() {
         let root = tempfile::tempdir().unwrap();
         let store = open(root.path(), "machine");

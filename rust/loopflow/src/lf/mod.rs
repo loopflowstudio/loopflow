@@ -964,6 +964,7 @@ impl Commands {
                 } | MachineCommand::Doctor { .. }
                     | MachineCommand::Cleanup { .. }
                     | MachineCommand::Id { .. }
+                    | MachineCommand::Holdings { .. }
                     | MachineCommand::State { .. }
                     | MachineCommand::Run { .. }
                     | MachineCommand::Runs { .. }
@@ -1234,6 +1235,7 @@ impl MachineCommand {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Id { .. }
+            | Self::Holdings { .. }
             | Self::Run { .. }
             | Self::Runs { .. }
             | Self::State { .. }
@@ -2642,6 +2644,9 @@ pub enum MachineCommand {
     /// Print this Machine's identity; other Machines read it over SSH
     #[command(hide = true)]
     Id {},
+    /// Inspect local repositories, Workspaces, worktrees, and live processes before rental give-back
+    #[command(hide = true)]
+    Holdings {},
     /// Show one Run and every step it took or stopped at
     #[command(hide = true)]
     Run { run_id: String },

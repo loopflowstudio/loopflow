@@ -1,17 +1,26 @@
 //! Read-triggered rental recovery and returning Machines after their work drains.
-use crate::git::{scratch, worktrees};
+use crate::git::scratch;
 use crate::machine_records::CopyCounts;
 use crate::ops::work_move::packet::{self, MovedCheckout};
+use crate::process::os_process::{
+    machine_booted_at, process_identity_evidence, session_agent_evidence,
+};
+use crate::process::{OsProcess, RecordedProcess};
 use crate::rental::sandbox::Sandboxes;
-use crate::store::Store;
+use crate::store::{ProcessIdentityEvidence, Store};
 use anyhow::{anyhow, Context};
 use loopflow_model::durable::{Machine, MachineId};
-use loopflow_storage::rental::{self, GiveBack, Holdings, Rental, RentalState, Resolution};
+use loopflow_storage::rental::{
+    self, GiveBack, Holdings, RemoteHoldings, Rental, RentalState, Resolution,
+};
 use loopflow_storage::sqlite::SqliteStore;
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::io::{BufReader, Seek};
-use std::path::Path;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 use time::OffsetDateTime;
 
 pub fn open_store() -> anyhow::Result<Store> {
@@ -169,30 +178,39 @@ pub fn give_back(
     drain: DrainPlan,
 ) -> anyhow::Result<()> {
     let label = machine.label.as_deref().unwrap_or(machine.id.as_str());
-    let mut holdings = remote_holdings(machine).unwrap_or_else(|error| {
-        // An unreachable machine holds nothing we could copy or check; the
-        // deadline still decides, and `--force` is what an explicit end needs.
+    let tasks = held_ids(sqlite, &machine.id)?;
+    let placed = sqlite.machine_ever_held(&machine.id)?;
+    let finished_at = sqlite.work_finished_at(&machine.id)?;
+    let at = now();
+    if let Some(reason) = rental::keep_locally(rental, placed, &tasks, finished_at, explicit, at) {
+        if explicit {
+            println!("{label} stays: {reason}");
+        }
+        return Ok(());
+    }
+    let remote = remote_holdings(machine).unwrap_or_else(|error| {
         eprintln!("{label}: {error:#}");
-        Holdings {
-            unpushed: vec!["(unreachable: unpushed work unknown)".into()],
-            ..Holdings::default()
+        RemoteHoldings {
+            live_processes: 0,
+            unpushed: Vec::new(),
+            unknown: vec![format!("could not read holdings: {error:#}")],
         }
     });
-    holdings.tasks = held_ids(sqlite, &machine.id)?;
-    holdings.placed = sqlite.machine_ever_held(&machine.id)?;
-    holdings.finished_at = sqlite.work_finished_at(&machine.id)?;
-    match rental::give_back(rental, &holdings, explicit, force, now()) {
+    let holdings = Holdings {
+        placed,
+        tasks,
+        finished_at,
+        remote,
+    };
+    match rental::give_back(rental, &holdings, explicit, force, at) {
         GiveBack::Keep(reason) => {
             if explicit {
                 println!("{label} stays: {reason}");
             }
             Ok(())
         }
-        GiveBack::Refuse(unpushed) => {
-            let message = format!(
-                "{label} holds the only copy of: {}; push it, or `lf machine ondemand end {label} --force` discards it",
-                unpushed.join(", ")
-            );
+        GiveBack::Refuse { unpushed, unknown } => {
+            let message = refusal_message(label, &unpushed, &unknown);
             if explicit {
                 Err(anyhow!(message))
             } else {
@@ -227,8 +245,19 @@ pub fn give_back(
                 }
             };
             delete_sandbox(sqlite, api, rental)?;
-            if force && !holdings.unpushed.is_empty() {
-                eprintln!("Discarded on {label}: {}", holdings.unpushed.join(", "));
+            if force {
+                if !holdings.remote.unpushed.is_empty() {
+                    eprintln!(
+                        "Discarded on {label}: {}",
+                        holdings.remote.unpushed.join(", ")
+                    );
+                }
+                if !holdings.remote.unknown.is_empty() {
+                    eprintln!(
+                        "Unverified on {label} (discarded with --force): {}",
+                        holdings.remote.unknown.join(", ")
+                    );
+                }
             }
             let ended = sqlite.rental(&rental.id)?;
             println!(
@@ -238,6 +267,25 @@ pub fn give_back(
             );
             Ok(())
         }
+    }
+}
+
+fn refusal_message(label: &str, unpushed: &[String], unknown: &[String]) -> String {
+    match (unpushed.is_empty(), unknown.is_empty()) {
+        (false, true) => format!(
+            "{label} holds the only copy of: {}; push it, or `lf machine ondemand end {label} --force` discards it",
+            unpushed.join(", ")
+        ),
+        (true, false) => format!(
+            "{label} could not verify clean inventory: {}; check it, or `lf machine ondemand end {label} --force` discards it",
+            unknown.join(", ")
+        ),
+        (false, false) => format!(
+            "{label} holds the only copy of: {} (and could not verify: {}); push or check it, or `lf machine ondemand end {label} --force` discards it",
+            unpushed.join(", "),
+            unknown.join(", ")
+        ),
+        (true, true) => unreachable!("refusal always names unpushed or unknown items"),
     }
 }
 
@@ -340,60 +388,58 @@ fn copy_up(
 /// Export scratch in the rental's checkouts, including an empty snapshot for
 /// each Task it still owns so deletions travel back too.
 pub(crate) fn checkout_scratch(sqlite: &SqliteStore) -> anyhow::Result<Vec<MovedCheckout>> {
+    checkout_scratch_with_home(sqlite, dirs::home_dir().as_deref())
+}
+
+fn checkout_scratch_with_home(
+    sqlite: &SqliteStore,
+    user_home: Option<&Path>,
+) -> anyhow::Result<Vec<MovedCheckout>> {
     let tasks: HashMap<_, _> = sqlite
         .task_checkout_paths()?
         .into_iter()
-        .map(|(task, path)| (path, task))
+        .map(|(task, path)| (path.canonicalize().unwrap_or(path), task))
         .collect();
-    let mut repositories: BTreeSet<_> = sqlite.repository_paths()?.into_iter().collect();
-    if let Some(home) = dirs::home_dir() {
-        let src = home.join("src");
-        if src.try_exists()? {
-            for entry in std::fs::read_dir(src)? {
-                let path = entry?.path();
-                if path.join(".git").is_dir() {
-                    repositories.insert(path.canonicalize()?);
-                }
+    let inventory = discover_checkouts(sqlite, user_home)?;
+    let mut checkouts = Vec::new();
+    for checkout in inventory.checkouts {
+        let task = tasks.get(&checkout.path);
+        if let Some(task) = task {
+            let (here, ownership) = sqlite.saved_task_ownership(task)?;
+            if ownership.owner.and_then(|owner| owner.machine.id).as_ref() != Some(&here) {
+                anyhow::ensure!(
+                    sqlite.task_move_in_flight(task)?.is_none(),
+                    "finish moving {} before giving back this checkout",
+                    checkout.path.display()
+                );
+                continue;
             }
         }
-    }
-    let mut checkouts = Vec::new();
-    for repo in repositories {
-        if !repo.join(".git").try_exists()? {
+        let scratch = scratch::read_scratch(&checkout.path)?;
+        if scratch.is_empty() && task.is_none() {
             continue;
         }
-        let repository = sqlite.repository_id(&repo.to_string_lossy())?;
-        for (path, branch) in worktrees::list_porcelain(&repo)? {
-            if !path.join(".git").try_exists()? {
-                continue;
-            }
-            let task = tasks.get(&path);
-            if let Some(task) = task {
-                let (here, ownership) = sqlite.saved_task_ownership(task)?;
-                if ownership.owner.and_then(|owner| owner.machine.id).as_ref() != Some(&here) {
-                    anyhow::ensure!(
-                        sqlite.task_move_in_flight(task)?.is_none(),
-                        "finish moving {} before giving back this checkout",
-                        path.display()
-                    );
-                    continue;
-                }
-            }
-            let scratch = scratch::read_scratch(&path)?;
-            if scratch.is_empty() && task.is_none() {
-                continue;
-            }
-            let branch = branch
-                .with_context(|| format!("{} has notes on a detached HEAD", path.display()))?;
-            checkouts.push(MovedCheckout::read(
-                &path,
-                repository.clone().with_context(|| {
-                    format!("{} has notes but no registered repository", path.display())
-                })?,
-                branch,
-                scratch,
-            )?);
-        }
+        let repository = checkout
+            .repo
+            .as_ref()
+            .map(|repo| sqlite.repository_id(&repo.to_string_lossy()))
+            .transpose()?
+            .flatten()
+            .with_context(|| {
+                format!(
+                    "{} has notes but no registered repository",
+                    checkout.path.display()
+                )
+            })?;
+        let branch = checkout
+            .branch
+            .with_context(|| format!("{} has notes on a detached HEAD", checkout.path.display()))?;
+        checkouts.push(MovedCheckout::read(
+            &checkout.path,
+            repository,
+            branch,
+            scratch,
+        )?);
     }
     Ok(checkouts)
 }
@@ -489,54 +535,960 @@ pub fn check(drain: DrainPlan) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Live agent processes and repositories with work not on any remote.
-const HOLDINGS: &str = r#"pgrep -u "$(id -u)" -x lf | wc -l
-pgrep -u "$(id -u)" -x claude | wc -l
-for d in "$HOME"/src/*/; do
-  [ -e "$d/.git" ] || continue
-  [ -n "$(git -C "$d" status --porcelain 2>/dev/null)" ] && echo "unpushed $d uncommitted changes"
-  n=$(git -C "$d" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)
-  [ "$n" != 0 ] && echo "unpushed $d $n commit(s) not on a remote"
-done
-true"#;
+/// Timeout for the remote `lf machine holdings` SSH probe.
+const HOLDINGS_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn remote_holdings(machine: &Machine) -> anyhow::Result<Holdings> {
-    let output = Command::new("ssh")
-        .args(crate::machine_route::bounded_ssh_args(
-            &machine.route,
-            false,
-        )?)
-        .arg(HOLDINGS)
-        .stdin(Stdio::null())
-        .output()
-        .context("could not run ssh")?;
-    if !output.status.success() {
-        anyhow::bail!("SSH could not check unpushed work ({})", output.status);
-    }
-    Ok(read_holdings(&String::from_utf8_lossy(&output.stdout)))
+/// Inspect every registered repository, live Workspace, linked Git worktree,
+/// and live recorded process on this Machine.
+pub fn local_holdings(sqlite: &SqliteStore) -> anyhow::Result<RemoteHoldings> {
+    local_holdings_with_home(sqlite, dirs::home_dir().as_deref())
 }
 
-fn read_holdings(text: &str) -> Holdings {
-    let mut lines = text.lines();
-    let mut count = || {
-        lines
-            .next()
-            .and_then(|line| line.trim().parse::<usize>().ok())
-            .unwrap_or(0)
-    };
-    let live_processes = count() + count();
-    let unpushed = text
-        .lines()
-        .filter_map(|line| line.strip_prefix("unpushed "))
-        .map(str::to_string)
-        .collect();
-    Holdings {
-        placed: false,
-        tasks: Vec::new(),
-        live_processes,
-        finished_at: None,
-        unpushed,
+fn local_holdings_with_home(
+    sqlite: &SqliteStore,
+    user_home: Option<&Path>,
+) -> anyhow::Result<RemoteHoldings> {
+    let mut unpushed = Vec::new();
+    let mut unknown = Vec::new();
+    let live_processes = count_live_processes(sqlite, &mut unknown)?;
+    let inventory = discover_checkouts(sqlite, user_home)?;
+    unknown.extend(inventory.unknown);
+
+    let mut checked_out_heads: HashMap<PathBuf, BTreeSet<String>> = HashMap::new();
+    for checkout in &inventory.checkouts {
+        inspect_checkout_status(&checkout.path, &mut unpushed, &mut unknown);
+        if let Some(head) = inspect_checkout_head(&checkout.path, &mut unpushed, &mut unknown) {
+            if let Some(repo) = &checkout.repo {
+                checked_out_heads
+                    .entry(repo.clone())
+                    .or_default()
+                    .insert(head);
+            }
+        }
     }
+    for repo in &inventory.inspected_repositories {
+        let heads = checked_out_heads.get(repo);
+        inspect_repo_branches(repo, heads, &mut unpushed, &mut unknown);
+        inspect_repo_stashes(repo, &mut unpushed, &mut unknown);
+    }
+
+    Ok(RemoteHoldings {
+        live_processes,
+        unpushed,
+        unknown,
+    })
+}
+
+fn remote_holdings(machine: &Machine) -> anyhow::Result<RemoteHoldings> {
+    let args = ["machine", "holdings", "--json"].map(str::to_owned);
+    let stdout = crate::runtime::block_on(crate::machine::ssh::request_at(
+        &machine.id,
+        &machine.route,
+        &args,
+        None,
+        HOLDINGS_TIMEOUT,
+        &[],
+        false,
+    ))?;
+    serde_json::from_slice(&stdout).context("invalid holdings response")
+}
+
+// ---------------------------------------------------------------------------
+// Process liveness
+// ---------------------------------------------------------------------------
+
+fn count_live_processes(sqlite: &SqliteStore, unknown: &mut Vec<String>) -> anyhow::Result<usize> {
+    let booted_at = machine_booted_at();
+    let mut live = 0;
+
+    for owner in sqlite.running_owners()? {
+        let before_boot = owner
+            .started_at
+            .zip(booted_at)
+            .is_some_and(|(started_at, booted_at)| started_at < booted_at);
+        if before_boot {
+            continue;
+        }
+        match (owner.pid, owner.os_started_at) {
+            (Some(pid), Some(os_started_at)) => match process_identity_evidence(pid, os_started_at)
+            {
+                ProcessIdentityEvidence::Live => live += 1,
+                ProcessIdentityEvidence::Dead => {}
+                ProcessIdentityEvidence::Unknown => {
+                    unknown.push(format!("could not verify process {} (pid {pid})", owner.id));
+                }
+            },
+            (Some(pid), None) => match OsProcess::read(pid) {
+                Ok(Some(_)) => live += 1,
+                Ok(None) => {}
+                Err(error) => {
+                    unknown.push(format!(
+                        "could not verify process {} (pid {pid}): {error}",
+                        owner.id
+                    ));
+                }
+            },
+            (None, _) => {
+                // Post-boot reserved owner without a recorded PID yet.
+                live += 1;
+            }
+        }
+    }
+
+    for identity in sqlite.reserved_session_agents()? {
+        if booted_at.is_some_and(|booted| identity.started_at < booted) {
+            continue;
+        }
+        let agent = RecordedProcess {
+            ended: false,
+            pid: None,
+            os_started_at: None,
+            started_at: Some(identity.started_at),
+        };
+        if session_agent_evidence(agent, identity.holder.as_ref()) == ProcessIdentityEvidence::Dead
+        {
+            continue;
+        }
+        let Some(holder) = identity.holder.as_ref() else {
+            continue;
+        };
+        match (holder.pid, holder.os_started_at) {
+            (Some(pid), Some(os_started_at)) => match process_identity_evidence(pid, os_started_at)
+            {
+                ProcessIdentityEvidence::Live => live += 1,
+                ProcessIdentityEvidence::Dead => {}
+                ProcessIdentityEvidence::Unknown => {
+                    unknown.push(format!(
+                        "could not verify reserved agent {} holder (pid {pid})",
+                        identity.id
+                    ));
+                }
+            },
+            (Some(pid), None) => match OsProcess::read(pid) {
+                Ok(Some(_)) => live += 1,
+                Ok(None) => {}
+                Err(error) => {
+                    unknown.push(format!(
+                        "could not verify reserved agent {} holder (pid {pid}): {error}",
+                        identity.id
+                    ));
+                }
+            },
+            (None, _) => live += 1,
+        }
+    }
+
+    Ok(live)
+}
+
+// ---------------------------------------------------------------------------
+// Shared checkout inventory (local_holdings + checkout_scratch)
+// ---------------------------------------------------------------------------
+
+struct DiscoveredCheckout {
+    repo: Option<PathBuf>,
+    path: PathBuf,
+    branch: Option<String>,
+}
+
+struct CheckoutInventory {
+    inspected_repositories: BTreeSet<PathBuf>,
+    checkouts: Vec<DiscoveredCheckout>,
+    unknown: Vec<String>,
+}
+
+struct GitWorktree {
+    path: PathBuf,
+    branch: Option<String>,
+    bare: bool,
+    prunable: bool,
+}
+
+fn expand_with_home(path: &Path, user_home: Option<&Path>) -> anyhow::Result<PathBuf> {
+    if let Ok(suffix) = path.strip_prefix("~") {
+        let home = user_home
+            .ok_or_else(|| anyhow!("home directory unavailable for {}", path.display()))?;
+        Ok(home.join(suffix))
+    } else {
+        Ok(path.to_path_buf())
+    }
+}
+
+fn normalize_path(path: &Path) -> PathBuf {
+    crate::store::canonicalize_with_missing_tail(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn discover_checkouts(
+    sqlite: &SqliteStore,
+    user_home: Option<&Path>,
+) -> anyhow::Result<CheckoutInventory> {
+    let registered_repos = sqlite.repository_paths()?;
+    let live_workspaces = sqlite.live_workspaces()?;
+    let lf_home = sqlite.home_dir()?;
+
+    let mut repositories = BTreeSet::new();
+    let mut extra_checkouts = BTreeSet::new();
+    let mut unknown = Vec::new();
+
+    for repo in &registered_repos {
+        register_candidate(
+            repo,
+            true,
+            &mut repositories,
+            &mut extra_checkouts,
+            &mut unknown,
+        );
+    }
+
+    let (configured_repo_root, configured_workspaces_dir) =
+        match crate::config::placement::global_settings_at(&lf_home) {
+            Ok(config) => (config.repo_root, config.workspaces_dir),
+            Err(error) => {
+                unknown.push(format!(
+                    "could not read global settings at {}: {error:#}",
+                    lf_home.display()
+                ));
+                (None, None)
+            }
+        };
+
+    let mut repo_roots = BTreeSet::new();
+    if let Some(root) = configured_repo_root {
+        match expand_with_home(&root, user_home) {
+            Ok(path) => {
+                repo_roots.insert(normalize_path(&path));
+            }
+            Err(error) => unknown.push(format!("{error:#}")),
+        }
+    }
+    if let Some(home) = user_home {
+        repo_roots.insert(normalize_path(&home.join("src")));
+    }
+
+    let mut workspace_roots = BTreeSet::new();
+    if let Some(root) = configured_workspaces_dir {
+        match expand_with_home(&root, user_home) {
+            Ok(path) => {
+                workspace_roots.insert(normalize_path(&path));
+            }
+            Err(error) => unknown.push(format!("{error:#}")),
+        }
+    }
+    workspace_roots.insert(normalize_path(&lf_home.join("workspaces")));
+    if let Some(home) = user_home {
+        workspace_roots.insert(normalize_path(&home.join(".lf/workspaces")));
+    }
+
+    for root in &repo_roots {
+        scan_repo_root(root, &mut repositories, &mut extra_checkouts, &mut unknown);
+    }
+    for root in &workspace_roots {
+        scan_workspace_root(root, &mut repositories, &mut extra_checkouts, &mut unknown);
+    }
+
+    let mut missing_workspaces = Vec::new();
+    for workspace in &live_workspaces {
+        match workspace.path.try_exists() {
+            Ok(true) => {
+                register_candidate(
+                    &workspace.path,
+                    true,
+                    &mut repositories,
+                    &mut extra_checkouts,
+                    &mut unknown,
+                );
+            }
+            Ok(false) => missing_workspaces.push(workspace),
+            Err(error) => {
+                unknown.push(format!(
+                    "{} could not inspect live Workspace: {error}",
+                    workspace.path.display()
+                ));
+            }
+        }
+    }
+
+    let mut inspected_repositories = BTreeSet::new();
+    let mut prunable_paths = BTreeSet::new();
+    let mut seen_checkouts = BTreeSet::new();
+    let mut checkouts = Vec::new();
+
+    for repo in &repositories {
+        let worktrees = match git_worktree_list(repo) {
+            Ok(worktrees) => worktrees,
+            Err(error) => {
+                unknown.push(format!(
+                    "{} git worktree list failed: {error}",
+                    repo.display()
+                ));
+                continue;
+            }
+        };
+        inspected_repositories.insert(repo.clone());
+        let legacy_ready = legacy_ready_path(&worktrees);
+        for wt in worktrees {
+            if wt.bare {
+                continue;
+            }
+            if wt.branch.is_none()
+                && (wt.path.file_name() == Some(OsStr::new(".ready"))
+                    || legacy_ready.as_deref() == Some(wt.path.as_path()))
+            {
+                continue;
+            }
+            if wt.prunable {
+                prunable_paths.insert(normalize_path(&wt.path));
+                unknown.push(format!("{} prunable worktree", wt.path.display()));
+                continue;
+            }
+            match wt.path.join(".git").try_exists() {
+                Ok(true) => {}
+                Ok(false) => {
+                    prunable_paths.insert(normalize_path(&wt.path));
+                    unknown.push(format!("{} missing worktree", wt.path.display()));
+                    continue;
+                }
+                Err(error) => {
+                    prunable_paths.insert(normalize_path(&wt.path));
+                    unknown.push(format!(
+                        "{} could not inspect worktree: {error}",
+                        wt.path.display()
+                    ));
+                    continue;
+                }
+            }
+            let canonical = match wt.path.canonicalize() {
+                Ok(path) => path,
+                Err(error) => {
+                    unknown.push(format!(
+                        "{} could not resolve worktree path: {error}",
+                        wt.path.display()
+                    ));
+                    continue;
+                }
+            };
+            if seen_checkouts.insert(canonical.clone()) {
+                checkouts.push(DiscoveredCheckout {
+                    repo: Some(repo.clone()),
+                    path: canonical,
+                    branch: wt.branch,
+                });
+            }
+        }
+    }
+
+    for extra in extra_checkouts {
+        if !seen_checkouts.insert(extra.clone()) {
+            continue;
+        }
+        let repo = git_common_dir_for_holdings(&extra)
+            .ok()
+            .and_then(|common| main_repo_from_common_dir(&common).ok());
+        let branch = crate::git::current_branch(&extra).ok().flatten();
+        checkouts.push(DiscoveredCheckout {
+            repo,
+            path: extra,
+            branch,
+        });
+    }
+
+    for workspace in missing_workspaces {
+        let normalized = normalize_path(&workspace.path);
+        if prunable_paths.contains(&normalized) {
+            continue;
+        }
+        let repo_inspected = sqlite
+            .repository_path(&workspace.repo_id)?
+            .map(|path| normalize_path(Path::new(&path)))
+            .is_some_and(|repo| inspected_repositories.contains(&repo));
+        let cleanly_departed = if repo_inspected {
+            match workspace.work_id.as_ref() {
+                Some(task) => {
+                    let (here, ownership) = sqlite.saved_task_ownership(task)?;
+                    ownership.owner_elsewhere(&here).is_some()
+                        && sqlite.task_move_in_flight(task)?.is_none()
+                }
+                None => false,
+            }
+        } else {
+            false
+        };
+        if !cleanly_departed {
+            unknown.push(format!(
+                "{} missing live Workspace",
+                workspace.path.display()
+            ));
+        }
+    }
+
+    Ok(CheckoutInventory {
+        inspected_repositories,
+        checkouts,
+        unknown,
+    })
+}
+
+fn is_dir_entry(path: &Path, unknown: &mut Vec<String>) -> bool {
+    match std::fs::metadata(path) {
+        Ok(meta) => meta.is_dir(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not inspect directory: {error}",
+                path.display()
+            ));
+            false
+        }
+    }
+}
+
+fn scan_repo_root(
+    root: &Path,
+    repositories: &mut BTreeSet<PathBuf>,
+    extra_checkouts: &mut BTreeSet<PathBuf>,
+    unknown: &mut Vec<String>,
+) {
+    match root.try_exists() {
+        Ok(false) => return,
+        Ok(true) => {}
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not inspect root: {error}",
+                root.display()
+            ));
+            return;
+        }
+    }
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not read directory: {error}",
+                root.display()
+            ));
+            return;
+        }
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                unknown.push(format!(
+                    "{} could not read directory entry: {error}",
+                    root.display()
+                ));
+                continue;
+            }
+        };
+        let path = entry.path();
+        if is_dir_entry(&path, unknown) {
+            register_candidate(&path, false, repositories, extra_checkouts, unknown);
+        }
+    }
+}
+
+fn scan_workspace_root(
+    root: &Path,
+    repositories: &mut BTreeSet<PathBuf>,
+    extra_checkouts: &mut BTreeSet<PathBuf>,
+    unknown: &mut Vec<String>,
+) {
+    match root.try_exists() {
+        Ok(false) => return,
+        Ok(true) => {}
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not inspect root: {error}",
+                root.display()
+            ));
+            return;
+        }
+    }
+    let slots = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not read directory: {error}",
+                root.display()
+            ));
+            return;
+        }
+    };
+    for slot_entry in slots {
+        let slot_entry = match slot_entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                unknown.push(format!(
+                    "{} could not read directory entry: {error}",
+                    root.display()
+                ));
+                continue;
+            }
+        };
+        let slot = slot_entry.path();
+        if !is_dir_entry(&slot, unknown) {
+            continue;
+        }
+        register_candidate(&slot, false, repositories, extra_checkouts, unknown);
+        let children = match std::fs::read_dir(&slot) {
+            Ok(entries) => entries,
+            Err(error) => {
+                unknown.push(format!(
+                    "{} could not read directory: {error}",
+                    slot.display()
+                ));
+                continue;
+            }
+        };
+        for child_entry in children {
+            let child_entry = match child_entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    unknown.push(format!(
+                        "{} could not read directory entry: {error}",
+                        slot.display()
+                    ));
+                    continue;
+                }
+            };
+            let child = child_entry.path();
+            if !is_dir_entry(&child, unknown) {
+                continue;
+            }
+            if child.file_name() == Some(OsStr::new(".ready")) && !is_named_branch_checkout(&child)
+            {
+                // Skip detached or initializing `.ready` warm caches.
+                continue;
+            }
+            register_candidate(&child, false, repositories, extra_checkouts, unknown);
+        }
+    }
+}
+
+fn is_named_branch_checkout(path: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["symbolic-ref", "-q", "HEAD"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn register_candidate(
+    path: &Path,
+    registered: bool,
+    repositories: &mut BTreeSet<PathBuf>,
+    extra_checkouts: &mut BTreeSet<PathBuf>,
+    unknown: &mut Vec<String>,
+) {
+    let dot_git = path.join(".git");
+    match std::fs::symlink_metadata(&dot_git) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if registered {
+                unknown.push(format!(
+                    "{} missing or unreadable git checkout",
+                    path.display()
+                ));
+            }
+            return;
+        }
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not inspect .git: {error}",
+                path.display()
+            ));
+            return;
+        }
+    }
+    let meta = match std::fs::metadata(&dot_git) {
+        Ok(meta) => meta,
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not inspect .git: {error}",
+                path.display()
+            ));
+            return;
+        }
+    };
+    let canonical = match path.canonicalize() {
+        Ok(canonical) => canonical,
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not resolve checkout path: {error}",
+                path.display()
+            ));
+            return;
+        }
+    };
+    if meta.is_dir() {
+        repositories.insert(canonical);
+    } else if meta.is_file() {
+        match git_common_dir_for_holdings(&canonical)
+            .and_then(|common| main_repo_from_common_dir(&common))
+        {
+            Ok(main_repo) => {
+                repositories.insert(main_repo);
+                extra_checkouts.insert(canonical);
+            }
+            Err(error) => {
+                unknown.push(format!(
+                    "{} could not resolve git repository: {error}",
+                    path.display()
+                ));
+            }
+        }
+    } else {
+        unknown.push(format!("{} unsupported .git entry", path.display()));
+    }
+}
+
+fn git_common_dir_for_holdings(path: &Path) -> Result<PathBuf, String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(stderr_summary(&output.stderr, output.status));
+    }
+    let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let common_dir = PathBuf::from(OsStr::from_bytes(bytes));
+    if !common_dir.is_absolute() {
+        return Err(format!(
+            "git reported non-absolute common dir {}",
+            common_dir.display()
+        ));
+    }
+    Ok(common_dir)
+}
+
+fn main_repo_from_common_dir(common_dir: &Path) -> Result<PathBuf, String> {
+    let candidate = if common_dir.file_name() == Some(OsStr::new(".git")) {
+        common_dir.parent().unwrap_or(common_dir)
+    } else {
+        common_dir
+    };
+    candidate
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", candidate.display()))
+}
+
+fn git_worktree_list(repo: &Path) -> Result<Vec<GitWorktree>, String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["worktree", "list", "--porcelain", "-z"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(stderr_summary(&output.stderr, output.status));
+    }
+    Ok(parse_worktree_list(&output.stdout))
+}
+
+fn parse_worktree_list(bytes: &[u8]) -> Vec<GitWorktree> {
+    let mut worktrees = Vec::new();
+    let mut current: Option<GitWorktree> = None;
+    for field in bytes.split(|&b| b == 0) {
+        if field.is_empty() {
+            if let Some(wt) = current.take() {
+                worktrees.push(wt);
+            }
+            continue;
+        }
+        if let Some(path) = field.strip_prefix(b"worktree ") {
+            if let Some(wt) = current.take() {
+                worktrees.push(wt);
+            }
+            current = Some(GitWorktree {
+                path: PathBuf::from(OsStr::from_bytes(path)),
+                branch: None,
+                bare: false,
+                prunable: false,
+            });
+        } else if let Some(wt) = current.as_mut() {
+            if let Some(reference) = field.strip_prefix(b"branch ") {
+                let reference = String::from_utf8_lossy(reference);
+                let branch = reference
+                    .strip_prefix("refs/heads/")
+                    .unwrap_or(&reference)
+                    .to_owned();
+                wt.branch = Some(branch);
+            } else if field == b"bare" {
+                wt.bare = true;
+            } else if field == b"prunable" || field.starts_with(b"prunable ") {
+                wt.prunable = true;
+            }
+        }
+    }
+    if let Some(wt) = current {
+        worktrees.push(wt);
+    }
+    worktrees
+}
+
+fn legacy_ready_path(worktrees: &[GitWorktree]) -> Option<PathBuf> {
+    let main = &worktrees.first()?.path;
+    let mut parents = worktrees
+        .iter()
+        .filter(|wt| &wt.path != main && wt.branch.is_some() && wt.path.is_dir())
+        .filter_map(|wt| wt.path.parent());
+    if let (Some(first), Some(second)) = (parents.next(), parents.next()) {
+        if first == second && Some(first) != main.parent() && parents.all(|p| p == first) {
+            return Some(first.join("ready"));
+        }
+    }
+    let repo_name = main.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
+    Some(
+        main.parent()
+            .unwrap_or(main)
+            .join(format!("{repo_name}.ready")),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Per-checkout & per-repository git checks
+// ---------------------------------------------------------------------------
+
+fn inspect_checkout_status(path: &Path, unpushed: &mut Vec<String>, unknown: &mut Vec<String>) {
+    let output = match Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["status", "--porcelain=v1", "-z", "--untracked-files=normal"])
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => {
+            unknown.push(format!("{} git status failed: {error}", path.display()));
+            return;
+        }
+    };
+    if !output.status.success() {
+        unknown.push(format!(
+            "{} git status failed: {}",
+            path.display(),
+            stderr_summary(&output.stderr, output.status)
+        ));
+        return;
+    }
+    let (dirty, untracked) = match parse_status_z(&output.stdout) {
+        Ok(flags) => flags,
+        Err(error) => {
+            unknown.push(format!(
+                "{} git status output invalid: {error}",
+                path.display()
+            ));
+            return;
+        }
+    };
+    if dirty {
+        unpushed.push(format!("{} uncommitted changes", path.display()));
+    }
+    if untracked {
+        unpushed.push(format!("{} untracked files", path.display()));
+    }
+}
+
+fn parse_status_z(bytes: &[u8]) -> Result<(bool, bool), &'static str> {
+    let mut dirty = false;
+    let mut untracked = false;
+    let mut entries = bytes.split(|&b| b == 0);
+    while let Some(entry) = entries.next() {
+        if entry.is_empty() {
+            continue;
+        }
+        if entry.len() < 3 {
+            return Err("truncated porcelain status entry");
+        }
+        let x = entry[0];
+        let y = entry[1];
+        if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') {
+            // Rename/copy emits a second NUL-terminated original path.
+            let _ = entries.next();
+        }
+        if x == b'?' && y == b'?' {
+            untracked = true;
+        } else if x == b'!' && y == b'!' {
+            continue;
+        } else {
+            dirty = true;
+        }
+    }
+    Ok((dirty, untracked))
+}
+
+fn inspect_checkout_head(
+    path: &Path,
+    unpushed: &mut Vec<String>,
+    unknown: &mut Vec<String>,
+) -> Option<String> {
+    let head = match Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["rev-parse", "--verify", "-q", "HEAD"])
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not resolve HEAD: {error}",
+                path.display()
+            ));
+            return None;
+        }
+    };
+    if !head.status.success() {
+        if is_unborn_head(path) {
+            return None;
+        }
+        unknown.push(format!(
+            "{} could not resolve HEAD: {}",
+            path.display(),
+            stderr_summary(&head.stderr, head.status)
+        ));
+        return None;
+    }
+    let sha = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    if sha.is_empty() {
+        unknown.push(format!("{} empty HEAD revision", path.display()));
+        return None;
+    }
+    match count_rev_list(path, &["HEAD", "--not", "--remotes"]) {
+        Ok(0) => {}
+        Ok(count) => unpushed.push(format!(
+            "{} {count} commit(s) not on a remote",
+            path.display()
+        )),
+        Err(error) => unknown.push(format!("{} git rev-list failed: {error}", path.display())),
+    }
+    Some(sha)
+}
+
+fn is_unborn_head(path: &Path) -> bool {
+    let Ok(symref) = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["symbolic-ref", "-q", "HEAD"])
+        .stdin(Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    if !symref.status.success() {
+        return false;
+    }
+    let target = String::from_utf8_lossy(&symref.stdout).trim().to_owned();
+    if target.is_empty() {
+        return false;
+    }
+    Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["show-ref", "--verify", "-q", &target])
+        .stdin(Stdio::null())
+        .output()
+        .is_ok_and(|output| output.status.code() == Some(1))
+}
+
+fn inspect_repo_branches(
+    repo: &Path,
+    checked_out_heads: Option<&BTreeSet<String>>,
+    unpushed: &mut Vec<String>,
+    unknown: &mut Vec<String>,
+) {
+    let mut args: Vec<&str> = vec!["--branches", "--not", "--remotes"];
+    if let Some(heads) = checked_out_heads {
+        args.extend(heads.iter().map(String::as_str));
+    }
+    match count_rev_list(repo, &args) {
+        Ok(0) => {}
+        Ok(count) => unpushed.push(format!(
+            "{} {count} commit(s) on local branch(es) not on a remote",
+            repo.display()
+        )),
+        Err(error) => unknown.push(format!(
+            "{} could not check local branches: {error}",
+            repo.display()
+        )),
+    }
+}
+
+fn inspect_repo_stashes(repo: &Path, unpushed: &mut Vec<String>, unknown: &mut Vec<String>) {
+    let check = match Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["show-ref", "--verify", "-q", "refs/stash"])
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => {
+            unknown.push(format!(
+                "{} could not check refs/stash: {error}",
+                repo.display()
+            ));
+            return;
+        }
+    };
+    match check.status.code() {
+        Some(1) => return,
+        Some(0) => {}
+        _ => {
+            unknown.push(format!(
+                "{} could not check refs/stash: {}",
+                repo.display(),
+                stderr_summary(&check.stderr, check.status)
+            ));
+            return;
+        }
+    }
+    match count_rev_list(repo, &["--walk-reflogs", "refs/stash"]) {
+        Ok(count) => {
+            let count = count.max(1);
+            unpushed.push(format!("{} {count} stash(es)", repo.display()));
+        }
+        Err(error) => unknown.push(format!(
+            "{} could not check stashes: {error}",
+            repo.display()
+        )),
+    }
+}
+
+fn count_rev_list(repo: &Path, rev_args: &[&str]) -> Result<usize, String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .arg("rev-list")
+        .arg("--count")
+        .args(rev_args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(stderr_summary(&output.stderr, output.status));
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<usize>()
+        .map_err(|error| format!("invalid commit count: {error}"))
+}
+
+fn stderr_summary(stderr: &[u8], status: std::process::ExitStatus) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| status.to_string())
 }
 
 #[cfg(test)]
@@ -544,7 +1496,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use super::{end, read_holdings, reconcile, refresh};
+    use super::{end, reconcile, refresh};
     use crate::rental::sandbox::Sandboxes;
     use loopflow_model::durable::MachineId;
     use loopflow_storage::rental::{
@@ -772,14 +1724,454 @@ mod tests {
         );
     }
 
-    #[test]
-    fn holdings_count_agents_and_name_unpushed_work() {
-        let holdings = read_holdings(
-            "1\n2\nunpushed /home/lf/src/loopflow/ uncommitted changes\n\
-             unpushed /home/lf/src/loopflow/ 3 commit(s) not on a remote\n",
+    fn git(dir: &std::path::Path, args: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.com")
+            .env("GIT_COMMITTER_NAME", "Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} in {} failed: {}",
+            dir.display(),
+            String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(holdings.live_processes, 3);
-        assert_eq!(holdings.unpushed.len(), 2);
-        assert!(holdings.unpushed[1].contains("3 commit(s)"));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    struct RepoFixture {
+        _root: tempfile::TempDir,
+        home: std::path::PathBuf,
+        store: SqliteStore,
+        repo: std::path::PathBuf,
+        repo_id: loopflow_model::durable::RepositoryId,
+        worktree: std::path::PathBuf,
+    }
+
+    fn repo_with_linked_worktree() -> RepoFixture {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let lf_home = home.join(".lf");
+        let origin = root.path().join("origin.git");
+        let repo = home.join("src/app");
+        let worktree = lf_home.join("workspaces/app-slot/loo-570");
+        std::fs::create_dir_all(&lf_home).unwrap();
+        std::fs::create_dir_all(repo.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(worktree.parent().unwrap()).unwrap();
+
+        std::process::Command::new("git")
+            .args(["init", "--bare", "-b", "main"])
+            .arg(&origin)
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .args(["clone"])
+            .arg(&origin)
+            .arg(&repo)
+            .status()
+            .unwrap();
+        std::fs::write(repo.join("README.md"), "hello\n").unwrap();
+        git(&repo, &["add", "README.md"]);
+        git(&repo, &["commit", "-m", "init"]);
+        git(&repo, &["push", "-u", "origin", "main"]);
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feature/loo-570",
+                worktree.to_str().unwrap(),
+            ],
+        );
+        git(&worktree, &["push", "-u", "origin", "feature/loo-570"]);
+
+        let store = crate::store::opening::open_ephemeral(&lf_home.join("loopflow.db")).unwrap();
+        let canonical_repo = repo.canonicalize().unwrap();
+        let canonical_wt = worktree.canonicalize().unwrap();
+        let repo_id = loopflow_model::durable::RepositoryId::new();
+        let inputs = store
+            .repository_registration(&canonical_repo.to_string_lossy())
+            .unwrap();
+        assert!(store
+            .register_repository(
+                &canonical_repo.to_string_lossy(),
+                &inputs,
+                &repo_id,
+                true,
+                None,
+            )
+            .unwrap());
+
+        RepoFixture {
+            _root: root,
+            home,
+            store,
+            repo: canonical_repo,
+            repo_id,
+            worktree: canonical_wt,
+        }
+    }
+
+    #[test]
+    fn clean_linked_checkout_ignores_scratch_lf_refs_and_detached_ready_cache() {
+        let fx = repo_with_linked_worktree();
+        // Exclude `.lf/scratch/` the same way Loopflow excludes checkout notes.
+        crate::git::exclude(&fx.repo, ".lf/scratch/").unwrap();
+        std::fs::create_dir_all(fx.worktree.join(".lf/scratch")).unwrap();
+        std::fs::write(fx.worktree.join(".lf/scratch/plan.md"), "notes\n").unwrap();
+
+        // Write an unpushed internal `refs/lf/scratch/*` commit (orphan/local commit).
+        let tree = git(&fx.repo, &["rev-parse", "HEAD^{tree}"]);
+        let lf_commit = git(
+            &fx.repo,
+            &["commit-tree", &tree, "-m", "internal scratch snapshot"],
+        );
+        git(
+            &fx.repo,
+            &["update-ref", "refs/lf/scratch/loo-570", &lf_commit],
+        );
+
+        // Add a detached `.ready` warm checkout under workspaces.
+        let ready = fx.worktree.with_file_name(".ready");
+        git(
+            &fx.repo,
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                ready.to_str().unwrap(),
+                "origin/main",
+            ],
+        );
+        // Add a plain non-git directory beside the repo and workspaces.
+        std::fs::create_dir_all(fx.home.join("src/notes-only")).unwrap();
+
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert_eq!(holdings.live_processes, 0);
+        assert!(holdings.unpushed.is_empty(), "{holdings:?}");
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
+
+        // Shared inventory also exports `.lf/scratch/` from the discovered linked checkout.
+        let exported = super::checkout_scratch_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert_eq!(exported.len(), 1);
+        assert_eq!(exported[0].branch, "feature/loo-570");
+    }
+
+    #[test]
+    fn linked_checkout_dirty_untracked_commits_branches_and_stashes_are_detected() {
+        // 1. Dirty tracked edit in linked checkout (main clone stays clean).
+        let fx = repo_with_linked_worktree();
+        std::fs::write(fx.worktree.join("README.md"), "edited\n").unwrap();
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings
+                .unpushed
+                .iter()
+                .any(|item| item.contains("loo-570") && item.contains("uncommitted changes")),
+            "{holdings:?}"
+        );
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
+
+        // 2. Untracked file in linked checkout, even with status.showUntrackedFiles=no.
+        git(&fx.worktree, &["checkout", "--", "README.md"]);
+        git(&fx.repo, &["config", "status.showUntrackedFiles", "no"]);
+        std::fs::write(fx.worktree.join("new.txt"), "draft\n").unwrap();
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings
+                .unpushed
+                .iter()
+                .any(|item| item.contains("loo-570") && item.contains("untracked files")),
+            "{holdings:?}"
+        );
+
+        // 3. Clean linked checkout with a local-only commit on a branch.
+        git(&fx.worktree, &["add", "new.txt"]);
+        git(&fx.worktree, &["commit", "-m", "local only"]);
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings.unpushed.iter().any(
+                |item| item.contains("loo-570") && item.contains("1 commit(s) not on a remote")
+            ),
+            "{holdings:?}"
+        );
+
+        // 4. Clean linked checkout on detached HEAD with a local-only commit.
+        let sha = git(&fx.worktree, &["rev-parse", "HEAD"]);
+        git(&fx.worktree, &["checkout", "--detach", &sha]);
+        git(&fx.repo, &["branch", "-D", "feature/loo-570"]);
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings.unpushed.iter().any(
+                |item| item.contains("loo-570") && item.contains("1 commit(s) not on a remote")
+            ),
+            "{holdings:?}"
+        );
+
+        // 5. Unchecked-out local branch with local-only commit.
+        git(&fx.repo, &["branch", "unpushed-branch", &sha]);
+        git(&fx.worktree, &["checkout", "--detach", "origin/main"]);
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings
+                .unpushed
+                .iter()
+                .any(|item| item.contains("1 commit(s) on local branch(es) not on a remote")),
+            "{holdings:?}"
+        );
+        git(&fx.repo, &["branch", "-D", "unpushed-branch"]);
+
+        // 6. Git stash entry (refs/stash).
+        std::fs::write(fx.worktree.join("README.md"), "stashed\n").unwrap();
+        git(&fx.worktree, &["stash", "push", "-m", "saved edits"]);
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings
+                .unpushed
+                .iter()
+                .any(|item| item.contains("1 stash(es)")),
+            "{holdings:?}"
+        );
+    }
+
+    #[test]
+    fn departed_pruned_workspace_is_clean_while_prunable_and_active_vanished_are_unknown() {
+        let fx = repo_with_linked_worktree();
+        let head = git(&fx.worktree, &["rev-parse", "HEAD"]);
+        let now = time::OffsetDateTime::now_utc();
+        let task = loopflow_model::durable::TaskId::new();
+        fx.store
+            .seed_unplaced_task(&loopflow_storage::work::task::Task {
+                parent_task_id: None,
+                id: task.clone(),
+                revision: 0,
+                identifier: "LOO-570".into(),
+                title: "Departed task".into(),
+                description: String::new(),
+                rank: 0,
+                assignee: None,
+                due_date: None,
+                state: None,
+                completed_at: None,
+                tracker_id: None,
+                tracker_synced_at: None,
+                tracker_writeback: loopflow_storage::work::task::LinearWritebackState::Current,
+                wave_id: None,
+                repository_id: fx.repo_id.clone(),
+                project_id: None,
+                worktree: None,
+                workspace_slug: String::new(),
+                branch: "feature/loo-570".into(),
+                base_commit: head.clone(),
+                parent_pr_id: None,
+                created_at: now,
+                updated_at: now,
+                observation: loopflow_storage::work::task::Observation::NotRequired,
+            });
+        crate::store::ownership::claim_task(&fx.store, &task).unwrap();
+        let ws = fx
+            .store
+            .reserve_workspace(
+                &fx.repo_id,
+                &fx.worktree,
+                "feature/loo-570",
+                &head,
+                "loo-570",
+                None,
+            )
+            .unwrap();
+        fx.store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE workspaces SET work_id=?1 WHERE id=?2",
+                rusqlite::params![task.as_str(), ws.id.as_str()],
+            )
+            .unwrap();
+
+        // Remove worktree cleanly while Task is still owned on this rental -> unknown!
+        git(
+            &fx.repo,
+            &["worktree", "remove", fx.worktree.to_str().unwrap()],
+        );
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings
+                .unknown
+                .iter()
+                .any(|item| item.contains("loo-570") && item.contains("missing live Workspace")),
+            "{holdings:?}"
+        );
+
+        // Move Task to another Machine -> departed pruned Workspace is clean!
+        let peer = MachineId::new();
+        crate::store::machines::add_machine(&fx.store, &peer, "ssh://peer", "peer").unwrap();
+        crate::store::ownership::move_claim(&fx.store, &task, &peer).unwrap();
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(holdings.unpushed.is_empty(), "{holdings:?}");
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
+
+        // Delete a worktree directory directly (leaving it prunable in Git) -> unknown!
+        let second = fx.worktree.with_file_name("loo-571");
+        git(
+            &fx.repo,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feature/loo-571",
+                second.to_str().unwrap(),
+            ],
+        );
+        std::fs::remove_dir_all(&second).unwrap();
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert!(
+            holdings
+                .unknown
+                .iter()
+                .any(|item| item.contains("loo-571") && item.contains("prunable worktree")),
+            "{holdings:?}"
+        );
+    }
+
+    #[test]
+    fn broken_git_and_unreadable_directories_record_unknown_inventory() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fx = repo_with_linked_worktree();
+        // Corrupt `.git` pointer inside workspaces_dir.
+        let broken = fx.home.join(".lf/workspaces/app-slot/broken-wt");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join(".git"), "gitdir: /nonexistent/path\n").unwrap();
+
+        // Unreadable directory under ~/src.
+        let locked = fx.home.join("src/locked-dir");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+
+        // Restore permissions before asserting so tempdir cleanup always succeeds.
+        let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+
+        assert!(
+            holdings
+                .unknown
+                .iter()
+                .any(|item| item.contains("broken-wt")),
+            "{holdings:?}"
+        );
+        assert!(
+            holdings
+                .unknown
+                .iter()
+                .any(|item| item.contains("locked-dir")),
+            "{holdings:?}"
+        );
+    }
+
+    #[test]
+    fn live_processes_count_non_claude_and_reserved_agents_and_skip_dead_owners() {
+        let fx = repo_with_linked_worktree();
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+
+        // 1. Live non-Claude (`codex`) agent process.
+        fx.store
+            .test_session("codex-live", &crate::session_record::new_artifact_key());
+        let codex_attachment = crate::process::attachment::claim_session_attachment(
+            &fx.store,
+            "codex-live",
+            None,
+            &fx.store.test_lf_process(),
+        )
+        .unwrap();
+        fx.store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='codex' WHERE id='codex-live'",
+                [],
+            )
+            .unwrap();
+        fx.store
+            .record_agent_process_identity("codex-live", &codex_attachment, pid, started)
+            .unwrap();
+
+        // 2. Post-boot reserved mid-spawn agent with a live `lf` holder (agent_pid IS NULL).
+        fx.store
+            .test_session("reserved-live", &crate::session_record::new_artifact_key());
+        let holder = fx.store.test_lf_process();
+        crate::process::attachment::claim_session_attachment(
+            &fx.store,
+            "reserved-live",
+            None,
+            &holder,
+        )
+        .unwrap();
+        fx.store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET attached_pid=?1, attached_os_started_at=?2 WHERE id='reserved-live'",
+                rusqlite::params![pid, started],
+            )
+            .unwrap();
+
+        // 3. Dead agent process (mismatched os_started_at).
+        fx.store
+            .test_session("dead-agent", &crate::session_record::new_artifact_key());
+        let dead_attachment = crate::process::attachment::claim_session_attachment(
+            &fx.store,
+            "dead-agent",
+            None,
+            &fx.store.test_lf_process(),
+        )
+        .unwrap();
+        fx.store
+            .record_agent_process_identity("dead-agent", &dead_attachment, pid, started + 60)
+            .unwrap();
+
+        let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
+        assert_eq!(holdings.live_processes, 2, "{holdings:?}");
+        assert!(holdings.unknown.is_empty(), "{holdings:?}");
+    }
+
+    #[test]
+    fn reconcile_keeps_by_hand_rental_before_soft_deadline_without_ssh() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, rental, _, _) = booting(dir.path());
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE rentals SET by_hand=1 WHERE id=?1",
+                [rental.id.as_str()],
+            )
+            .unwrap();
+        let id = MachineId::new();
+        // Port 1 refuses immediately; if reconcile opened SSH, it would log/refuse.
+        crate::store::machines::add_machine(&store, &id, "ssh://lf@127.0.0.1:1", "code-1").unwrap();
+        let rental = store.attach_rental(&rental.id, &id).unwrap();
+        let (api, log) = answering(r#"{"id": "sb-1", "gone": false, "route": null}"#);
+
+        reconcile(&store, &api, &rental, |_, _| Ok(())).unwrap();
+        assert!(!deleted(&log));
+        assert_eq!(
+            store.rental(&rental.id).unwrap().state,
+            RentalState::Running
+        );
     }
 }

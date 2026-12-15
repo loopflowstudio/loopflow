@@ -80,7 +80,13 @@ fn assert_refused(conn: &Connection) -> String {
     // A second connection observes any commit, including a partial shadow repair.
     conn.execute_batch("PRAGMA journal_mode = WAL").unwrap();
     let path = Path::new(conn.path().unwrap());
-    let reader = Connection::open(path).unwrap();
+    // In a Git checkout, lf repo tracker resolves the repository before migrating.
+    let registry = SqliteStore::open_read_only(path, crate::test_fixture::key).unwrap();
+    assert_eq!(
+        registry.repository_id("/repo").unwrap().unwrap().as_str(),
+        REPOSITORY
+    );
+    let reader = registry.conn.lock().unwrap();
     let version = || {
         reader
             .pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0))

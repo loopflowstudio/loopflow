@@ -91,3 +91,7 @@ Ship review follow-up 2026-12-15 (Q1a Q2a Q3b) in 727c216f5e, 27dc21750b, 238ace
 - Not observed: `__context-block` and `__run` from a live Session exit 1 with the held message. Harmless for the cutover (agents stopped). Before recommending `lf server hold` on a working Machine, check on a temp home and make hook entry points exit 0.
 
 Concept review 2026-12-15 at 717c290525: advance. No review targets. The `--hold` subcommand mismatch and the leftover-socket start are closed in 727c216f5e. Tests not re-run in this pass.
+
+## Ship review follow-up, 2026-12-15
+
+CI follow-up for #2192 complete in 5ee9a0d10e. The focused integration test passed. Isolated help resolved hol to server hold and rejected holde. Only the discovery assertion failed at 493ba9a199, with three macOS checks pending. Keep auto off and stop for review.

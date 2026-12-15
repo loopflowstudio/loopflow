@@ -264,9 +264,9 @@ pub struct HistoryFile {
     state: Mutex<WriterState>,
     /// What `history.db` looked like when usage rollups last matched it.
     rolled_up: Mutex<Option<FileStamp>>,
-    /// One read-only connection to the store for spend reads, with this
+    /// One read-only connection to the store for spend and rollups, with this
     /// history attached; reopened when the file at that path is replaced.
-    spend_reader: Mutex<Option<(Option<FileId>, Connection)>>,
+    reader: Mutex<Option<(Option<FileId>, Connection)>>,
 }
 
 /// Device and inode of `history.db`: replacing the file changes it, writing
@@ -297,24 +297,24 @@ impl HistoryFile {
         Some(FileStamp([read(&history), read(&wal)]))
     }
 
-    /// Run `read` on this process's pooled read-only spend connection to the
+    /// Run `read` on this process's pooled read-only connection to the
     /// store at `path`, opening it (and re-opening after the history file is
     /// replaced) on demand.
-    pub(crate) fn with_spend_reader<T>(
+    pub(crate) fn with_reader<T>(
         &self,
         path: &Path,
         open: impl FnOnce(&Path) -> StoreResult<Connection>,
         read: impl FnOnce(&mut Connection) -> StoreResult<T>,
     ) -> StoreResult<T> {
         use std::os::unix::fs::MetadataExt;
+        let mut slot = self.reader.lock().expect("history reader poisoned");
         let id = std::fs::metadata(history_path(path))
             .ok()
             .map(|meta| (meta.dev(), meta.ino()));
-        let mut slot = self.spend_reader.lock().expect("spend reader poisoned");
         if slot.as_ref().is_none_or(|(held, _)| *held != id) {
             *slot = Some((id, open(path)?));
         }
-        let (_, conn) = slot.as_mut().expect("spend reader just opened");
+        let (_, conn) = slot.as_mut().expect("history reader just opened");
         read(conn)
     }
 
@@ -340,7 +340,7 @@ impl HistoryFile {
                 store: store.map(Path::to_path_buf),
                 state: Mutex::default(),
                 rolled_up: Mutex::default(),
-                spend_reader: Mutex::default(),
+                reader: Mutex::default(),
             })
         };
         let Some(store) = store else {

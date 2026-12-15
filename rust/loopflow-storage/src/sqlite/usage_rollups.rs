@@ -246,7 +246,7 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(());
         };
-        // Unchanged history is the steady state: skip the snapshot connection.
+        // Unchanged history is the steady state: skip the history scan.
         let stamp = self.history.stamp();
         if stamp
             .as_ref()
@@ -254,24 +254,28 @@ impl SqliteStore {
         {
             return Ok(());
         }
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let machine = super::durable::map_local_machine(&conn)?.id;
-        let mut source = super::open_unmigrated(&path)?;
-        let Some((generation, mut current)) = optional_history(|| {
-            attach_history(&source, &path)?;
-            if crate::history::generation(&source)?.is_none() {
-                crate::history::upgrade_existing(&path)?;
-            }
-            let snapshot = source.savepoint()?;
-            let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
-                StoreError::InvalidData("history upgrade did not establish a generation".into())
+        let machine = self.saved_local_machine()?.id;
+        let reading = self
+            .history
+            .with_reader(&path, super::open_unmigrated, |source| {
+                optional_history(|| {
+                    attach_history(source, &path)?;
+                    if crate::history::generation(source)?.is_none() {
+                        crate::history::upgrade_existing(&path)?;
+                    }
+                    let snapshot = source.savepoint()?;
+                    let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
+                        StoreError::InvalidData(
+                            "history upgrade did not establish a generation".into(),
+                        )
+                    })?;
+                    Ok((generation, derive(&snapshot, &machine)?))
+                })
             })?;
-            Ok((generation, derive(&snapshot, &machine)?))
-        })?
-        else {
+        let Some((generation, mut current)) = reading else {
             return Ok(());
         };
-        drop(source);
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
         let matched = |stamp| self.history.mark_rolled_up(stamp);
         let mut changed = Vec::new();
         let mut stamps = Vec::new();
@@ -520,7 +524,7 @@ impl SqliteStore {
             });
         };
         self.history
-            .with_spend_reader(&path, super::open_unmigrated, |conn| {
+            .with_reader(&path, super::open_unmigrated, |conn| {
                 let snapshot = conn.savepoint()?;
                 Ok(WorkSpend {
                     machines: subtree_spend(&snapshot, &path, id)?,
@@ -536,7 +540,7 @@ impl SqliteStore {
         };
         let usage = self
             .history
-            .with_spend_reader(&path, super::open_unmigrated, |conn| {
+            .with_reader(&path, super::open_unmigrated, |conn| {
                 let snapshot = conn.savepoint()?;
                 optional_history(|| {
                     attach_history(&snapshot, &path)?;
@@ -645,6 +649,7 @@ fn usage_report_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instrumentation::thread_opens;
     use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
     use crate::sqlite::plan_carriers::MachineNames;
     use loopflow_model::plan::{PlanField, PlanRecordKind, SyncScope};
@@ -740,6 +745,7 @@ mod tests {
         crate::test_fixture::repository(&store, REPO);
         turn(&store, "free", None, None);
         store.refresh_local_usage_rollups().unwrap();
+        let opened = thread_opens();
         let rollups = |store: &SqliteStore| -> i64 {
             let conn = store.conn.lock().unwrap();
             conn.query_row(
@@ -763,12 +769,17 @@ mod tests {
             "history did not move, so nothing is re-derived"
         );
         turn(&store, "again", None, None);
+        store.work_spend(&WorkId::personal_root()).unwrap();
         store.refresh_local_usage_rollups().unwrap();
         assert_eq!(
             rollups(&store),
             2,
             "a history write re-derives every bucket"
         );
+        turn(&store, "third", None, None);
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(rollups(&store), 3);
+        assert_eq!(thread_opens(), opened, "spend and rollups share one reader");
     }
 
     #[test]
@@ -1075,9 +1086,13 @@ mod tests {
         let repo = crate::test_fixture::repository(&store, REPO);
         let path = store.path().unwrap();
         let history_path = crate::history::history_path(&path);
-        // Seed without opening the process-shared history writer. A live
-        // WAL writer would prevent the fixture switching to rollback mode.
+        // Switch to rollback mode before the first shared reader attaches.
+        drop(store);
         let mut history = Connection::open(&history_path).unwrap();
+        history
+            .execute_batch("PRAGMA journal_mode=DELETE;")
+            .unwrap();
+        let store = open(root.path(), "machine");
         history
             .execute(
                 "INSERT INTO turns(session_id,provider_thread,provider_turn,repository,started_at,cost_usd)
@@ -1087,11 +1102,10 @@ mod tests {
             .unwrap();
         store.refresh_local_usage_rollups().unwrap();
         let sequence = store.plan_change_sequence().unwrap();
-        drop(store);
+        // Move the stamp so the refresh attempts a read under the lock.
         history
-            .execute_batch("PRAGMA journal_mode=DELETE;")
+            .execute("UPDATE turns SET cost_usd=2.0", [])
             .unwrap();
-        let store = open(root.path(), "machine");
         let held = history
             .transaction_with_behavior(TransactionBehavior::Exclusive)
             .unwrap();
@@ -1118,6 +1132,11 @@ mod tests {
         drop(history);
         std::fs::remove_file(history_path).unwrap();
         assert_no_empty_writes(&store, || store.refresh_local_usage_rollups().unwrap());
+        let opened = thread_opens();
+        for _ in 0..3 {
+            store.refresh_local_usage_rollups().unwrap();
+        }
+        assert_eq!(thread_opens(), opened, "history is still missing");
         assert_eq!(store.plan_change_sequence().unwrap(), sequence);
     }
 
@@ -1169,7 +1188,13 @@ mod tests {
             let spoke = open(root.path(), "spoke");
             let history_conn = crate::history::open_writer(&path).unwrap();
             let sequence = spoke.plan_change_sequence().unwrap();
+            let opened = thread_opens();
             assert_no_empty_writes(&spoke, || spoke.refresh_local_usage_rollups().unwrap());
+            assert_eq!(
+                thread_opens(),
+                opened + 1,
+                "reopen for the new history file"
+            );
             assert_eq!(spoke.plan_change_sequence().unwrap(), sequence);
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(3.0));
 
@@ -1178,6 +1203,7 @@ mod tests {
             let combined_cost = if same_day { 2.5 } else { 3.5 };
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             spoke.refresh_local_usage_rollups().unwrap();
+            assert_eq!(thread_opens(), opened + 1, "reuse the replacement reader");
             assert_eq!(sync(&spoke), 1, "no retraction for uncovered keys");
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             let (from, before) = days();

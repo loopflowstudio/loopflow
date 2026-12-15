@@ -719,17 +719,20 @@ mod tests {
         let observers = test_fixture::observers();
         let conn = Connection::open(&path).unwrap();
         crate::migration_runner::apply_all_but_head(&observers, &build, &conn).unwrap();
-        drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
 
-        let validated = |shared| {
+        let validated = |shared, may_apply| {
             SqliteStore::open_read_only_validated(
-                &path, shared, !shared, &build, &observers, fixed_key,
+                &path, shared, may_apply, &build, &observers, fixed_key,
             )
         };
         let head = crate::migration_runner::latest_known_version();
-        assert!(validated(true).unwrap_err().to_string().contains(&head));
-        drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
-        validated(false).unwrap();
+        for shared in [true, false] {
+            drop(SqliteStore::open_read_only(&path, fixed_key).unwrap());
+            let error = validated(shared, false).unwrap_err().to_string();
+            assert!(error.contains(&head), "{error}");
+            assert!(crate::migration_runner::requires_migration_sqlite(&build, &conn).unwrap());
+        }
+        validated(false, true).unwrap();
         assert_eq!(
             crate::migration_runner::latest_version_sqlite(&build, &conn).unwrap(),
             head

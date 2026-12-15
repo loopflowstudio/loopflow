@@ -372,13 +372,20 @@ fn validate_private_home(
 ) -> StoreResult<()> {
     // A private home holds exactly this build's schema; one changed outside lf
     // is never repaired.
-    super::migration_runner::validate_sqlite_schema(build, conn).map_err(|error| {
-        StoreError::InvalidData(format!(
-            "{error}\nDatabase: {}\nA private LF_HOME is disposable: start a fresh one; \
-             lf will not repair it.",
+    let pending =
+        super::migration_runner::validate_sqlite_schema(build, conn).map_err(|error| {
+            StoreError::InvalidData(format!(
+                "{error}\nDatabase: {}\nA private LF_HOME is disposable: start a fresh one; \
+                 lf will not repair it.",
+                path.display()
+            ))
+        })?;
+    if let Some(pending) = pending {
+        return Err(StoreError::InvalidData(format!(
+            "{} needs migration {pending} before read-only verification",
             path.display()
-        ))
-    })?;
+        )));
+    }
     Ok(())
 }
 
@@ -880,7 +887,7 @@ impl SqliteStore {
             migrate()?;
         }
         Self::open_reader(path, token_key, Validation::Current, |conn| {
-            if (!shared_database || may_apply_migrations)
+            if may_apply_migrations
                 && super::migration_runner::requires_migration_sqlite(build, conn)?
             {
                 migrate()?;

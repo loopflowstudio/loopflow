@@ -10,7 +10,7 @@ The [released build](https://github.com/loopflowstudio/loopflow/blob/a9c2ac935/r
 
 ## 1. Freeze launches and identify the target
 
-Pause incoming work, remote clients, logins, scripts, timers and automatic relaunches. Let active Runs and agents finish or pause them while their owner still runs. Record the target home, CLI source revision, **candidate protocol revision** and server executable SHA-256 from the approved candidate before switching. Use the candidate’s `rust/loopflow-execution/src/machine/wire.rs` constant `REVISION` or the matching build record. Never take expected values from the live server.
+Pause incoming work, remote clients, logins, scripts, timers and automatic relaunches. Let active Runs and agents finish or pause them while their owner still runs. Record the target home, CLI source revision, **candidate protocol revision** and server executable SHA-256 from the approved candidate before switching. Read `"x-revision"` from `"$CANDIDATE" server describe --json` on the staged CLI. Hash the staged server (`Loopflow.app/Contents/MacOS/lf` on macOS, the standalone CLI on Linux) and compare with the approved artifact digest. Never take expected values from the live server.
 
 ```bash
 store_home=${LF_HOME:-"$HOME/.lf"}
@@ -119,31 +119,49 @@ Wait for exit. Only for a stuck process with no work left to flush, recheck its 
 
 ## 5. Verify the promoted build under the hold
 
-Recheck the schedule and supervisor freeze and repeat `cutover_inventory` immediately after the switch. An automatic restart invalidates the hold. Once the coordinated procedure starts the candidate server for verification, use the promoted entry in a fresh shell with the same target home. Re-establish `store_home`, `domain` and the inventory function if needed. Set `expected_socket`, `expected_revision` and `expected_sha256` from the independent records in step 1.
+Recheck the schedule and supervisor freeze and repeat `cutover_inventory` immediately after the switch. An automatic restart invalidates the hold. Once C.2.2 starts the candidate server for verification, use the promoted entry in a fresh Bash shell with the same target home and `jq`. Re-establish `store_home`, `domain` and the inventory function. Set `expected_socket`, `expected_revision` (protocol), `expected_sha256` and `expected_source` (CLI source revision) from the independent records in step 1.
 
 ```bash
 type -a lf
 set -o pipefail
-lf server status | python3 -c '
-import json, sys
-socket, revision, digest = sys.argv[1:]
-status = json.load(sys.stdin)
-for key, expected in (("socket", socket), ("revision", int(revision)),
-                      ("executable_sha256", digest), ("ready", True), ("error", None)):
-    if status[key] != expected:
-        sys.exit(f"Hold both Machines. Unexpected server {key}")
-' "$expected_socket" "$expected_revision" "$expected_sha256" &&
-  lf doctor --json &&
+candidate_instance() {
+  lf server status | jq -er --arg socket "$expected_socket" \
+    --argjson revision "$expected_revision" --arg digest "$expected_sha256" '
+    select(.ready == true and has("error") and .error == null and
+           .socket == $socket and .revision == $revision and .executable_sha256 == $digest)
+    | .instance | select(type == "string" and length > 0)'
+}
+cutover_doctor() {
+  lf machine doctor --json | jq -e --arg phase "$1" \
+    --arg db "$store_home/loopflow.db" --arg source "$expected_source" '
+    def status($name): [.checks[] | select(.name == $name) | .status];
+    select(status("store") == ["ok"] and
+           (.store | .database_path == $db and .build_source_revision == $source and
+            has("migration_error") and .migration_error == null and
+            .latest_known_migration != null and .latest_applied_migration == .latest_known_migration))
+    | select(if $phase == "held" then status("verification-hold") == ["warn"]
+             else $phase == "resumed" and status("verification-hold") == [] and
+                  status("lf-binaries") == ["ok"] and status("strays") == ["ok"] end)'
+}
+held_instance=$(candidate_instance) &&
+  cutover_doctor held &&
   cutover_inventory
 ```
 
-- Require the command chain to exit zero. A mismatch in the socket, revision, executable digest or readiness stops the chain.
-- Require Doctor's expected `store.build_source_revision` and database path, null `store.migration_error`, and `ok` for `store`, `lf-binaries` and `strays`.
-- Require zero old processes or old file holders. Match every remaining target PID, including the lock owner and any SQLite holder, to a verified new executable. If an old writer touched the migrated store, keep work paused and escalate for a data check. Stopping it cannot undo a write.
+Require the chain to exit zero. While held, Doctor returns after the store check and the `verification-hold` warning. **Use the manual inventory for old binaries and strays.** Require zero old processes or old file holders. Match every remaining target PID, including the lock owner and any SQLite holder, to a verified new executable. If an old writer touched the migrated store, keep work paused and escalate for a data check. Stopping it cannot undo a write.
 
 ## 6. Restore only after coordinated approval
 
-**Keep both Machines frozen if either result fails or is unavailable.** Restore supervisors, automatic relaunches and schedules at their prior cadence only after a7874d passes on both Machines and resume is explicitly approved.
+**Keep both Machines frozen if either result fails or is unavailable.** Wait for a7874d to pass on both Machines and for explicit resume approval. Follow C.2.2 to resume the Hub first, then the spoke. Immediately after each approved resume, in the same shell as step 5, require a new server instance with the same candidate digest and protocol, no hold, and `ok` for `store`, `lf-binaries` and `strays` before moving on.
+
+```bash
+resumed_instance=$(candidate_instance) &&
+  test -n "$held_instance" && test "$resumed_instance" != "$held_instance" &&
+  cutover_doctor resumed &&
+  cutover_inventory
+```
+
+Stop on any failure, unknown PID or old writer. Restore supervisors, automatic relaunches and schedules at their prior cadence only when both Machines pass and the rollback checklist permits restoration.
 
 - For the standard refresh and cleanup pair, run `lf install schedule "$frequency"` with the saved `weekly`, `daily`, `hourly` or `5min` value. For custom or partially disabled schedules, restore only the previously active jobs with the promoted entry.
 - On macOS check each loaded label and its arguments with `launchctl print "$domain/$label"`. On Linux compare `crontab -l` with the private backup, remove obsolete commented entries with `crontab -e` and preserve concurrent edits. Restart any previously active custom timer with `systemctl --user start "$timer"` after verifying its service command.

@@ -488,9 +488,11 @@ repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on
 the laptop if the clone fails or the checkout already has a different ID.
 If the checkouts have different IDs, run `lf repo` in the checkout
 holding the Tasks and `lf repo --bind <id>` in the empty checkout.
-When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
-in a rebound checkout keep their old ID and disappear from `lf work ls`
-and Desktop. Rebinding a checkout to another repository ID starts
+If the same Work IDs appear under different repository IDs, first
+[repair the copies offline](#reconcile-diverged-repository-ids).
+Independent plans share no Work IDs. Decide which plan to keep before
+binding. Earlier Tasks in a rebound checkout keep their old ID and disappear
+from `lf work ls` and Desktop. Rebinding a checkout to another repository ID starts
 its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf repo` on the
 laptop and run `lf repo --bind <id>` in the hub's checkout.
@@ -665,6 +667,177 @@ plan records.
   `not taken` for the affected record.
 
 A `tracker: { git: … }` key from earlier versions is read as no tracker.
+
+#### Reconcile diverged repository IDs
+
+Use `lf repo reconcile` when two Machines hold the same plan under different
+IDs. Run `lf repo` in each checkout. In this example the hub (mini) selected
+a second ID (`--from`) and the spoke (laptop) still selects the canonical
+ID (`--to`). The hub must know both IDs at the same checkout. At least one
+non-root Work ID from the source must appear under the target on the spoke.
+No source Work ID may appear under another repository or Personal there.
+A matching path or remote alone cannot establish identity. When both Machines
+already select the target, inspect the historical IDs on the copies as well.
+An idle channel can skip Work under an unselected ID. Check each proposed
+mapping against shared Work, parent roots, tracker IDs and authored content.
+Decide on each mapping separately.
+
+**Make private copies.** Stop writers on both Machines and keep them stopped
+through replacement. Use the current schema and plan protocol on both copies.
+The command refuses the current Machine's store and runs without the Machine
+server, SSH or trackers. Substitute your store paths if you set `LF_HOME`.
+
+```console
+mini$ repair=$(mktemp -d)
+mini$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/mini.db'"
+laptop$ repair=$(mktemp -d)
+laptop$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/laptop.db'"
+```
+
+**Inventory both copies.** Transfer only closed SQLite backups, for example on
+encrypted removable storage. Put both in one private offline directory
+(`$repair`). Keep the originals separate. To find unselected IDs with Work,
+run this query on each copy, substituting the filename.
+
+```sh
+sqlite3 -readonly "$repair/mini.db" '
+  SELECT r.id, r.selected, count(*) FROM repository_plans r
+  JOIN tasks t ON t.sync_channel=r.id AND t.id<>r.id
+  GROUP BY r.id, r.selected'
+```
+
+Compare **all** shared Work and links on the target, including idle siblings.
+An unrelated title edit can later pull a full record and erase history.
+Open the hub copy read-only in SQLite and attach the spoke copy as `spoke`.
+Bind `:source` and `:target` to the verified hub IDs and `:spoke_alias` to
+the spoke’s historical ID if it has one. An unbound alias matches nothing.
+Compare each listed record and its pending edits privately on both copies
+before choosing what to keep.
+
+```sql
+SELECT h.id,
+       h.planning_state IS NOT s.planning_state AS status_diff,
+       h.abandoned_at IS NOT s.abandoned_at AS abandonment_diff,
+       unixepoch(h.planning_completed_at) IS NOT unixepoch(s.planning_completed_at) AS completion_diff,
+       h.abandon_reason IS NOT s.abandon_reason AS reason_diff
+FROM tasks h JOIN spoke.tasks s USING(id)
+WHERE h.sync_channel IN (:source,:target) AND s.sync_channel IN (:target,:spoke_alias)
+  AND (status_diff OR abandonment_diff OR completion_diff OR reason_diff);
+SELECT h.id FROM work_links h JOIN spoke.work_links s USING(id)
+WHERE h.repo_id IN (:source,:target) AND s.repo_id IN (:target,:spoke_alias)
+  AND h.external_url IS NOT s.external_url;
+```
+
+**Repair the hub.** Preview the move using your verified IDs.
+
+```sh
+source_id=repo_019a4f2c110070008000000000000002
+target_id=repo_0199a2f1000070008000000000000001
+lf repo reconcile --from "$source_id" --to "$target_id" \
+  --db "$repair/mini.db" --peer-db "$repair/laptop.db" --dry-run
+```
+
+If both copies record the same completion but the spoke also records an
+abandonment, sync can carry only one end time. To keep both timestamps and
+the spoke reason, add `--preserve-spoke-abandonment <full-work-id>` to the
+hub preview and apply commands for each reviewed target record. Both copies
+must mark it completed with identical completion text. This choice requires
+an empty hub abandonment, no conflicting reason, no pending spoke edit on
+that Work and no frozen upload on the channel. A pending retirement, open
+marker or active primary Run on the hub blocks the change. Check the count.
+If a choice is unclear, keep both snapshots and stop.
+
+Check the shared and local-only counts. Resolve any conflicts before continuing.
+The move stops if a spoke still selects the source, the source has receipts
+or a pending upload, or its root holds authored state. Active sibling names,
+external link keys and live Workspaces must also be free of conflicts.
+
+Repeat without `--dry-run` to apply. Each repair saves a verified backup before
+writing, then commits in one exclusive transaction or rolls back. The default
+backup appends `.pre-reconcile` to the resolved filename. Use `--backup` to
+choose another unused path. Existing files and SQLite sidecars are protected.
+
+The move keeps Work IDs, history, checkout and tracker bindings, and canonical
+receipts. It republishes moved records and verifies the empty source locator,
+foreign keys and restored triggers. Repeating the move checks the locator
+without needing a peer or writing another backup.
+
+**Check the spoke before the first exchange.** Migration may have filed
+children under the hub root while their Wave had the other ID. The first pull
+can overwrite correct spoke parents even if sync later reports zero unsent.
+Keep the ID direction and switch `--db` to the spoke. Supply the repaired
+hub and its backup, substituting your `--backup` path if you chose one.
+
+```sh
+lf repo reconcile --from "$source_id" --to "$target_id" \
+  --db "$repair/laptop.db" --peer-db "$repair/mini.db" \
+  --reoffer-spoke-fields "$repair/mini.db.pre-reconcile" --dry-run
+```
+
+Check the counts for parents, ends, reasons, statuses and link URLs.
+Repeat without `--dry-run` **only if the spoke should supply all these
+missing fields**. An absent value could be an intentional clear. Both hub
+files stay read-only. A repeat queues zero.
+
+- A root child follows the root ID change. A corrected parent must match
+  the original hub Project's Wave.
+- A link URL requires the same link ID, owner and provider binding, with
+  no URL on either hub copy.
+- If the hub has planned Work without an end and the spoke records a
+  cancellation with an abandonment time, add
+  `--confirm-spoke-cancellation <full-work-id>` for each reviewed Work to
+  both commands. This also applies to idle siblings.
+- Conflicting ends, reasons, statuses or URLs stop recovery. If you missed
+  a dual timestamp, restart from the original copies and review the hub
+  choice. Never proceed to exchange after a failed check.
+
+Recovery preserves frozen uploads, receipts and cursors. Check the frozen
+page as well as newer pending edits before deciding. A queued clear can
+reopen Work and cancel a pending checkout retirement even when the next
+edit closes it again. Review affected Runs and Workspaces before proceeding.
+Never replay a backup over a later clear.
+
+**Additional aliases.** Finish each hub move and its spoke check using the
+backup made immediately before that move. For example, use
+`--backup "$repair/mini-2.db"` on the second hub move, then
+`--reoffer-spoke-fields "$repair/mini-2.db" --backup "$repair/laptop-2.db"`
+on the spoke. Keep all copies offline until every mapping has been checked.
+
+If the spoke also has an alias and already selects the target, verify the
+**whole records** before uploading. A spoke move queues every field, including
+any ends absent on the hub. It stops on a state mismatch or if the upload
+would erase or replace a hub end, reason or link URL. Resolve or queue any
+remaining target differences first. Use the spoke's historical ID and the
+same target. Preview, then repeat without `--dry-run` after review.
+
+```sh
+lf repo reconcile --from "$spoke_alias" --to "$target_id" \
+  --db "$repair/laptop.db" --peer-db "$repair/mini.db" \
+  --backup "$repair/laptop-alias.db" --dry-run
+```
+
+Compare both copies with the original snapshots. Account for every Work ID,
+parent, status, completion, abandonment, reason, link URL and pending edit.
+Check for non-root Work still under unselected IDs. Review disagreements
+outside the mappings separately. On a **separate disposable pair**, repeat
+the inventory after sync, then edit an idle sibling’s title on the hub and
+sync again. Verify delivery and retained history on both sides. A zero
+backlog alone cannot establish agreement. Discard that test pair.
+
+**Replace or roll back the pair.** If either Machine has written or exchanged
+since the snapshots, start again with fresh copies. Make a fresh SQLite
+`.backup` of each repaired file and return it offline to its Machine. With
+both servers stopped, move each original store and its `-wal` and `-shm`
+files together into a private rollback directory.
+Use SQLite `.backup` on each repaired copy to create a fresh `loopflow.db` in
+its original location. Verify both replacements before restarting. To undo
+before resuming writes, restore both originals with their sidecars or restore
+the first verified backup of each Machine to an empty destination. Later
+backups may already contain earlier repairs.
+
+After restarting, run `lf repo --bind <target>` in the repaired checkout to
+refresh its Git locator and `lf machine hub sync` on each spoke. A lost reply
+can replay a refusal once. The next exchange retries the pending edit.
 
 ### Linear or Asana (two-way sync)
 

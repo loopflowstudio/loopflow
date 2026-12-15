@@ -56,7 +56,7 @@ impl<'a> Pair<'a> {
             &self.spoke,
             &self.repo,
             &self.machine,
-            &mut TestHub(self.hub, changes_here),
+            &mut TestHub::new(self.hub, changes_here),
         )
     }
 

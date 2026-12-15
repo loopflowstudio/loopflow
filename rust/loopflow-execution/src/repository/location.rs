@@ -283,32 +283,34 @@ pub(crate) fn prepare_registration(
             .flatten();
         let id = match bind {
             Some(id) => id.clone(),
-            None => {
-                match &inputs.selected {
-                    Some(id) => {
-                        if common.is_some()
-                            && locator.is_none()
-                            && !retained_checkout_matches(repo, &inputs.checkouts)?
-                        {
-                            return Err(invalid(format!(
+            None => match &inputs.selected {
+                Some(id) => {
+                    if common.is_some()
+                        && locator.is_none()
+                        && !retained_checkout_matches(repo, &inputs.checkouts)?
+                    {
+                        return Err(invalid(format!(
                             "{repo} retains repository {id} but has no Git locator; establish the original checkout with `lf repo --bind {id}`, or recover the moved checkout with `lf repo --relocate {id}`"
                         )));
-                        }
-                        if locator
-                            .as_ref()
-                            .is_some_and(|id| !inputs.identities.contains(id))
-                        {
-                            return Err(invalid("Git locator conflicts with retained Work; reconcile with `lf repo`"));
-                        }
-                        id.clone()
                     }
-                    None => locator.clone().unwrap_or_else(RepositoryId::new),
+                    if locator
+                        .as_ref()
+                        .is_some_and(|id| !inputs.identities.contains(id))
+                    {
+                        return Err(invalid(format!(
+                                "Git locator conflicts with retained Work. If this is the original checkout, run `lf repo --bind {id}`"
+                            )));
+                    }
+                    id.clone()
                 }
-            }
+                None => locator.clone().unwrap_or_else(RepositoryId::new),
+            },
         };
         // Check a locator registered at another address before publishing anything.
         if store.repository_path(&id)?.is_some_and(|path| path != repo) {
-            return Err(invalid(format!("repository identity {id} already locates another local checkout; reconcile with `lf repo`")));
+            return Err(invalid(format!(
+                "repository identity {id} already locates another local checkout. If that checkout moved here, run `lf repo --relocate {id}`"
+            )));
         }
         if let Some(common) = &common {
             // A selected identity can retain an older, valid local locator.

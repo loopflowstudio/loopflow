@@ -220,6 +220,12 @@ pub fn machine_invocation(args: &[String]) -> Result<Option<(String, Vec<String>
         }
         index += 1;
     }
+    if machine.is_some() && path == ["repo", "reconcile"] {
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::ArgumentConflict,
+            "repo reconcile runs on local offline copies and cannot use --machine\n",
+        ));
+    }
     // Open always presents on the caller. Its Machine selects the Session.
     if path.first().is_some_and(|command| command == "open") {
         return Ok(None);

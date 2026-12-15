@@ -1,5 +1,23 @@
 Read when the change reaches the iOS app's screens and a Simulator on the Machine's Mac will do.
 
+# Fixture screens on a disposable iPhone
+
+For synthetic captures without pairing a Machine, run the native snapshot
+test and export its PNG attachments. Use a fresh result path each time.
+
+```sh
+mkdir -p .lf/scratch
+capture=$(mktemp -d "$PWD/.lf/scratch/iphone.XXXXXX")
+uv run python scripts/test_ios.py \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileHomeChatAndCompanion \
+  -resultBundlePath "$capture/screens.xcresult"
+xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
+  --output-path "$capture/screens"
+```
+
+Match the scene names to PNGs in `screens/manifest.json`. The runner creates
+and deletes its own Simulator.
+
 # iPhone app in a Simulator, against the live Machine
 
 Needs `lf server mobile --status` to say `"ready":true` and
